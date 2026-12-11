@@ -1,0 +1,240 @@
+-- Tests for SHA-256, semver and the package manager.
+local t = require("harness")
+local util = require("luamake.util")
+local sha256 = require("luamake.sha256")
+local semver = require("luamake.semver")
+local package = require("luamake.package")
+local Project = require("luamake.project")
+
+local ROOT = t.root or "."
+-- Unique per process so parallel interpreter runs never share fixtures.
+local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
+
+local function fixture(name)
+  return util.join(ROOT, "build/tests/packages/run-" .. RUN_ID, name)
+end
+
+t.describe("sha256", function()
+  local vectors = {
+    { "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    { "abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+    { "The quick brown fox jumps over the lazy dog",
+      "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592" },
+  }
+
+  t.it("matches the standard vectors", function()
+    for _, vector in ipairs(vectors) do
+      t.eq(sha256.sha256(vector[1]), vector[2], "input: " .. vector[1])
+    end
+  end)
+
+  t.it("matches the vectors with the arithmetic fallback", function()
+    local fallback = sha256._make(sha256.arithmetic_primitives)
+    for _, vector in ipairs(vectors) do
+      t.eq(fallback(vector[1]), vector[2], "input: " .. vector[1])
+    end
+  end)
+
+  t.it("agrees on a multi-block message in both implementations", function()
+    local message = {}
+    for i = 1, 3000 do message[#message + 1] = string.char((i * 37) % 256) end
+    message = table.concat(message)
+    local fallback = sha256._make(sha256.arithmetic_primitives)
+    t.eq(sha256.sha256(message), fallback(message))
+  end)
+
+  t.it("hashes files", function()
+    local path = fixture("hash.txt")
+    util.write_file(path, "abc")
+    t.eq(sha256.sha256_file(path), vectors[2][2])
+    os.remove(path)
+  end)
+end)
+
+t.describe("semver", function()
+  t.it("parses versions", function()
+    local v = semver.parse("1.2.3-beta.1+build")
+    t.eq(v.major, 1)
+    t.eq(v.minor, 2)
+    t.eq(v.patch, 3)
+    t.eq(v.prerelease, "beta.1")
+    t.eq(semver.parse("v2.0").major, 2)
+    t.eq(semver.parse("nope"), nil)
+  end)
+
+  t.it("orders versions", function()
+    t.eq(semver.compare("1.0.0", "1.0.1"), -1)
+    t.eq(semver.compare("1.10.0", "1.9.0"), 1)
+    t.eq(semver.compare("2.0.0", "2.0.0"), 0)
+    t.eq(semver.compare("1.0.0-alpha", "1.0.0"), -1)
+    t.eq(semver.compare("1.0.0-alpha.1", "1.0.0-alpha.2"), -1)
+  end)
+
+  t.it("matches constraints", function()
+    t.ok(semver.satisfies("1.2.3", "1.2.3"))
+    t.ok(semver.satisfies("1.5.0", ">=1.0 <2.0"))
+    t.not_ok(semver.satisfies("2.0.0", ">=1.0 <2.0"))
+    t.ok(semver.satisfies("1.9.9", "^1.2.0"))
+    t.not_ok(semver.satisfies("2.0.0", "^1.2.0"))
+    t.ok(semver.satisfies("1.2.9", "~1.2.0"))
+    t.not_ok(semver.satisfies("1.3.0", "~1.2.0"))
+    t.ok(semver.satisfies("1.2.7", "1.2.x"))
+    t.ok(semver.satisfies("3.0.0", "1.0 || 3.0"))
+    t.ok(semver.satisfies("9.9.9", "*"))
+  end)
+
+  t.it("picks the max satisfying version", function()
+    t.eq(semver.max_satisfying({ "1.0.0", "1.2.0", "2.0.0", "1.3.1" }, "^1.0"), "1.3.1")
+    t.eq(semver.max_satisfying({ "1.0.0" }, "^2.0"), nil)
+  end)
+end)
+
+-- Minimal ustar writer used to build a malicious archive.
+local function tar_header(name, size)
+  local function field(value, len)
+    value = tostring(value)
+    return value .. string.rep("\0", len - #value)
+  end
+  local header = table.concat({
+    field(name, 100), field("0000644", 8), field("0000000", 8), field("0000000", 8),
+    field(string.format("%011o", size), 12), field(string.format("%011o", 0), 12),
+    "        ", "0", "ustar\0" .. "00",
+  })
+  header = header .. string.rep("\0", 512 - #header)
+  local sum = 0
+  for i = 1, #header do sum = sum + header:byte(i) end
+  return header:sub(1, 148) .. string.format("%06o", sum) .. "\0 " .. header:sub(157)
+end
+
+local function make_tar(name, content)
+  local data = tar_header(name, #content) .. content
+  data = data .. string.rep("\0", 512 - #content % 512)
+  return data .. string.rep("\0", 1024)
+end
+
+t.describe("package manager", function()
+  local function make_repo(root)
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local function pkg(name, version, deps, includedir)
+      local dir = util.join(repo, "packages", name, version)
+      local manifest = "return { name = " .. string.format("%q", name)
+        .. ", version = " .. string.format("%q", version)
+        .. ", includedirs = { " .. string.format("%q", includedir or "src") .. " }"
+        .. (deps and (", deps = { " .. string.format("%q", deps) .. " }") or "") .. " }\n"
+      util.write_file(util.join(dir, "luamake.pkg"), manifest)
+      util.write_file(util.join(dir, "src", name .. ".lua"), "return " .. string.format("%q", name .. version) .. "\n")
+    end
+    pkg("foo", "1.0.0")
+    pkg("foo", "1.2.0")
+    pkg("bar", "2.0.0", "foo >=1.0")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("bar >=1.0")
+add_repositories("repo")
+
+target("app")
+    set_kind("binary")
+    add_files("main.lua")
+]])
+    util.write_file(util.join(root, "project/main.lua"), "print('app')\n")
+    require("luamake.glob").invalidate()
+  end
+
+  t.it("resolves transitive deps and writes a lockfile", function()
+    local root = fixture("resolve")
+    make_repo(root)
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(#packages, 2)
+    local by_name = {}
+    for _, pkg in ipairs(packages) do by_name[pkg.name] = pkg end
+    t.eq(by_name.foo.version, "1.2.0")
+    t.eq(by_name.bar.version, "2.0.0")
+    t.ok(util.exists(util.join(root, "project/luamake.lock")), "lockfile written")
+    t.ok(util.exists(util.join(root, "project/.luamake/packages/foo-1.2.0/src/foo.lua")))
+    local found = false
+    for _, dir in ipairs(project.includedirs) do
+      if dir:find("foo%-1.2.0/src") then found = true end
+    end
+    t.ok(found, "package include dir added to the project")
+  end)
+
+  t.it("reuses the lockfile in offline mode", function()
+    local root = fixture("resolve")
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local packages = package.prepare(project, { offline = true })
+    t.eq(#packages, 2)
+  end)
+
+  t.it("fails offline when nothing is cached and the repo is remote", function()
+    local root = fixture("offline")
+    util.remove_all(root, ROOT)
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("foo")
+add_repositories("https://127.0.0.1:1/nonexistent")
+target("app")
+    set_kind("phony")
+]])
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    t.error_matches(function()
+      package.prepare(project, { offline = true })
+    end, "cannot resolve package")
+  end)
+
+  t.it("installs archive packages and verifies their hash", function()
+    local root = fixture("archive")
+    util.remove_all(root, ROOT)
+    local pkgdir = util.join(root, "srcpkg")
+    util.write_file(util.join(pkgdir, "luamake.pkg"),
+      "return { name = \"zipfoo\", version = \"3.0.0\", includedirs = { \"src\" } }\n")
+    util.write_file(util.join(pkgdir, "src/zipfoo.lua"), "return 1\n")
+    util.mkdir_p(util.join(root, "project/repo"))
+    t.ok(util.exec("tar -czf " .. util.shell_quote(util.join(root, "project/repo/zipfoo-3.0.0.tar.gz"))
+      .. " -C " .. util.shell_quote(pkgdir) .. " ."), "archive created")
+    local archive = util.join(root, "project/repo/zipfoo-3.0.0.tar.gz")
+    local hash = sha256.sha256_file(archive)
+    util.write_file(util.join(root, "project/repo/index.lua"),
+      "return { { name = \"zipfoo\", version = \"3.0.0\", url = \"zipfoo-3.0.0.tar.gz\", sha256 = \""
+      .. hash .. "\" } }\n")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("zipfoo")
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(#packages, 1)
+    t.eq(packages[1].version, "3.0.0")
+    t.ok(util.exists(util.join(root, "project/.luamake/packages/zipfoo-3.0.0/src/zipfoo.lua")))
+
+    -- tampered hash must fail
+    util.remove_all(util.join(root, "project/.luamake"), ROOT)
+    util.write_file(util.join(root, "project/repo/index.lua"),
+      "return { { name = \"zipfoo\", version = \"3.0.0\", url = \"zipfoo-3.0.0.tar.gz\", sha256 = \"deadbeef\" } }\n")
+    local project2 = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    t.error_matches(function() package.prepare(project2, {}) end, "integrity check failed")
+  end)
+
+  t.it("rejects archive entries escaping the destination", function()
+    local root = fixture("unsafe")
+    util.remove_all(root, ROOT)
+    util.mkdir_p(root)
+    local archive = util.join(root, "evil.tar")
+    util.write_file(archive, make_tar("../evil.lua", "os.exit(1)\n"))
+    t.error_matches(function()
+      package.extract(archive, util.join(root, "out"))
+    end, "unsafe archive entry")
+    t.not_ok(util.exists(util.join(root, "evil.lua")))
+  end)
+
+  t.it("removes installed packages", function()
+    local root = fixture("resolve")
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local removed = package.remove(project, "foo")
+    t.eq(removed, 1)
+    t.not_ok(util.exists(util.join(root, "project/.luamake/packages/foo-1.2.0")))
+  end)
+
+  util.remove_all(fixture(""), ROOT)
+end)

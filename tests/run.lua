@@ -1,0 +1,38 @@
+-- Test runner. Works from the repository root or any directory:
+--   lua tests/run.lua
+
+local script = arg and arg[0] or "tests/run.lua"
+local dir = script:match("^(.*)[/\\][^/\\]*$") or "."
+local root = dir:gsub("[/\\]tests$", "")
+if root == dir then root = "." end
+
+package.path = root .. "/src/?.lua;"
+  .. root .. "/src/?/init.lua;"
+  .. root .. "/tests/?.lua;"
+  .. package.path
+
+local harness = require("harness")
+harness.root = root
+
+local test_files = {
+  "test_utf8",
+  "test_wcwidth",
+  "test_unicode",
+  "test_style",
+  "test_screen",
+  "test_input",
+  "test_widgets",
+  "test_widgets2",
+  "test_engine",
+  "test_reactive",
+  "test_app",
+  "test_luamake",
+  "test_native",
+  "test_package",
+}
+
+for _, name in ipairs(test_files) do
+  require(name)
+end
+
+harness.report()

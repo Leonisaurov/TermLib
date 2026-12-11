@@ -1,0 +1,243 @@
+-- Tests for native (C) builds, incremental compilation, depfiles,
+-- parallelism, failure diagnostics and paths with spaces.
+local t = require("harness")
+local util = require("luamake.util")
+local Project = require("luamake.project")
+local build = require("luamake.build")
+local cache = require("luamake.cache")
+
+local ROOT = t.root or "."
+
+local function fixture(name)
+  return util.join(ROOT, "build/tests/native/" .. name)
+end
+
+local function write(root, rel, content)
+  util.write_file(util.join(root, rel), content)
+end
+
+local function read(root, rel)
+  return util.read_file(util.join(root, rel))
+end
+
+local XMAKE = [[
+set_project("capp")
+set_version("1.0")
+
+option("mode")
+    set_default("release")
+    set_values("debug", "release")
+option_end()
+
+target("mathx")
+    set_kind("static")
+    add_files("src/mathx.c")
+    add_includedirs("src")
+    set_outputdir("build/lib")
+
+target("app")
+    set_kind("binary")
+    add_files("src/main.c")
+    add_deps("mathx")
+    add_includedirs("src")
+    set_outputdir("build/bin")
+]]
+
+local function make_project(root)
+  util.remove_all(root, ROOT)
+  write(root, "xmake.lua", XMAKE)
+  write(root, "src/mathx.h", [[
+#ifndef MATHX_H
+#define MATHX_H
+int mathx_add(int a, int b);
+#endif
+]])
+  write(root, "src/mathx.c", [[
+#include "mathx.h"
+int mathx_add(int a, int b) { return a + b; }
+]])
+  write(root, "src/main.c", [[
+#include <stdio.h>
+#include "mathx.h"
+int main(void) { printf("%d\n", mathx_add(20, 22)); return 0; }
+]])
+  require("luamake.glob").invalidate()
+  return Project.new(root, "xmake.lua"):load()
+end
+
+local function build_app(root, opts)
+  local project = Project.new(root, "xmake.lua"):load()
+  build.build(project, { project:get("app") }, opts or { jobs = 2 })
+  return project
+end
+
+local function run(root, rel)
+  return util.exec_capture("cd " .. util.shell_quote(util.join(root, rel)) .. " 2>&1")
+end
+
+local function run_bin(root, rel)
+  local out = util.exec_capture(
+    "cd " .. util.shell_quote(root) .. " && ./" .. rel .. " 2>&1")
+  return util.trim(out or "")
+end
+
+t.describe("native builds", function()
+  local root = fixture("cproject")
+
+  t.it("compiles C sources, archives a static lib and links an executable", function()
+    local project = make_project(root)
+    build_app(root)
+    t.ok(util.exists(util.join(root, "build/lib/libmathx.a")), "static library exists")
+    t.ok(util.exists(util.join(root, "build/bin/app")), "executable exists")
+    t.eq(run_bin(root, "build/bin/app"), "42")
+    local file_type = util.exec_capture("file " .. util.shell_quote(util.join(root, "build/lib/libmathx.a")))
+    t.contains(file_type or "", "archive")
+    file_type = util.exec_capture("file " .. util.shell_quote(util.join(root, "build/bin/app")))
+    t.contains(file_type or "", "ELF")
+  end)
+
+  t.it("is incremental: a second build runs no tasks", function()
+    local project = Project.new(root, "xmake.lua"):load()
+    local function mtime(path)
+      return util.trim(util.exec_capture("stat -c %y " .. util.shell_quote(path)) or "")
+    end
+    local exe = util.join(root, "build/bin/app")
+    local before = mtime(exe)
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(mtime(exe), before, "executable was not rebuilt")
+  end)
+
+  t.it("rebuilds when a header changes (depfile tracking)", function()
+    local cache_before = cache.new(util.join(root, ".luamake/cache.lua"))
+    local sig_before = cache_before:get("file:app:src/main.c").sig
+    write(root, "src/mathx.h", [[
+#ifndef MATHX_H
+#define MATHX_H
+int mathx_add(int a, int b);
+/* header changed */
+#endif
+]])
+    build_app(root)
+    local cache_after = cache.new(util.join(root, ".luamake/cache.lua"))
+    t.ok(cache_after:get("file:app:src/main.c").sig ~= sig_before, "source signature changed")
+    t.eq(run_bin(root, "build/bin/app"), "42")
+  end)
+
+  t.it("rebuilds when the implementation changes and relinks", function()
+    write(root, "src/mathx.c", [[
+#include "mathx.h"
+int mathx_add(int a, int b) { return a + b + 1; }
+]])
+    build_app(root)
+    t.eq(run_bin(root, "build/bin/app"), "43")
+  end)
+
+  t.it("rebuilds when flags change", function()
+    local project = Project.new(root, "xmake.lua"):load()
+    project:get("app"):add_defines("EXTRA_FLAG")
+    local cache_before = cache.new(util.join(root, ".luamake/cache.lua"))
+    local sig_before = cache_before:get("file:app:src/main.c").sig
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    local cache_after = cache.new(util.join(root, ".luamake/cache.lua"))
+    t.ok(cache_after:get("file:app:src/main.c").sig ~= sig_before, "flag change invalidates")
+  end)
+
+  t.it("builds a working shared library", function()
+    local shared_root = fixture("shared")
+    util.remove_all(shared_root, ROOT)
+    write(shared_root, "xmake.lua", [[
+target("greet")
+    set_kind("shared")
+    add_files("greet.c")
+    set_outputdir("build/lib")
+]])
+    write(shared_root, "greet.c", [[
+const char *greet(void) { return "hello from .so"; }
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(shared_root, "xmake.lua"):load()
+    build.build(project, { project:get("greet") }, { jobs = 1 })
+    local so = util.join(shared_root, "build/lib/libgreet.so")
+    t.ok(util.exists(so), "shared object exists")
+    local file_type = util.exec_capture("file " .. util.shell_quote(so))
+    t.contains(file_type or "", "shared object")
+    -- link a host program against it and run it
+    write(shared_root, "main.c", [[
+#include <stdio.h>
+extern const char *greet(void);
+int main(void) { printf("%s\n", greet()); return 0; }
+]])
+    local ok = util.exec("cd " .. util.shell_quote(shared_root)
+      .. " && cc main.c -Lbuild/lib -lgreet -o app")
+    t.ok(ok, "host program links against the shared library")
+    local out = util.exec_capture("cd " .. util.shell_quote(shared_root)
+      .. " && LD_LIBRARY_PATH=build/lib ./app")
+    t.eq(util.trim(out or ""), "hello from .so")
+  end)
+
+  t.it("supports paths with spaces", function()
+    local spaced = fixture("path with spaces")
+    make_project(spaced)
+    build_app(spaced)
+    t.eq(run_bin(spaced, "build/bin/app"), "42")
+  end)
+
+  t.it("reports compile errors with the command and output", function()
+    local broken = fixture("broken")
+    util.remove_all(broken, ROOT)
+    write(broken, "xmake.lua", [[
+target("broken")
+    set_kind("binary")
+    add_files("main.c")
+]])
+    write(broken, "main.c", "int main(void) { this is not C }\n")
+    require("luamake.glob").invalidate()
+    local project = Project.new(broken, "xmake.lua"):load()
+    t.error_matches(function()
+      build.build(project, { project:get("broken") }, { jobs = 1 })
+    end, "build failed")
+  end)
+
+  util.remove_all(fixture(""), ROOT)
+end)
+
+t.describe("parallel scheduler", function()
+  t.it("overlaps independent processes", function()
+    local Scheduler = require("luamake.scheduler")
+    local function now_ns()
+      local out = util.exec_capture("date +%s%N")
+      return tonumber(util.trim(out or "0")) or 0
+    end
+    local tasks = {}
+    for i = 1, 4 do
+      tasks[i] = { name = "sleep " .. i, cmd = "sleep 0.25" }
+    end
+    local start = now_ns()
+    local ok = Scheduler.new{ jobs = 4 }:run(tasks)
+    local elapsed = (now_ns() - start) / 1e6
+    t.ok(ok, "tasks succeeded")
+    t.ok(elapsed < 800, "4 x 250ms ran in parallel: " .. elapsed .. "ms")
+  end)
+
+  t.it("respects the jobs limit", function()
+    local Scheduler = require("luamake.scheduler")
+    local tasks = {
+      { name = "a", cmd = "sleep 0.2" },
+      { name = "b", cmd = "sleep 0.2", deps = { 1 } },
+    }
+    t.ok(Scheduler.new{ jobs = 1 }:run(tasks))
+  end)
+
+  t.it("stops dependents of a failed task", function()
+    local Scheduler = require("luamake.scheduler")
+    local ran = false
+    local tasks = {
+      { name = "fail", cmd = "exit 3" },
+      { name = "dependent", run = function() ran = true end, deps = { 1 } },
+    }
+    local scheduler = Scheduler.new{ jobs = 2 }
+    t.not_ok(scheduler:run(tasks))
+    t.not_ok(ran)
+    t.eq(#scheduler.errors, 2) -- failed task + skipped dependent
+  end)
+end)
