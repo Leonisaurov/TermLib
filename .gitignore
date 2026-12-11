@@ -1,0 +1,6 @@
+# build outputs and local caches
+/build/
+/.luamake/
+
+# local baseline archive (see checkpoints/README.md)
+/checkpoints/*.tar.gz

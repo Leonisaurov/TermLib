@@ -1,0 +1,513 @@
+-- TermLib: advanced text editor.
+-- Multi-line editing with selection, undo/redo and extensible highlighting.
+--   editor = tui.editor{
+--     text = "print('hi')",
+--     highlight = function(line, line_no) return { { start = 1, stop = 5, style = "bold cyan" } } end,
+--   }
+-- Highlight spans use byte offsets in the line and style specs/objects.
+
+local Widget = require("termlib.widget")
+local unicode = require("termlib.unicode")
+
+local Editor = Widget.extend()
+Editor.__name = "Editor"
+
+local function copy_cursor(c)
+  return c and { line = c.line, col = c.col } or nil
+end
+
+function Editor:init(opts)
+  opts = opts or {}
+  self.super.init(self, opts)
+  self.max_undo = opts.max_undo or 200
+  self.tab_width = opts.tab_width or 2
+  self.tab_inserts = opts.tab_inserts or false
+  self.show_numbers = opts.show_numbers or false
+  self.highlight = opts.highlight
+  self.on_change = opts.on_change
+  self.readonly = opts.readonly or false
+  self.focusable = true
+  self.undo_stack = {}
+  self.redo_stack = {}
+  self.anchor = nil
+  self.scroll = 1
+  self.scroll_x = 0
+  self.cursor = { line = 1, col = 1 }
+  self._cache = {}
+  self:set_text(opts.text or opts.value or "", true)
+end
+
+function Editor:set_text(text, silent)
+  text = tostring(text or ""):gsub("\t", string.rep(" ", self.tab_width))
+  self.lines = {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do self.lines[#self.lines + 1] = line end
+  if #self.lines == 0 then self.lines = { "" } end
+  self.cursor = { line = 1, col = 1 }
+  self.anchor = nil
+  self.undo_stack = {}
+  self.redo_stack = {}
+  self._cache = {}
+  if not silent then self:invalidate() end
+end
+
+function Editor:text()
+  return table.concat(self.lines, "\n")
+end
+
+function Editor:_clusters(line_no)
+  local line = self.lines[line_no] or ""
+  local cached = self._cache[line_no]
+  if cached and cached.text == line then return cached.list end
+  local list = unicode.split(line)
+  self._cache[line_no] = { text = line, list = list }
+  return list
+end
+
+function Editor:_line_len(line_no)
+  return #self:_clusters(line_no)
+end
+
+function Editor:_clamp()
+  self.cursor.line = math.max(1, math.min(#self.lines, self.cursor.line))
+  self.cursor.col = math.max(1, math.min(self:_line_len(self.cursor.line) + 1, self.cursor.col))
+  if self.anchor then
+    self.anchor.line = math.max(1, math.min(#self.lines, self.anchor.line))
+    self.anchor.col = math.max(1, math.min(self:_line_len(self.anchor.line) + 1, self.anchor.col))
+  end
+end
+
+function Editor:_snapshot()
+  local state = {
+    lines = {},
+    cursor = copy_cursor(self.cursor),
+    anchor = copy_cursor(self.anchor),
+  }
+  for i, line in ipairs(self.lines) do state.lines[i] = line end
+  self.undo_stack[#self.undo_stack + 1] = state
+  if #self.undo_stack > self.max_undo then table.remove(self.undo_stack, 1) end
+  self.redo_stack = {}
+end
+
+function Editor:_restore(state)
+  self.lines = {}
+  for i, line in ipairs(state.lines) do self.lines[i] = line end
+  self.cursor = copy_cursor(state.cursor)
+  self.anchor = copy_cursor(state.anchor)
+  self:_clamp()
+  self:_changed()
+end
+
+function Editor:_changed()
+  if self.on_change then self.on_change(self:text()) end
+  self:invalidate()
+end
+
+--- Ordered selection (start, finish) or nil.
+function Editor:_selection()
+  if not self.anchor then return nil end
+  local a, b = self.anchor, self.cursor
+  if a.line > b.line or (a.line == b.line and a.col > b.col) then a, b = b, a end
+  if a.line == b.line and a.col == b.col then return nil end
+  return a, b
+end
+
+function Editor:selected_text()
+  local a, b = self:_selection()
+  if not a then return "" end
+  if a.line == b.line then
+    local list = self:_clusters(a.line)
+    return table.concat(list, "", a.col, b.col - 1)
+  end
+  local parts = {}
+  local first = self:_clusters(a.line)
+  parts[#parts + 1] = table.concat(first, "", a.col)
+  for i = a.line + 1, b.line - 1 do parts[#parts + 1] = self.lines[i] end
+  local last = self:_clusters(b.line)
+  parts[#parts + 1] = table.concat(last, "", 1, b.col - 1)
+  return table.concat(parts, "\n")
+end
+
+function Editor:_delete_selection_raw()
+  local a, b = self:_selection()
+  if not a then return false end
+  local first = self:_clusters(a.line)
+  local last = self:_clusters(b.line)
+  local head = table.concat(first, "", 1, a.col - 1)
+  local tail = table.concat(last, "", b.col)
+  if a.line == b.line then
+    self.lines[a.line] = head .. tail
+  else
+    self.lines[a.line] = head .. tail
+    for _ = b.line, a.line + 1, -1 do table.remove(self.lines, _) end
+  end
+  self.cursor = { line = a.line, col = a.col }
+  self.anchor = nil
+  return true
+end
+
+function Editor:insert(text)
+  if self.readonly or text == nil or text == "" then return end
+  self:_snapshot()
+  self:_delete_selection_raw()
+  local parts = {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do parts[#parts + 1] = line end
+  if #parts == 0 then parts = { "" } end
+  local list = self:_clusters(self.cursor.line)
+  local before = table.concat(list, "", 1, self.cursor.col - 1)
+  local after = table.concat(list, "", self.cursor.col)
+  if #parts == 1 then
+    self.lines[self.cursor.line] = before .. parts[1] .. after
+    self.cursor.col = self.cursor.col + unicode.len(parts[1])
+  else
+    self.lines[self.cursor.line] = before .. parts[1]
+    for i = 2, #parts - 1 do
+      table.insert(self.lines, self.cursor.line + i - 1, parts[i])
+    end
+    table.insert(self.lines, self.cursor.line + #parts - 1, parts[#parts] .. after)
+    self.cursor.line = self.cursor.line + #parts - 1
+    self.cursor.col = unicode.len(parts[#parts]) + 1
+  end
+  self:_clamp()
+  self:_changed()
+end
+
+function Editor:newline()
+  self:insert("\n")
+end
+
+function Editor:backspace()
+  if self.readonly then return end
+  if self:_selection() then
+    self:_snapshot()
+    self:_delete_selection_raw()
+    self:_changed()
+    return
+  end
+  self:_snapshot()
+  if self.cursor.col > 1 then
+    local list = self:_clusters(self.cursor.line)
+    table.remove(list, self.cursor.col - 1)
+    self.lines[self.cursor.line] = table.concat(list)
+    self.cursor.col = self.cursor.col - 1
+  elseif self.cursor.line > 1 then
+    local prev_len = self:_line_len(self.cursor.line - 1)
+    self.lines[self.cursor.line - 1] = self.lines[self.cursor.line - 1] .. self.lines[self.cursor.line]
+    table.remove(self.lines, self.cursor.line)
+    self.cursor.line = self.cursor.line - 1
+    self.cursor.col = prev_len + 1
+  else
+    table.remove(self.undo_stack)
+    return
+  end
+  self:_clamp()
+  self:_changed()
+end
+
+function Editor:delete_forward()
+  if self.readonly then return end
+  if self:_selection() then
+    self:_snapshot()
+    self:_delete_selection_raw()
+    self:_changed()
+    return
+  end
+  self:_snapshot()
+  if self.cursor.col <= self:_line_len(self.cursor.line) then
+    local list = self:_clusters(self.cursor.line)
+    table.remove(list, self.cursor.col)
+    self.lines[self.cursor.line] = table.concat(list)
+  elseif self.cursor.line < #self.lines then
+    self.lines[self.cursor.line] = self.lines[self.cursor.line] .. self.lines[self.cursor.line + 1]
+    table.remove(self.lines, self.cursor.line + 1)
+  else
+    table.remove(self.undo_stack)
+    return
+  end
+  self:_clamp()
+  self:_changed()
+end
+
+function Editor:_move(line, col, extend)
+  if extend then
+    self.anchor = self.anchor or copy_cursor(self.cursor)
+  else
+    self.anchor = nil
+  end
+  self.cursor.line = line
+  self.cursor.col = col
+  self:_clamp()
+  self:invalidate()
+end
+
+function Editor:move_left(extend)
+  local line, col = self.cursor.line, self.cursor.col
+  if col > 1 then
+    col = col - 1
+  elseif line > 1 then
+    line = line - 1
+    col = self:_line_len(line) + 1
+  end
+  self:_move(line, col, extend)
+end
+
+function Editor:move_right(extend)
+  local line, col = self.cursor.line, self.cursor.col
+  if col <= self:_line_len(line) then
+    col = col + 1
+  elseif line < #self.lines then
+    line = line + 1
+    col = 1
+  end
+  self:_move(line, col, extend)
+end
+
+function Editor:move_up(extend)
+  self:_move(self.cursor.line - 1, self.cursor.col, extend)
+end
+
+function Editor:move_down(extend)
+  self:_move(self.cursor.line + 1, self.cursor.col, extend)
+end
+
+function Editor:move_home(extend)
+  self:_move(self.cursor.line, 1, extend)
+end
+
+function Editor:move_end(extend)
+  self:_move(self.cursor.line, self:_line_len(self.cursor.line) + 1, extend)
+end
+
+function Editor:move_word_left(extend)
+  local line, col = self.cursor.line, self.cursor.col
+  local list = self:_clusters(line)
+  while col > 1 and list[col - 1]:match("%s") do col = col - 1 end
+  while col > 1 and not list[col - 1]:match("%s") do col = col - 1 end
+  if col == 1 and line > 1 then
+    line = line - 1
+    col = self:_line_len(line) + 1
+  end
+  self:_move(line, col, extend)
+end
+
+function Editor:move_word_right(extend)
+  local line, col = self.cursor.line, self.cursor.col
+  local list = self:_clusters(line)
+  while col <= #list and not list[col]:match("%s") do col = col + 1 end
+  while col <= #list and list[col]:match("%s") do col = col + 1 end
+  if col > #list and line < #self.lines then
+    line = line + 1
+    col = 1
+  end
+  self:_move(line, col, extend)
+end
+
+function Editor:select_all()
+  self.anchor = { line = 1, col = 1 }
+  self.cursor = { line = #self.lines, col = self:_line_len(#self.lines) + 1 }
+  self:invalidate()
+end
+
+--- Move the cursor to a 1-based line/grapheme column.
+function Editor:goto_line(line, col, extend)
+  if extend then
+    self.anchor = self.anchor or copy_cursor(self.cursor)
+  else
+    self.anchor = nil
+  end
+  self.cursor = { line = line or 1, col = col or 1 }
+  self:_clamp()
+  self:invalidate()
+end
+
+--- Select a range (1-based lines and grapheme columns, end exclusive).
+function Editor:select_range(line1, col1, line2, col2)
+  self.anchor = { line = line1 or 1, col = col1 or 1 }
+  self.cursor = { line = line2 or line1 or 1, col = col2 or col1 or 1 }
+  self:_clamp()
+  self:invalidate()
+end
+
+function Editor:undo()
+  local state = table.remove(self.undo_stack)
+  if not state then return end
+  self.redo_stack[#self.redo_stack + 1] = {
+    lines = self.lines,
+    cursor = copy_cursor(self.cursor),
+    anchor = copy_cursor(self.anchor),
+  }
+  self:_restore(state)
+end
+
+function Editor:redo()
+  local state = table.remove(self.redo_stack)
+  if not state then return end
+  self.undo_stack[#self.undo_stack + 1] = {
+    lines = self.lines,
+    cursor = copy_cursor(self.cursor),
+    anchor = copy_cursor(self.anchor),
+  }
+  self:_restore(state)
+end
+
+function Editor:preferred_size(max_w, max_h)
+  local w = 0
+  for _, line in ipairs(self.lines) do
+    w = math.max(w, unicode.strwidth(line))
+  end
+  if self.show_numbers then w = w + #tostring(#self.lines) + 1 end
+  return math.min(w, max_w or math.huge), math.min(math.max(1, #self.lines), max_h or math.huge)
+end
+
+function Editor:on_key(event)
+  local key = event.key
+  local shift = event.shift
+  if event.ctrl then
+    if key == "z" then self:undo(); return true end
+    if key == "y" then self:redo(); return true end
+    if key == "a" then self:select_all(); return true end
+    if key == "home" then self:_move(1, 1, shift); return true end
+    if key == "end" then
+      self:_move(#self.lines, self:_line_len(#self.lines) + 1, shift)
+      return true
+    end
+    if key == "left" then self:move_word_left(shift); return true end
+    if key == "right" then self:move_word_right(shift); return true end
+    return false
+  end
+  if key == "left" then self:move_left(shift)
+  elseif key == "right" then self:move_right(shift)
+  elseif key == "up" then self:move_up(shift)
+  elseif key == "down" then self:move_down(shift)
+  elseif key == "home" then self:move_home(shift)
+  elseif key == "end" then self:move_end(shift)
+  elseif key == "pageup" then
+    for _ = 1, math.max(1, self.h - 1) do self:move_up(shift) end
+  elseif key == "pagedown" then
+    for _ = 1, math.max(1, self.h - 1) do self:move_down(shift) end
+  elseif key == "enter" then self:newline()
+  elseif key == "tab" then
+    if not self.tab_inserts then return false end
+    self:insert(string.rep(" ", self.tab_width))
+  elseif key == "backspace" then self:backspace()
+  elseif key == "delete" then self:delete_forward()
+  elseif event.text and event.text ~= "" and not event.alt then
+    self:insert(event.text)
+  else
+    return false
+  end
+  return true
+end
+
+function Editor:on_paste(event)
+  self:insert(event.text or "")
+  return true
+end
+
+function Editor:on_mouse(event)
+  if event.button == "left" and (event.action == "press" or event.action == "drag") then
+    local gutter = self.show_numbers and (#tostring(#self.lines) + 1) or 0
+    local line = math.max(1, math.min(#self.lines, self.scroll + (event.y - self.y)))
+    local target = math.max(0, event.x - self.x - gutter + self.scroll_x)
+    local list = self:_clusters(line)
+    local col, acc = 1, 0
+    while col <= #list and acc + math.max(1, unicode.strwidth(list[col])) <= target do
+      acc = acc + math.max(1, unicode.strwidth(list[col]))
+      col = col + 1
+    end
+    if event.action == "press" then
+      self.anchor = nil
+      self.cursor = { line = line, col = col }
+      if self.app then self.app:capture_mouse(self) end
+    else
+      self.anchor = self.anchor or copy_cursor(self.cursor)
+      self.cursor = { line = line, col = col }
+    end
+    self:invalidate()
+    return true
+  end
+  if event.button == "wheel_up" then
+    self.scroll = math.max(1, self.scroll - 3)
+    self:invalidate()
+    return true
+  elseif event.button == "wheel_down" then
+    self.scroll = self.scroll + 3
+    self:invalidate()
+    return true
+  end
+  return false
+end
+
+function Editor:draw(screen)
+  if self.w <= 0 or self.h <= 0 then return end
+  local digits = self.show_numbers and #tostring(#self.lines) or 0
+  local gutter = self.show_numbers and (digits + 1) or 0
+  local text_w = math.max(1, self.w - gutter)
+
+  if self.cursor.line < self.scroll then self.scroll = self.cursor.line end
+  if self.cursor.line >= self.scroll + self.h then self.scroll = self.cursor.line - self.h + 1 end
+
+  local list = self:_clusters(self.cursor.line)
+  local prefix = table.concat(list, "", 1, self.cursor.col - 1)
+  local cursor_x = unicode.strwidth(prefix)
+  if cursor_x < self.scroll_x then self.scroll_x = cursor_x end
+  if cursor_x >= self.scroll_x + text_w then self.scroll_x = cursor_x - text_w + 1 end
+  self.scroll_x = math.max(0, self.scroll_x)
+
+  local sel_a, sel_b = self:_selection()
+  local base = self:style_of(self.focused and "editor_focused" or "editor")
+  local num_st = self:style_of("editor_gutter")
+  local sel_st = self:style_of("editor_selection")
+  local cursor_screen_x, cursor_screen_y
+
+  screen:push_clip(self.x, self.y, self.w, self.h)
+  for i = 0, self.h - 1 do
+    local line_no = self.scroll + i
+    local line = self.lines[line_no]
+    if not line then break end
+    local y = self.y + i
+    if self.show_numbers then
+      screen:print(self.x, y, string.format("%" .. digits .. "d ", line_no), num_st)
+    end
+    local text_x = self.x + gutter - self.scroll_x
+    screen:print(text_x, y, line, base)
+
+    local clusters = self:_clusters(line_no)
+    local function draw_cols(from_col, to_col, st)
+      if to_col <= from_col then return end
+      local offset = 0
+      if from_col > 1 then
+        offset = unicode.strwidth(table.concat(clusters, "", 1, from_col - 1))
+      end
+      screen:print(text_x + offset, y, table.concat(clusters, "", from_col, to_col - 1), st)
+    end
+
+    if self.highlight then
+      local spans = self.highlight(line, line_no)
+      for _, span in ipairs(spans or {}) do
+        local from_col = unicode.len(line:sub(1, math.max(0, span.start - 1))) + 1
+        local to_col = from_col + unicode.len(line:sub(span.start, math.max(span.start - 1, span.stop)))
+        draw_cols(from_col, to_col, span.style or "bold")
+      end
+    end
+
+    if sel_a and line_no >= sel_a.line and line_no <= sel_b.line then
+      local from_col = line_no == sel_a.line and sel_a.col or 1
+      local to_col = line_no == sel_b.line and sel_b.col or (#clusters + 1)
+      draw_cols(from_col, to_col, sel_st)
+    end
+
+    if line_no == self.cursor.line then
+      cursor_screen_x = self.x + gutter + cursor_x - self.scroll_x
+      cursor_screen_y = y
+    end
+  end
+  screen:pop_clip()
+
+  if self.focused and cursor_screen_x then
+    screen:set_cursor(
+      math.max(self.x, math.min(self.x + self.w - 1, cursor_screen_x)),
+      cursor_screen_y, true)
+  end
+end
+
+return Editor

@@ -1,0 +1,367 @@
+-- TermLib: off-screen cell buffer and diff renderer.
+-- A Screen holds cells in a grid. print/fill/box write into it, render(prev)
+-- returns only the escape sequences needed to turn prev into self.
+
+local ansi = require("termlib.ansi")
+local utf8 = require("termlib.utf8")
+local wcwidth = require("termlib.wcwidth")
+local unicode = require("termlib.unicode")
+local stylib = require("termlib.style")
+
+local M = {}
+
+local Screen = {}
+Screen.__index = Screen
+M.Screen = Screen
+
+local BORDERS = {
+  single = { tl = "┌", tr = "┐", bl = "└", br = "┘", h = "─", v = "│" },
+  rounded = { tl = "╭", tr = "╮", bl = "╰", br = "╯", h = "─", v = "│" },
+  double = { tl = "╔", tr = "╗", bl = "╚", br = "╝", h = "═", v = "║" },
+  heavy = { tl = "┏", tr = "┓", bl = "┗", br = "┛", h = "━", v = "┃" },
+  ascii = { tl = "+", tr = "+", bl = "+", br = "+", h = "-", v = "|" },
+}
+M.borders = BORDERS
+
+local function blank(cell)
+  return { ch = " ", s = "" }
+end
+
+function Screen.new(w, h)
+  local self = setmetatable({
+    w = 0, h = 0,
+    cursor = { x = 1, y = 1, visible = false },
+    width_policy = unicode.policy,
+  }, Screen)
+  self:resize(w or 80, h or 24)
+  return self
+end
+
+--- Configure how ambiguous-width and emoji clusters are measured.
+function Screen:set_width_policy(policy)
+  self.width_policy = policy or unicode.policy
+end
+
+function Screen:resize(w, h)
+  w = math.max(1, math.floor(w))
+  h = math.max(1, math.floor(h))
+  local cells = {}
+  for y = 1, h do
+    local row = {}
+    for x = 1, w do row[x] = blank() end
+    cells[y] = row
+  end
+  self.cells, self.w, self.h = cells, w, h
+  if self.cursor.x > w then self.cursor.x = w end
+  if self.cursor.y > h then self.cursor.y = h end
+end
+
+--- Intersect a clip rectangle with the current clip region.
+function Screen:push_clip(x, y, w, h)
+  local cur = self._clip or { x = 1, y = 1, w = self.w, h = self.h }
+  local nx = math.max(cur.x, x)
+  local ny = math.max(cur.y, y)
+  local right = math.min(cur.x + cur.w - 1, x + w - 1)
+  local bottom = math.min(cur.y + cur.h - 1, y + h - 1)
+  self._clip_stack = self._clip_stack or {}
+  self._clip_stack[#self._clip_stack + 1] = self._clip
+  self._clip = {
+    x = nx, y = ny,
+    w = math.max(0, right - nx + 1),
+    h = math.max(0, bottom - ny + 1),
+  }
+end
+
+function Screen:pop_clip()
+  local stack = self._clip_stack
+  if stack and #stack > 0 then
+    self._clip = table.remove(stack)
+  else
+    self._clip = nil
+  end
+end
+
+--- True when the cell is outside the current clip region.
+function Screen:clipped(x, y)
+  local c = self._clip
+  if not c then return false end
+  return x < c.x or x >= c.x + c.w or y < c.y or y >= c.y + c.h
+end
+
+function Screen:clip_rect()
+  return self._clip
+end
+
+function Screen:clear(st)
+  local sgr = stylib.sgr(st)
+  for y = 1, self.h do
+    local row = self.cells[y]
+    for x = 1, self.w do row[x] = { ch = " ", s = sgr } end
+  end
+end
+
+-- Erase whatever character covers cell (x, y), including the other half of a
+-- wide character, so invariants (lead + continuation) always hold.
+function Screen:_clear_covering(x, y)
+  local row = self.cells[y]
+  if not row or not row[x] then return end
+  local c = row[x]
+  if c.cont then
+    if x > 1 then row[x - 1] = blank() end
+    row[x] = blank()
+  elseif c.w == 2 then
+    row[x] = blank()
+    if row[x + 1] then row[x + 1] = blank() end
+  end
+end
+
+--- Write a single cell. ch is one UTF-8 character, w its display width.
+function Screen:set(x, y, ch, st, w)
+  if x < 1 or x > self.w or y < 1 or y > self.h then return end
+  if self:clipped(x, y) then return end
+  w = w or 1
+  local sgr = stylib.sgr(st)
+  local row = self.cells[y]
+  self:_clear_covering(x, y)
+  if w == 2 then
+    if x + 1 > self.w then
+      row[x] = { ch = " ", s = sgr }
+      return
+    end
+    self:_clear_covering(x + 1, y)
+    row[x] = { ch = ch, s = sgr, w = 2 }
+    row[x + 1] = { ch = "", s = sgr, cont = true }
+  else
+    row[x] = { ch = ch, s = sgr }
+  end
+end
+
+--- Get the cell at (x, y).
+function Screen:get(x, y)
+  local row = self.cells[y]
+  return row and row[x]
+end
+
+--- Print text at (x, y). Handles grapheme clusters, wide chars and "\n".
+-- Returns the x position after the last character.
+function Screen:print(x, y, text, st)
+  if text == nil then return x end
+  local cx, cy = x, y
+  local start_x = x
+  local last_lead = nil
+  for cluster in unicode.clusters(tostring(text)) do
+    local first = cluster:byte(1)
+    if #cluster == 1 and first and first < 32 then
+      if first == 10 then
+        cy = cy + 1
+        cx = start_x
+        last_lead = nil
+      elseif first == 9 then
+        local n = 4 - ((cx - start_x) % 4)
+        cx = cx + n
+        last_lead = nil
+      end
+    else
+      local w = unicode.width(cluster, self.width_policy)
+      if w == 0 then
+        if last_lead then
+          local cell = self.cells[cy] and self.cells[cy][last_lead]
+          if cell then cell.ch = cell.ch .. cluster end
+        end
+      else
+        self:set(cx, cy, cluster, st, w)
+        last_lead = cx
+        cx = cx + w
+      end
+    end
+    if cx > self.w then break end
+  end
+  return cx
+end
+
+function Screen:fill(x, y, w, h, ch, st)
+  ch = ch or " "
+  for yy = y, y + h - 1 do
+    for xx = x, x + w - 1 do
+      self:set(xx, yy, ch, st, 1)
+    end
+  end
+end
+
+function Screen:hline(x, y, w, ch, st)
+  for i = 0, w - 1 do self:set(x + i, y, ch, st) end
+end
+
+function Screen:vline(x, y, h, ch, st)
+  for i = 0, h - 1 do self:set(x, y + i, ch, st) end
+end
+
+--- Draw a border box, optionally with a title on the top edge.
+function Screen:box(x, y, w, h, opts)
+  opts = opts or {}
+  local chars = BORDERS[opts.border or "single"]
+  if not chars or w < 2 or h < 2 then return end
+  local st = opts.style
+  self:set(x, y, chars.tl, st)
+  self:set(x + w - 1, y, chars.tr, st)
+  self:set(x, y + h - 1, chars.bl, st)
+  self:set(x + w - 1, y + h - 1, chars.br, st)
+  for i = 1, w - 2 do
+    self:set(x + i, y, chars.h, st)
+    self:set(x + i, y + h - 1, chars.h, st)
+  end
+  for j = 1, h - 2 do
+    self:set(x, y + j, chars.v, st)
+    self:set(x + w - 1, y + j, chars.v, st)
+  end
+  if opts.title and opts.title ~= "" and w > 4 then
+    local title = unicode.truncate(opts.title, w - 4)
+    local len = unicode.strwidth(title) + 2
+    local tx = x + 1
+    if opts.title_align == "center" then
+      tx = x + math.floor((w - len) / 2)
+    elseif opts.title_align == "right" then
+      tx = x + w - len - 1
+    end
+    self:print(tx, y, " " .. title .. " ", opts.title_style or st)
+  end
+end
+
+--- Plain text snapshot, one line per row (trailing spaces trimmed by default).
+function Screen:to_string(opts)
+  opts = opts or {}
+  local lines = {}
+  for y = 1, self.h do
+    local parts = {}
+    for x = 1, self.w do
+      local c = self.cells[y][x]
+      if not c.cont then parts[#parts + 1] = c.ch end
+    end
+    local line = table.concat(parts)
+    if opts.trim ~= false then line = line:gsub("%s+$", "") end
+    lines[y] = line
+  end
+  return table.concat(lines, "\n")
+end
+
+--- Set the terminal cursor position requested after the next render.
+function Screen:set_cursor(x, y, visible)
+  self.cursor.x = math.max(1, math.min(self.w, math.floor(x)))
+  self.cursor.y = math.max(1, math.min(self.h, math.floor(y)))
+  self.cursor.visible = visible ~= false
+end
+
+--- Escape sequence that transforms prev into self (full paint when prev is nil).
+-- When regions is given, only those rectangles are scanned for differences.
+function Screen:render(prev, regions)
+  if prev and (prev.w ~= self.w or prev.h ~= self.h) then prev = nil end
+
+  local out = {}
+  local function emit(s) out[#out + 1] = s end
+  if not prev then emit(ansi.home() .. ansi.clear()) end
+
+  local cur_s = nil
+  local cx, cy = nil, nil
+
+  local function move(x, y)
+    if cx ~= x or cy ~= y then
+      emit(ansi.move(x, y))
+      cx, cy = x, y
+    end
+  end
+
+  local function put(cell)
+    if cell.s ~= cur_s then
+      emit(ansi.sgr(cell.s))
+      cur_s = cell.s
+    end
+    emit(cell.ch)
+    cx = cx + (cell.w or 1)
+  end
+
+  local function changed(x, y)
+    local c = self.cells[y][x]
+    if c.cont then return false end
+    local p = prev.cells[y][x]
+    return c.ch ~= p.ch or c.s ~= p.s
+  end
+
+  local function scan(y, x1, x2)
+    x1 = math.max(1, x1)
+    x2 = math.min(self.w, x2)
+    while x1 > 1 and self.cells[y][x1] and self.cells[y][x1].cont do x1 = x1 - 1 end
+    -- never split a wide character at the right edge
+    if x2 < self.w and self.cells[y][x2] and self.cells[y][x2].w == 2 then x2 = x2 + 1 end
+    local x = x1
+    while x <= x2 do
+      local is_changed
+      if prev then
+        is_changed = changed(x, y)
+      else
+        is_changed = not self.cells[y][x].cont
+      end
+      if is_changed then
+        local sx = x
+        while sx > 1 and self.cells[y][sx].cont do sx = sx - 1 end
+        local ex = x
+        while ex <= x2 and (not prev or changed(ex, y)) do
+          local c = self.cells[y][ex]
+          if c.w == 2 then ex = ex + 1 end
+          if prev and prev.cells[y][ex] and prev.cells[y][ex].w == 2 then ex = ex + 1 end
+          ex = ex + 1
+        end
+        -- Emit the whole run (including unchanged cells inside it).
+        local rx = sx
+        while rx <= ex - 1 do
+          local c = self.cells[y][rx]
+          if c.cont then
+            rx = rx + 1
+          else
+            move(rx, y)
+            put(c)
+            rx = rx + (c.w or 1)
+          end
+        end
+        x = ex
+      else
+        x = x + 1
+      end
+    end
+  end
+
+  if regions and #regions > 0 then
+    for _, region in ipairs(regions) do
+      local y1 = math.max(1, region.y)
+      local y2 = math.min(self.h, region.y + region.h - 1)
+      for y = y1, y2 do
+        scan(y, region.x, region.x + region.w - 1)
+      end
+    end
+  else
+    for y = 1, self.h do
+      scan(y, 1, self.w)
+    end
+  end
+
+  emit(ansi.reset())
+  if self.cursor.visible then
+    emit(ansi.move(self.cursor.x, self.cursor.y) .. ansi.show_cursor())
+  else
+    emit(ansi.hide_cursor())
+  end
+  return table.concat(out)
+end
+
+--- Copy a rectangle of cells from another screen (deep copy of cells).
+function Screen:copy_region_from(other, x, y, w, h)
+  for yy = math.max(1, y), math.min(self.h, y + h - 1) do
+    for xx = math.max(1, x), math.min(self.w, x + w - 1) do
+      local c = other.cells[yy][xx]
+      self.cells[yy][xx] = { ch = c.ch, s = c.s, w = c.w, cont = c.cont }
+    end
+  end
+end
+
+M.new = Screen.new
+
+return M
