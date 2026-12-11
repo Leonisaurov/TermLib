@@ -1,0 +1,155 @@
+-- luamake: target descriptor with the xmake-style builder methods.
+
+local M = {}
+
+local KINDS = {
+  binary = true, bundle = true, static = true,
+  shared = true, test = true, phony = true,
+}
+
+local Target = {}
+Target.__index = Target
+M.Target = Target
+M.kinds = KINDS
+
+function Target.new(name, project)
+  return setmetatable({
+    name = name,
+    project = project,
+    kind = nil,
+    files = {},
+    removed_files = {},
+    deps = {},
+    rules = {},
+    includedirs = {},
+    defines = {},
+    cflags = {},
+    cxxflags = {},
+    ldflags = {},
+    links = {},
+    linkdirs = {},
+    languages = {},
+    default = false,
+    hooks = {},
+  }, Target)
+end
+
+local function append_all(list, ...)
+  for _, item in ipairs({ ... }) do
+    if type(item) == "table" then
+      for _, sub in ipairs(item) do list[#list + 1] = sub end
+    else
+      list[#list + 1] = item
+    end
+  end
+end
+
+function Target:set_kind(kind)
+  if not KINDS[kind] then
+    error("target '" .. self.name .. "': invalid kind '" .. tostring(kind)
+      .. "' (expected binary, bundle, static, shared, test or phony)", 2)
+  end
+  self.kind = kind
+  return self
+end
+
+function Target:add_files(...) append_all(self.files, ...); return self end
+function Target:add_deps(...) append_all(self.deps, ...); return self end
+function Target:add_rules(...) append_all(self.rules, ...); return self end
+function Target:add_includedirs(...) append_all(self.includedirs, ...); return self end
+function Target:add_defines(...) append_all(self.defines, ...); return self end
+function Target:add_cflags(...) append_all(self.cflags, ...); return self end
+function Target:add_cxxflags(...) append_all(self.cxxflags, ...); return self end
+function Target:add_ldflags(...) append_all(self.ldflags, ...); return self end
+function Target:add_links(...) append_all(self.links, ...); return self end
+function Target:add_linkdirs(...) append_all(self.linkdirs, ...); return self end
+function Target:add_syslinks(...) append_all(self.links, ...); return self end
+function Target:set_languages(...) append_all(self.languages, ...); return self end
+function Target:set_toolchains(name) self.toolchain = name; return self end
+function Target:set_toolchain(name) self.toolchain = name; return self end
+
+function Target:remove_files(...)
+  append_all(self.removed_files, ...)
+  return self
+end
+
+function Target:set_outputdir(dir) self._outputdir = dir; return self end
+function Target:set_basedir(dir) self._basedir = dir; return self end
+function Target:set_entryfile(file) self.entryfile = file; return self end
+function Target:set_entrymodule(mod) self.entrymodule = mod; return self end
+function Target:set_default(value) self.default = value == nil or value ~= false; return self end
+
+function Target:on_run(fn) self.hooks.run = fn; return self end
+function Target:on_build(fn) self.hooks.build = fn; return self end
+function Target:before_build(fn) self.hooks.before_build = fn; return self end
+function Target:after_build(fn) self.hooks.after_build = fn; return self end
+function Target:before_run(fn) self.hooks.before_run = fn; return self end
+function Target:after_run(fn) self.hooks.after_run = fn; return self end
+function Target:on_config(fn) self.hooks.config = fn; return self end
+function Target:on_link(fn) self.hooks.link = fn; return self end
+function Target:on_install(fn) self.hooks.install = fn; return self end
+function Target:on_clean(fn) self.hooks.clean = fn; return self end
+
+function Target:basedir()
+  return self._basedir or "."
+end
+
+function Target:outputdir()
+  if self._outputdir then return self._outputdir end
+  if self.kind == "binary" then return "build/bin" end
+  if self.kind == "test" then return "build/tests" end
+  if self.kind == "phony" then return nil end
+  return "build/lib"
+end
+
+--- Main output path (relative to the project root), when there is one.
+function Target:output_file()
+  local dir = self:outputdir()
+  if not dir then return nil end
+  if self.kind == "binary" then return dir .. "/" .. self.name end
+  if self.kind == "bundle" then return dir .. "/" .. self.name .. ".lua" end
+  return dir
+end
+
+function Target:entry()
+  return self.entryfile or self.files[1]
+end
+
+--- Expand file patterns, apply removals and compute defaults.
+function Target:resolve(project)
+  local glob = require("luamake.glob")
+  local seen = {}
+  local files = {}
+  for _, pattern in ipairs(self.files) do
+    local matches = glob.expand(project.rootdir, pattern)
+    for _, f in ipairs(matches) do
+      if not seen[f] then
+        seen[f] = true
+        files[#files + 1] = f
+      end
+    end
+  end
+  for _, pattern in ipairs(self.removed_files) do
+    local removed = {}
+    for _, f in ipairs(glob.expand(project.rootdir, pattern)) do removed[f] = true end
+    local kept = {}
+    for _, f in ipairs(files) do
+      if not removed[f] then kept[#kept + 1] = f end
+    end
+    files = kept
+  end
+  table.sort(files)
+  self.files = files
+
+  if self.entryfile then
+    local present = {}
+    for _, f in ipairs(files) do present[f] = true end
+    if not present[self.entryfile]
+       and require("luamake.util").exists(project:path(self.entryfile)) then
+      self.files[#self.files + 1] = self.entryfile
+    end
+  end
+  return self
+end
+
+return Target

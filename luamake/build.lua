@@ -1,0 +1,652 @@
+-- luamake: build engine (second generation).
+--
+-- * per-file compile tasks, linked into the target DAG
+-- * native C/C++ through gcc/clang with -MMD depfiles
+-- * incremental by content hash (source + headers + flags + toolchain)
+-- * bounded parallelism through real OS processes (io.popen), not coroutines
+-- * Lua targets keep the original kinds: bundle, static/shared trees,
+--   binary launchers, tests and phony targets.
+
+local util = require("luamake.util")
+local log = require("luamake.log")
+local cache = require("luamake.cache")
+local graph = require("luamake.graph")
+local Scheduler = require("luamake.scheduler")
+local toolchain = require("luamake.toolchain")
+local rules = require("luamake.rules")
+
+local M = {}
+
+local ENGINE_REV = "3"
+
+-- ---------------------------------------------------------------------------
+-- helpers
+-- ---------------------------------------------------------------------------
+
+local function merged(project, target, field)
+  local out = {}
+  for _, value in ipairs(project[field] or {}) do out[#out + 1] = value end
+  for _, value in ipairs(target[field] or {}) do out[#out + 1] = value end
+  return out
+end
+
+local function quote(s) return util.shell_quote(s) end
+
+local function add_task(ctx, task)
+  ctx.tasks[#ctx.tasks + 1] = task
+  return #ctx.tasks
+end
+
+local function concat_lists(...)
+  local out = {}
+  for _, list in ipairs({ ... }) do
+    for _, item in ipairs(list or {}) do out[#out + 1] = item end
+  end
+  return out
+end
+
+local function up_to_date(ctx, key, sig, outputs)
+  local entry = ctx.cache:get(key)
+  if not entry or entry.sig ~= sig then return false end
+  local files = entry.outputs or outputs or {}
+  for _, out in ipairs(files) do
+    if not util.exists(ctx.project:path(out)) then return false end
+  end
+  return true
+end
+
+local NATIVE_EXT = { c = "cc", cc = "cxx", cpp = "cxx", cxx = "cxx" }
+
+local function source_language(file)
+  return NATIVE_EXT[(util.extension(file) or ""):lower()]
+end
+
+local function native_sources(target)
+  local out = {}
+  for _, file in ipairs(target.files) do
+    if source_language(file) then out[#out + 1] = file end
+  end
+  return out
+end
+
+local function is_native(target)
+  return #native_sources(target) > 0
+end
+M.is_native = is_native
+
+local function dependencies_closure(project, target)
+  local seen, out = {}, {}
+  local function visit(t)
+    for _, dep_name in ipairs(t.deps) do
+      if not seen[dep_name] then
+        seen[dep_name] = true
+        local dep = project.target_map[dep_name]
+        visit(dep)
+        out[#out + 1] = dep
+      end
+    end
+  end
+  visit(target)
+  return out
+end
+
+-- ---------------------------------------------------------------------------
+-- native toolchain flags
+-- ---------------------------------------------------------------------------
+
+local function mode_flags(project)
+  if project:mode() == "debug" then return { "-g", "-O0" } end
+  return { "-O2", "-DNDEBUG" }
+end
+
+local function language_flag(project, target, lang)
+  local std
+  for _, l in ipairs(project.languages) do std = l end
+  for _, l in ipairs(target.languages) do std = l end
+  if not std then return nil end
+  if lang == "cc" and (std:match("^c%d") or std:match("^gnu%d")) then return "-std=" .. std end
+  if lang == "cxx" and (std:match("^c%+%+") or std:match("^gnu%+%+")) then return "-std=" .. std end
+  return nil
+end
+
+local function compile_flags(project, target, lang)
+  local flags = {}
+  for _, f in ipairs(mode_flags(project)) do flags[#flags + 1] = f end
+  local std = language_flag(project, target, lang)
+  if std then flags[#flags + 1] = std end
+  for _, f in ipairs(merged(project, target, lang == "cxx" and "cxxflags" or "cflags")) do
+    flags[#flags + 1] = f
+  end
+  for _, d in ipairs(merged(project, target, "defines")) do flags[#flags + 1] = "-D" .. d end
+  for _, dir in ipairs(merged(project, target, "includedirs")) do flags[#flags + 1] = "-I" .. dir end
+  -- public flags from dependency targets
+  for _, dep in ipairs(dependencies_closure(project, target)) do
+    for _, d in ipairs(dep.defines or {}) do flags[#flags + 1] = "-D" .. d end
+    for _, dir in ipairs(dep.includedirs or {}) do flags[#flags + 1] = "-I" .. dir end
+  end
+  return flags
+end
+
+local function resolve_toolchain(ctx, target)
+  if not ctx.toolchains[target.name] then
+    ctx.toolchains[target.name] = toolchain.resolve(ctx.project, target)
+  end
+  return ctx.toolchains[target.name]
+end
+
+local function object_path(target, source)
+  local sanitized = source:gsub("[^%w_%-]", "_"):gsub("%.lua$", "")
+  local suffix = cache.hash(source):sub(1, 6)
+  local dir = target:outputdir() or "build"
+  return dir .. "/obj/" .. target.name .. "/" .. sanitized .. "-" .. suffix .. ".o"
+end
+
+local function native_output(target)
+  local dir = target:outputdir() or "build/lib"
+  if target.kind == "static" then return dir .. "/lib" .. target.name .. ".a" end
+  if target.kind == "shared" then return dir .. "/lib" .. target.name .. ".so" end
+  return target:output_file()
+end
+M.native_output = native_output
+
+local function object_command(ctx, target, source, obj, lang)
+  local tc = resolve_toolchain(ctx, target)
+  local parts = { lang == "cxx" and tc.cxx or tc.cc, "-c", quote(source), "-o", quote(obj) }
+  parts[#parts + 1] = "-MMD"
+  parts[#parts + 1] = "-MF"
+  parts[#parts + 1] = quote(obj .. ".d")
+  if target.kind == "shared" then parts[#parts + 1] = tc.pic end
+  for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
+    parts[#parts + 1] = flag
+  end
+  return "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
+end
+
+local function link_flags(project, target)
+  local flags = {}
+  for _, f in ipairs(merged(project, target, "ldflags")) do flags[#flags + 1] = f end
+  for _, dir in ipairs(merged(project, target, "linkdirs")) do flags[#flags + 1] = "-L" .. dir end
+  for _, link in ipairs(merged(project, target, "links")) do flags[#flags + 1] = "-l" .. link end
+  return flags
+end
+
+local function link_command(ctx, target, objects)
+  local tc = resolve_toolchain(ctx, target)
+  local out = native_output(target)
+  local parts
+  if target.kind == "static" then
+    parts = { tc.ar, "rcs", quote(out) }
+    for _, obj in ipairs(objects) do parts[#parts + 1] = quote(obj) end
+  else
+    parts = { tc.cc }
+    if target.kind == "shared" then parts[#parts + 1] = "-shared" end
+    parts[#parts + 1] = "-o"
+    parts[#parts + 1] = quote(out)
+    for _, obj in ipairs(objects) do parts[#parts + 1] = quote(obj) end
+    -- dependent native libraries
+    for _, dep in ipairs(dependencies_closure(ctx.project, target)) do
+      if is_native(dep) and (dep.kind == "static" or dep.kind == "shared") then
+        parts[#parts + 1] = quote(native_output(dep))
+      end
+    end
+    for _, flag in ipairs(link_flags(ctx.project, target)) do parts[#parts + 1] = flag end
+  end
+  return "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
+end
+
+-- ---------------------------------------------------------------------------
+-- signatures / depfiles
+-- ---------------------------------------------------------------------------
+
+--- Parse a Makefile-style depfile into a list of dependencies.
+function M.parse_depfile(text)
+  text = text:gsub("\\\r?\n", " ")
+  local target, deps = text:match("^([^:]+):(.*)$")
+  local out = {}
+  if not target then return out end
+  for dep in deps:gmatch("%S+") do out[#out + 1] = dep end
+  return out
+end
+
+local function source_flags(ctx, target, lang)
+  local tc = resolve_toolchain(ctx, target)
+  local parts = {
+    "engine=" .. ENGINE_REV,
+    "cc=" .. (lang == "cxx" and tc.cxx or tc.cc),
+    "kind=" .. tostring(target.kind),
+    "mode=" .. ctx.project:mode(),
+  }
+  for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
+    parts[#parts + 1] = "flag=" .. flag
+  end
+  return parts
+end
+
+-- Stable signature: source content + flags, no header information. Used for
+-- link decisions and dependent-target invalidation.
+local function source_content_signature(ctx, target, source, lang)
+  local parts = source_flags(ctx, target, lang)
+  parts[#parts + 1] = "source=" .. source
+  parts[#parts + 1] = "content=" .. cache.hash(util.read_file(ctx.project:path(source)) or "")
+  return cache.hash(table.concat(parts, "\n"))
+end
+
+-- Compile signature: content signature + headers from the previous depfile.
+local function source_signature(ctx, target, source, lang, obj)
+  local parts = { source_content_signature(ctx, target, source, lang) }
+  local depfile = util.read_file(ctx.project:path(obj .. ".d"))
+  if depfile then
+    for _, dep in ipairs(M.parse_depfile(depfile)) do
+      parts[#parts + 1] = "dep=" .. dep .. ":" .. cache.hash(util.read_file(ctx.project:path(dep)) or "<missing>")
+    end
+  end
+  return cache.hash(table.concat(parts, "\n"))
+end
+
+-- ---------------------------------------------------------------------------
+-- Lua target builders (first generation semantics, kept)
+-- ---------------------------------------------------------------------------
+
+local builders = {}
+
+local function check_lua_syntax(project, target)
+  for _, file in ipairs(target.files) do
+    if file:match("%.lua$") then
+      local chunk, err = loadfile(project:path(file))
+      if not chunk then
+        error("syntax error in " .. file .. ": " .. tostring(err), 0)
+      end
+    end
+  end
+end
+
+local function module_name(basedir, file)
+  local rel = util.relative(basedir, file)
+  if rel == ".." or rel:sub(1, 3) == "../" then return nil end
+  local name = rel:gsub("%.lua$", ""):gsub("/", ".")
+  name = name:gsub("%.init$", "")
+  return name
+end
+
+function builders.binary(project, target)
+  local entry = target:entry()
+  if not entry then error("binary target '" .. target.name .. "' has no entry file", 0) end
+  local out = target:output_file()
+  local root_abs = util.absolute(project.rootdir)
+  local dirs = {}
+  for _, dir in ipairs(project.includedirs) do dirs[#dirs + 1] = dir end
+  for _, dir in ipairs(target.includedirs) do dirs[#dirs + 1] = dir end
+  if #dirs == 0 then dirs = { "." } end
+
+  local lines = {
+    "#!/usr/bin/env lua",
+    "-- generated by luamake; do not edit",
+    "local root = " .. string.format("%q", root_abs),
+    "package.path = table.concat({",
+  }
+  for _, dir in ipairs(dirs) do
+    lines[#lines + 1] = string.format("  root .. %q,", "/" .. util.normalize(dir) .. "/?.lua")
+    lines[#lines + 1] = string.format("  root .. %q,", "/" .. util.normalize(dir) .. "/?/init.lua")
+  end
+  lines[#lines + 1] = "}, ';') .. ';' .. package.path"
+  lines[#lines + 1] = "dofile(root .. " .. string.format("%q", "/" .. util.normalize(entry)) .. ")"
+
+  util.write_file(project:path(out), table.concat(lines, "\n") .. "\n")
+  util.chmod_x(project:path(out))
+  return { out }
+end
+
+function builders.bundle(project, target)
+  local basedir = target:basedir()
+  local modules, seen = {}, {}
+  for _, file in ipairs(target.files) do
+    local name = module_name(basedir, file)
+    if not name or name == "" then
+      error("bundle target '" .. target.name .. "': " .. file .. " is outside basedir " .. basedir, 0)
+    end
+    if seen[name] then
+      error("bundle target '" .. target.name .. "': duplicate module " .. name, 0)
+    end
+    seen[name] = true
+    modules[#modules + 1] = { name = name, file = file }
+  end
+  table.sort(modules, function(a, b) return a.name < b.name end)
+
+  local entry_module = target.entrymodule
+  if not entry_module and target.entryfile then entry_module = module_name(basedir, target.entryfile) end
+  if not entry_module and #modules > 0 then entry_module = modules[1].name end
+  if not entry_module then error("bundle target '" .. target.name .. "' needs an entry module", 0) end
+
+  local out = {
+    "-- generated by luamake; do not edit",
+    "local __modules = {}",
+    "local __cache = {}",
+    "local function __require(name)",
+    "  local cached = __cache[name]",
+    "  if cached ~= nil then return cached end",
+    "  local loader = __modules[name]",
+    "  if not loader then return require(name) end",
+    "  local mod = loader(__require)",
+    "  if mod == nil then mod = true end",
+    "  __cache[name] = mod",
+    "  return mod",
+    "end",
+  }
+  for _, module in ipairs(modules) do
+    local content = util.read_file(project:path(module.file)) or ""
+    if content:sub(-1) ~= "\n" then content = content .. "\n" end
+    out[#out + 1] = "__modules[" .. string.format("%q", module.name) .. "] = function(require)"
+    out[#out + 1] = content
+    out[#out + 1] = "end"
+  end
+  out[#out + 1] = "return __require(" .. string.format("%q", entry_module) .. ")"
+  local outfile = target:output_file()
+  util.write_file(project:path(outfile), table.concat(out, "\n") .. "\n")
+  return { outfile }
+end
+
+local function copy_tree(project, target, outdir)
+  local basedir = target:basedir()
+  local outputs = {}
+  for _, file in ipairs(target.files) do
+    local rel = util.relative(basedir, file)
+    if rel == ".." or rel:sub(1, 3) == "../" then
+      error("target '" .. target.name .. "': " .. file .. " is outside basedir " .. basedir, 0)
+    end
+    local dest = util.join(outdir, rel)
+    local content = util.read_file(project:path(file)) or ""
+    if util.read_file(project:path(dest)) ~= content then
+      util.write_file(project:path(dest), content)
+    end
+    outputs[#outputs + 1] = dest
+  end
+  return outputs
+end
+
+builders.static = function(project, target)
+  return copy_tree(project, target, target:outputdir())
+end
+
+builders.shared = function(project, target)
+  return copy_tree(project, target, util.join(target:outputdir(), target.name))
+end
+
+builders.test = function() return {} end
+
+-- ---------------------------------------------------------------------------
+-- planning
+-- ---------------------------------------------------------------------------
+
+local function lua_signature(project, target)
+  local parts = {
+    "engine=" .. ENGINE_REV,
+    "name=" .. target.name,
+    "kind=" .. target.kind,
+    "basedir=" .. target:basedir(),
+    "outputdir=" .. tostring(target:outputdir()),
+    "entry=" .. tostring(target:entry()),
+    "entrymodule=" .. tostring(target.entrymodule),
+  }
+  for _, dir in ipairs(target.includedirs) do parts[#parts + 1] = "inc=" .. dir end
+  for _, dep in ipairs(target.deps) do parts[#parts + 1] = "dep=" .. dep end
+  for _, file in ipairs(target.files) do
+    parts[#parts + 1] = file .. ":" .. cache.hash(util.read_file(project:path(file)) or "")
+  end
+  return cache.hash(table.concat(parts, "\n"))
+end
+
+local function plan_rules(ctx, target, dep_ids)
+  local ids = {}
+  for _, rule_name in ipairs(target.rules) do
+    local rule = rules.get(rule_name)
+    if rule.on_build_file then
+      for _, file in ipairs(target.files) do
+        local ext = "." .. (util.extension(file) or "")
+        local matches = not rule.extensions
+        for _, e in ipairs(rule.extensions or {}) do
+          if e == ext then matches = true end
+        end
+        if matches then
+          ids[#ids + 1] = add_task(ctx, {
+            name = "rule " .. rule_name .. " " .. file,
+            deps = dep_ids,
+            run = function()
+              rule.on_build_file(target, file, { project = ctx.project })
+            end,
+          })
+        end
+      end
+    end
+  end
+  return ids
+end
+
+local function plan_lua(ctx, target, dep_ids)
+  local project = ctx.project
+  check_lua_syntax(project, target)
+  local rule_ids = plan_rules(ctx, target, dep_ids)
+  local builder = builders[target.kind]
+  if not builder then
+    ctx.signature[target.name] = cache.hash("phony:" .. target.name)
+    return
+  end
+  local key = "target:" .. target.name
+  local sig = lua_signature(project, target)
+  ctx.signature[target.name] = sig
+  if up_to_date(ctx, key, sig) then
+    log.debug("up to date: " .. target.name)
+    return
+  end
+  local id = add_task(ctx, {
+    name = "build " .. target.name .. " (" .. target.kind .. ")",
+    deps = concat_lists(dep_ids, rule_ids),
+    run = function(task)
+      local outputs = builder(project, target, ctx.opts) or {}
+      task.outputs = outputs
+    end,
+    sig_key = key,
+    sig = sig,
+    outputs = {},
+    on_success = function(task)
+      ctx.cache:set(task.sig_key, { sig = task.sig, outputs = task.outputs })
+      log.ok("built " .. target.name .. " (" .. target.kind .. ")")
+    end,
+  })
+  ctx.final[target.name] = id
+end
+
+local function plan_native(ctx, target, dep_ids)
+  local project = ctx.project
+  local tc = resolve_toolchain(ctx, target)
+  local sources = native_sources(target)
+  local objects, object_sigs = {}, {}
+  local compile_ids = {}
+
+  -- custom rules run before the compile of each matching file
+  local rule_ids = plan_rules(ctx, target, dep_ids)
+
+  for _, source in ipairs(sources) do
+    local lang = source_language(source)
+    local obj = object_path(target, source)
+    if not ctx.opts.dry_run then
+      util.mkdir_p(project:path(util.dirname(obj)))
+    end
+    local sig = source_signature(ctx, target, source, lang, obj)
+    local content_sig = source_content_signature(ctx, target, source, lang)
+    local key = "file:" .. target.name .. ":" .. source
+    objects[#objects + 1] = obj
+    object_sigs[#object_sigs + 1] = content_sig
+    if not up_to_date(ctx, key, sig, { obj }) then
+      compile_ids[#compile_ids + 1] = add_task(ctx, {
+        name = "cc " .. target.name .. " " .. source,
+        cmd = object_command(ctx, target, source, obj, lang),
+        deps = concat_lists(dep_ids, rule_ids),
+        sig_key = key,
+        sig = sig,
+        outputs = { obj },
+        on_success = function(task)
+          -- store the signature as it is after the depfile exists, so the
+          -- next build is up to date on the first comparison
+          local final_sig = source_signature(ctx, target, source, lang, obj)
+          ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+        end,
+      })
+    end
+  end
+
+  -- link
+  local out = native_output(target)
+  if not ctx.opts.dry_run then
+    util.mkdir_p(project:path(util.dirname(out)))
+  end
+  local dep_sigs = {}
+  local dep_busy = false
+  for _, dep in ipairs(dependencies_closure(project, target)) do
+    dep_sigs[#dep_sigs + 1] = "dep=" .. dep.name .. ":" .. tostring(ctx.signature[dep.name])
+    if ctx.busy[dep.name] then dep_busy = true end
+  end
+
+  local sig_parts = {
+    "engine=" .. ENGINE_REV,
+    "kind=" .. target.kind,
+    "tc=" .. tc.cc .. "|" .. tc.cxx .. "|" .. tc.ar,
+    "mode=" .. project:mode(),
+    "sources=" .. table.concat((function()
+      local names = {}
+      for _, s in ipairs(sources) do names[#names + 1] = s end
+      return names
+    end)(), ","),
+  }
+  for _, s in ipairs(object_sigs) do sig_parts[#sig_parts + 1] = s end
+  for _, flag in ipairs(link_flags(project, target)) do sig_parts[#sig_parts + 1] = flag end
+  for _, d in ipairs(dep_sigs) do sig_parts[#sig_parts + 1] = d end
+  local link_sig = cache.hash(table.concat(sig_parts, "\n"))
+
+  -- Signature seen by dependent targets: includes the objects so a rebuild of
+  -- this target invalidates its dependents.
+  ctx.signature[target.name] = cache.hash(
+    link_sig .. "|" .. table.concat(object_sigs, ",") .. "|" .. tostring(#sources))
+
+  local key = "target:" .. target.name
+  local needs_link = #compile_ids > 0 or #rule_ids > 0 or dep_busy
+    or not up_to_date(ctx, key, link_sig, { out })
+  ctx.busy[target.name] = needs_link
+
+  local link_id
+  if needs_link then
+    link_id = add_task(ctx, {
+      name = "link " .. target.name,
+      cmd = link_command(ctx, target, objects),
+      deps = concat_lists(compile_ids, rule_ids, dep_ids),
+      sig_key = key,
+      sig = link_sig,
+      outputs = { out },
+      on_success = function(task)
+        ctx.cache:set(task.sig_key, { sig = task.sig, outputs = task.outputs })
+        log.ok("linked " .. target.name .. " -> " .. out)
+      end,
+    })
+  end
+
+  -- rules with on_link hooks
+  local final = link_id
+  for _, rule_name in ipairs(target.rules) do
+    local rule = rules.get(rule_name)
+    if rule.on_link then
+      final = add_task(ctx, {
+        name = "rule " .. rule_name .. " link " .. target.name,
+        deps = final and { final } or dep_ids,
+        run = function() rule.on_link(target) end,
+      })
+    end
+  end
+  ctx.final[target.name] = final
+end
+
+local function plan_target(ctx, target)
+  local dep_ids = {}
+  for _, dep in ipairs(target.deps) do
+    local id = ctx.final[dep]
+    if id then dep_ids[#dep_ids + 1] = id end
+  end
+
+  local before_id
+  if target.hooks.before_build then
+    before_id = add_task(ctx, {
+      name = "before_build " .. target.name,
+      deps = dep_ids,
+      run = function() target.hooks.before_build(target) end,
+    })
+    dep_ids = { before_id }
+  end
+
+  if is_native(target) then
+    plan_native(ctx, target, dep_ids)
+  else
+    plan_lua(ctx, target, dep_ids)
+  end
+
+  if target.hooks.build then
+    ctx.final[target.name] = add_task(ctx, {
+      name = "on_build " .. target.name,
+      deps = ctx.final[target.name] and { ctx.final[target.name] } or dep_ids,
+      run = function() target.hooks.build(target) end,
+    })
+  end
+  if target.hooks.after_build then
+    ctx.final[target.name] = add_task(ctx, {
+      name = "after_build " .. target.name,
+      deps = ctx.final[target.name] and { ctx.final[target.name] } or dep_ids,
+      run = function() target.hooks.after_build(target) end,
+    })
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- public API
+-- ---------------------------------------------------------------------------
+
+--- Build the given targets and all their dependencies.
+function M.build(project, targets, opts)
+  opts = opts or {}
+  local order = graph.closure(targets, project.target_map)
+  local ctx = {
+    project = project,
+    opts = opts,
+    cache = cache.new(project:path(".luamake/cache.lua")),
+    tasks = {},
+    final = {},
+    signature = {},
+    busy = {},
+    toolchains = {},
+  }
+
+  for _, target in ipairs(order) do
+    if target.hooks.config then target.hooks.config(target) end
+    plan_target(ctx, target)
+  end
+
+  local scheduler = Scheduler.new{
+    jobs = opts.jobs or 1,
+    dry_run = opts.dry_run or false,
+    verbose = opts.verbose or false,
+  }
+  local ok = scheduler:run(ctx.tasks)
+
+  ctx.cache:save()
+
+  if not ok then
+    for _, err in ipairs(scheduler.errors) do
+      log.error(err.task.name .. " failed")
+      if err.task.cmd then print("  command: " .. err.task.cmd) end
+      local out = (err.output or ""):gsub("%s+$", "")
+      if out ~= "" then print("  " .. out:gsub("\n", "\n  ")) end
+    end
+    error("build failed", 0)
+  end
+end
+
+M.builders = builders
+M.ENGINE_REV = ENGINE_REV
+
+return M

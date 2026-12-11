@@ -1,0 +1,159 @@
+-- luamake: command line interface.
+
+local log = require("luamake.log")
+local Project = require("luamake.project")
+local tasks = require("luamake.tasks")
+local version = require("luamake.init").version
+
+local M = {}
+
+local USAGE = [[
+luamake ]] .. version .. [[ - a pure-Lua build tool that runs xmake.lua
+
+usage: luamake [options] [task] [targets...]
+
+tasks:
+  build     build targets (default)
+  run       build and run targets
+  test      build and run test targets
+  check     parse every Lua source of the targets
+  clean     remove build outputs and the cache
+  install   copy build outputs into a prefix (default ~/.local)
+  package   create build/<name>-<version>.tar.gz
+  list      list targets, kinds, deps and files
+  graph     print the dependency graph (--dot for graphviz)
+  help      show this help
+  version   print the version
+
+options:
+  -P, --project DIR   project directory containing xmake.lua
+  -v, --verbose       verbose output
+  -F, --force         rebuild even when up to date
+  -n, --dry-run       only print what would be done
+  -j N                run up to N build processes in parallel
+  -m, --mode NAME     build mode (debug/release/...)
+  --key=value         set a project option (e.g. --mode=debug)
+  --offline           never touch the network (package resolution)
+  --repo URL          add a package repository for this invocation
+  -h, --help          show this help]]
+
+function M.usage()
+  print(USAGE)
+end
+
+function M.parse_args(argv)
+  local opts = { jobs = 1 }
+  local positional = {}
+  local i = 1
+  while i <= #argv do
+    local a = argv[i]
+    if a == "-P" or a == "--project" then
+      i = i + 1
+      opts.project = argv[i]
+    elseif a:match("^%-%-project=") then
+      opts.project = a:match("=(.*)$")
+    elseif a == "-v" or a == "--verbose" then
+      opts.verbose = true
+    elseif a == "-j" or a == "--jobs" then
+      i = i + 1
+      opts.jobs = tonumber(argv[i]) or 1
+    elseif a:match("^%-j%d+$") then
+      opts.jobs = tonumber(a:sub(3))
+    elseif a == "-m" or a == "--mode" then
+      i = i + 1
+      opts.config = opts.config or {}
+      opts.config.mode = argv[i]
+    elseif a:match("^%-%-[%w_]+=") then
+      local k, v = a:match("^%-%-([%w_]+)=(.*)$")
+      opts.config = opts.config or {}
+      opts.config[k] = v
+    elseif a == "--offline" then
+      opts.offline = true
+    elseif a == "--repo" then
+      i = i + 1
+      opts.repo = argv[i]
+    elseif a == "-F" or a == "--force" then
+      opts.force = true
+    elseif a == "-n" or a == "--dry-run" then
+      opts.dry_run = true
+    elseif a == "--dot" then
+      opts.dot = true
+    elseif a == "-h" or a == "--help" then
+      opts.help = true
+    elseif a == "--version" then
+      opts.version = true
+    elseif a:sub(1, 1) == "-" then
+      error("unknown option '" .. a .. "'", 0)
+    else
+      positional[#positional + 1] = a
+    end
+    i = i + 1
+  end
+  return opts, positional
+end
+
+--- Entry point. argv is the standard Lua arg table (argv[1] = first user arg).
+function M.run(argv)
+  local ok, opts, positional = pcall(M.parse_args, argv)
+  if not ok then
+    log.error(opts)
+    M.usage()
+    os.exit(1)
+  end
+  log.set_verbose(opts.verbose)
+
+  if opts.version then
+    tasks.version()
+    return
+  end
+  if opts.help then
+    M.usage()
+    return
+  end
+
+  local task_name = positional[1] or "build"
+  if task_name == "help" then
+    M.usage()
+    return
+  end
+  local task = tasks.tasks[task_name]
+  if not task then
+    log.error("unknown task '" .. task_name .. "'")
+    M.usage()
+    os.exit(1)
+  end
+
+  local args = {}
+  for i = 2, #positional do args[#args + 1] = positional[i] end
+
+  local project = Project.new(opts.project or ".", "xmake.lua", opts.config or {})
+  local project_ok, err = pcall(function() project:load() end)
+  if not project_ok then
+    log.error(tostring(err))
+    os.exit(1)
+  end
+
+  local locked_tasks = {
+    build = true, run = true, test = true, clean = true,
+    install = true, package = true, pkg = true,
+  }
+  local release
+  if locked_tasks[task_name] and not opts.dry_run then
+    local ok_lock, lock_err = pcall(function()
+      release = require("luamake.lock").acquire(project)
+    end)
+    if not ok_lock then
+      log.error(tostring(lock_err))
+      os.exit(1)
+    end
+  end
+
+  local run_ok, run_err = pcall(task, project, args, opts)
+  if release then release() end
+  if not run_ok then
+    log.error(tostring(run_err))
+    os.exit(1)
+  end
+end
+
+return M

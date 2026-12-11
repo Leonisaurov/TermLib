@@ -1,0 +1,16 @@
+#!/usr/bin/env lua
+-- luamake launcher: runs xmake.lua from a pure-Lua toolchain.
+
+local script = arg[0] or "bin/luamake"
+local dir = script:match("^(.*)[/\\][^/\\]*$") or "."
+local root = dir .. "/.."
+
+package.path = root .. "/?.lua;" .. root .. "/?/init.lua;" .. package.path
+
+local ok, err = pcall(function()
+  return require("luamake.init").run(arg)
+end)
+if not ok then
+  io.stderr:write("luamake: ", tostring(err), "\n")
+  os.exit(1)
+end

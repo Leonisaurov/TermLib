@@ -1,0 +1,279 @@
+-- luamake: tasks (build, run, test, check, clean, install, package, list, graph).
+
+local util = require("luamake.util")
+local log = require("luamake.log")
+local graph = require("luamake.graph")
+local version = require("luamake.init").version
+
+local M = {}
+
+local function select_targets(project, names, all_when_empty)
+  if not names or #names == 0 then
+    if all_when_empty then return project.targets end
+    return project:default_targets()
+  end
+  local out = {}
+  for _, name in ipairs(names) do
+    local target = project:get(name)
+    if not target then error("unknown target '" .. tostring(name) .. "'", 0) end
+    out[#out + 1] = target
+  end
+  return out
+end
+
+local function prepare_packages(project, opts)
+  if project._packages_prepared then return end
+  project._packages_prepared = true
+  if #(project.requires or {}) > 0 then
+    require("luamake.package").prepare(project, opts)
+  end
+end
+
+function M.build(project, args, opts)
+  local targets = select_targets(project, args)
+  if opts.dry_run then
+    for _, target in ipairs(graph.closure(targets, project.target_map)) do
+      print("would build " .. target.name .. " (" .. target.kind .. ")")
+    end
+    return
+  end
+  prepare_packages(project, opts)
+  require("luamake.build").build(project, targets, opts)
+end
+
+local function lua_path_for(project, target)
+  local dirs = {}
+  for _, dir in ipairs(project.includedirs) do dirs[#dirs + 1] = project:path(dir) end
+  for _, dir in ipairs(target.includedirs) do dirs[#dirs + 1] = project:path(dir) end
+  local parts = {}
+  for _, dir in ipairs(dirs) do
+    parts[#parts + 1] = dir .. "/?.lua"
+    parts[#parts + 1] = dir .. "/?/init.lua"
+  end
+  if #parts == 0 then return nil end
+  return table.concat(parts, ";") .. ";;"
+end
+
+local function run_test_target(project, target, opts)
+  local interpreter = util.interpreter()
+  local files
+  if target.entryfile then
+    files = { target.entryfile }
+  else
+    files = target.files
+  end
+  local lua_path = lua_path_for(project, target)
+  for _, file in ipairs(files) do
+    local cmd = "cd " .. util.shell_quote(project.rootdir) .. " && "
+    if lua_path then
+      cmd = cmd .. "LUA_PATH=" .. util.shell_quote(lua_path) .. " "
+    end
+    cmd = cmd .. util.shell_quote(interpreter) .. " " .. util.shell_quote(file)
+    log.step("test " .. file)
+    if not util.exec(cmd) then
+      error("test failed: " .. file .. " (target '" .. target.name .. "')", 0)
+    end
+  end
+  log.ok("tests passed for " .. target.name)
+end
+
+function M.run(project, args, opts)
+  local targets = select_targets(project, args)
+  M.build(project, args, opts)
+  for _, target in ipairs(targets) do
+    local hooks = target.hooks
+    if hooks.before_run then hooks.before_run(target) end
+    if target.kind == "binary" then
+      local out = project:path(target:output_file())
+      log.step("running " .. target.name)
+      local cmd = util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out)
+      if not util.exec(cmd) then
+        error("target '" .. target.name .. "' exited with an error", 0)
+      end
+    elseif target.kind == "test" then
+      run_test_target(project, target, opts)
+    elseif hooks.run then
+      hooks.run(target)
+    elseif target.kind == "phony" then
+      log.warn("target '" .. target.name .. "' has nothing to run")
+    else
+      log.info(target.name .. " is a library; output at " .. tostring(target:output_file()))
+    end
+    if hooks.after_run then hooks.after_run(target) end
+  end
+end
+
+function M.test(project, args, opts)
+  local names = args
+  if not names or #names == 0 then
+    names = {}
+    for _, target in ipairs(project.targets) do
+      if target.kind == "test" then names[#names + 1] = target.name end
+    end
+    if #names == 0 then error("no test targets defined", 0) end
+  end
+  M.run(project, names, opts)
+end
+
+function M.check(project, args, opts)
+  local targets = select_targets(project, args, true)
+  local count = 0
+  for _, target in ipairs(targets) do
+    for _, file in ipairs(target.files) do
+      if file:match("%.lua$") then
+        local chunk, err = loadfile(project:path(file))
+        if not chunk then
+          error("syntax error in " .. file .. ": " .. tostring(err), 0)
+        end
+        count = count + 1
+      end
+    end
+  end
+  log.ok(count .. " Lua file(s) parse")
+end
+
+function M.clean(project, args, opts)
+  local targets = select_targets(project, args, true)
+  local removed = {}
+  for _, target in ipairs(targets) do
+    local dir = target:outputdir()
+    if dir and not removed[dir] then
+      removed[dir] = true
+      util.remove_all(project:path(dir), project.rootdir)
+      log.step("removed " .. dir)
+    end
+  end
+  util.remove_all(project:path(".luamake"), project.rootdir)
+  log.ok("clean")
+end
+
+function M.install(project, args, opts)
+  local dest = args[1] or (os.getenv("HOME") or ".") .. "/.local"
+  M.build(project, {}, opts)
+  for _, target in ipairs(project.targets) do
+    local out = target:output_file()
+    if out and util.exists(project:path(out)) then
+      local rel = out:gsub("^build/", "")
+      local dest_path = util.join(dest, rel)
+      if util.is_dir(project:path(out)) then
+        for _, file in ipairs(util.list_files(project:path(out))) do
+          local sub = util.relative(project:path(out), file)
+          util.copy_file(file, util.join(dest_path, sub))
+        end
+      else
+        util.copy_file(project:path(out), dest_path)
+        if target.kind == "binary" then util.chmod_x(dest_path) end
+      end
+      log.ok("installed " .. rel .. " -> " .. dest_path)
+    end
+  end
+end
+
+function M.package(project, args, opts)
+  local name = project.name or "project"
+  local ver = project.version or "0.0.0"
+  local out = "build/" .. name .. "-" .. ver .. ".tar.gz"
+  local items = {}
+  for _, item in ipairs({ "xmake.lua", "README.md", "LICENSE", "src", "examples", "docs", "tests", "luamake", "bin" }) do
+    if util.exists(project:path(item)) then
+      items[#items + 1] = util.shell_quote(item)
+    end
+  end
+  if #items == 0 then error("nothing to package", 0) end
+  util.mkdir_p(project:path("build"))
+  local cmd = "cd " .. util.shell_quote(project.rootdir) .. " && tar -czf "
+    .. util.shell_quote(out) .. " " .. table.concat(items, " ")
+  if not util.exec(cmd) then error("tar failed", 0) end
+  log.ok("packaged " .. out)
+end
+
+function M.list(project, args, opts)
+  print(string.format("%-14s %-7s %-8s %s", "TARGET", "KIND", "DEFAULT", "DEPS"))
+  for _, target in ipairs(project.targets) do
+    print(string.format("%-14s %-7s %-8s %s",
+      target.name, target.kind or "-",
+      target.default and "yes" or "",
+      table.concat(target.deps, ", ")))
+    for _, file in ipairs(target.files) do
+      print("  " .. file)
+    end
+  end
+end
+
+function M.graph(project, args, opts)
+  if opts.dot then
+    print("digraph luamake {")
+    for _, target in ipairs(project.targets) do
+      print(string.format("  %q;", target.name))
+      for _, dep in ipairs(target.deps) do
+        print(string.format("  %q -> %q;", target.name, dep))
+      end
+    end
+    print("}")
+    return
+  end
+  local function show(target, indent)
+    print(indent .. target.name .. " (" .. (target.kind or "?") .. ")")
+    for _, dep in ipairs(target.deps) do
+      print(indent .. "  <- " .. dep)
+    end
+  end
+  for _, target in ipairs(project.targets) do show(target, "") end
+end
+
+function M.version()
+  print("luamake " .. version)
+end
+
+function M.pkg(project, args, opts)
+  local pkg = require("luamake.package")
+  local sub = args[1] or "list"
+  if sub == "list" then
+    local installed = pkg.list_installed(project)
+    if #installed == 0 then print("no packages installed") end
+    for _, item in ipairs(installed) do
+      print(string.format("%-20s %-10s %s", item.name, item.version, (item.sha256 or ""):sub(1, 16)))
+    end
+  elseif sub == "install" then
+    local spec = args[2]
+    if not spec then error("pkg install needs a package name", 0) end
+    if opts.repo then
+      project.repositories[#project.repositories + 1] = { url = opts.repo }
+    end
+    local name, constraint = pkg.parse_requirement(spec)
+    project.requires[#project.requires + 1] = name .. " " .. (constraint or "*")
+    local packages = pkg.resolve(project, opts)
+    log.ok(#packages .. " package(s) resolved")
+  elseif sub == "remove" then
+    local name = args[2]
+    if not name then error("pkg remove needs a package name", 0) end
+    local removed = pkg.remove(project, name, args[3])
+    log.ok("removed " .. removed .. " package(s)")
+  elseif sub == "update" then
+    os.remove(pkg.lock_path(project))
+    local packages = pkg.resolve(project, opts)
+    log.ok(#packages .. " package(s) updated")
+  elseif sub == "clean" then
+    util.remove_all(project:path(".luamake/packages"), project.rootdir)
+    util.remove_all(project:path(".luamake/downloads"), project.rootdir)
+    log.ok("package cache cleaned")
+  else
+    error("unknown pkg subcommand '" .. sub .. "' (list, install, remove, update, clean)", 0)
+  end
+end
+
+M.tasks = {
+  build = M.build,
+  run = M.run,
+  test = M.test,
+  check = M.check,
+  clean = M.clean,
+  install = M.install,
+  package = M.package,
+  pkg = M.pkg,
+  list = M.list,
+  graph = M.graph,
+  version = function() M.version() end,
+}
+
+return M
