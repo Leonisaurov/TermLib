@@ -1,0 +1,227 @@
+# luamake
+
+`luamake` is a build tool written **entirely in Lua**. It executes
+`xmake.lua`-style project files with a pure-Lua engine: no C core, no Lua C
+modules, no external build system. xmake itself is a C program with an embedded
+Lua runtime; this project needed a tool that is completely written in Lua, so
+luamake was written for TermLib.
+
+It builds pure-Lua projects and native C/C++ projects with gcc/clang, runs
+tasks in parallel through the operating system, keeps content-hash incremental
+state, and resolves packages with a lockfile.
+
+## Invocation
+
+```sh
+lua bin/luamake [options] [task] [targets...]
+./bin/luamake build            # the launcher is executable
+```
+
+| Task | Description |
+| --- | --- |
+| `build` (default) | build targets (default ones, or the named ones) and their deps |
+| `run` | build, then run the named targets (runs `on_run` for phony targets) |
+| `test` | build and run every `test` target |
+| `check` | parse every Lua source of the targets |
+| `clean` | remove target output dirs and `.luamake/` |
+| `install [DIR]` | build defaults and copy outputs under `DIR` (default `~/.local`) |
+| `package` | create `build/<project>-<version>.tar.gz` |
+| `pkg <sub>` | package manager: `list`, `install`, `remove`, `update`, `clean` |
+| `list` | targets, kinds, defaults, deps and files |
+| `graph` | dependency graph (`--dot` for Graphviz) |
+| `version`, `help` | |
+
+Options:
+
+| Option | Meaning |
+| --- | --- |
+| `-P, --project DIR` | project directory containing `xmake.lua` (default `.`) |
+| `-v, --verbose` | verbose output (commands, up-to-date decisions) |
+| `-F, --force` | rebuild even when up to date |
+| `-n, --dry-run` | print what would be done |
+| `-j N` | run up to N build processes in parallel |
+| `-m, --mode NAME` | build mode (`debug`, `release`, …) |
+| `--key=value` | set a project option (e.g. `--mode=debug`) |
+| `--offline` | never touch the network during package resolution |
+| `--repo URL` | add a package repository for this invocation |
+| `-h, --help` | usage |
+
+Builds take an advisory lock (`.luamake/lock`) so two luamake processes cannot
+write the same project at once; stale locks (dead pid) are reclaimed.
+
+## The xmake.lua DSL
+
+`xmake.lua` is a normal Lua script executed with the build DSL plus the
+standard library. Loops, variables and functions work:
+
+```lua
+set_project("termlib")
+set_version("0.2.0")
+add_includedirs("src")
+
+for _, example in ipairs({ "hello", "demo" }) do
+  target(example)
+      set_kind("binary")
+      add_files("examples/" .. example .. ".lua")
+      set_outputdir("build/bin")
+end
+```
+
+### Project scope
+
+| Call | Meaning |
+| --- | --- |
+| `set_project(name)`, `set_version(v)` | project metadata |
+| `set_languages(...)` | C/C++ standards (`c11`, `c++17`, …) applied to native compiles |
+| `set_toolchains(name)` | project toolchain (`gcc`, `clang`) |
+| `add_includedirs(...)` | `package.path` entries + `-I` dirs (project-wide before `target()`, target-scoped after) |
+| `add_defines`, `add_cflags`, `add_cxxflags`, `add_ldflags`, `add_links`, `add_linkdirs`, `add_syslinks` | same scoping rule |
+| `add_requires(...)` | package requirements (`"name constraint"`) |
+| `add_repositories(...)` | package repositories (`"path"`, `"name URL"` or `"URL"`) |
+| `includes(path)` | evaluate another `xmake.lua` (relative to the current file) |
+| `option(name) ... option_end()` | project option: `set_default`, `set_values`, `set_description` |
+| `rule(name) ... rule_end()` | define a rule: `set_extensions`, `on_build_file`, `on_link` |
+| `is_os(name)`, `is_plat`, `is_arch(name)`, `is_mode(name)`, `get_config(name)` | configuration queries |
+| `os.exec(cmd)`, `os.iorun(cmd)`, `os.host()`, `os.arch()` | script helpers |
+
+### Target scope
+
+`target(name)` starts a target and returns it. These calls work globally (on
+the last target) or as methods (`target("x"):set_kind("binary")`):
+
+| Call | Meaning |
+| --- | --- |
+| `set_kind(kind)` | `binary`, `static`, `shared`, `bundle`, `test`, `phony` (required) |
+| `add_files(...)` / `remove_files(...)` | files or glob patterns (`"src/**.lua"`) |
+| `add_deps(...)` | other targets, built first |
+| `add_rules(...)` | rules from `rule()` |
+| `add_includedirs`, `add_defines`, `add_cflags`, `add_cxxflags`, `add_ldflags`, `add_links`, `add_linkdirs`, `add_syslinks` | compile/link configuration |
+| `set_languages(...)` | C/C++ standard for this target |
+| `set_toolchains(name)` / `set_toolchain(name)` | gcc or clang |
+| `set_basedir(dir)` | module base for bundles / copied trees (default `.`) |
+| `set_outputdir(dir)` | output directory |
+| `set_entryfile(file)`, `set_entrymodule(name)` | entry points |
+| `set_default(bool)` | build by default |
+| `on_run`, `on_build`, `on_link`, `on_config`, `on_install`, `on_clean` | hooks |
+| `before_build`, `after_build`, `before_run`, `after_run` | hooks around tasks |
+
+Hooks receive the target. `os.exec` raises on a failing command, `os.iorun`
+returns output.
+
+### File matching
+
+Globs are matched against every file under the project directory: `*` within a
+path segment, `**` across segments, `?` one character, `[...]` a class.
+`src/**.lua` matches `src/a.lua` and `src/x/y.lua`; `src/*.lua` only the first.
+Explicit paths are kept as written.
+
+### Kinds and outputs
+
+The kind is interpreted by the **source languages** of the target: a target
+whose files are `.c/.cc/.cpp/.cxx` is native; otherwise it is a Lua target.
+
+| Kind | Lua target | Native target |
+| --- | --- | --- |
+| `binary` | executable launcher `<outputdir>/<name>` | executable |
+| `static` | copies the module tree to `<outputdir>` | `lib<name>.a` |
+| `shared` | copies the tree to `<outputdir>/<name>/` | `lib<name>.so` |
+| `bundle` | single file `<outputdir>/<name>.lua` with embedded `require` | – |
+| `test` | runs test scripts (`entryfile` or every file) | – |
+| `phony` | only hooks (`on_run`) | – |
+
+Default output dirs: `build/bin` (binary), `build/lib` (libraries),
+`build/tests` (test). `luamake run` runs binaries, test targets, or `on_run`.
+
+### Native builds
+
+- C with `gcc`/`clang`, C++ with `g++`/`clang++`; static archives with `ar`.
+- Per-file object compilation into `<outputdir>/obj/<target>/`.
+- `-MMD -MF` depfiles track header changes.
+- `-fPIC` is added for shared libraries.
+- Mode `debug` adds `-g -O0`; `release` (default) adds `-O2 -DNDEBUG`.
+- Dependencies on native libraries are linked automatically, and their
+  include dirs/defines are inherited (public dependency semantics).
+- Toolchain priority: target > project > `CC`/`CXX` env > gcc > clang.
+
+### Custom rules
+
+```lua
+rule("markdown")
+    set_extensions(".md")
+    on_build_file(function(target, sourcefile, opt)
+        -- runs before the file is compiled/bundled
+    end)
+rule_end()
+```
+
+Rule hooks run for matching files of any target. A rule can also define
+`on_link`.
+
+## Incremental builds, cache and reproducibility
+
+- Every compile task is signed by source content, previous depfile headers,
+  flags, toolchain, mode and kind; link tasks by object signatures, link flags
+  and dependency signatures.
+- A target whose signature and outputs match is skipped.
+- `.luamake/cache.lua` is written atomically (temp + rename); an interrupted
+  build leaves either the old or the new cache, never a torn file.
+- File lists are sorted and flags are emitted in a stable order, so builds are
+  reproducible for the same inputs.
+- `--force` ignores the cache.
+
+## Packages
+
+```lua
+add_requires("foo >=1.0", "bar")
+add_repositories("file:///srv/repo", "https://example.com/packages")
+```
+
+- Resolution uses semver constraints (`^`, `~`, `>=`, `<`, `=`, `x`, `||`),
+  follows transitive manifest deps and detects version conflicts.
+- Installed into `.luamake/packages/<name>-<version>/`, cached by content.
+- `luamake.lock` records resolved versions, sources and SHA-256 hashes;
+  subsequent runs reuse the lock when it satisfies the constraints.
+- `--offline` uses only the lock/cache and local repositories.
+- Repositories: local directory (`packages/<name>/<version>/`), `file://`,
+  or `http(s)://` with an `index.lua` and archives (downloaded with `curl`).
+- Archives are hash-verified with the pure-Lua SHA-256 before extraction;
+  extraction rejects absolute paths, `..` entries and escaping symlinks.
+- A package manifest `luamake.pkg` is a Lua file:
+  `{ name, version, deps = {...}, includedirs, linkdirs, links, defines, cflags }`.
+- `luamake pkg list|install|remove|update|clean` manages the cache.
+
+## Security and trust model
+
+`xmake.lua` is **executable Lua from the project**: it runs with the full
+standard library and can execute shell commands. This is not a sandbox and is
+not presented as one. The sandbox-like environment exists for namespacing, not
+for isolation.
+
+What luamake does verify:
+
+- downloaded archives must match their SHA-256 before extraction;
+- archive entries cannot escape the extraction directory;
+- the project lock prevents concurrent builds;
+- cache writes are atomic and cache files are only consulted from the project's
+  own `.luamake` directory.
+
+What it cannot guarantee:
+
+- a malicious `xmake.lua` has the same power as any Lua script;
+- packages you choose to install are trusted after hash verification (the hash
+  only proves integrity, not that the package is harmless);
+- `curl`/`tar` are ordinary system tools and trust their own environment.
+
+## Differences from xmake
+
+- Lua-first: no C toolchain package management, no plugins, no remote
+  package index format compatibility.
+- Parallelism is bounded-batch: up to `-j` processes overlap, scheduled by Lua,
+  not work-stealing.
+- No custom task/plugin system, no menus, no precompiled headers, no MSVC.
+- The DSL subset is intentionally small; unsupported xmake APIs raise a clear
+  "not supported by this pure-Lua build tool" diagnostic instead of silently
+  doing nothing. See [xmake-compatibility.md](xmake-compatibility.md).
+
+The tool lives in `luamake/` with tests in `tests/test_luamake.lua` and
+`tests/test_native.lua`.

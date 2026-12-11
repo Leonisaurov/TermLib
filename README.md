@@ -1,0 +1,127 @@
+# TermLib
+
+A terminal UI framework and a build tool, both written **entirely in Lua** -
+no C modules, no FFI, no embedded runtime.
+
+- **TermLib** (`src/termlib`): widget-based TUI framework with a diff
+  renderer, region invalidation, layers, focus/event capture, flexbox/grid
+  layout, grapheme-aware Unicode text, reactive state, a rich widget set
+  (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX, plain-text
+  and headless terminal backends.
+- **luamake** (`luamake/`, `bin/luamake`): a build tool written entirely in
+  Lua that executes `xmake.lua`-style project files - real xmake is C + Lua, so
+  this project ships a pure-Lua one. It builds Lua projects and native C/C++
+  projects (gcc/clang, depfiles, static/shared libraries, executables) with
+  per-file incremental builds, parallel `-j` execution through OS processes,
+  a content-hash cache, custom rules/hooks/options/modes/toolchains and a
+  semver package manager with lockfiles and SHA-256 integrity.
+- **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor, search,
+  themes, build/run) built only on TermLib's public API and luamake.
+
+Runs on Lua 5.1 (LuaJIT) through Lua 5.5. Verified on LuaJIT 2.1, Lua 5.4 and
+Lua 5.5 (204 tests, 3 real pty scenarios). See
+[compatibility.md](docs/compatibility.md).
+
+## Quick start
+
+Put `src/?.lua` and `src/?/init.lua` on `package.path` (or use the bundle
+`build/lib/termlib.lua`):
+
+```lua
+local tui = require("termlib")
+
+local app = tui.app({ mouse = true })
+local box = tui.box{ border = "rounded", title = "TermLib", padding = 1, gap = 1 }
+box:add(tui.label("Hello from a pure-Lua TUI"))
+box:add(tui.button{ text = "Quit", on_click = function() app:quit() end })
+
+app:set_root(box)
+app:run()
+```
+
+Reactive state and layers:
+
+```lua
+local count = tui.reactive.signal(0)
+local label = tui.label("0")
+label:bind(count, function(value, widget) widget.text = "clicks: " .. value end)
+
+app:push_layer(tui.dialog{
+  title = "Confirm",
+  message = "Delete the file?",
+  buttons = { { text = "Delete", on_click = do_it }, { text = "Cancel" } },
+})
+```
+
+## Build and test
+
+```sh
+lua bin/luamake build          # bundle + test target + Studio
+lua bin/luamake build hello    # one target
+lua bin/luamake run hello
+lua bin/luamake -j 4 build
+lua bin/luamake --mode=debug build
+lua bin/luamake test
+lua bin/luamake pkg list
+lua bin/luamake package
+
+lua tests/run.lua              # direct
+lua5.4 tests/run.lua
+luajit tests/run.lua
+python3 tests/pty_test.py      # real pty: keyboard, mouse, resize
+```
+
+Examples: `examples/hello.lua`, `examples/demo.lua`, `examples/todo.lua`.
+Run them through the build (`lua build/bin/demo`) or directly
+(`lua examples/demo.lua`). Without a terminal they fall back to plain text
+(`printf 'tab\nenter\n' | lua build/bin/hello`).
+
+## Widgets
+
+`box, label, button, input, textarea, list, menu, table, progress, checkbox,
+spinner, grid, scrollview, splitpane, popup, tabs, treeview, radio, slider,
+sparkline, select, dialog, markdown, editor, fileexplorer` plus
+`tooltip.show/hide`.
+
+Constructors are lowercase (`tui.editor{...}`); classes live in
+`tui.widgets.<Name>`.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [architecture](docs/architecture.md) | module graph, rendering pipeline, invalidation, focus/layers, reactivity, timers, build engine |
+| [API reference](docs/api.md) | every module, widget, option, method and event |
+| [Unicode](docs/unicode.md) | grapheme segmentation and width policies |
+| [luamake](docs/luamake.md) | build tool reference: DSL, kinds, native builds, packages, security |
+| [Xmake compatibility](docs/xmake-compatibility.md) | feature-by-feature matrix |
+| [Compatibility](docs/compatibility.md) | Lua interpreters and platforms |
+| [Dependencies](docs/dependencies.md) | external system tools and why |
+| [Benchmarks](docs/benchmarks.md) | before/after numbers, memory, chart |
+| [Testing](docs/testing.md) | suites, results and gaps |
+| [Studio](docs/studio.md) | the demo IDE, keys and captures |
+
+## Layout
+
+```
+src/termlib/     library modules + widgets/
+luamake/         build tool
+bin/luamake      launcher
+studio/          TermLib Studio
+examples/        hello, demo, todo
+tests/           Lua suite + pty test
+benchmarks/      benchmark and chart generators
+tools/           capture tooling
+docs/            documentation, captures, GIF/PNG/SVG
+xmake.lua        project definition executed by luamake
+checkpoints/     recoverable generation-1 baseline archive
+```
+
+## Limitations
+
+- Interactive TermLib targets POSIX terminals; other platforms get plain-text
+  output unless a custom backend is provided.
+- Unicode property tables are a compact approximation (see the Unicode doc).
+- Timers are cooperative (100 ms granularity, no signal handlers in pure Lua).
+- Remote package repos need `curl`; native builds need a C toolchain.
+- Windows is not supported by luamake (POSIX shell utilities assumed).

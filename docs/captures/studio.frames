@@ -1,0 +1,217 @@
+--- frame 1 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ docs/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ examples/              ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ luamake/               ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
+│▸ src/                   ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
+│▸ studio/                ││ 10   and headless terminal backends.
+│▸ tests/                 ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ tools/                 ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
+│  README.md              ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
+│  xmake.lua              ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
+│                         ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
+│                         ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
+│                         ││ 17   semver package manager with lockfiles and SHA-256 integrity.
+│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 2 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/      ╭ Help ──────────────────────────────────────────────────────────────╮
+│▸ checkpoints/│                                                                    │
+│▸ docs/       │ TermLib Studio                                                     │work with a dif
+│▸ examples/   │                                                                    │capture, flexbo
+│▸ luamake/    │ Keys                                                               │, a rich widget
+│▸ src/        │ • F1 this help                                                    │, …) and POSIX,
+│▸ studio/     │ • F2 / Ctrl-S save the current file                                │
+│▸ tests/      │ • F3 build the project with luamake                               │ol written enti
+│▸ tools/      │ • F4 run the project with luamake                                 │ real xmake is
+│  README.md   │ • F5 search in the current editor                                 │ojects and nati
+│  xmake.lua   │ • F6 cycle the theme                                              │ies, executable
+│              │ • F7 change the project directory                                 │n through OS pr
+│              │ • Ctrl-Q quit (Ctrl-C also quits)                                  │des/toolchains
+│              │                                                                    │ntegrity.
+│              │ Navigation                                                         │r, tabs, editor
+│              │ Tab moves focus between the menu, explorer, tab bar, editor and    │───────────────
+│              │ output.                                                            │──────────────╮
+│              │                                                                    │              │
+│              │                             [ Close ]                              │              │
+│              ╰────────────────────────────────────────────────────────────────────╯              │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 3 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ docs/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ examples/              ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ luamake/               ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
+│▸ src/                   ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
+│▸ studio/                ││ 10   and headless terminal backends.
+│▸ tests/                 ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ tools/                 ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
+│  README.md              ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
+│  xmake.lua              ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
+│                         ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
+│                         ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
+│                         ││ 17   semver package manager with lockfiles and SHA-256 integrity.
+│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 4 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ docs/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ examples/              ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ luamake/               ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
+│▸ src/                   ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
+│▸ studio/                ││ 10   and headless terminal backends.
+│▸ tests/                ╭ Search ────────────────────────────────────────╮a build tool written enti
+│▸ tools/                │                                                │ct files - real xmake is
+│  README.md             │                                                │lds Lua projects and nati
+│  xmake.lua             │                                                │red libraries, executable
+│                        ╰────────────────────────────────────────────────╯` execution through OS pr
+│                         ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
+│                         ││ 17   semver package manager with lockfiles and SHA-256 integrity.
+│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 5 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ docs/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ examples/              ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ luamake/               ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
+│▸ src/                   ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
+│▸ studio/                ││ 10   and headless terminal backends.
+│▸ tests/                ╭ Search ────────────────────────────────────────╮a build tool written enti
+│▸ tools/                │                                                │ct files - real xmake is
+│  README.md             │                                                │lds Lua projects and nati
+│  xmake.lua             │                                                │red libraries, executable
+│                        ╰────────────────────────────────────────────────╯` execution through OS pr
+│                         ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
+│                         ││ 17   semver package manager with lockfiles and SHA-256 integrity.
+│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 6 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ docs/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ examples/              ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ luamake/               ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
+│▸ src/                   ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
+│▸ studio/                ││ 10   and headless terminal backends.
+│▸ tests/                 ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ tools/                 ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
+│  README.md              ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
+│  xmake.lua              ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
+│                         ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
+│                         ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
+│                         ││ 17   semver package manager with lockfiles and SHA-256 integrity.
+│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││found at 6:32                                                         │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 7 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ docs/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ examples/              ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ luamake/               ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
+│▸ src/                   ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
+│▸ studio/                ││ 10   and headless terminal backends.
+│▸ tests/                 ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ tools/                 ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
+│  README.md              ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
+│  xmake.lua              ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
+│                         ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
+│                         ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
+│                         ││ 17   semver package manager with lockfiles and SHA-256 integrity.
+│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││found at 6:32                                                         │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: solarized  ·  6:38  ·  TermLib Studio
