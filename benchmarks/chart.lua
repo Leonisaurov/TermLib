@@ -1,24 +1,24 @@
 -- Generate docs/benchmarks.svg from recorded benchmark runs.
--- The numbers below are real outputs of benchmarks/bench.lua captured on
--- 2026-12-11 with Lua 5.5.1 on Linux x86_64; rerun the benchmarks to refresh.
+-- Numbers are real outputs of benchmarks/bench.lua on Lua 5.5.1, Linux
+-- x86_64 (single runs; micro-benchmarks fluctuate). Rerun to refresh.
 
 local data = {
   comparable = {
-    -- name, generation 1 (before this round), generation 2 (after)
-    { "screen.new 200x60", 3255.12, 3337.16 },
-    { "render full paint", 3200.25, 3194.64 },
-    { "render diff", 1719.22, 2031.84 },
-    { "parser.feed", 19.87, 18.23 },
-    { "app headless frame", 5571, 5700 },
-    { "list draw 10k", 4695.44, 4613.66 },
+    -- name, generation 1, generation 2, generation 3
+    { "screen.new 200x60", 3255.12, 3337.16, 3432.96 },
+    { "render full paint", 3200.25, 3194.64, 3767.96 },
+    { "render diff", 1719.22, 2031.84, 1717.03 },
+    { "parser.feed", 19.87, 18.23, 18.41 },
+    { "app headless frame", 5571, 5700, 6109 },
+    { "list draw 10k", 4695.44, 4613.66, 5092.41 },
   },
   wins = {
-    { "scroll view draw", 14775.96, 1118.59 },
-    { "diff: full vs regional", 2031.84, 26.29 },
+    { "scroll view draw", 14775.96, 1118.59, 1138.50 },
+    { "diff: full vs regional", 2031.84, 26.29, 26.14 },
   },
 }
 
-local W, H = 920, 600
+local W, H = 920, 620
 local out = {}
 local function add(s) out[#out + 1] = s end
 
@@ -27,50 +27,44 @@ add('<rect width="100%" height="100%" fill="#101418"/>')
 add('<style>text { font-family: monospace; fill: #d0d6dc; } .title { font-size: 18px; font-weight: bold; } .label { font-size: 12px; } .value { font-size: 11px; fill: #9aa4ae; } .legend { font-size: 12px; }</style>')
 
 add('<text class="title" x="24" y="32">TermLib benchmarks (µs per operation, Lua 5.5, Linux x86_64)</text>')
-add('<text class="value" x="24" y="50">Recorded 2026-12-11. Lower is better. Before = first generation, After = second generation.</text>')
+add('<text class="value" x="24" y="50">Recorded runs. Lower is better. G1/G2/G3 = generations 1/2/3.</text>')
 
 -- legend
-add('<rect x="24" y="64" width="12" height="12" fill="#888888"/><text class="legend" x="42" y="75">before</text>')
-add('<rect x="104" y="64" width="12" height="12" fill="#4fc3f7"/><text class="legend" x="122" y="75">after</text>')
-
--- panel 1: comparable benchmarks
-local max1 = 6000
-local scale1 = 620 / max1
-local y = 110
-add('<text class="title" x="24" y="' .. (y - 12) .. '" style="font-size:14px">Comparable micro-benchmarks</text>')
-for _, row in ipairs(data.comparable) do
-  local name, before, after = row[1], row[2], row[3]
-  add(string.format('<text class="label" x="24" y="%d">%s</text>', y + 12, name))
-  add(string.format('<rect x="220" y="%d" width="%.1f" height="12" fill="#888888"/>', y, before * scale1))
-  add(string.format('<rect x="220" y="%d" width="%.1f" height="12" fill="#4fc3f7"/>', y + 15, after * scale1))
-  add(string.format('<text class="value" x="%.0f" y="%d">%s</text>', 228 + before * scale1, y + 10, tostring(before)))
-  add(string.format('<text class="value" x="%.0f" y="%d">%s</text>', 228 + after * scale1, y + 25, tostring(after)))
-  y = y + 44
+local legend = { { "G1", "#777777", 24 }, { "G2", "#4fc3f7", 84 }, { "G3", "#81c784", 144 } }
+for _, item in ipairs(legend) do
+  add(string.format('<rect x="%d" y="64" width="12" height="12" fill="%s"/><text class="legend" x="%d" y="75">%s</text>',
+    item[3], item[2], item[3] + 18, item[1]))
 end
 
--- axis
-add(string.format('<line x1="220" y1="%d" x2="%d" y2="%d" stroke="#3a424a"/>', y - 8, 220, y - 8))
-for tick = 0, 6000, 2000 do
-  add(string.format('<text class="value" x="%.0f" y="%d">%d</text>', 220 + tick * scale1, y + 8, tick))
+local panel_y = 110
+
+local function panel(title, rows, max_value, note)
+  local y = panel_y
+  local scale = 620 / max_value
+  add(string.format('<text class="title" x="24" y="%d" style="font-size:14px">%s</text>', y - 12, title))
+  for _, row in ipairs(rows) do
+    add(string.format('<text class="label" x="24" y="%d">%s</text>', y + 12, row[1]))
+    for series = 2, #row do
+      local value = row[series]
+      local color = ({ "#777777", "#4fc3f7", "#81c784" })[series - 1]
+      local bar_y = y + (series - 2) * 13
+      add(string.format('<rect x="220" y="%d" width="%.1f" height="10" fill="%s"/>', bar_y, value * scale, color))
+      add(string.format('<text class="value" x="%.0f" y="%d">%s</text>', 226 + value * scale, bar_y + 9, tostring(value)))
+    end
+    y = y + 46
+  end
+  add(string.format('<line x1="220" y1="%d" x2="%d" y2="%d" stroke="#3a424a"/>', y - 8, 220, y - 8))
+  if note then
+    add(string.format('<text class="value" x="24" y="%d">%s</text>', y + 6, note))
+  end
+  panel_y = y
 end
 
--- panel 2: optimization wins
-y = y + 50
-add('<text class="title" x="24" y="' .. (y - 12) .. '" style="font-size:14px">Optimization wins (same machine; the diff rows are different workloads)</text>')
-local max2 = 15000
-local scale2 = 620 / max2
-for _, row in ipairs(data.wins) do
-  local name, before, after = row[1], row[2], row[3]
-  add(string.format('<text class="label" x="24" y="%d">%s</text>', y + 12, name))
-  add(string.format('<rect x="220" y="%d" width="%.1f" height="12" fill="#888888"/>', y, before * scale2))
-  add(string.format('<rect x="220" y="%d" width="%.1f" height="12" fill="#81c784"/>', y + 15, after * scale2))
-  add(string.format('<text class="value" x="%.0f" y="%d">%s</text>', 228 + before * scale2, y + 10, tostring(before)))
-  add(string.format('<text class="value" x="%.0f" y="%d">%s</text>', 228 + after * scale2, y + 25, tostring(after)))
-  y = y + 44
-end
-add(string.format('<line x1="220" y1="%d" x2="%d" y2="%d" stroke="#3a424a"/>', y - 8, 220, y - 8))
+panel("Comparable micro-benchmarks", data.comparable, 6000)
+panel_y = panel_y + 40
+panel("Optimization wins (the diff rows are different workloads)", data.wins, 15000)
 
-add('<text class="value" x="24" y="' .. (H - 20) .. '">Generated by benchmarks/chart.lua. Micro-benchmarks are single runs and fluctuate; they show scale, not a statistical guarantee.</text>')
+add('<text class="value" x="24" y="' .. (H - 20) .. '">Generated by benchmarks/chart.lua. Single runs: use them for scale, not as a statistical guarantee.</text>')
 add('</svg>')
 
 local path = "docs/benchmarks.svg"

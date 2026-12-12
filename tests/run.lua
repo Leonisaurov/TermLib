@@ -8,6 +8,7 @@ if root == dir then root = "." end
 
 package.path = root .. "/src/?.lua;"
   .. root .. "/src/?/init.lua;"
+  .. root .. "/?.lua;"
   .. root .. "/tests/?.lua;"
   .. package.path
 
@@ -18,13 +19,17 @@ local test_files = {
   "test_utf8",
   "test_wcwidth",
   "test_unicode",
+  "test_unicode_conformance",
+  "test_text_concepts",
   "test_style",
   "test_screen",
+  "test_render_regions",
   "test_input",
   "test_widgets",
   "test_widgets2",
   "test_engine",
   "test_reactive",
+  "test_process",
   "test_app",
   "test_luamake",
   "test_native",

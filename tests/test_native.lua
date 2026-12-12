@@ -7,9 +7,11 @@ local build = require("luamake.build")
 local cache = require("luamake.cache")
 
 local ROOT = t.root or "."
+-- Unique per process so parallel interpreter runs never share fixtures.
+local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
 
 local function fixture(name)
-  return util.join(ROOT, "build/tests/native/" .. name)
+  return util.join(ROOT, "build/tests/native/run-" .. RUN_ID, name)
 end
 
 local function write(root, rel, content)
