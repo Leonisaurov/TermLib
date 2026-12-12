@@ -1,24 +1,45 @@
 # Checkpoints
 
-`termlib-gen1-baseline.tar.gz` is the recoverable snapshot of the project
-**before** the second-generation changes (60 files, source only: no build
-outputs, no caches).
+Recoverable snapshots of each generation, source only: no build outputs, no
+caches, no `.git` and no nested checkpoints. Every archive is verified by
+SHA-256, and gen3/gen4 were restored into an isolated directory and had their
+test suite executed there before being accepted.
 
-- sha256: `54bf03594c4f7690f5a9f4c37ff1f8d1c6059653f81c33b0fd7e316b19a1fa35`
+| Checkpoint | Files | Tests on restore | SHA-256 |
+| --- | ---: | ---: | --- |
+| `termlib-gen1-baseline.tar.gz` | 60 | (pre-suite layout) | `54bf03594c4f7690f5a9f4c37ff1f8d1c6059653f81c33b0fd7e316b19a1fa35` |
+| `termlib-gen2-baseline.tar.gz` | - | 204 | `aa982dc04445a4818ec5d8c31bc42a0ab9e61702c95525d3084e0e68673dc4d4` |
+| `termlib-gen3-baseline.tar.gz` | - | 267 | `b5d7853402b9dac10bf45ef36caf768d7645950be53a560d571dbebaef29f363` |
+| `termlib-gen4-baseline.tar.gz` | 150 | 289 | `99b2dbae22596dc8bc4d7e51c8d342a629655d60bb62b9d68846fa6aaeaf92b6` |
 
-Restore into an empty directory:
+The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
+SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.
+
+## Restore
 
 ```sh
 mkdir -p /path/to/restore
-tar -xzf checkpoints/termlib-gen1-baseline.tar.gz -C /path/to/restore
+tar -xzf checkpoints/termlib-gen4-baseline.tar.gz -C /path/to/restore
+cd /path/to/restore && lua5.4 tests/run.lua   # 289 passed, 0 failed
 ```
 
 Or compare against the current tree:
 
 ```sh
-tar -xzf checkpoints/termlib-gen1-baseline.tar.gz -C /tmp/termlib-gen1
-diff -r /tmp/termlib-gen1 . --exclude=build --exclude=.git --exclude=.luamake
+diff -r /path/to/restore . --exclude=build --exclude=.git --exclude=.luamake --exclude=.xmake --exclude=checkpoints
 ```
 
-The second generation itself is tracked by the local git repository in this
-directory (no remote is configured or touched).
+## Generation-3 count discrepancy (resolved)
+
+A generation-4 handoff report claimed the G3 checkpoint restored with 204
+tests, while G3 had delivered 267. Investigated in generation 5:
+
+- the G3 archive hash matches the recorded `b5d78534…ef29f363`;
+- restored and executed with `lua5.4 tests/run.lua`: **267 passed, 0 failed**.
+
+The checkpoint is correct: the 204 figure belongs to generation 2 (the G2
+archive restores the 204-test suite). No files or tests were lost; the report
+was wrong.
+
+The project itself is tracked by the local git repository in this directory
+(no remote is configured or touched).
