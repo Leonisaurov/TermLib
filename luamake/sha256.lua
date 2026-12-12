@@ -81,7 +81,13 @@ local arithmetic = {
   ror = ror_arith, add = add_arith,
 }
 
-local native_chunk = load([[
+-- Lua 5.1's load() only accepts a reader function, so use loadstring there.
+local function load_chunk(chunk)
+  if loadstring then return loadstring(chunk, "=sha256") end
+  return load(chunk, "=sha256", "t", {})
+end
+
+local native_chunk = load_chunk([[
 local function u32(x) if x < 0 then return x + 4294967296 end return x end
 return {
   band = function(a, b) return u32(a & b) end,

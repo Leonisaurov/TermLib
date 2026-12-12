@@ -2,8 +2,8 @@
 -- The syntax is an xmake.lua subset, extended for pure-Lua targets.
 
 set_project("termlib")
-set_version("0.2.0")
-set_languages("lua5.1", "lua5.4", "lua5.5")
+set_version("0.3.0")
+set_languages("lua5.1", "lua5.2", "lua5.3", "lua5.4", "lua5.5")
 
 option("mode")
     set_default("release")
@@ -29,7 +29,7 @@ target("tests")
     set_default(true)
 
 -- one binary launcher per example
-for _, example in ipairs({ "hello", "demo", "todo" }) do
+for _, example in ipairs({ "hello", "demo", "todo", "filemanager", "dashboard" }) do
     target(example)
         set_kind("binary")
         add_files("examples/" .. example .. ".lua")

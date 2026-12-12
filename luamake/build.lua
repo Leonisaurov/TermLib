@@ -630,6 +630,7 @@ function M.build(project, targets, opts)
     jobs = opts.jobs or 1,
     dry_run = opts.dry_run or false,
     verbose = opts.verbose or false,
+    keep_going = opts.keep_going or false,
   }
   local ok = scheduler:run(ctx.tasks)
 

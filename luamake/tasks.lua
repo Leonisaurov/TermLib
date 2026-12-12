@@ -174,7 +174,7 @@ function M.package(project, args, opts)
   local ver = project.version or "0.0.0"
   local out = "build/" .. name .. "-" .. ver .. ".tar.gz"
   local items = {}
-  for _, item in ipairs({ "xmake.lua", "README.md", "LICENSE", "src", "examples", "docs", "tests", "luamake", "bin" }) do
+  for _, item in ipairs({ "xmake.lua", "README.md", "LICENSE", "src", "examples", "docs", "tests", "luamake", "bin", "shared", "studio", "tools", "benchmarks" }) do
     if util.exists(project:path(item)) then
       items[#items + 1] = util.shell_quote(item)
     end
@@ -185,6 +185,25 @@ function M.package(project, args, opts)
     .. util.shell_quote(out) .. " " .. table.concat(items, " ")
   if not util.exec(cmd) then error("tar failed", 0) end
   log.ok("packaged " .. out)
+end
+
+--- Remove installed artifacts from a prefix (inverse of `install`).
+function M.uninstall(project, args, opts)
+  local dest = args[1] or (os.getenv("HOME") or ".") .. "/.local"
+  local removed = 0
+  for _, target in ipairs(project.targets) do
+    local out = target:output_file()
+    if out then
+      local rel = out:gsub("^build/", "")
+      local path = util.join(dest, rel)
+      if util.exists(path) then
+        util.remove_all(path, dest)
+        removed = removed + 1
+        log.step("removed " .. path)
+      end
+    end
+  end
+  log.ok("uninstalled " .. removed .. " artifact(s) from " .. dest)
 end
 
 function M.list(project, args, opts)
@@ -269,6 +288,7 @@ M.tasks = {
   check = M.check,
   clean = M.clean,
   install = M.install,
+  uninstall = M.uninstall,
   package = M.package,
   pkg = M.pkg,
   list = M.list,

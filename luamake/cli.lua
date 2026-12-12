@@ -19,6 +19,7 @@ tasks:
   check     parse every Lua source of the targets
   clean     remove build outputs and the cache
   install   copy build outputs into a prefix (default ~/.local)
+  uninstall remove installed outputs from a prefix
   package   create build/<name>-<version>.tar.gz
   list      list targets, kinds, deps and files
   graph     print the dependency graph (--dot for graphviz)
@@ -31,6 +32,7 @@ options:
   -F, --force         rebuild even when up to date
   -n, --dry-run       only print what would be done
   -j N                run up to N build processes in parallel
+  -k, --keep-going    keep building independent targets after a failure
   -m, --mode NAME     build mode (debug/release/...)
   --key=value         set a project option (e.g. --mode=debug)
   --offline           never touch the network (package resolution)
@@ -69,6 +71,8 @@ function M.parse_args(argv)
       opts.config[k] = v
     elseif a == "--offline" then
       opts.offline = true
+    elseif a == "-k" or a == "--keep-going" then
+      opts.keep_going = true
     elseif a == "--repo" then
       i = i + 1
       opts.repo = argv[i]
@@ -135,7 +139,7 @@ function M.run(argv)
 
   local locked_tasks = {
     build = true, run = true, test = true, clean = true,
-    install = true, package = true, pkg = true,
+    install = true, uninstall = true, package = true, pkg = true,
   }
   local release
   if locked_tasks[task_name] and not opts.dry_run then

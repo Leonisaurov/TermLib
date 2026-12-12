@@ -1,14 +1,16 @@
--- luamake: bounded parallel task scheduler.
--- Real parallelism comes from the operating system: each shell task is
--- started with io.popen (a separate process) and up to `jobs` of them run
--- concurrently. Lua itself only orchestrates; coroutines are not used as a
+-- luamake: dynamic parallel task scheduler.
+-- Ready tasks are launched immediately when a slot is free (no rigid
+-- batches). Processes are managed by shared/process.lua: real OS processes,
+-- polled through status/output files. Lua coroutines are not used as a
 -- substitute for parallelism.
+--
+-- Priority is the length of the critical path below a task (longest chain of
+-- dependents), so tasks that unlock more work start first.
 
+local process = require("shared.process")
 local log = require("luamake.log")
 
 local M = {}
-
-local STATUS_MARKER = "__LUAMAKE_STATUS__:"
 
 local Scheduler = {}
 Scheduler.__index = Scheduler
@@ -19,60 +21,102 @@ function M.new(opts)
     jobs = math.max(1, opts.jobs or 1),
     dry_run = opts.dry_run or false,
     verbose = opts.verbose or false,
+    keep_going = opts.keep_going or false,
+    poll_interval = opts.poll_interval or 0.02,
     failed = false,
     errors = {},
+    stats = nil,
   }, Scheduler)
 end
 
-local function close_status(handle)
-  local a, _, c = handle:close()
-  if type(a) == "number" then return a == 0 end
-  if a == true then return c == nil or c == 0 end
-  return false
-end
-
--- Lua 5.1/LuaJIT discard the child exit status in io.popen():close(), so the
--- command appends its own status marker to the captured output.
-local function with_status_marker(cmd)
-  return "(" .. cmd .. ") 2>&1; echo " .. STATUS_MARKER .. "$?"
-end
-
-local function extract_status(output, handle)
-  local code = output:match(STATUS_MARKER .. "(%d+)%s*$")
-  if code then
-    output = output:gsub(STATUS_MARKER .. "%d+%s*$", "")
-    return code == "0", output
+local function compute_levels(tasks)
+  local n = #tasks
+  local dependents, indegree = {}, {}
+  for i = 1, n do
+    dependents[i] = {}
+    indegree[i] = #(tasks[i].deps or {})
   end
-  return close_status(handle), output
+  for i = 1, n do
+    for _, dep in ipairs(tasks[i].deps or {}) do
+      if dependents[dep] then dependents[dep][#dependents[dep] + 1] = i end
+    end
+  end
+  local order, queue, head = {}, {}, 1
+  for i = 1, n do
+    if indegree[i] == 0 then queue[#queue + 1] = i end
+  end
+  while head <= #queue do
+    local i = queue[head]
+    head = head + 1
+    order[#order + 1] = i
+    for _, j in ipairs(dependents[i]) do
+      indegree[j] = indegree[j] - 1
+      if indegree[j] == 0 then queue[#queue + 1] = j end
+    end
+  end
+  if #order < n then
+    error("luamake scheduler: dependency cycle", 0)
+  end
+  local level = {}
+  for idx = #order, 1, -1 do
+    local i = order[idx]
+    local best = 0
+    for _, j in ipairs(dependents[i]) do
+      local l = level[j] or 1
+      if l > best then best = l end
+    end
+    level[i] = best + 1
+  end
+  return level
 end
 
---- Run tasks: a list of { name, cmd?, run?, deps? = {indices}, on_success?, on_failure? }.
--- cmd tasks run as shell processes; run tasks execute a Lua function in-process.
+--- Run tasks: { name, cmd?, run?, deps? = {indices}, on_success?, on_failure? }.
 -- Returns true when everything succeeded.
 function Scheduler:run(tasks)
   local n = #tasks
-  local state = {}          -- nil | "running" | "done" | "failed"
-  local handles = {}        -- ordered { index, handle }
+  local state = {}    -- nil | "running" | "done" | "failed"
+  local running = {}  -- job -> task index
+  local running_count = 0
+  local ready = {}
+  local pending = {}
   local remaining = n
+  local stats = {
+    total = n, started = 0, succeeded = 0, failed = 0, skipped = 0,
+    max_concurrency = 0, polls = 0,
+  }
+  self.stats = stats
 
-  local function deps_done(i)
-    for _, dep in ipairs(tasks[i].deps or {}) do
-      if state[dep] ~= "done" then return false end
+  local level = compute_levels(tasks)
+
+  local function insert_ready(i)
+    local pos = #ready + 1
+    for k, other in ipairs(ready) do
+      if level[i] > level[other] or (level[i] == level[other] and i < other) then
+        pos = k
+        break
+      end
     end
-    return true
+    table.insert(ready, pos, i)
   end
 
-  local function deps_failed(i)
+  local function deps_state(i)
+    local all_done, any_failed = true, false
     for _, dep in ipairs(tasks[i].deps or {}) do
-      if state[dep] == "failed" then return true end
+      if state[dep] == "failed" then any_failed = true end
+      if state[dep] ~= "done" then all_done = false end
     end
-    return false
+    return all_done, any_failed
   end
 
   local function fail(i, output)
+    if state[i] == "failed" then return end
     state[i] = "failed"
     remaining = remaining - 1
     self.failed = true
+    stats.failed = stats.failed + 1
+    if output == "a dependency failed" or output == "skipped after a failure" then
+      stats.skipped = stats.skipped + 1
+    end
     self.errors[#self.errors + 1] = { task = tasks[i], output = output or "" }
     if tasks[i].on_failure then tasks[i].on_failure(tasks[i]) end
   end
@@ -80,56 +124,102 @@ function Scheduler:run(tasks)
   local function succeed(i)
     state[i] = "done"
     remaining = remaining - 1
+    stats.succeeded = stats.succeeded + 1
     if tasks[i].on_success then tasks[i].on_success(tasks[i]) end
   end
 
-  local function launch_ready()
-    for i = 1, n do
-      if #handles >= self.jobs then break end
-      if not state[i] then
-        if deps_failed(i) then
-          fail(i, "a dependency failed")
-        elseif deps_done(i) then
-          local task = tasks[i]
-          if self.dry_run then
-            print("would run: " .. (task.cmd or task.name))
-            succeed(i)
-          elseif task.run then
-            local ok, err = pcall(task.run, task)
-            if ok then
-              succeed(i)
-            else
-              fail(i, tostring(err))
-            end
-          else
-            log.debug("run: " .. task.cmd)
-            local handle = io.popen(with_status_marker(task.cmd))
-            if not handle then
-              fail(i, "could not start process")
-            else
-              state[i] = "running"
-              handles[#handles + 1] = { index = i, handle = handle }
-            end
-          end
+  local function promote()
+    local changed = true
+    while changed do
+      changed = false
+      local still = {}
+      for _, j in ipairs(pending) do
+        local all_done, dep_failed = deps_state(j)
+        if dep_failed then
+          fail(j, "a dependency failed")
+          changed = true
+        elseif all_done then
+          insert_ready(j)
+          changed = true
+        else
+          still[#still + 1] = j
         end
       end
+      pending = still
+    end
+  end
+
+  for i = 1, n do
+    if #(tasks[i].deps or {}) == 0 then
+      insert_ready(i)
+    else
+      pending[#pending + 1] = i
+    end
+  end
+
+  local function launch()
+    while running_count < self.jobs and #ready > 0 do
+      local i = table.remove(ready, 1)
+      if self.failed and not self.keep_going then
+        fail(i, "skipped after a failure")
+      elseif self.dry_run then
+        print("would run: " .. (tasks[i].cmd or tasks[i].name))
+        succeed(i)
+      elseif tasks[i].run then
+        local ok, err = pcall(tasks[i].run, tasks[i])
+        if ok then succeed(i) else fail(i, tostring(err)) end
+      else
+        log.debug("start: " .. tasks[i].cmd)
+        local job = process.spawn(tasks[i].cmd)
+        if not job then
+          fail(i, "could not start process")
+        else
+          running[job] = i
+          running_count = running_count + 1
+          state[i] = "running"
+          stats.started = stats.started + 1
+        end
+      end
+      if running_count > stats.max_concurrency then stats.max_concurrency = running_count end
     end
   end
 
   while remaining > 0 do
-    launch_ready()
-    if #handles > 0 then
-      local item = table.remove(handles, 1)
-      local raw = item.handle:read("*a") or ""
-      local ok, output = extract_status(raw, item.handle)
-      if ok then
-        succeed(item.index)
-      else
-        fail(item.index, output)
+    if os.getenv("LUAMAKE_DEBUG") then
+      print(string.format("loop remaining=%d ready=%d pending=%d running=%d",
+        remaining, #ready, #pending, running_count))
+    end
+    launch()
+    promote()
+    if running_count > 0 then
+      local finished = false
+      for job, i in pairs(running) do
+        local job_state, code = job:poll()
+        if job_state == "exited" then
+          running[job] = nil
+          running_count = running_count - 1
+          local output = job:stdout() .. job:stderr()
+          job:cleanup()
+          if code == 0 then
+            succeed(i)
+          else
+            fail(i, output)
+          end
+          finished = true
+        end
       end
-    elseif remaining > 0 then
-      -- nothing running and nothing launchable: dependency cycle
-      error("luamake scheduler: dependency cycle (tasks left: " .. remaining .. ")", 0)
+      if not finished then process.sleep(self.poll_interval) end
+      stats.polls = stats.polls + 1
+      if os.getenv("LUAMAKE_DEBUG") then
+        for job, idx in pairs(running) do
+          local f = io.open(job.status_path, "r")
+          print(string.format("  job %d pid=%s status_file=%s", idx,
+            tostring(job:pid()), f and (f:read("*l") or "empty") or "missing"))
+          if f then f:close() end
+        end
+      end
+    elseif #ready == 0 and #pending == 0 and remaining > 0 then
+      error("luamake scheduler: dependency cycle", 0)
     end
   end
 
