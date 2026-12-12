@@ -20,6 +20,12 @@ function M.register(rule)
   return rule
 end
 
+-- Built-in mode rules: modes are handled by the engine itself, so the
+-- ubiquitous add_rules("mode.debug", "mode.release") is accepted as a no-op.
+for _, name in ipairs({ "mode.debug", "mode.release", "mode.releasedbg", "mode.minsize" }) do
+  M.registry[name] = M.new(name)
+end
+
 function M.get(name)
   local rule = M.registry[name]
   if not rule then

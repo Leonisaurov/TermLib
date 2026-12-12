@@ -4,7 +4,7 @@ local M = {}
 
 local KINDS = {
   binary = true, bundle = true, static = true,
-  shared = true, test = true, phony = true,
+  shared = true, test = true, phony = true, headeronly = true,
 }
 
 local Target = {}
@@ -57,6 +57,17 @@ function Target:add_files(...) append_all(self.files, ...); return self end
 function Target:add_deps(...) append_all(self.deps, ...); return self end
 function Target:add_rules(...) append_all(self.rules, ...); return self end
 function Target:add_includedirs(...) append_all(self.includedirs, ...); return self end
+function Target:add_headerfiles(...) append_all(self.headerfiles or {}, ...); return self end
+
+--- xmake-style target:add("objectfiles", path, ...) for custom rules.
+function Target:add(kind, ...)
+  if kind == "objectfiles" then
+    self.extra_objects = self.extra_objects or {}
+    append_all(self.extra_objects, ...)
+    return self
+  end
+  error("luamake: target:add('" .. tostring(kind) .. "') is not supported", 2)
+end
 function Target:add_defines(...) append_all(self.defines, ...); return self end
 function Target:add_cflags(...) append_all(self.cflags, ...); return self end
 function Target:add_cxxflags(...) append_all(self.cxxflags, ...); return self end
@@ -98,7 +109,7 @@ function Target:outputdir()
   if self._outputdir then return self._outputdir end
   if self.kind == "binary" then return "build/bin" end
   if self.kind == "test" then return "build/tests" end
-  if self.kind == "phony" then return nil end
+  if self.kind == "phony" or self.kind == "headeronly" then return nil end
   return "build/lib"
 end
 
@@ -113,6 +124,15 @@ end
 
 function Target:entry()
   return self.entryfile or self.files[1]
+end
+
+--- Object file path for a source (stable, collision-free).
+function Target:objectfile(source)
+  local cache = require("luamake.cache")
+  local sanitized = source:gsub("[^%w_%-]", "_"):gsub("%.lua$", "")
+  local suffix = cache.hash(source):sub(1, 6)
+  local dir = self:outputdir() or "build"
+  return dir .. "/obj/" .. self.name .. "/" .. sanitized .. "-" .. suffix .. ".o"
 end
 
 --- Expand file patterns, apply removals and compute defaults.

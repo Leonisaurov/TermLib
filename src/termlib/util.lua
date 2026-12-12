@@ -31,7 +31,8 @@ function M.join(...)
 end
 
 function M.dirname(path)
-  path = tostring(path):gsub("\\", "/")
+  path = tostring(path)
+  if package.config:sub(1, 1) == "\\" then path = path:gsub("\\", "/") end
   local dir = path:match("^(.*)/[^/]+$")
   if not dir or dir == "" then return "." end
   return dir

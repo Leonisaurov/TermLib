@@ -11,6 +11,8 @@ local Target = require("luamake.target")
 local rules = require("luamake.rules")
 local toolchain = require("luamake.toolchain")
 
+local unpack = table.unpack or unpack
+
 local M = {}
 
 local Project = {}
@@ -35,6 +37,7 @@ function Project.new(rootdir, script, config)
     option_map = {},
     requires = {},
     repositories = {},
+    rules = {},
     config = config or {},
     name = nil,
     version = nil,
@@ -76,7 +79,10 @@ function Project:load_file(path)
     chunk, err = loadfile(path, "t", env)
   end
   if not chunk then error(err, 0) end
+  local previous_dir = self._script_dir
+  self._script_dir = util.dirname(path)
   local ok, run_err = pcall(chunk)
+  self._script_dir = previous_dir
   if not ok then
     error("xmake.lua: " .. tostring(run_err), 0)
   end
@@ -121,6 +127,15 @@ function Project:make_env(script_path)
     end,
   })
 
+  -- Paths in a script are relative to that script's directory (xmake
+  -- semantics), which matters for includes()/subprojects.
+  local function script_path(value)
+    if type(value) ~= "string" or util.is_absolute(value) then return value end
+    local base = project._script_dir and util.relative(project.rootdir, project._script_dir) or "."
+    if base == "." then return value end
+    return util.join(base, value)
+  end
+
   env.os = setmetatable({
     exec = function(cmd)
       local ok = util.exec(cmd)
@@ -129,9 +144,20 @@ function Project:make_env(script_path)
     iorun = function(cmd)
       return (util.exec_capture(cmd) or ""):gsub("%s+$", "")
     end,
+    mkdir = function(dir) util.mkdir_p(dir) end,
     host = function() return toolchain.os() end,
     arch = function() return toolchain.arch() end,
   }, { __index = os })
+
+  -- subset of xmake's path module
+  env.path = {
+    directory = util.dirname,
+    filename = util.basename,
+    join = util.join,
+    extension = util.extension,
+    normalize = util.normalize,
+    is_absolute = util.is_absolute,
+  }
 
   env.target = function(name)
     if project.target_map[name] then
@@ -149,6 +175,17 @@ function Project:make_env(script_path)
   env.includes = function(pattern)
     local base = util.dirname(script_path)
     project:load_file(util.join(base, pattern))
+  end
+
+  env.add_rules = function(...)
+    if current then return current:add_rules(...) end
+    for _, item in ipairs({ ... }) do
+      if type(item) == "table" then
+        for _, sub in ipairs(item) do project.rules[#project.rules + 1] = sub end
+      else
+        project.rules[#project.rules + 1] = item
+      end
+    end
   end
 
   env.set_project = function(name) project.name = name end
@@ -259,18 +296,34 @@ function Project:make_env(script_path)
 
   -- target-scoped setters --------------------------------------------------
   local target_fns = {
-    "set_kind", "add_files", "remove_files", "add_deps", "add_rules",
+    "set_kind", "add_files", "remove_files", "add_deps",
     "set_outputdir", "set_basedir", "set_entryfile", "set_entrymodule",
     "on_run", "on_build", "before_build", "after_build",
     "before_run", "after_run", "on_config", "on_install", "on_clean",
     "add_links", "add_linkdirs", "add_syslinks", "set_toolchains", "set_toolchain",
+    "add_headerfiles",
   }
   for _, name in ipairs(target_fns) do
     env[name] = function(...)
       if not current then
         error(name .. "() must be called after target()", 2)
       end
-      return current[name](current, ...)
+      local args = { ... }
+      if name == "add_files" or name == "add_headerfiles"
+        or name == "set_entryfile" or name == "set_basedir" then
+        for i, value in ipairs(args) do
+          if type(value) == "string" then
+            args[i] = script_path(value)
+          elseif type(value) == "table" then
+            local converted = {}
+            for k, sub in pairs(value) do
+              converted[k] = type(sub) == "string" and script_path(sub) or sub
+            end
+            args[i] = converted
+          end
+        end
+      end
+      return current[name](current, unpack(args))
     end
   end
 
@@ -288,8 +341,14 @@ function Project:make_env(script_path)
   }
   for name, field in pairs(shared_fns) do
     env[name] = function(...)
-      if current then return current[name](current, ...) end
-      for _, item in ipairs({ ... }) do
+      local args = { ... }
+      if name == "add_includedirs" or name == "add_linkdirs" then
+        for i, value in ipairs(args) do
+          if type(value) == "string" then args[i] = script_path(value) end
+        end
+      end
+      if current then return current[name](current, unpack(args)) end
+      for _, item in ipairs(args) do
         if type(item) == "table" then
           for _, sub in ipairs(item) do project[field][#project[field] + 1] = sub end
         else
@@ -315,6 +374,14 @@ function Project:validate()
     for _, dep in ipairs(target.deps) do
       if not self.target_map[dep] then
         error("target '" .. target.name .. "' depends on unknown target '" .. dep .. "'", 0)
+      end
+    end
+    -- project-scope rules apply to every target (xmake semantics)
+    if #self.rules > 0 then
+      local own = {}
+      for _, name in ipairs(target.rules) do own[name] = true end
+      for i = #self.rules, 1, -1 do
+        if not own[self.rules[i]] then table.insert(target.rules, 1, self.rules[i]) end
       end
     end
     for _, rule_name in ipairs(target.rules) do

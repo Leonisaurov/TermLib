@@ -8,7 +8,8 @@ end
 
 --- Convert a glob to an anchored Lua pattern.
 function M.to_pattern(glob)
-  glob = tostring(glob):gsub("\\", "/")
+  glob = tostring(glob)
+  if package.config:sub(1, 1) == "\\" then glob = glob:gsub("\\", "/") end
   local out = { "^" }
   local i = 1
   while i <= #glob do

@@ -117,12 +117,17 @@ local function compile_flags(project, target, lang)
   for _, f in ipairs(merged(project, target, lang == "cxx" and "cxxflags" or "cflags")) do
     flags[#flags + 1] = f
   end
-  for _, d in ipairs(merged(project, target, "defines")) do flags[#flags + 1] = "-D" .. d end
-  for _, dir in ipairs(merged(project, target, "includedirs")) do flags[#flags + 1] = "-I" .. dir end
+  -- generated flags are quoted so spaces and quotes survive the shell
+  for _, d in ipairs(merged(project, target, "defines")) do
+    flags[#flags + 1] = quote("-D" .. d)
+  end
+  for _, dir in ipairs(merged(project, target, "includedirs")) do
+    flags[#flags + 1] = quote("-I" .. dir)
+  end
   -- public flags from dependency targets
   for _, dep in ipairs(dependencies_closure(project, target)) do
-    for _, d in ipairs(dep.defines or {}) do flags[#flags + 1] = "-D" .. d end
-    for _, dir in ipairs(dep.includedirs or {}) do flags[#flags + 1] = "-I" .. dir end
+    for _, d in ipairs(dep.defines or {}) do flags[#flags + 1] = quote("-D" .. d) end
+    for _, dir in ipairs(dep.includedirs or {}) do flags[#flags + 1] = quote("-I" .. dir) end
   end
   return flags
 end
@@ -135,10 +140,7 @@ local function resolve_toolchain(ctx, target)
 end
 
 local function object_path(target, source)
-  local sanitized = source:gsub("[^%w_%-]", "_"):gsub("%.lua$", "")
-  local suffix = cache.hash(source):sub(1, 6)
-  local dir = target:outputdir() or "build"
-  return dir .. "/obj/" .. target.name .. "/" .. sanitized .. "-" .. suffix .. ".o"
+  return target:objectfile(source)
 end
 
 local function native_output(target)
@@ -165,26 +167,44 @@ end
 local function link_flags(project, target)
   local flags = {}
   for _, f in ipairs(merged(project, target, "ldflags")) do flags[#flags + 1] = f end
-  for _, dir in ipairs(merged(project, target, "linkdirs")) do flags[#flags + 1] = "-L" .. dir end
-  for _, link in ipairs(merged(project, target, "links")) do flags[#flags + 1] = "-l" .. link end
+  for _, dir in ipairs(merged(project, target, "linkdirs")) do flags[#flags + 1] = quote("-L" .. dir) end
+  for _, link in ipairs(merged(project, target, "links")) do flags[#flags + 1] = quote("-l" .. link) end
   return flags
 end
 
-local function link_command(ctx, target, objects)
+local function link_command(ctx, target, objects, has_cxx)
   local tc = resolve_toolchain(ctx, target)
   local out = native_output(target)
+  -- unique objects (rules may register an object that is already planned)
+  local unique, seen = {}, {}
+  for _, obj in ipairs(objects) do
+    if not seen[obj] then
+      seen[obj] = true
+      unique[#unique + 1] = obj
+    end
+  end
+  for _, obj in ipairs(target.extra_objects or {}) do
+    if not seen[obj] then
+      seen[obj] = true
+      unique[#unique + 1] = obj
+    end
+  end
+  objects = unique
   local parts
   if target.kind == "static" then
     parts = { tc.ar, "rcs", quote(out) }
     for _, obj in ipairs(objects) do parts[#parts + 1] = quote(obj) end
   else
-    parts = { tc.cc }
+    parts = { has_cxx and tc.cxx or tc.cc }
     if target.kind == "shared" then parts[#parts + 1] = "-shared" end
     parts[#parts + 1] = "-o"
     parts[#parts + 1] = quote(out)
     for _, obj in ipairs(objects) do parts[#parts + 1] = quote(obj) end
-    -- dependent native libraries
-    for _, dep in ipairs(dependencies_closure(ctx.project, target)) do
+    -- dependent native libraries, deepest dependency last (static link order:
+    -- a library that uses another must appear before it)
+    local deps = dependencies_closure(ctx.project, target)
+    for i = #deps, 1, -1 do
+      local dep = deps[i]
       if is_native(dep) and (dep.kind == "static" or dep.kind == "shared") then
         parts[#parts + 1] = quote(native_output(dep))
       end
@@ -373,6 +393,8 @@ end
 
 builders.test = function() return {} end
 
+builders.headeronly = function() return {} end
+
 -- ---------------------------------------------------------------------------
 -- planning
 -- ---------------------------------------------------------------------------
@@ -461,12 +483,38 @@ local function plan_native(ctx, target, dep_ids)
   local sources = native_sources(target)
   local objects, object_sigs = {}, {}
   local compile_ids = {}
+  local has_cxx = false
 
-  -- custom rules run before the compile of each matching file
-  local rule_ids = plan_rules(ctx, target, dep_ids)
-
+  -- Custom rules: like xmake, a matching on_build_file rule replaces the
+  -- default compile step for that file (the rule is responsible for the object).
+  local rule_ids = {}
   for _, source in ipairs(sources) do
+    local matching = {}
+    for _, rule_name in ipairs(target.rules) do
+      local rule = rules.get(rule_name)
+      if rule.on_build_file then
+        local ext = "." .. (util.extension(source) or "")
+        local matches = not rule.extensions
+        for _, e in ipairs(rule.extensions or {}) do
+          if e == ext then matches = true end
+        end
+        if matches then matching[#matching + 1] = { name = rule_name, rule = rule } end
+      end
+    end
+    local source_rule_ids = {}
+    for _, item in ipairs(matching) do
+      local rule = item.rule
+      local id = add_task(ctx, {
+        name = "rule " .. item.name .. " " .. source,
+        deps = dep_ids,
+        run = function() rule.on_build_file(target, source, { project = project }) end,
+      })
+      source_rule_ids[#source_rule_ids + 1] = id
+      rule_ids[#rule_ids + 1] = id
+    end
+
     local lang = source_language(source)
+    if lang == "cxx" then has_cxx = true end
     local obj = object_path(target, source)
     if not ctx.opts.dry_run then
       util.mkdir_p(project:path(util.dirname(obj)))
@@ -476,11 +524,11 @@ local function plan_native(ctx, target, dep_ids)
     local key = "file:" .. target.name .. ":" .. source
     objects[#objects + 1] = obj
     object_sigs[#object_sigs + 1] = content_sig
-    if not up_to_date(ctx, key, sig, { obj }) then
+    if #matching == 0 and not up_to_date(ctx, key, sig, { obj }) then
       compile_ids[#compile_ids + 1] = add_task(ctx, {
         name = "cc " .. target.name .. " " .. source,
         cmd = object_command(ctx, target, source, obj, lang),
-        deps = concat_lists(dep_ids, rule_ids),
+        deps = concat_lists(dep_ids, source_rule_ids),
         sig_key = key,
         sig = sig,
         outputs = { obj },
@@ -536,7 +584,7 @@ local function plan_native(ctx, target, dep_ids)
   if needs_link then
     link_id = add_task(ctx, {
       name = "link " .. target.name,
-      cmd = link_command(ctx, target, objects),
+      cmd = link_command(ctx, target, objects, has_cxx),
       deps = concat_lists(compile_ids, rule_ids, dep_ids),
       sig_key = key,
       sig = link_sig,

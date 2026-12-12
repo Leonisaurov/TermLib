@@ -4,3 +4,6 @@
 
 # local baseline archive (see checkpoints/README.md)
 /checkpoints/*.tar.gz
+
+# xmake reference cache created while auditing
+/.xmake/

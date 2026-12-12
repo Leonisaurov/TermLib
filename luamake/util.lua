@@ -65,9 +65,12 @@ function M.chmod_x(path)
   M.exec("chmod +x " .. M.shell_quote(path))
 end
 
+local IS_WINDOWS = package.config:sub(1, 1) == "\\"
+
 --- Normalize a relative or absolute path (handles . and ..).
 function M.normalize(path)
-  path = tostring(path):gsub("\\", "/")
+  path = tostring(path)
+  if IS_WINDOWS then path = path:gsub("\\", "/") end
   local absolute = path:sub(1, 1) == "/"
   local parts = {}
   for part in path:gmatch("[^/]+") do
