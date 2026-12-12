@@ -1,158 +1,47 @@
 -- TermLib: Unicode text handling.
 --
--- Grapheme cluster segmentation follows the UAX #29 extended grapheme cluster
--- rules (GB3-GB13): CRLF, control boundaries, Hangul syllables, Extend/ZWJ,
--- SpacingMark, Prepend, emoji ZWJ sequences (GB11) and regional indicator
--- pairs (GB12/GB13). Property tables are a compact approximation (see
--- docs/unicode.md): combining marks, variation selectors, emoji modifiers,
--- Hangul jamo, common spacing marks and pictographic ranges are covered.
+-- Grapheme cluster segmentation implements the UAX #29 extended grapheme
+-- cluster rules (GB3-GB13, including GB9c for Indic conjuncts) on top of the
+-- official Unicode 15.1.0 property tables in termlib/unicode_tables.lua,
+-- generated from the UCD by tools/gen_unicode.lua.
 --
--- Width policy is configurable per call:
+-- Distinct concepts kept apart by this module:
+--   * byte offsets        (utf8 module, string indices)
+--   * codepoints          (utf8.decode / unicode.property)
+--   * grapheme clusters   (unicode.clusters / split / len)
+--   * logical edit positions (widgets count clusters)
+--   * physical terminal columns (unicode.width / strwidth)
+-- A single grapheme can occupy 0, 1 or 2 columns.
+--
+-- Width policy (per call):
 --   { ambiguous = "narrow"|"wide", emoji = "wide"|"narrow" }
--- The default treats East Asian Ambiguous characters as narrow and emoji as
--- wide, which matches most modern terminals.
+-- East Asian Ambiguous characters and emoji presentation follow the policy;
+-- the default matches most modern Linux terminals.
 
 local utf8 = require("termlib.utf8")
-local wcwidth = require("termlib.wcwidth")
+local tables = require("termlib.unicode_tables")
 
 local M = {}
 
+M.version = tables.version
 M.policy = { ambiguous = "narrow", emoji = "wide" }
 
 -- ---------------------------------------------------------------------------
--- property tables (sorted ranges)
+-- properties
 -- ---------------------------------------------------------------------------
 
-local EXT_PICT = {
-  {0x00A9, 0x00A9}, {0x00AE, 0x00AE}, {0x203C, 0x203C}, {0x2049, 0x2049},
-  {0x2122, 0x2122}, {0x2139, 0x2139}, {0x231A, 0x231B}, {0x2328, 0x2328},
-  {0x23CF, 0x23CF}, {0x23E9, 0x23F3}, {0x23F8, 0x23FA}, {0x24C2, 0x24C2},
-  {0x25AA, 0x25AB}, {0x25B6, 0x25B6}, {0x25C0, 0x25C0}, {0x25FB, 0x25FE},
-  {0x2600, 0x2604}, {0x260E, 0x260E}, {0x2611, 0x2611}, {0x2614, 0x2615},
-  {0x2618, 0x2618}, {0x261D, 0x261D}, {0x2620, 0x2620}, {0x2622, 0x2623},
-  {0x2626, 0x2626}, {0x262A, 0x262A}, {0x262E, 0x262F}, {0x2638, 0x263A},
-  {0x2640, 0x2640}, {0x2642, 0x2642}, {0x2648, 0x2653}, {0x265F, 0x2660},
-  {0x2663, 0x2663}, {0x2665, 0x2666}, {0x2668, 0x2668}, {0x267B, 0x267B},
-  {0x267E, 0x267F}, {0x2692, 0x2697}, {0x2699, 0x2699}, {0x269B, 0x269C},
-  {0x26A0, 0x26A1}, {0x26A7, 0x26A7}, {0x26AA, 0x26AB}, {0x26B0, 0x26B1},
-  {0x26BD, 0x26BE}, {0x26C4, 0x26C5}, {0x26C8, 0x26C8}, {0x26CE, 0x26CF},
-  {0x26D1, 0x26D1}, {0x26D3, 0x26D4}, {0x26E9, 0x26EA}, {0x26F0, 0x26F5},
-  {0x26F7, 0x26FA}, {0x26FD, 0x26FD}, {0x2702, 0x2702}, {0x2705, 0x2705},
-  {0x2708, 0x270D}, {0x270F, 0x270F}, {0x2712, 0x2712}, {0x2714, 0x2714},
-  {0x2716, 0x2716}, {0x271D, 0x271D}, {0x2721, 0x2721}, {0x2728, 0x2728},
-  {0x2733, 0x2734}, {0x2744, 0x2744}, {0x2747, 0x2747}, {0x274C, 0x274C},
-  {0x274E, 0x274E}, {0x2753, 0x2755}, {0x2757, 0x2757}, {0x2763, 0x2764},
-  {0x2795, 0x2797}, {0x27A1, 0x27A1}, {0x27B0, 0x27B0}, {0x27BF, 0x27BF},
-  {0x2934, 0x2935}, {0x2B05, 0x2B07}, {0x2B1B, 0x2B1C}, {0x2B50, 0x2B50},
-  {0x2B55, 0x2B55}, {0x3030, 0x3030}, {0x303D, 0x303D}, {0x3297, 0x3297},
-  {0x3299, 0x3299}, {0x1F000, 0x1F1E5}, {0x1F200, 0x1F3FA},
-  {0x1F400, 0x1F53D}, {0x1F546, 0x1F64F}, {0x1F680, 0x1F6FF},
-  {0x1F774, 0x1F77F}, {0x1F7D5, 0x1F7FF}, {0x1F80C, 0x1F80F},
-  {0x1F848, 0x1F84F}, {0x1F85A, 0x1F85F}, {0x1F888, 0x1F88F},
-  {0x1F8AE, 0x1F8FF}, {0x1F90C, 0x1F93A}, {0x1F93C, 0x1F945},
-  {0x1F947, 0x1FAFF}, {0x1FC00, 0x1FFFD},
-}
+local prop_cache = {}
+local incb_cache = {}
 
-local PREPEND = {
-  {0x0600, 0x0605}, {0x06DD, 0x06DD}, {0x070F, 0x070F}, {0x0890, 0x0891},
-  {0x08E2, 0x08E2}, {0x0D4E, 0x0D4E}, {0x110BD, 0x110BD}, {0x110CD, 0x110CD},
-  {0x111C2, 0x111C3}, {0x1193F, 0x1193F}, {0x11941, 0x11941},
-  {0x11A3A, 0x11A3A}, {0x11A84, 0x11A89}, {0x11D46, 0x11D46},
-}
-
-local SPACING = {
-  {0x0903, 0x0903}, {0x093B, 0x093B}, {0x093E, 0x0940}, {0x0949, 0x094C},
-  {0x094E, 0x094F}, {0x0982, 0x0983}, {0x09BE, 0x09C0}, {0x09C7, 0x09C8},
-  {0x09CB, 0x09CC}, {0x09D7, 0x09D7}, {0x0A03, 0x0A03}, {0x0A3E, 0x0A40},
-  {0x0A83, 0x0A83}, {0x0ABE, 0x0AC0}, {0x0AC9, 0x0AC9}, {0x0ACB, 0x0ACC},
-  {0x0B02, 0x0B03}, {0x0B3E, 0x0B3E}, {0x0B40, 0x0B40}, {0x0B47, 0x0B48},
-  {0x0B4B, 0x0B4C}, {0x0B57, 0x0B57}, {0x0BBE, 0x0BBF}, {0x0BC1, 0x0BC2},
-  {0x0BC6, 0x0BC8}, {0x0BCA, 0x0BCC}, {0x0BD7, 0x0BD7}, {0x0C01, 0x0C03},
-  {0x0C41, 0x0C44}, {0x0C82, 0x0C83}, {0x0CBE, 0x0CBE}, {0x0CC0, 0x0CC4},
-  {0x0CC7, 0x0CC8}, {0x0CCA, 0x0CCB}, {0x0CD5, 0x0CD6}, {0x0D02, 0x0D03},
-  {0x0D3E, 0x0D40}, {0x0D46, 0x0D48}, {0x0D4A, 0x0D4C}, {0x0D57, 0x0D57},
-  {0x0D82, 0x0D83}, {0x0DCF, 0x0DD1}, {0x0DD8, 0x0DDF}, {0x0DF2, 0x0DF3},
-  {0x0E33, 0x0E33}, {0x0EB3, 0x0EB3}, {0x0F3E, 0x0F3F}, {0x0F7F, 0x0F7F},
-  {0x102B, 0x102C}, {0x1031, 0x1031}, {0x1038, 0x1038}, {0x103B, 0x103C},
-  {0x1056, 0x1057}, {0x1062, 0x1064}, {0x1067, 0x106D}, {0x1083, 0x1084},
-  {0x1087, 0x108C}, {0x108F, 0x108F}, {0x109A, 0x109C}, {0x1A61, 0x1A61},
-  {0x1A63, 0x1A64}, {0x1AA7, 0x1AA7}, {0x1B04, 0x1B04}, {0x1B35, 0x1B35},
-  {0x1B3B, 0x1B3B}, {0x1B3D, 0x1B41}, {0x1B43, 0x1B44}, {0x1B82, 0x1B82},
-  {0x1BA1, 0x1BA1}, {0x1BA6, 0x1BA7}, {0x1BAA, 0x1BAA}, {0x1BE7, 0x1BE7},
-  {0x1BEA, 0x1BEC}, {0x1BEE, 0x1BEE}, {0x1BF2, 0x1BF3}, {0x1C24, 0x1C2B},
-  {0x1C34, 0x1C35}, {0x1CE1, 0x1CE1}, {0x1CF7, 0x1CF7}, {0x302E, 0x302F},
-  {0xA823, 0xA824}, {0xA827, 0xA827}, {0xA880, 0xA881}, {0xA8B4, 0xA8C3},
-  {0xA952, 0xA953}, {0xA983, 0xA983}, {0xA9B4, 0xA9B5}, {0xA9BA, 0xA9BB},
-  {0xA9BE, 0xA9C0}, {0xAA2F, 0xAA30}, {0xAA33, 0xAA34}, {0xAA4D, 0xAA4D},
-  {0xAAEB, 0xAAEB}, {0xAAEE, 0xAAEF}, {0xAAF5, 0xAAF5}, {0xABE3, 0xABE4},
-  {0xABE6, 0xABE7}, {0xABE9, 0xABEA}, {0xABEC, 0xABEC}, {0x11000, 0x11000},
-  {0x11002, 0x11002}, {0x11082, 0x11082}, {0x110B0, 0x110B2},
-  {0x110B7, 0x110B8}, {0x1112C, 0x1112C}, {0x11145, 0x11146},
-  {0x11182, 0x11182}, {0x111B3, 0x111B5}, {0x111BF, 0x111C0},
-  {0x1122C, 0x1122E}, {0x11232, 0x11233}, {0x11235, 0x11235},
-  {0x112E0, 0x112E2}, {0x11302, 0x11303}, {0x1133E, 0x1133F},
-  {0x11341, 0x11344}, {0x11347, 0x11348}, {0x1134B, 0x1134D},
-  {0x11357, 0x11357}, {0x11362, 0x11363}, {0x11435, 0x11437},
-  {0x11440, 0x11441}, {0x11445, 0x11445}, {0x114B0, 0x114B2},
-  {0x114B9, 0x114B9}, {0x114BB, 0x114BE}, {0x114C1, 0x114C1},
-  {0x115AF, 0x115B1}, {0x115B8, 0x115BB}, {0x115BE, 0x115BE},
-  {0x11630, 0x11632}, {0x1163B, 0x1163C}, {0x1163E, 0x1163E},
-  {0x116AC, 0x116AC}, {0x116AE, 0x116AF}, {0x116B6, 0x116B6},
-  {0x11720, 0x11721}, {0x11726, 0x11726}, {0x1182C, 0x1182E},
-  {0x11838, 0x11838}, {0x119D1, 0x119D3}, {0x119DC, 0x119DF},
-  {0x119E4, 0x119E4}, {0x11A39, 0x11A39}, {0x11A57, 0x11A58},
-  {0x11A97, 0x11A97}, {0x11C2F, 0x11C2F}, {0x11C3E, 0x11C3E},
-  {0x11CA9, 0x11CA9}, {0x11CB1, 0x11CB1}, {0x11CB4, 0x11CB4},
-  {0x16F51, 0x16F87}, {0x1D165, 0x1D166}, {0x1D16D, 0x1D172},
-}
-
-local AMBIGUOUS = {
-  {0x00A1, 0x00A1}, {0x00A4, 0x00A4}, {0x00A7, 0x00A8}, {0x00AA, 0x00AA},
-  {0x00AD, 0x00AE}, {0x00B0, 0x00B4}, {0x00B6, 0x00BA}, {0x00BC, 0x00BF},
-  {0x00C6, 0x00C6}, {0x00D0, 0x00D0}, {0x00D7, 0x00D8}, {0x00DE, 0x00E1},
-  {0x00E6, 0x00E6}, {0x00E8, 0x00EA}, {0x00EC, 0x00ED}, {0x00F0, 0x00F0},
-  {0x00F2, 0x00F3}, {0x00F7, 0x00FA}, {0x00FC, 0x00FC}, {0x00FE, 0x00FE},
-  {0x0391, 0x03A1}, {0x03A3, 0x03A9}, {0x03B1, 0x03C1}, {0x03C3, 0x03C9},
-  {0x0401, 0x0401}, {0x0410, 0x044F}, {0x0451, 0x0451}, {0x2010, 0x2010},
-  {0x2013, 0x2016}, {0x2018, 0x2019}, {0x201C, 0x201D}, {0x2020, 0x2022},
-  {0x2024, 0x2027}, {0x2030, 0x2030}, {0x2032, 0x2033}, {0x2035, 0x2035},
-  {0x203B, 0x203B}, {0x203E, 0x203E}, {0x2074, 0x2074}, {0x207F, 0x207F},
-  {0x2081, 0x2084}, {0x20AC, 0x20AC}, {0x2103, 0x2103}, {0x2105, 0x2105},
-  {0x2109, 0x2109}, {0x2113, 0x2113}, {0x2116, 0x2116}, {0x2121, 0x2122},
-  {0x2126, 0x2126}, {0x212B, 0x212B}, {0x2153, 0x2154}, {0x215B, 0x215E},
-  {0x2160, 0x216B}, {0x2170, 0x2179}, {0x2189, 0x2189}, {0x2190, 0x2199},
-  {0x21B8, 0x21B9}, {0x21D2, 0x21D2}, {0x21D4, 0x21D4}, {0x21E7, 0x21E7},
-  {0x2200, 0x2200}, {0x2202, 0x2203}, {0x2207, 0x2208}, {0x220B, 0x220B},
-  {0x220F, 0x220F}, {0x2211, 0x2211}, {0x2215, 0x2215}, {0x221A, 0x221A},
-  {0x221D, 0x2220}, {0x2223, 0x2223}, {0x2225, 0x2225}, {0x2227, 0x222C},
-  {0x222E, 0x222E}, {0x2234, 0x2237}, {0x223C, 0x223D}, {0x2248, 0x2248},
-  {0x224C, 0x224C}, {0x2252, 0x2252}, {0x2260, 0x2261}, {0x2264, 0x2267},
-  {0x226A, 0x226B}, {0x226E, 0x226F}, {0x2282, 0x2283}, {0x2286, 0x2287},
-  {0x2295, 0x2295}, {0x2299, 0x2299}, {0x22A5, 0x22A5}, {0x22BF, 0x22BF},
-  {0x2312, 0x2312}, {0x2460, 0x24E9}, {0x24EB, 0x254B}, {0x2550, 0x2573},
-  {0x2580, 0x258F}, {0x2592, 0x2595}, {0x25A0, 0x25A1}, {0x25A3, 0x25A9},
-  {0x25B2, 0x25B3}, {0x25B6, 0x25B7}, {0x25BC, 0x25BD}, {0x25C0, 0x25C1},
-  {0x25C6, 0x25C8}, {0x25CB, 0x25CB}, {0x25CE, 0x25D1}, {0x25E2, 0x25E5},
-  {0x25EF, 0x25EF}, {0x2605, 0x2606}, {0x2609, 0x2609}, {0x260E, 0x260F},
-  {0x261C, 0x261C}, {0x261E, 0x261E}, {0x2640, 0x2640}, {0x2642, 0x2642},
-  {0x2660, 0x2661}, {0x2663, 0x2665}, {0x2667, 0x266A}, {0x266C, 0x266D},
-  {0x266F, 0x266F}, {0x269E, 0x269F}, {0x26BF, 0x26BF}, {0x26C6, 0x26CD},
-  {0x26CF, 0x26D3}, {0x26D5, 0x26E1}, {0x26E3, 0x26E3}, {0x26E8, 0x26E9},
-  {0x26EB, 0x26F1}, {0x26F4, 0x26F4}, {0x26F6, 0x26F9}, {0x26FB, 0x26FC},
-  {0x26FE, 0x26FF}, {0x273D, 0x273D}, {0x2776, 0x277F}, {0x2B56, 0x2B59},
-  {0x3248, 0x324F}, {0xE000, 0xF8FF}, {0xFE00, 0xFE0F}, {0xFFFD, 0xFFFD},
-  {0x1F100, 0x1F10A}, {0x1F110, 0x1F12D}, {0x1F130, 0x1F169},
-  {0x1F170, 0x1F18D}, {0x1F18F, 0x1F190}, {0x1F19B, 0x1F1AC},
-}
-
+--- Binary search in a flat { first, last, ... } range array.
 local function in_ranges(cp, ranges)
-  local lo, hi = 1, #ranges
+  local lo, hi = 1, math.floor(#ranges / 2)
   while lo <= hi do
     local mid = math.floor((lo + hi) / 2)
-    local r = ranges[mid]
-    if cp < r[1] then
+    local first, last = ranges[mid * 2 - 1], ranges[mid * 2]
+    if cp < first then
       hi = mid - 1
-    elseif cp > r[2] then
+    elseif cp > last then
       lo = mid + 1
     else
       return true
@@ -162,58 +51,52 @@ local function in_ranges(cp, ranges)
 end
 M.in_ranges = in_ranges
 
-local function is_control(cp)
-  if cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp <= 0x9F) then return true end
-  if cp == 0x00AD or cp == 0x061C or cp == 0x180E or cp == 0x200B then return true end
-  if cp == 0x200E or cp == 0x200F then return true end
-  if cp >= 0x2028 and cp <= 0x202E then return true end
-  if cp >= 0x2060 and cp <= 0x2064 then return true end
-  if cp >= 0x2066 and cp <= 0x206F then return true end
-  if cp == 0xFEFF or (cp >= 0xFFF9 and cp <= 0xFFFB) then return true end
-  if cp >= 0x1BCA0 and cp <= 0x1BCA3 then return true end
-  if cp >= 0x1D173 and cp <= 0x1D17A then return true end
-  if cp == 0xE0001 or (cp >= 0xE0020 and cp <= 0xE007F) then return true end
-  if cp >= 0x13430 and cp <= 0x1343F then return true end
-  return false
-end
+local classes = tables.grapheme_classes
 
-local function hangul(cp)
-  if (cp >= 0x1100 and cp <= 0x115F) or (cp >= 0xA960 and cp <= 0xA97C) then return "l" end
-  if (cp >= 0x1160 and cp <= 0x11A7) or (cp >= 0xD7B0 and cp <= 0xD7C6) then return "v" end
-  if (cp >= 0x11A8 and cp <= 0x11FF) or (cp >= 0xD7CB and cp <= 0xD7FB) then return "t" end
-  if cp >= 0xAC00 and cp <= 0xD7A3 then
-    return (cp - 0xAC00) % 28 == 0 and "lv" or "lvt"
-  end
-  return nil
-end
-
---- Grapheme break property of a codepoint (approximate).
-local prop_cache = {}
+--- Grapheme break property of a codepoint ("other", "extend", "zwj", ...).
 function M.property(cp)
   local cached = prop_cache[cp]
   if cached then return cached end
-  local prop
-  if cp == 13 then prop = "cr"
-  elseif cp == 10 then prop = "lf"
-  elseif cp == 0x200D then prop = "zwj"
-  elseif cp == 0x200C then prop = "extend"
-  elseif is_control(cp) then prop = "control"
-  elseif in_ranges(cp, PREPEND) then prop = "prepend"
-  elseif cp >= 0x1F1E6 and cp <= 0x1F1FF then prop = "ri"
-  else
-    local h = hangul(cp)
-    if h then prop = h
-    elseif in_ranges(cp, wcwidth.zero_width) then prop = "extend"
-    elseif in_ranges(cp, SPACING) then prop = "spacing"
-    elseif in_ranges(cp, EXT_PICT) then prop = "extpict"
-    else prop = "other" end
+  local lo, hi = 1, math.floor(#tables.grapheme / 3)
+  local prop = "other"
+  while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    local first = tables.grapheme[mid * 3 - 2]
+    local last = tables.grapheme[mid * 3 - 1]
+    if cp < first then
+      hi = mid - 1
+    elseif cp > last then
+      lo = mid + 1
+    else
+      prop = classes[tables.grapheme[mid * 3]]
+      break
+    end
   end
   prop_cache[cp] = prop
   return prop
 end
 
+--- Indic_Conjunct_Break property ("consonant", "linker", "extend" or nil).
+function M.incb(cp)
+  local cached = incb_cache[cp]
+  if cached ~= nil then return cached ~= "" and cached or nil end
+  local found = ""
+  for _, name in ipairs({ "consonant", "linker", "extend" }) do
+    if in_ranges(cp, tables.incb[name]) then
+      found = name
+      break
+    end
+  end
+  incb_cache[cp] = found
+  return found ~= "" and found or nil
+end
+
+function M.is_extended_pictographic(cp)
+  return in_ranges(cp, tables.extpict)
+end
+
 -- ---------------------------------------------------------------------------
--- segmentation
+-- segmentation (UAX #29)
 -- ---------------------------------------------------------------------------
 
 local function decode_all(s)
@@ -232,8 +115,9 @@ local function decode_all(s)
 end
 
 local function should_break(cps, i)
-  -- i is the index of the left codepoint; break between i and i+1
-  local pa, pb = cps[i].prop, cps[i + 1].prop
+  -- break between cps[i] and cps[i + 1]
+  local a, b = cps[i], cps[i + 1]
+  local pa, pb = a.prop, b.prop
   if pa == "cr" and pb == "lf" then return false end -- GB3
   if pa == "control" or pa == "cr" or pa == "lf" then return true end -- GB4
   if pb == "control" or pb == "cr" or pb == "lf" then return true end -- GB5
@@ -243,10 +127,31 @@ local function should_break(cps, i)
   if pb == "extend" or pb == "zwj" then return false end -- GB9
   if pb == "spacing" then return false end -- GB9a
   if pa == "prepend" then return false end -- GB9b
-  if pb == "extpict" and pa == "zwj" then -- GB11
+
+  -- GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant
+  if M.incb(b.cp) == "consonant" then
+    local j = i
+    local saw_linker = false
+    while j >= 1 do
+      local incb = M.incb(cps[j].cp)
+      if incb == "linker" then
+        saw_linker = true
+        j = j - 1
+      elseif incb == "extend" then
+        j = j - 1
+      else
+        break
+      end
+    end
+    if saw_linker and j >= 1 and M.incb(cps[j].cp) == "consonant" then
+      return false
+    end
+  end
+
+  if pa == "zwj" and M.is_extended_pictographic(b.cp) then -- GB11
     local j = i - 1
     while j >= 1 and cps[j].prop == "extend" do j = j - 1 end
-    if j >= 1 and cps[j].prop == "extpict" then return false end
+    if j >= 1 and M.is_extended_pictographic(cps[j].cp) then return false end
   end
   if pa == "ri" and pb == "ri" then -- GB12/GB13
     local count, j = 0, i
@@ -296,23 +201,23 @@ end
 -- ---------------------------------------------------------------------------
 
 local function is_emoji_cluster(cps)
-  local has_zwj = false
-  local pict = 0
-  local ri = 0
+  local has_zwj, pict, ri = false, 0, 0
   for _, c in ipairs(cps) do
-    if c.prop == "zwj" then has_zwj = true end
-    if c.prop == "extpict" then pict = pict + 1 end
-    if c.prop == "ri" then ri = ri + 1 end
+    if c.cp == 0xFE0E then return false end -- text presentation selector
     if c.cp == 0xFE0F then return true end -- emoji presentation selector
+    if c.prop == "zwj" then has_zwj = true end
+    if c.prop == "ri" then ri = ri + 1 end
+    if M.is_extended_pictographic(c.cp) then pict = pict + 1 end
   end
   if ri >= 2 then return true end
   if has_zwj and pict >= 2 then return true end
-  if pict >= 1 and not has_zwj then return true end
+  if in_ranges(cps[1].cp, tables.emoji_presentation) then return true end
   return false
 end
 
---- Display width of one grapheme cluster under a width policy.
 local width_cache, width_cache_size = {}, 0
+
+--- Display width of one grapheme cluster under a width policy.
 function M.width(cluster, policy)
   policy = policy or M.policy
   local key = (policy.ambiguous or "narrow") .. "/" .. (policy.emoji or "wide") .. "\0" .. cluster
@@ -330,6 +235,9 @@ end
 function M._width(cluster, policy)
   local cps = decode_all(cluster)
   if #cps == 0 then return 0 end
+  for _, c in ipairs(cps) do
+    if c.cp == 0xFE0E then return 1 end -- text presentation selector
+  end
 
   if is_emoji_cluster(cps) then
     return policy.emoji == "narrow" and 1 or 2
@@ -337,10 +245,18 @@ function M._width(cluster, policy)
 
   local total = 0
   for _, c in ipairs(cps) do
-    local w = wcwidth.charwidth(c.cp)
-    if w < 0 then w = 0 end
-    if w == 1 and policy.ambiguous == "wide" and in_ranges(c.cp, AMBIGUOUS) then
+    local prop = c.prop
+    local w
+    if prop == "extend" or prop == "zwj" then
+      w = 0
+    elseif prop == "control" or prop == "cr" or prop == "lf" or c.cp == 0 then
+      w = 0
+    elseif in_ranges(c.cp, tables.eaw_wide) then
       w = 2
+    elseif in_ranges(c.cp, tables.eaw_ambiguous) then
+      w = policy.ambiguous == "wide" and 2 or 1
+    else
+      w = 1
     end
     total = total + w
   end
@@ -399,9 +315,8 @@ function M.slice(s, startw, maxw, policy)
   return table.concat(out)
 end
 
-M.ext_pict = EXT_PICT
-M.ambiguous = AMBIGUOUS
-M.spacing = SPACING
-M.prepend = PREPEND
+M.ext_pict = tables.extpict
+M.ambiguous = tables.eaw_ambiguous
+M.wide = tables.eaw_wide
 
 return M
