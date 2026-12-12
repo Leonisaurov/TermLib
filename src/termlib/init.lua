@@ -24,6 +24,7 @@ M.event = require("termlib.event")
 M.reactive = require("termlib.reactive")
 M.size = require("termlib.size")
 M.util = require("termlib.util")
+M.document = require("termlib.document")
 M.widget = require("termlib.widget")
 M.theme = require("termlib.theme")
 

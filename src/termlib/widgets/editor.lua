@@ -38,7 +38,15 @@ function Editor:init(opts)
 end
 
 function Editor:set_text(text, silent)
-  text = tostring(text or ""):gsub("\t", string.rep(" ", self.tab_width))
+  text = tostring(text or "")
+  -- detect and preserve the dominant line ending
+  if text:find("\r\n", 1, true) then
+    self.eol = "\r\n"
+    text = text:gsub("\r\n", "\n")
+  else
+    self.eol = self.eol or "\n"
+  end
+  text = text:gsub("\t", string.rep(" ", self.tab_width))
   self.lines = {}
   for line in (text .. "\n"):gmatch("(.-)\n") do self.lines[#self.lines + 1] = line end
   if #self.lines == 0 then self.lines = { "" } end
@@ -47,11 +55,99 @@ function Editor:set_text(text, silent)
   self.undo_stack = {}
   self.redo_stack = {}
   self._cache = {}
+  self._saved_hash = self:_content_hash()
   if not silent then self:invalidate() end
 end
 
 function Editor:text()
   return table.concat(self.lines, "\n")
+end
+
+--- Document text with its original line ending restored.
+function Editor:raw_text()
+  local eol = self.eol or "\n"
+  if eol == "\n" then return self:text() end
+  return (self:text():gsub("\n", eol))
+end
+
+function Editor:_content_hash()
+  -- djb2 over the document content (no bit operations needed)
+  local h = 5381
+  local text = self:text()
+  for i = 1, #text do
+    h = (h * 33 + text:byte(i)) % 4294967296
+  end
+  return string.format("%08x", h)
+end
+
+--- True when the file changed on disk since the last load/save.
+function Editor:changed_on_disk(path)
+  local f = io.open(path, "rb")
+  if not f then return false end
+  local data = f:read("*a")
+  f:close()
+  if data:find("\r\n", 1, true) then data = data:gsub("\r\n", "\n") end
+  local h, probe = 5381, data
+  for i = 1, #probe do h = (h * 33 + probe:byte(i)) % 4294967296 end
+  return string.format("%08x", h) ~= (self._saved_hash or "")
+end
+
+--- Atomically write the document (temp file + rename), preserving the EOL.
+function Editor:save(path)
+  local tmp = path .. ".termlib-tmp"
+  local f, err = io.open(tmp, "wb")
+  if not f then return false, err end
+  f:write(self:raw_text())
+  f:close()
+  local ok, rename_err = os.rename(tmp, path)
+  if not ok then
+    os.remove(tmp)
+    return false, rename_err
+  end
+  self._saved_hash = self:_content_hash()
+  return true
+end
+
+--- Find plain text from the cursor (wraps around), select the match and
+-- return line, column.
+function Editor:search(query, from_cursor)
+  if not query or query == "" then return nil end
+  local start_line = from_cursor and self.cursor.line or 1
+  local start_col = from_cursor and self.cursor.col or 1
+  local count = #self.lines
+  for step = 0, count - 1 do
+    local line_no = (start_line - 1 + step) % count + 1
+    local line = self.lines[line_no]
+    local init = line_no == start_line and start_col or 1
+    local byte = line:find(query, init, true)
+    if byte then
+      local col = unicode.len(line:sub(1, byte - 1)) + 1
+      local end_col = col + unicode.len(query)
+      self:select_range(line_no, col, line_no, end_col)
+      return line_no, col
+    end
+  end
+  return nil
+end
+
+--- Replace every occurrence of a plain-text query (one undo step).
+-- Returns the number of replacements.
+function Editor:replace_all(query, replacement)
+  if not query or query == "" then return 0 end
+  local text = self:text()
+  local count = 0
+  local out = text:gsub(query:gsub("(%W)", "%%%1"), function()
+    count = count + 1
+    return replacement or ""
+  end)
+  if count > 0 then
+    self:_snapshot()
+    local undo = self.undo_stack
+    self:set_text(out, true)
+    self.undo_stack = undo
+    self:invalidate()
+  end
+  return count
 end
 
 function Editor:_clusters(line_no)
