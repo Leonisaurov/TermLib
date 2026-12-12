@@ -1,14 +1,16 @@
 -- Docs tooling: capture every real frame of an app as plain text.
 -- It patches the public tui.app constructor to use a headless terminal, runs
--- the real example/studio code and records each frame the renderer produces.
+-- real application code and records each frame the renderer produces.
 --
---   lua tools/capture.lua hello docs/captures/hello.frames [keys...]
---   lua tools/capture.lua studio docs/captures/studio.frames [keys...]
+--   lua tools/capture.lua hello docs/captures/hello.frames
+--   lua tools/capture.lua studio docs/captures/studio.frames
+--   lua tools/capture.lua examples/dashboard.lua docs/captures/dashboard.frames [keys...]
 
 local script = arg[0] or ""
 local root = script:match("^(.*)[/\\]tools[/\\][^/\\]*$") or "."
 if root == "" then root = "." end
-package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;"
+  .. root .. "/?.lua;" .. package.path
 
 local tui = require("termlib")
 
@@ -16,11 +18,27 @@ local name = arg[1] or "hello"
 local out_path = arg[2] or (root .. "/docs/captures/" .. name .. ".frames")
 local keys = {}
 for i = 3, #arg do keys[#keys + 1] = arg[i] end
+
+local target
+if name == "hello" then
+  target = root .. "/examples/hello.lua"
+elseif name == "studio" then
+  target = root .. "/studio/main.lua"
+elseif name:match("%.lua$") then
+  target = name
+else
+  target = root .. "/examples/" .. name .. ".lua"
+end
+if not io.open(target, "r") then error("capture target not found: " .. target) end
+
 if #keys == 0 then
   if name == "hello" then
     keys = { "enter", "", "tab", "enter" }
   elseif name == "studio" then
-    keys = { "f1", "escape", "", "f5", "widget", "enter", "f6", "ctrl+q" }
+    keys = { "f1", "escape", "", "f5", "widget", "enter", "f6",
+             "f3", "", "", "", "", "", "", "ctrl+q" }
+  else
+    keys = { "", "", "", "ctrl+c" }
   end
 end
 
@@ -41,15 +59,6 @@ tui.app = function(opts)
     frames[#frames + 1] = self.last_plain or ""
   end
   return app
-end
-
-local target
-if name == "hello" then
-  target = root .. "/examples/hello.lua"
-elseif name == "studio" then
-  target = root .. "/studio/main.lua"
-else
-  error("unknown capture target: " .. name)
 end
 
 local ok, err = pcall(dofile, target)

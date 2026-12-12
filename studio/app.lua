@@ -4,6 +4,7 @@
 
 local tui = require("termlib")
 local highlighter = require("studio.highlighter")
+local process = require("shared.process")
 
 local M = {}
 
@@ -109,9 +110,21 @@ function M.run(root_dir)
 
   local refresh_status
 
+  -- Parse "file:line: message" lines from build output.
+  local function refresh_diagnostics(text)
+    local entries = {}
+    for line in ((text or "") .. "\n"):gmatch("(.-)\n") do
+      local path, line_no, msg = line:match("^([^:%s]+):(%d+):%s*(.*)$")
+      if path and line_no then
+        entries[#entries + 1] = { path = path, line = tonumber(line_no), message = msg }
+      end
+    end
+    state.diagnostics = entries
+  end
+
   -- actions -----------------------------------------------------------------
-  local open_file, save_current, run_luamake, open_search, cycle_theme,
-    open_help, open_project
+  local open_file, save_current, run_luamake, cancel_build, open_search,
+    cycle_theme, open_help, open_project, open_palette, open_diagnostics
 
   open_file = function(path)
     local existing = state.files[path]
@@ -167,17 +180,48 @@ function M.run(root_dir)
   end
 
   run_luamake = function(task)
+    if state.job then
+      output:set_value("a build is already running (F8 cancels it)")
+      return
+    end
     local interpreter = (arg and arg[-1]) or os.getenv("LUA") or "lua"
-    local cmd = "cd " .. tui.util.shell_quote(state.project) .. " && "
-      .. tui.util.shell_quote(interpreter) .. " "
-      .. tui.util.shell_quote(state.root .. "/bin/luamake") .. " " .. task
+    local cmd = tui.util.shell_quote(interpreter) .. " "
+      .. tui.util.shell_quote(state.root .. "/bin/luamake")
+      .. " -P " .. tui.util.shell_quote(state.project) .. " " .. task
+    local job = process.spawn(cmd)
+    if not job then
+      output:set_value("could not start luamake")
+      return
+    end
+    state.job = job
+    state.task = task
     output:set_value("$ " .. cmd .. "\n")
-    local pipe = io.popen(cmd .. " 2>&1")
-    local out = pipe and pipe:read("*a") or ""
-    if pipe then pipe:close() end
-    output:set_value("$ " .. cmd .. "\n" .. out)
-    output_box.title = " Output - luamake " .. task .. " "
-    app:invalidate()
+    output_box.title = " Output - luamake " .. task .. " (running, F8 cancels) "
+    state.timer = app:every(80, function()
+      if not state.job then return end
+      local job_state, code = state.job:poll()
+      output:set_value("$ " .. cmd .. "\n" .. state.job:stdout() .. state.job:stderr())
+      if job_state == "exited" then
+        local text = state.job:stdout() .. state.job:stderr()
+        output:set_value("$ " .. cmd .. "\n" .. text
+          .. string.format("\n[luamake %s finished with exit code %s]", state.task, tostring(code)))
+        output_box.title = " Output - luamake " .. state.task
+          .. " (exit " .. tostring(code) .. ") "
+        refresh_diagnostics(text)
+        state.job:cleanup()
+        state.job = nil
+        if state.timer then app:cancel(state.timer); state.timer = nil end
+      end
+      app:invalidate()
+    end)
+  end
+
+  cancel_build = function()
+    if state.job then
+      state.job:cancel()
+      output_box.title = " Output - cancelling..."
+      app:invalidate()
+    end
   end
 
   open_search = function()
@@ -257,6 +301,74 @@ function M.run(root_dir)
     dialog:open(app)
   end
 
+  -- Command palette: one input, commands matched by prefix.
+  local COMMANDS = {
+    { name = "save", run = function() save_current() end },
+    { name = "build", run = function() run_luamake("build") end },
+    { name = "run", run = function() run_luamake("run hello") end },
+    { name = "stop", run = function() cancel_build() end },
+    { name = "search", run = function() open_search() end },
+    { name = "diagnostics", run = function() open_diagnostics() end },
+    { name = "theme", run = function() cycle_theme() end },
+    { name = "project", run = function() open_project() end },
+    { name = "help", run = function() open_help() end },
+    { name = "quit", run = function() app:quit() end },
+  }
+
+  open_palette = function()
+    local palette_input = tui.input{ placeholder = "command (save, build, run, stop, search, ...)" }
+    local dialog
+    palette_input.on_submit = function(value)
+      local wanted = (value or ""):lower()
+      for _, command in ipairs(COMMANDS) do
+        if command.name:sub(1, #wanted) == wanted then
+          if dialog then dialog:close() end
+          command.run()
+          return
+        end
+      end
+      output:set_value("unknown command: " .. tostring(value))
+    end
+    dialog = tui.dialog{
+      title = "Command palette",
+      width = 60,
+      height = 5,
+      content = palette_input,
+      buttons = { { text = "Close" } },
+    }
+    dialog:open(app)
+  end
+
+  -- Diagnostics: file:line: message lines from build output.
+  open_diagnostics = function()
+    local entries = state.diagnostics or {}
+    local texts = {}
+    for _, diag in ipairs(entries) do
+      texts[#texts + 1] = string.format("%s:%d  %s", diag.path, diag.line, diag.message)
+    end
+    if #texts == 0 then
+      output:set_value("no diagnostics yet (build first)")
+      return
+    end
+    local list = tui.list{ items = texts, flex = 1 }
+    local dialog
+    list.on_select = function(_, index)
+      local diag = entries[index]
+      if dialog then dialog:close() end
+      open_file(diag.path)
+      local editor = current_editor()
+      if editor then editor:goto_line(diag.line, 1) end
+    end
+    dialog = tui.dialog{
+      title = "Diagnostics",
+      width = math.min(90, app.width - 4),
+      height = math.min(16, app.height - 2),
+      content = list,
+      buttons = { { text = "Close" } },
+    }
+    dialog:open(app)
+  end
+
   refresh_status = function()
     local editor = current_editor()
     local pos = editor and string.format("%d:%d", editor.cursor.line, editor.cursor.col) or "-"
@@ -274,10 +386,13 @@ function M.run(root_dir)
   action("Help F1", function() open_help() end)
   action("Save F2", function() save_current() end)
   action("Build F3", function() run_luamake("build") end)
-  action("Run F4", function() run_luamake("run studio") end)
+  action("Run F4", function() run_luamake("run hello") end)
+  action("Stop F8", function() cancel_build() end)
   action("Find F5", function() open_search() end)
   action("Theme F6", function() cycle_theme() end)
   action("Project F7", function() open_project() end)
+  action("Diag F9", function() open_diagnostics() end)
+  action("Cmd ^P", function() open_palette() end)
 
   -- wiring ------------------------------------------------------------------
   explorer.on_open = function(path) open_file(path) end
@@ -291,13 +406,19 @@ function M.run(root_dir)
     elseif event.key == "f3" then
       run_luamake("build")
     elseif event.key == "f4" then
-      run_luamake("run studio")
+      run_luamake("run hello")
     elseif event.key == "f5" then
       open_search()
     elseif event.key == "f6" then
       cycle_theme()
     elseif event.key == "f7" then
       open_project()
+    elseif event.key == "f8" then
+      cancel_build()
+    elseif event.key == "f9" then
+      open_diagnostics()
+    elseif event.ctrl and event.key == "p" then
+      open_palette()
     elseif event.ctrl and event.key == "s" then
       save_current()
     elseif event.ctrl and event.key == "q" then
