@@ -58,6 +58,59 @@ t.describe("process engine", function()
     t.contains(result.stdout, "build/tests/process")
   end)
 
+  t.it("bounds captured output", function()
+    local job = process.spawn("yes x | head -c 20000", { max_output_bytes = 1000 })
+    local result = job:collect()
+    t.eq(result.code, 0)
+    t.ok(#result.stdout <= 1020, "stdout is bounded")
+    t.contains(result.stdout, "output truncated")
+  end)
+
+  t.it("never treats a partial status file as an exit code", function()
+    -- Regression for the generations-old intermittent failure: the reader
+    -- could observe an empty/partial status file and report -1 for success.
+    t.eq(process.parse_status(nil), nil)
+    t.eq(process.parse_status(""), nil)
+    t.eq(process.parse_status("-"), nil)
+    t.eq(process.parse_status("1"), 1)
+    t.eq(process.parse_status("0\n"), 0)
+    t.eq(process.parse_status(" 127 "), 127)
+    t.eq(process.parse_status("-15\n"), -15)
+    t.eq(process.parse_status("12x"), nil)
+  end)
+
+  t.it("cancels the whole process group", function()
+    local dir = (t.root or ".") .. "/build/tests/process-group"
+    os.execute("rm -rf " .. dir .. " && mkdir -p " .. dir)
+    for round = 1, 3 do
+      local marker = dir .. "/child-ran-" .. round
+      local started = dir .. "/child-started-" .. round
+      local job = process.spawn("sh -c 'echo up > " .. started
+        .. "; (sleep 2; echo done > " .. marker .. ") & wait'")
+      -- Wait until the descendant really exists: cancelling before it is
+      -- spawned would pass for the wrong reason.
+      local function exists(path)
+        local f = io.open(path)
+        if f then f:close() return true end
+        return false
+      end
+      local deadline = 0
+      while not exists(started) and deadline < 100 do
+        process.sleep(0.01)
+        deadline = deadline + 1
+      end
+      t.ok(deadline < 100, "descendant started")
+      job:poll() -- records the process identity / group
+      job:cancel()
+      job:wait({ timeout_ms = 3000, interval = 0.02 })
+      process.sleep(2.3)
+      local f = io.open(marker)
+      if f then f:close() end
+      t.eq(f, nil, "background descendant must not survive cancellation (round " .. round .. ")")
+      job:cleanup()
+    end
+  end)
+
   t.it("manages several concurrent jobs", function()
     local manager = process.manager{ max_jobs = 3 }
     local started = 0

@@ -56,6 +56,45 @@ local function make_temp_dir()
   return dir
 end
 
+--- Kernel facts about a pid: identity (pid + start time, prevents killing a
+--- reused pid) and process-group id. nil when /proc is unavailable or the
+--- process is gone.
+local function read_proc_info(pid)
+  if not pid then return nil end
+  local data = read_file("/proc/" .. tostring(pid) .. "/stat")
+  if not data then return nil end
+  -- The comm field may contain spaces and parentheses: parse after the last ')'.
+  local rest = data:match("%)%s*(.*)$")
+  if not rest then return nil end
+  local fields = {}
+  for word in rest:gmatch("%S+") do fields[#fields + 1] = word end
+  -- rest starts at field 3 (state); pgrp is field 5, starttime field 22.
+  local pgrp = tonumber(fields[3])
+  local starttime = fields[20]
+  return {
+    identity = tostring(pid) .. ":" .. tostring(starttime or "?") .. ":" .. tostring(fields[1] or "?"),
+    pgid = pgrp,
+  }
+end
+M.read_proc_info = read_proc_info
+
+local function read_identity(pid)
+  local info = read_proc_info(pid)
+  return info and info.identity or nil
+end
+M.read_identity = read_identity
+
+local has_setsid
+local function setsid_available()
+  if has_setsid == nil then
+    local pipe = io.popen("command -v setsid 2>/dev/null")
+    local out = pipe and pipe:read("*l")
+    if pipe then pipe:close() end
+    has_setsid = out ~= nil and out ~= ""
+  end
+  return has_setsid
+end
+
 --- Sleep for the given number of seconds (POSIX `sleep`).
 function M.sleep(seconds)
   os.execute("sleep " .. tostring(seconds))
@@ -89,6 +128,7 @@ function M.spawn(command, opts)
     exit_code = nil,
     cancelled = false,
     timeout_ms = opts.timeout_ms,
+    max_output_bytes = opts.max_output_bytes or (4 * 1024 * 1024),
   }, Job)
 
   local prefix = ""
@@ -102,21 +142,39 @@ function M.spawn(command, opts)
     end
   end
 
-  local cmd = string.format(
-    "%s((%s); echo $? > %s) > %s 2> %s < /dev/null & echo $! > %s",
-    prefix, command,
-    quote(job.status_path), quote(job.stdout_path), quote(job.stderr_path),
-    quote(job.pid_path))
+  -- The wrapper writes its own pid: with setsid the `$!` of the launching
+  -- shell is not necessarily the session leader (setsid(1) forks when it is
+  -- already a group leader), so relying on it made group cancellation racy.
+  local wrapper = string.format("echo $$ > %s; (%s); echo $? > %s; mv %s %s",
+    quote(job.pid_path), command,
+    quote(job.status_path .. ".tmp"),
+    quote(job.status_path .. ".tmp"), quote(job.status_path))
+  local cmd
+  if setsid_available() then
+    -- New session + process group: cancellation can signal the whole tree
+    -- with kill -- -pid. Descendants that deliberately leave the group are
+    -- outside this guarantee (documented).
+    cmd = string.format(
+      "%ssetsid sh -c %s > %s 2> %s < /dev/null &",
+      prefix, quote(wrapper), quote(job.stdout_path), quote(job.stderr_path))
+  else
+    cmd = string.format(
+      "%s%s > %s 2> %s < /dev/null &",
+      prefix, wrapper, quote(job.stdout_path), quote(job.stderr_path))
+  end
   os.execute(cmd)
   return job
-end--- PID of the background shell, if available.
+end
+
+--- PID of the background shell, if available.
 function Job:pid()
   local data = read_file(self.pid_path)
   if not data then return nil end
   return tonumber(data:match("%d+"))
 end
 
---- Read new stdout/stderr bytes since the last call.
+--- Read new stdout/stderr bytes since the last call (bounded by
+--- max_output_bytes across both streams).
 function Job:read_output()
   local function drain(path, offset, chunks)
     local f = io.open(path, "rb")
@@ -124,8 +182,23 @@ function Job:read_output()
     f:seek("set", offset)
     local data = f:read("*a") or ""
     f:close()
-    if #data > 0 then chunks[#chunks + 1] = data end
-    return offset + #data
+    local consumed = #data
+    if consumed > 0 then
+      local remaining = self.max_output_bytes - (self.output_bytes or 0)
+      if remaining > 0 then
+        local kept = data:sub(1, remaining)
+        chunks[#chunks + 1] = kept
+        self.output_bytes = (self.output_bytes or 0) + #kept
+        if #kept < consumed then self.truncated = true end
+      else
+        self.truncated = true
+      end
+      if self.truncated and not self.truncation_noted then
+        self.truncation_noted = true
+        chunks[#chunks + 1] = "\n[output truncated]\n"
+      end
+    end
+    return offset + consumed
   end
   self.stdout_offset = drain(self.stdout_path, self.stdout_offset, self.stdout_chunks)
   self.stderr_offset = drain(self.stderr_path, self.stderr_offset, self.stderr_chunks)
@@ -139,19 +212,44 @@ function Job:stderr()
   return table.concat(self.stderr_chunks)
 end
 
+--- Exit code from a status file, or nil while the writer has not finished.
+--- The wrapper publishes the file with an atomic rename, but a reader on an
+-- exotic filesystem can still observe a partial number: only a complete
+--- integer is an exit status.
+function M.parse_status(text)
+  if not text then return nil end
+  if not text:match("^%s*%-?%d+%s*$") then return nil end
+  return tonumber(text:match("%-?%d+"))
+end
+
 --- Non-blocking state check: returns "running" or "exited", exit code.
 function Job:poll()
   if self.state == "exited" then return self.state, self.exit_code end
+  if not self.identity then
+    local pid = self:pid()
+    local info = read_proc_info(pid)
+    if info then
+      self.identity = info.identity
+      -- Only signal the group when the job is its leader: killing -pid
+      -- otherwise would target an unrelated group.
+      self.pgid = info.pgid == pid
+    end
+  end
   local status = read_file(self.status_path)
-  if status then
-    self.exit_code = tonumber(status:match("%-?%d+")) or -1
+  local code = M.parse_status(status)
+  if code ~= nil then
+    self.exit_code = code
     self.state = "exited"
     self:read_output() -- final bytes
   elseif self.cancelled then
-    -- The status file may never appear when the shell is killed. Stop
-    -- pretending the OS reported an exit: synthesize a cancelled status.
+    -- The status file may never appear when the shell is killed. Escalate
+    -- SIGTERM to SIGKILL after a grace period, then synthesize a status.
     self.cancel_polls = (self.cancel_polls or 0) + 1
-    if self.cancel_polls >= 25 then
+    if self.cancel_polls == 10 and not self.killed then
+      self.killed = true
+      self:_signal("KILL")
+    end
+    if self.cancel_polls >= 30 then
       self.state = "exited"
       self.exit_code = -15
       self.synthetic_exit = true
@@ -162,21 +260,33 @@ function Job:poll()
   return self.state, self.exit_code
 end
 
---- Best-effort cancellation (kill -TERM on the launched shell).
-function Job:cancel()
+--- Signal the job's process group (or bare pid), refusing a reused pid.
+function Job:_signal(signal)
   local pid = self:pid()
-  if pid and self.state ~= "exited" then
-    self.cancelled = true
-    os.execute("kill -TERM " .. pid .. " 2>/dev/null")
+  if not pid or self.state == "exited" then return false end
+  local info = read_proc_info(pid)
+  if self.identity and info and info.identity ~= self.identity then
+    return false -- the pid now belongs to an unrelated process
   end
+  local target = tostring(pid)
+  if self.pgid and info and info.pgid == pid then target = "-" .. target end
+  os.execute("kill -" .. signal .. " " .. target .. " 2>/dev/null")
+  return true
+end
+
+--- Best-effort cancellation: SIGTERM now, SIGKILL escalated by poll().
+function Job:cancel()
+  if self.state == "exited" then return end
+  self.cancelled = true
+  self.cancel_polls = 0
+  self:_signal("TERM")
 end
 
 function Job:kill()
-  local pid = self:pid()
-  if pid and self.state ~= "exited" then
-    self.cancelled = true
-    os.execute("kill -KILL " .. pid .. " 2>/dev/null")
-  end
+  if self.state == "exited" then return end
+  self.cancelled = true
+  self.killed = true
+  self:_signal("KILL")
 end
 
 --- Wait for completion. Returns exit code, or nil, "timeout".
@@ -187,6 +297,7 @@ function Job:wait(opts)
   local timeout_ms = opts.timeout_ms or self.timeout_ms
   local max_polls = timeout_ms and math.max(1, math.floor(timeout_ms / (interval * 1000))) or nil
   local polls = 0
+  local delay = 0.005 -- start tight, back off to the requested interval
   while true do
     local state, code = self:poll()
     if state == "exited" then return code end
@@ -201,7 +312,8 @@ function Job:wait(opts)
       self:kill()
       return nil, "timeout"
     end
-    M.sleep(interval)
+    M.sleep(delay)
+    delay = math.min(interval, delay * 1.5)
     polls = polls + 1
   end
 end
