@@ -11,9 +11,17 @@ test suite executed there before being accepted.
 | `termlib-gen2-baseline.tar.gz` | - | 204 | `aa982dc04445a4818ec5d8c31bc42a0ab9e61702c95525d3084e0e68673dc4d4` |
 | `termlib-gen3-baseline.tar.gz` | - | 267 | `b5d7853402b9dac10bf45ef36caf768d7645950be53a560d571dbebaef29f363` |
 | `termlib-gen4-baseline.tar.gz` | 150 | 289 | `99b2dbae22596dc8bc4d7e51c8d342a629655d60bb62b9d68846fa6aaeaf92b6` |
+| `termlib-gen5-partial.tar.gz` | 208 | 297 (current tree) | `05439811d0fb5ae258b1741258e389b5946c535a2f6a5ef1f64329443004c0bc` |
 
 The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
 SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.
+
+The generation-5 partial checkpoint is a recovery snapshot of the working
+tree taken before consolidating the uncommitted generation-5 work (source
+only, same exclusions). `termlib-gen5-partial.patch` holds the tracked-file
+diff and `termlib-gen5-partial.tar.gz.sha256` the checksum. The generation-5
+state was later organized into commits; the archive stays as the pre-commit
+recovery point.
 
 ## Restore
 

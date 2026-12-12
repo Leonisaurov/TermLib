@@ -2,8 +2,13 @@
 /build/
 /.luamake/
 
+# nested build outputs (cross demos, fixtures)
+/tests/cross/arm64/build/
+/tests/cross/arm64/.luamake/
+
 # local baseline archive (see checkpoints/README.md)
 /checkpoints/*.tar.gz
+/checkpoints/*.patch
 
 # xmake reference cache created while auditing
 /.xmake/

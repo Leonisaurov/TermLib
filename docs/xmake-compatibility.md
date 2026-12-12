@@ -5,11 +5,13 @@ does not embed xmake and does not implement every xmake feature.
 
 **Important:** Xmake 3.1.3 was obtained and executed in generation 4 and a
 differential corpus was run (see [xmake-reference.md](xmake-reference.md)):
-the basic C/C++ subset reached 41/41 functional equivalence. This matrix is
-still derived from Xmake's documented semantics plus luamake's own tests,
-because the corpus covers a subset, not every API. Statuses marked as
-verified refer to luamake's tests or the corpus, not to a full Xmake
-replication.
+the basic C/C++ subset reached 41/41 functional equivalence. In generation 5,
+14 authentic external projects were pinned and 8 of them build with luamake
+without modifying their build files (all 14 build with Xmake here); see
+[external-projects.md](external-projects.md). This matrix is still derived
+from Xmake's documented semantics plus luamake's own tests, because the
+corpus covers a subset, not every API. Statuses marked as verified refer to
+luamake's tests or the corpus, not to a full Xmake replication.
 
 Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible ·
 ⬜ not implemented.
@@ -27,8 +29,10 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | Other modes | 🟡 | accepted as an option value, no extra flags |
 | `is_os`/`is_plat`, `is_arch`, `is_mode`, `get_config` | ✅ | host detection via `uname` |
 | Per-OS/arch configuration | ✅ | plain Lua `if` in `xmake.lua` |
-| `set_configvar`, `add_configfiles` | ⬜ | clear diagnostic |
-| `set_policy` | ⬜ | clear diagnostic |
+| `set_configvar`, `add_configfiles` | ⬜ | clear diagnostic (tbox blocker) |
+| `set_policy` | 🟡 | recorded in the project; policies that would change luamake behaviour are not silently faked |
+| `set_xmakever` | ✅ | recorded (luamake is not Xmake; a project needing a missing API still fails on that API) |
+| `set_config` / `has_config` / `get_config` | ✅ | option values from `--key=value` |
 
 ## Targets
 
@@ -38,19 +42,22 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | `set_kind("binary"/"static"/"shared"/"phony")` | ✅ | native or Lua depending on source extensions |
 | `set_kind("bundle")`, `set_kind("test")` | ✅ | luamake Lua-specific extensions |
 | `set_kind("object"/"headeronly"/... )` | ❌ | rejected with the list of supported kinds |
-| `add_files`, `remove_files` | ✅ | globs |
+| `add_files`, `remove_files` | ✅ | globs; both resolved relative to the including script |
 | `add_deps` | ✅ | build order, cycle detection, native library linkage |
-| `add_rules` | 🟡 | simplified rule model (`on_build_file`, `on_link`, `set_extensions`) |
+| `add_rules` | 🟡 | simplified rule model (`on_build_file`, `on_link`, `set_extensions`); `mode.*` and `plugin.*` rules are recognized as no-ops |
 | `set_basedir`, `set_outputdir`, `set_entryfile`, `set_entrymodule`, `set_default` | ✅ | |
-| `set_targetdir`, `set_objectdir`, `set_dependir` | ⬜ | clear diagnostic |
+| `set_targetdir`, `set_objectdir`, `set_dependir` | 🟡 | `set_targetdir` supported; the others give a clear diagnostic |
 | `add_includedirs`, `add_defines`, `add_cflags`, `add_cxxflags`, `add_ldflags`, `add_links`, `add_linkdirs` | ✅ | |
 | `add_syslinks` | 🟡 | mapped to `-l` (same on glibc) |
 | `add_frameworks` | ⬜ | macOS-only in xmake; clear diagnostic |
 | `add_vectorexts` | ⬜ | clear diagnostic |
 | `set_toolchains("gcc"/"clang")` | ✅ | also `set_toolchain` |
-| `set_toolchains` (cross/MSVC/others) | ❌ | only gcc/clang; other names rejected |
+| `set_toolchains` (cross triple or `{cc,cxx,ar}` table) | ✅ | e.g. `aarch64-linux-gnu` resolved on PATH |
+| `set_toolchains` (MSVC/others) | ❌ | only POSIX compilers; other names rejected |
 | `set_toolset` | ⬜ | clear diagnostic |
 | `set_languages` (target) | 🟡 | C/C++ standard only |
+| `set_warnings`, `set_optimize`, `set_symbols`, `set_strip`, `set_fpmodels`, `set_encodings`, `set_exceptions`, `set_basename`, `add_rpathdirs`, `add_options` | ✅ | mapped to gcc/clang flags where meaningful |
+| `.S` assembly sources | ✅ | compiled through the C compiler driver |
 
 ## Hooks
 
@@ -89,7 +96,8 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | Dependency cycles | ✅ | detected with the full cycle path |
 | Parallel builds (`-j`) | ✅ | dynamic ready queue over real OS processes (shared process engine) |
 | Work-stealing / fully dynamic scheduling | 🟡 | dynamic queue with critical-path priority; work-stealing deliberately not implemented |
-| Process timeouts / cancellation | 🟡 | poll-based; cancellation is best effort and cannot supervise descendants |
+| Process timeouts / cancellation | 🟡 | timeouts by poll count; cancellation signals the whole process group (setsid + /proc identity, TERM then KILL); SIGINT cannot be trapped in pure Lua |
+| Descendant supervision | 🟡 | process-group kill; descendants that leave the group are outside the guarantee |
 | Artifact cache | ✅ | `.luamake/cache.lua`, atomic writes |
 | Concurrent build protection | ✅ | advisory lock file |
 | Interrupt handling | 🟡 | terminal state restored on Lua errors via `pcall`; SIGINT cannot be trapped in pure Lua |

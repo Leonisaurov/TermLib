@@ -3,28 +3,27 @@
 Precise list of what is not done, partial, or unverified. Nothing here is
 claimed as implemented elsewhere in the docs.
 
-## Done in generation 4 (for context)
+## Recovered in generation 5
 
-- G3 checkpoint restored and 267 tests reproduced; now 289 tests on six
-  interpreter families.
-- Real Xmake 3.1.3 obtained, executed and used for a 47-scenario differential
-  corpus (basic subset 100% equivalent).
-- Unicode conformance was already official in G3 and is kept as a regression.
-- Adversarial path/concurrency campaign; backslash path bug fixed.
-- Document storage comparison (lines / gap buffer / piece table) measured.
-- Editor: EOL preservation, atomic save, external-change detection,
-  search/replace.
-- LuaRocks installation verified locally.
+- G4 checkpoint verified again: restored in isolation, 289 tests passed.
+- Process-engine race (generations-old intermittent `-1` exit) fixed with an
+  atomic status publication; a second bug was found while testing the fix:
+  cancellation targeted a pid that was not the session leader, so descendant
+  processes could survive. `/proc` process identity and process-group
+  detection fixed it; regression tests are deterministic now.
+- `remove_files` is resolved relative to the including script (unblocked
+  apue-xmake).
+- Six-interpreter matrix re-run: 297 tests each.
 
 ## Xmake interoperability
 
-- External projects: 5 authentic pinned projects were cloned and attempted,
-  but none builds with Xmake 3.1.3 in this environment (old APIs, missing
-  submodules, package install failures). They are recorded, not counted as
-  successes. Making them build would need older Xmake versions and their
-  original toolchains.
-- Xmake packages and `add_packages`, `install` comparison and generated files
-  during build were not exercised in the corpus.
+- External projects: 8/14 build with luamake without modifying their build
+  files (all 14 build with Xmake 3.1.3 here). Remaining blockers: tbox
+  (`set_configvar`), template-xmake-cpp (`package()` DSL), xmake-template
+  (`add_requires` configs), c-tour/raylib-xmake-starter/pybind11_xmake
+  (`add_packages`). Table in [external-projects.md](external-projects.md).
+- Xmake packages (`add_packages`) are not applied yet; the package manager
+  exists but has no target-level integration.
 - Only Xmake 3.1.3 was tested.
 
 ## TermLib editor
@@ -40,8 +39,11 @@ claimed as implemented elsewhere in the docs.
 
 ## Portability
 
-- ARM64 (Linux and Termux): not built, not executed. No ARM64 device,
-  emulator or cross toolchain was set up in this session.
+- ARM64 Linux is verified under QEMU emulation only (no hardware). See
+  [portability.md](portability.md).
+- Android/Termux: no authentic validation. The SDK/NDK and an AVD exist in
+  this environment; `tools/termux-check.lua` is the reproducible package for
+  a real device. GNU/Linux under proot is not accepted as Termux evidence.
 - macOS, Windows, BSD: untested.
 - Fengari: not run.
 
@@ -67,8 +69,9 @@ claimed as implemented elsewhere in the docs.
 - `compile_commands.json` export is not implemented.
 - MSVC/Windows, precompiled headers and several DSL functions remain
   unsupported (see the matrix).
-- Process cancellation is best effort: no signal handlers, no descendant
-  supervision beyond what the OS provides (documented).
+- Process cancellation cannot trap SIGINT in pure Lua; descendants that
+  leave the process group are outside the guarantee (documented in
+  [process.md](process.md)).
 
 ## Distribution
 

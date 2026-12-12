@@ -11,6 +11,16 @@ lua bin/luamake test
 python3 tests/pty_test.py
 lua tests/stress_paths.lua 18                         # adversarial path campaign
 lua corpus/runner.lua                                # differential vs real Xmake
+lua corpus/external_runner.lua                       # 14 authentic external projects
+lua tools/termux-check.lua                           # Android/Termux environment probe
+```
+
+ARM64 under QEMU (see [portability.md](portability.md)):
+
+```sh
+PATH=$PWD/build/toolchains/arm64/root/usr/bin:$PATH \
+LUA=$PWD/build/arm64/bin/lua \
+build/arm64/bin/lua tests/run.lua
 ```
 
 The runner sets up `package.path` itself. On-disk fixtures are unique per
@@ -18,14 +28,17 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**289 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
-LuaJIT. Three real-pty scenarios pass: keyboard activation + Ctrl-C restore,
-mouse click, resize while running.
+**297 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
+LuaJIT (Linux x86_64), and **297 passed, 0 failed** under `qemu-aarch64`
+with the cross-built ARM64 Lua 5.3.6. Three real-pty scenarios pass:
+keyboard activation + Ctrl-C restore, mouse click, resize while running.
 
 ## Suites
 
-Static `t.it` blocks per file (the render differential registers 40 cases in a
-loop, so the executed total is higher than the block count):
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 246);
+the executed total is 297 because the render differential registers 40
+cases in a loop and the Unicode conformance block runs 1187 official cases
+inside two blocks:
 
 | Suite | Blocks | Covers |
 | --- | ---: | --- |
@@ -40,12 +53,12 @@ loop, so the executed total is higher than the block count):
 | `test_input` | 17 | keys, modifiers, navigation, alt, split sequences, mouse, wheel, paste |
 | `test_widgets` | 19 | box layout, focus, button, input, list, menu, checkbox, table, progress |
 | `test_widgets2` | 25 | tabs, tree, radio, slider, sparkline, select, dialog, tooltip, markdown, editor, explorer |
-| `test_document` | 12 | lines/gap/piece backends, editor save/EOL/external change/search/replace |
+| `test_document` | 10 | lines/gap/piece backends, editor save/EOL/external change/search/replace |
 | `test_engine` | 21 | constraints, grid, clipping, scroll view, split pane, layers, mouse capture, regions, capture phase |
 | `test_reactive` | 13 | signals, computed, effects, batching, stores, widget bind/dispose |
-| `test_process` | 8 | exit codes, output capture, polling, timeouts, cancellation, cwd, job manager |
+| `test_process` | 11 | exit codes, output capture and bounds, polling, timeouts, group cancellation, partial status, pid identity, cwd, job manager |
 | `test_app` | 9 | headless runs, focus, typing, mouse, Ctrl-C, timers, resize, paste |
-| `test_luamake` | 16 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean |
+| `test_luamake` | 21 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean, remove_files scoping |
 | `test_native` | 11 | real C builds, static/shared artifacts, depfiles, flags, spaces, errors, parallel scheduler |
 | `test_package` | 14 | SHA-256 both primitive paths, semver, lockfile, offline, archive integrity, unsafe tar |
 
@@ -55,30 +68,51 @@ loop, so the executed total is higher than the block count):
 spaces, single/double quotes, Unicode, `$HOME`, `;`, `&`, `#`, parentheses,
 brackets and backslashes.
 
+Generation-5 runs on the recovered tree:
+
 - 18 sequential iterations: 18 passed.
 - 4 concurrent instances x 6 iterations: 24 passed.
 - Failing cases would be preserved under `build/stress-failures/` with a log;
   none occurred in these runs.
-- The campaign found a real bug: `normalize()` treated `\` as a path
-  separator on POSIX, so a directory literally named `back\slash` was created
-  at a different path than the file write. Fixed (backslash is a separator
-  only on Windows).
+- The campaign found a real bug in generation 4: `normalize()` treated `\`
+  as a path separator on POSIX, so a directory literally named `back\slash`
+  was created at a different path than the file write. Fixed (backslash is a
+  separator only on Windows).
 - The intermittent "paths with spaces" failure recorded in the G3 notes was
   **not reproduced** in these campaigns; it stays documented instead of being
   declared fixed.
 
-## Differential corpus
+## Process engine regression
+
+The generations-old intermittent failure (a successful command reported as
+`-1`) was diagnosed as a race on the status file. The wrapper now publishes
+it with an atomic rename and `process.parse_status` rejects empty/partial
+content; `/proc/<pid>/stat` gives the real pid identity and process group,
+so cancellation signals the group only when the job is its leader. The
+regression tests cover partial status content and deterministic descendant
+cancellation (the descendant is confirmed to exist before cancelling, three
+rounds). See [process.md](process.md).
+
+## Differential corpus (self-authored)
 
 `corpus/runner.lua` builds the same `xmake.lua` with real Xmake 3.1.3 and
 luamake. Current counts: basic subset 41/41 compatible (100%), advanced 5/6
-(one recorded divergence), 5 external projects attempted with none building
-under Xmake 3.1.3 (all recorded). Details, hashes and per-project causes are
-in [xmake-reference.md](xmake-reference.md).
+(one recorded divergence), legacy external set 0/5 (none of those projects
+builds under Xmake 3.1.3 here). Details, hashes and per-project causes are in
+[xmake-reference.md](xmake-reference.md).
+
+## External corpus (authentic projects)
+
+`corpus/external_runner.lua`: 14 pinned upstream projects, all 14 build with
+real Xmake 3.1.3 here, 8 build with luamake without modifying their build
+files. This percentage is kept separate from the self-authored corpus. Full
+table in [external-projects.md](external-projects.md).
 
 ## Known gaps
 
-- ARM64, Termux, macOS and Windows were not run.
-- Remote HTTP packages were verified manually against a local
+- Android/Termux, macOS and Windows were not run. ARM64 was run under QEMU
+  emulation only, not on hardware.
+- Remote HTTP packages were verified against a local
   `python3 -m http.server`, not real internet repositories.
 - No differential test beyond the corpus above.
 - No long soak/leak test beyond benchmark peak RSS and pty sessions.
