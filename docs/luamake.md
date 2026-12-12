@@ -25,6 +25,7 @@ lua bin/luamake [options] [task] [targets...]
 | `check` | parse every Lua source of the targets |
 | `clean` | remove target output dirs and `.luamake/` |
 | `install [DIR]` | build defaults and copy outputs under `DIR` (default `~/.local`) |
+| `uninstall [DIR]` | remove installed outputs from a prefix |
 | `package` | create `build/<project>-<version>.tar.gz` |
 | `pkg <sub>` | package manager: `list`, `install`, `remove`, `update`, `clean` |
 | `list` | targets, kinds, defaults, deps and files |
@@ -40,6 +41,7 @@ Options:
 | `-F, --force` | rebuild even when up to date |
 | `-n, --dry-run` | print what would be done |
 | `-j N` | run up to N build processes in parallel |
+| `-k, --keep-going` | keep building independent targets after a failure |
 | `-m, --mode NAME` | build mode (`debug`, `release`, …) |
 | `--key=value` | set a project option (e.g. `--mode=debug`) |
 | `--offline` | never touch the network during package resolution |
@@ -216,8 +218,9 @@ What it cannot guarantee:
 
 - Lua-first: no C toolchain package management, no plugins, no remote
   package index format compatibility.
-- Parallelism is bounded-batch: up to `-j` processes overlap, scheduled by Lua,
-  not work-stealing.
+- Parallelism is a dynamic ready queue with critical-path priority, driven by
+  the shared process engine (poll-based, POSIX). There is no work-stealing,
+  and process cancellation is best effort (see the trust model above).
 - No custom task/plugin system, no menus, no precompiled headers, no MSVC.
 - The DSL subset is intentionally small; unsupported xmake APIs raise a clear
   "not supported by this pure-Lua build tool" diagnostic instead of silently

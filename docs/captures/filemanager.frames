@@ -1,0 +1,62 @@
+--- frame 1 ---
+╭  Left  ───────────────────────────────────────╮│╭  Right  ───────────────────────────────────────╮
+│.                                              │││.                                               │
+│▸ benchmarks/                                  │││▸ benchmarks/                                   │
+│▸ bin/                                         │││▸ bin/                                          │
+│▸ build/                                       │││▸ build/                                        │
+│▸ checkpoints/                                 │││▸ checkpoints/                                  │
+│▸ data/                                        │││▸ data/                                         │
+│▸ docs/                                        │││▸ docs/                                         │
+│▸ examples/                                    │││▸ examples/                                     │
+│▸ luamake/                                     │││▸ luamake/                                      │
+│▸ shared/                                      │││▸ shared/                                       │
+│▸ src/                                         │││▸ src/                                          │
+│▸ studio/                                      │││▸ studio/                                       │
+│▸ tests/                                       │││▸ tests/                                        │
+│▸ tools/                                       │││▸ tools/                                        │
+│  LICENSE                                      │││  LICENSE                                       │
+│  README.md                                    │││  README.md                                     │
+│  xmake.lua                                    │││  xmake.lua                                     │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+╰───────────────────────────────────────────────╯│╰────────────────────────────────────────────────╯
+
+--- frame 2 ---
+╭  Left  ───────────────────────────────────────╮│╭  Right  ───────────────────────────────────────╮
+│.                                              │││.                                               │
+│▸ benchmarks/                                  │││▸ benchmarks/                                   │
+│▸ bin/                                         │││▸ bin/                                          │
+│▸ build/                                       │││▸ build/                                        │
+│▸ checkpoints/                                 │││▸ checkpoints/                                  │
+│▸ data/                                        │││▸ data/                                         │
+│▸ docs/                                        │││▸ docs/                                         │
+│▸ examples/                                    │││▸ examples/                                     │
+│▸ luamake/                                     │││▸ luamake/                                      │
+│▸ shared/                                      │││▸ shared/                                       │
+│▸ src/                                         │││▸ src/                                          │
+│▸ studio/                                      │││▸ studio/                                       │
+│▸ tests/                                       │││▸ tests/                                        │
+│▸ tools/                                       │││▸ tools/                                        │
+│  LICENSE                                      │││  LICENSE                                       │
+│  README.md                                    │││  README.md                                     │
+│  xmake.lua                                    │││  xmake.lua                                     │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+│                                               │││                                                │
+╰───────────────────────────────────────────────╯│╰────────────────────────────────────────────────╯
+ .  ·  benchmarks  ·  F5 copy  F6 move  F8 delete  F9 refresh  Tab switch  Ctrl-Q quit

@@ -2,55 +2,59 @@
 
 ## Lua interpreters
 
-The library is written in portable Lua 5.1-compatible code: no `goto`, no
-bitwise operators required, no `utf8` library, no `table.unpack` assumption,
-and file/loading APIs are adapted at runtime with `setfenv`/`loadfile` shims.
+TermLib and luamake are written in portable Lua 5.1-compatible code: no
+`goto`, no required bitwise operators, no `utf8` library, no `table.unpack`
+assumption. File/loading APIs are adapted at runtime (`setfenv`/`loadfile`
+with an environment on 5.1, `loadfile(path, "t", env)` on 5.2+).
 
-| Interpreter | Status | Evidence |
+The PUC releases were downloaded from lua.org and built in an isolated
+directory (`build/interpreters/`, not installed system-wide) for this audit.
+
+| Interpreter | Status | Result |
 | --- | --- | --- |
-| Lua 5.5 | ✅ verified | `lua tests/run.lua` → 204 passed, 0 failed |
-| Lua 5.4 | ✅ verified | `lua5.4 tests/run.lua` → 204 passed, 0 failed |
-| LuaJIT 2.1 (Lua 5.1) | ✅ verified | `luajit tests/run.lua` → 204 passed, 0 failed |
-| PUC Lua 5.1 | ⬜ not tested | not installed in this environment; LuaJIT covers the 5.1 API |
-| PUC Lua 5.2 | ⬜ not tested | not installed |
-| PUC Lua 5.3 | ⬜ not tested | not installed; Fengari (Lua 5.3 in JS) was not run either |
-| Fengari (Lua 5.3) | ⬜ not tested | the library avoids 5.3-only features, but no run was made |
+| Lua 5.1.5 (PUC, built locally) | ✅ verified | 267 passed, 0 failed |
+| Lua 5.2.4 (PUC, built locally) | ✅ verified | 267 passed, 0 failed |
+| Lua 5.3.6 (PUC, built locally) | ✅ verified | 267 passed, 0 failed |
+| Lua 5.4.9 (system) | ✅ verified | 267 passed, 0 failed |
+| Lua 5.5.1 (system) | ✅ verified | 267 passed, 0 failed |
+| LuaJIT 2.1 (Lua 5.1 API) | ✅ verified | 267 passed, 0 failed |
+| Fengari (Lua 5.3 in JS) | ⬜ not tested | no run was made |
 
-LuaJIT is not identical to PUC Lua 5.1 (number formatting, tail calls) and
-that distinction is kept: the LuaJIT result is reported as LuaJIT, not as
-"Lua 5.1".
+LuaJIT is reported separately from PUC Lua 5.1: they are not identical
+(number formatting, tail calls, bitwise extensions). Real differences found
+and fixed across generations:
 
-Two real portability bugs were found and fixed during the development of this
-generation: LuaJIT's 32-bit signed bitwise results (normalized to unsigned) and
-Lua 5.1's `io.popen():close()` discarding the child exit status (a status
-marker is appended to commands instead).
+- LuaJIT supports bitwise operators but returns signed 32-bit values
+  (normalized to unsigned in the SHA-256 primitives).
+- LuaJIT's `io.popen():close()` discards the child exit status (the process
+  engine reads an explicit status marker instead).
+- PUC 5.1's `load` only accepts a reader function (a `loadstring` shim is
+  used).
+- Lua 5.5 makes `for` loop variables const (a generator script was fixed).
 
 ## Platforms
 
 | Platform | TermLib | luamake | Notes |
 | --- | --- | --- | --- |
-| Linux (x86_64) | ✅ verified | ✅ verified | pty tests, native gcc builds, packages, full suite |
-| macOS | 🟡 expected | 🟡 expected | POSIX backend and gcc/clang pipeline should work; not tested |
-| Windows | 🟡 partial | ❌ unsupported | TermLib: plain-text fallback only (no raw mode/timed reads without a custom backend). luamake: POSIX shell utilities assumed |
-| BSD | 🟡 expected | 🟡 expected | POSIX, untested |
-
-TermLib's interactive path needs a POSIX tty and `stty`; everywhere else it
-falls back to plain text automatically. luamake needs a POSIX shell with
-`find`, `mkdir`, `cp`, `rm`, `tar` (and `curl` only for remote package repos).
+| Linux x86_64 | ✅ verified | ✅ verified | 267 tests, pty tests, native gcc builds, packages, parallel builds |
+| Linux ARM64 | ⬜ not tested | ⬜ not tested | no ARM64 device/emulator available here |
+| macOS | 🟡 expected | 🟡 expected | POSIX backend and clang pipeline should work; untested |
+| Windows | 🟡 partial | ❌ unsupported | TermLib: plain-text fallback only without a custom backend. luamake assumes a POSIX shell |
+| Android/Termux | ⬜ not tested | ⬜ not tested | proot/Termux not exercised in this session |
 
 ## Terminal capabilities
 
-- ANSI/VT escape sequences (SGR, cursor movement, alternate screen, bracketed
-  paste, SGR mouse).
-- 16/256/truecolor SGR styles; the terminal decides what it can display.
-- Width policy configurable for terminals that disagree about emoji/ambiguous
-  character widths (see [unicode.md](unicode.md)).
-- No image protocols, no terminal focus events, no OSC clipboard.
+- ANSI/VT sequences (SGR, cursor movement, alternate screen, bracketed paste,
+  SGR mouse).
+- 16/256/true-color styles, subject to the terminal.
+- Width policy configurable for terminals that disagree on emoji/ambiguous
+  widths.
+- Unicode 15.1.0 grapheme segmentation (official conformance test: 1187
+  cases, 0 failed).
+- No image protocols, terminal focus events or OSC clipboard.
 
-## Widget / API compatibility
+## API compatibility
 
-The first-generation API (Box, Label, Button, Input, Textarea, List, Menu,
-Table, Progress, Checkbox, Spinner, `app.set_root/run`, screen/parser/style
-modules) is preserved; the second generation adds modules and widgets without
-removing existing behavior. `tui.input` is the Input widget constructor; the
-key/mouse parser module is exposed as `tui.keys`.
+The first-generation widget API is preserved. The second generation added
+modules and widgets without removals. `tui.input` is the Input widget
+constructor; the key/mouse parser module is `tui.keys`.

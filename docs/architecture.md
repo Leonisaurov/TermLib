@@ -104,6 +104,23 @@ terminal on normal exits and on Lua errors (`pcall` + cleanup), not on SIGKILL.
 A custom backend only needs `size, raw, write, flush, read, alt_screen,
 write_plain, close` plus the `plain` and `timed` fields.
 
+### Shared process engine (`shared/process.lua`)
+
+Used by both luamake and TermLib Studio. A command is launched through the
+shell in the background with stdout/stderr redirected to files:
+
+```
+(cmd; echo $? > status) > stdout 2> stderr < /dev/null & echo $! > pid
+```
+
+Lua can then poll the status file and read output progressively by offset
+without blocking. POSIX-dependent guarantees: the shell, background jobs,
+`kill`, `sleep`, `mktemp`. Guarantees that do **not** exist in pure Lua:
+signal handlers, reliable descendant supervision, and a monotonic clock
+(timeouts are counted in poll intervals). Cancellation kills the launched
+shell; descendants may survive, and a cancelled job reports a synthesized
+status instead of pretending the OS reported one.
+
 ## luamake
 
 ```
@@ -127,10 +144,16 @@ write_plain, close` plus the `plain` and `timed` fields.
   signatures, link flags and dependency signatures. A target is skipped when
   its signature and outputs still match, so header, flag and toolchain changes
   invalidate exactly what depends on them.
-- **Scheduler**: up to `-j` shell processes are started with `io.popen` and
-  drained as they finish. This is real OS-level parallelism; Lua coroutines
-  are not used as a substitute. The exit status is read from an explicit
-  marker because Lua 5.1's `io.popen():close()` discards it.
+- **Scheduler**: a dynamic ready queue. A task starts immediately when its
+  dependencies are done and a slot is free; priority is the longest chain of
+  dependents (critical path). Up to `-j` shell processes run concurrently
+  through the shared process engine - real OS processes, not coroutines.
+  Failures stop new launches (drain running jobs) unless `-k` is given;
+  dependents of failed tasks are reported as skipped.
+- **Process engine**: `shared/process.lua` launches commands in the
+  background, polls their status/output files, recovers exit codes, supports
+  timeouts and best-effort cancellation. Studio uses the same engine for
+  asynchronous builds.
 - **Cache**: content-hash based, written atomically (temp file + rename). A
   project lock file prevents concurrent builds of the same project.
 - **Packages**: requirements in `xmake.lua` are resolved with semver

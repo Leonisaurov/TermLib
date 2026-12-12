@@ -5,21 +5,26 @@ no C modules, no FFI, no embedded runtime.
 
 - **TermLib** (`src/termlib`): widget-based TUI framework with a diff
   renderer, region invalidation, layers, focus/event capture, flexbox/grid
-  layout, grapheme-aware Unicode text, reactive state, a rich widget set
-  (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX, plain-text
-  and headless terminal backends.
+  layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 conformance
+  test passing), reactive state, a rich widget set (editor, tree view, tabs,
+  tables, dialogs, markdown, …) and POSIX, plain-text and headless terminal
+  backends.
 - **luamake** (`luamake/`, `bin/luamake`): a build tool written entirely in
   Lua that executes `xmake.lua`-style project files - real xmake is C + Lua, so
   this project ships a pure-Lua one. It builds Lua projects and native C/C++
   projects (gcc/clang, depfiles, static/shared libraries, executables) with
-  per-file incremental builds, parallel `-j` execution through OS processes,
-  a content-hash cache, custom rules/hooks/options/modes/toolchains and a
-  semver package manager with lockfiles and SHA-256 integrity.
+  per-file incremental builds and a dynamic parallel ready-queue scheduler
+  over real OS processes, content-hash caching, custom rules/hooks/options/
+  modes/toolchains and a semver package manager with lockfiles and SHA-256
+  integrity.
 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor, search,
-  themes, build/run) built only on TermLib's public API and luamake.
+  command palette, diagnostics, themes, non-blocking builds) built only on
+  TermLib's public API and luamake.
+- **More demos** (`examples/`): hello, demo, todo, a dual-pane file manager
+  and a metrics dashboard.
 
-Runs on Lua 5.1 (LuaJIT) through Lua 5.5. Verified on LuaJIT 2.1, Lua 5.4 and
-Lua 5.5 (204 tests, 3 real pty scenarios). See
+Runs on Lua 5.1 (LuaJIT) through Lua 5.5. Verified on PUC Lua 5.1, 5.2, 5.3,
+5.4, 5.5 and LuaJIT (267 tests each, plus 3 real pty scenarios). See
 [compatibility.md](docs/compatibility.md).
 
 ## Quick start
@@ -96,6 +101,8 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [luamake](docs/luamake.md) | build tool reference: DSL, kinds, native builds, packages, security |
 | [Xmake compatibility](docs/xmake-compatibility.md) | feature-by-feature matrix |
 | [Compatibility](docs/compatibility.md) | Lua interpreters and platforms |
+| [Distribution](docs/distribution.md) | install/uninstall/package, CLI manual, LuaRocks, name conflict |
+| [Pending](docs/pending.md) | precise list of unfinished or unverified work |
 | [Dependencies](docs/dependencies.md) | external system tools and why |
 | [Benchmarks](docs/benchmarks.md) | before/after numbers, memory, chart |
 | [Testing](docs/testing.md) | suites, results and gaps |
@@ -105,16 +112,18 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 
 ```
 src/termlib/     library modules + widgets/
+shared/          process/job engine shared by luamake and Studio
 luamake/         build tool
 bin/luamake      launcher
 studio/          TermLib Studio
-examples/        hello, demo, todo
+examples/        hello, demo, todo, filemanager, dashboard
 tests/           Lua suite + pty test
 benchmarks/      benchmark and chart generators
-tools/           capture tooling
+tools/           capture and Unicode table generation
+data/ucd/        pinned Unicode 15.1.0 data files
 docs/            documentation, captures, GIF/PNG/SVG
 xmake.lua        project definition executed by luamake
-checkpoints/     recoverable generation-1 baseline archive
+checkpoints/     recoverable generation baselines
 ```
 
 ## Limitations

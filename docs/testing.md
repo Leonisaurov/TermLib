@@ -3,56 +3,58 @@
 ## Running the suite
 
 ```sh
-lua tests/run.lua        # default interpreter (Lua 5.5 here)
+lua tests/run.lua
 lua5.4 tests/run.lua
+build/interpreters/lua-5.1.5/src/lua tests/run.lua   # built locally
 luajit tests/run.lua
-lua bin/luamake test    # same suite through the build tool
-python3 tests/pty_test.py   # real pty: keyboard, mouse, resize
+lua bin/luamake test
+python3 tests/pty_test.py
 ```
 
-The runner sets up `package.path` itself, so it works from any directory.
-Each pty run is unique per process, so interpreter runs can be executed in
-parallel without sharing fixture directories.
+The runner sets up `package.path` itself. On-disk fixtures are unique per
+process, so interpreter runs can execute in parallel.
 
-## What is covered
+## Results
 
-204 Lua tests (all passing on Lua 5.5, Lua 5.4 and LuaJIT at the time of
-writing):
+**267 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
+LuaJIT. Three real-pty scenarios pass: keyboard activation + Ctrl-C restore,
+mouse click, resize while running.
 
-| Suite | Tests | Covers |
-| --- | --- | --- |
-| `test_utf8` | 13 | UTF-8 decode/encode, invalid sequences, overlongs, surrogates, iteration, slicing |
+## Suites
+
+Static `t.it` blocks per file (the render differential registers 40 cases in a
+loop, hence 228 blocks but 267 executions):
+
+| Suite | Blocks | Covers |
+| --- | ---: | --- |
+| `test_utf8` | 13 | codec, invalid/overlong/surrogate input, iteration, slicing |
 | `test_wcwidth` | 8 | codepoint widths, truncation, fitting, column slicing |
-| `test_unicode` | 16 | grapheme segmentation (combining, CRLF, Hangul, emoji modifiers, ZWJ, flags), width policies, cluster-safe truncation |
-| `test_style` | 9 | style specs, colors, canonical order, merging, raw SGR |
-| `test_screen` | 13 | cells, wide characters, half-overwrites, clipping, boxes, diff rendering, cursor |
-| `test_input` | 17 | keys, arrows, modifiers, navigation/function keys, alt, split sequences, mouse, wheel, paste, token encoding |
-| `test_widgets` | 19 | box layout, focus collection, button, input, list, menu, checkbox, table, progress |
-| `test_widgets2` | 25 | tabs, tree view, radio, slider, sparkline, select popup, dialog, tooltip, markdown, editor (undo/redo/selection/graphemes), file explorer |
-| `test_engine` | 21 | constraints, grid tracks, clipping, scroll view, split pane, layers, mouse capture, dirty regions, capture phase |
-| `test_reactive` | 13 | signals, subscribers, computed caching/chaining/cycles, effects, batching, stores, widget bind/dispose |
-| `test_app` | 9 | headless runs, focus ring, typing/submit, mouse click, Ctrl-C, timers, resize, paste |
-| `test_luamake` | 16 | DSL loading, deps/cycles, rule hooks, options/modes/OS conditionals, unsupported diagnostics, incremental rebuild, phony hooks, clean |
-| `test_native` | 11 | real C compilation, static lib, executable, shared lib + host program, depfile header tracking, flag invalidation, spaces in paths, compile error diagnostics, parallel scheduler |
-| `test_package` | 14 | SHA-256 vectors (both primitive paths), semver, lockfile resolution, offline reuse, archive integrity, unsafe tar rejection, package removal |
+| `test_unicode` | 16 | clusters (combining, CRLF, Hangul, modifiers, ZWJ, flags), width policies, cluster-safe truncation |
+| `test_unicode_conformance` | 2 | pinned version + official GraphemeBreakTest (1187 cases) |
+| `test_text_concepts` | 12 | bytes vs codepoints vs clusters vs columns, VS15/VS16, Indic conjuncts, wide graphemes on screen |
+| `test_style` | 9 | style specs, colors, ordering, merging |
+| `test_screen` | 13 | cells, wide chars, half overwrites, clipping, boxes, diffs, cursor |
+| `test_render_regions` | 2 (+40 loop) | terminal-model application of escapes; regional vs full diff on reproducible random screens |
+| `test_input` | 17 | keys, modifiers, navigation, alt, split sequences, mouse, wheel, paste |
+| `test_widgets` | 19 | box layout, focus, button, input, list, menu, checkbox, table, progress |
+| `test_widgets2` | 25 | tabs, tree, radio, slider, sparkline, select, dialog, tooltip, markdown, editor, explorer |
+| `test_engine` | 21 | constraints, grid, clipping, scroll view, split pane, layers, mouse capture, regions, capture phase |
+| `test_reactive` | 13 | signals, computed, effects, batching, stores, widget bind/dispose |
+| `test_process` | 8 | exit codes, output capture, polling, timeouts, cancellation, cwd, job manager |
+| `test_app` | 9 | headless runs, focus, typing, mouse, Ctrl-C, timers, resize, paste |
+| `test_luamake` | 16 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean |
+| `test_native` | 11 | real C builds, static/shared artifacts, depfiles, flags, spaces, errors, parallel scheduler |
+| `test_package` | 14 | SHA-256 both primitive paths, semver, lockfile, offline, archive integrity, unsafe tar, removal |
 
-`tests/pty_test.py` adds three real-terminal scenarios: keyboard activation
-and Ctrl-C restore, mouse click, and resizing while running.
+## Known gaps
 
-## What is not covered (honest gaps)
-
-- PUC Lua 5.1, 5.2 and 5.3 are not installed here, so they were not run
-  (LuaJIT covers the 5.1 API; see [compatibility.md](compatibility.md)).
-- Windows and macOS were not tested.
+- ARM64, macOS and Windows were not run.
 - Remote HTTP packages were verified manually against a local
-  `python3 -m http.server` (not part of the Lua suite, which covers local and
-  archive repositories); real internet repositories were not exercised.
+  `python3 -m http.server`, not against real internet repositories.
 - No differential test against real xmake (not installed).
-- No long-running soak/leak test beyond the benchmark process peak memory
-  (17.1 MB on Lua 5.5) and the pty sessions.
-- Images/OSC features are out of scope.
-
-## Interpreting results
-
-The harness prints `N passed, M failed` and exits non-zero on failure. Test
-output includes build logs from fixture projects; that is expected.
+- One non-reproducible failure ("paths with spaces") was observed once under
+  a killed/leftover run and never reproduced in four subsequent full runs;
+  recorded here instead of being hidden.
+- No long soak/leak test beyond the benchmark peak RSS and pty sessions.
+- Large-document editing is covered by editor tests and a 10k-line capture,
+  not by a dedicated performance suite yet (pending).

@@ -3,8 +3,10 @@
 luamake executes `xmake.lua`-style scripts, but it is its own build tool: it
 does not embed xmake and does not implement every xmake feature.
 
-**Important:** real xmake is not installed in this environment, so no
-differential test against xmake was executed. This matrix is derived from
+**Important:** real xmake was not obtained or run in this session, so no
+differential test against xmake was executed. (Network access was available,
+but installing and validating xmake plus a differential corpus is still a
+pending item - see [pending.md](pending.md).) This matrix is derived from
 xmake's documented semantics and from what luamake actually implements and
 tests (`tests/test_luamake.lua`, `tests/test_native.lua`,
 `tests/test_package.lua`). Statuses marked as verified refer to luamake's own
@@ -86,8 +88,9 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | Header dependency tracking (depfiles) | ✅ | `-MMD -MF` |
 | Invalidation on flag/toolchain/mode change | ✅ | part of the file signature |
 | Dependency cycles | ✅ | detected with the full cycle path |
-| Parallel builds (`-j`) | ✅ | real OS processes via `io.popen`, bounded batches |
-| Work-stealing / fully dynamic scheduling | 🟡 | batch scheduler |
+| Parallel builds (`-j`) | ✅ | dynamic ready queue over real OS processes (shared process engine) |
+| Work-stealing / fully dynamic scheduling | 🟡 | dynamic queue with critical-path priority; work-stealing deliberately not implemented |
+| Process timeouts / cancellation | 🟡 | poll-based; cancellation is best effort and cannot supervise descendants |
 | Artifact cache | ✅ | `.luamake/cache.lua`, atomic writes |
 | Concurrent build protection | ✅ | advisory lock file |
 | Interrupt handling | 🟡 | terminal state restored on Lua errors via `pcall`; SIGINT cannot be trapped in pure Lua |

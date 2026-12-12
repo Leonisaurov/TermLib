@@ -1,0 +1,108 @@
+# Distribution
+
+## Layout
+
+luamake produces three kinds of artifacts (see [luamake.md](luamake.md)):
+
+```
+build/lib/termlib.lua        bundle: the library as one file
+build/bin/<example>          executable launchers (hello, demo, todo,
+                             filemanager, dashboard, studio)
+```
+
+## Install / uninstall
+
+```sh
+lua bin/luamake install [PREFIX]     # default ~/.local
+lua bin/luamake uninstall [PREFIX]
+```
+
+`install` builds the default targets and copies each output under the prefix
+with the `build/` prefix stripped (`build/bin/x` → `PREFIX/bin/x`,
+`build/lib/termlib.lua` → `PREFIX/lib/termlib.lua`); binaries get the
+executable bit. `uninstall` removes exactly those artifacts (verified in this
+session: `install` then `uninstall` leaves 0 files).
+
+Requires: `lua` on `PATH`, plus the system tools in
+[dependencies.md](dependencies.md).
+
+## Standalone archive
+
+```sh
+lua bin/luamake package   # build/termlib-<version>.tar.gz
+```
+
+The archive contains `xmake.lua`, `README.md`, `LICENSE`, `src/`, `examples/`,
+`docs/`, `tests/`, `luamake/`, `bin/`, `shared/`, `studio/`, `tools/` and
+`benchmarks/`. Unpack it and run `lua bin/luamake build` (no external package
+manager involved).
+
+The baseline checkpoints (`checkpoints/*.tar.gz`) are intentionally not part
+of a distribution.
+
+## CLI manual
+
+```
+luamake [options] [task] [targets...]
+
+tasks: build (default), run, test, check, clean, install, uninstall,
+       package, pkg <list|install|remove|update|clean>, list, graph,
+       version, help
+
+options:
+  -P, --project DIR   project directory containing xmake.lua
+  -v, --verbose       verbose output
+  -F, --force         rebuild even when up to date
+  -n, --dry-run       print what would be done
+  -j N                parallel build processes
+  -k, --keep-going    continue independent targets after a failure
+  -m, --mode NAME     build mode (debug/release/...)
+  --key=value         project option
+  --offline           no network for package resolution
+  --repo URL          extra package repository
+  --dot               graph as Graphviz DOT
+  -h, --help          usage
+```
+
+## LuaRocks evaluation
+
+TermLib is a pure-Lua library, so it can be packaged as a LuaRocks rock
+without C compilation. A rockspec would look like:
+
+```lua
+package = "termlib"
+version = "0.3.0-1"
+source = { url = "git+file:///path/to/TermLib" } -- or a release tarball
+description = { summary = "Pure-Lua TUI framework", license = "MIT" }
+dependencies = { "lua >= 5.1" }
+build = {
+  type = "builtin",
+  modules = {
+    ["termlib"] = "src/termlib/init.lua",
+    ["termlib.app"] = "src/termlib/app.lua",
+    -- ... one entry per module
+  },
+}
+```
+
+Status: **evaluated, not published or executed**. No repository is modified
+without authorization, and `luarocks make` was not run in this session.
+LuaRocks would only cover TermLib; luamake is a standalone tool and is
+distributed through `install`/the archive instead.
+
+## Name conflict: `luamake`
+
+An existing open-source project named **luamake** (actboy168/luamake, a
+C+Lua build tool) already uses that name. This project does not rename it
+unilaterally. Alternatives if a rename is wanted:
+
+| Name | Note |
+| --- | --- |
+| `luamake` | current name; conflicts with the existing project |
+| `lmake` | short, but also used by unrelated tools |
+| `luabuild` | descriptive, low collision |
+| `xluamake` | signals the xmake.lua compatibility |
+| `luabake` | distinctive |
+| `lpm` | too close to "Lua package manager" |
+
+The decision belongs to the author; the code and docs use `luamake` today.
