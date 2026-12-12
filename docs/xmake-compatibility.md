@@ -3,14 +3,13 @@
 luamake executes `xmake.lua`-style scripts, but it is its own build tool: it
 does not embed xmake and does not implement every xmake feature.
 
-**Important:** real xmake was not obtained or run in this session, so no
-differential test against xmake was executed. (Network access was available,
-but installing and validating xmake plus a differential corpus is still a
-pending item - see [pending.md](pending.md).) This matrix is derived from
-xmake's documented semantics and from what luamake actually implements and
-tests (`tests/test_luamake.lua`, `tests/test_native.lua`,
-`tests/test_package.lua`). Statuses marked as verified refer to luamake's own
-tests, not to a comparison with xmake.
+**Important:** Xmake 3.1.3 was obtained and executed in generation 4 and a
+differential corpus was run (see [xmake-reference.md](xmake-reference.md)):
+the basic C/C++ subset reached 41/41 functional equivalence. This matrix is
+still derived from Xmake's documented semantics plus luamake's own tests,
+because the corpus covers a subset, not every API. Statuses marked as
+verified refer to luamake's tests or the corpus, not to a full Xmake
+replication.
 
 Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible ·
 ⬜ not implemented.

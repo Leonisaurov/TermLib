@@ -12,13 +12,13 @@ directory (`build/interpreters/`, not installed system-wide) for this audit.
 
 | Interpreter | Status | Result |
 | --- | --- | --- |
-| Lua 5.1.5 (PUC, built locally) | ✅ verified | 267 passed, 0 failed |
-| Lua 5.2.4 (PUC, built locally) | ✅ verified | 267 passed, 0 failed |
-| Lua 5.3.6 (PUC, built locally) | ✅ verified | 267 passed, 0 failed |
-| Lua 5.4.9 (system) | ✅ verified | 267 passed, 0 failed |
-| Lua 5.5.1 (system) | ✅ verified | 267 passed, 0 failed |
-| LuaJIT 2.1 (Lua 5.1 API) | ✅ verified | 267 passed, 0 failed |
-| Fengari (Lua 5.3 in JS) | ⬜ not tested | no run was made |
+| Lua 5.1.5 (PUC, built locally) | verified | 289 passed, 0 failed |
+| Lua 5.2.4 (PUC, built locally) | verified | 289 passed, 0 failed |
+| Lua 5.3.6 (PUC, built locally) | verified | 289 passed, 0 failed |
+| Lua 5.4.9 (system) | verified | 289 passed, 0 failed |
+| Lua 5.5.1 (system) | verified | 289 passed, 0 failed |
+| LuaJIT 2.1 (Lua 5.1 API) | verified | 289 passed, 0 failed |
+| Fengari (Lua 5.3 in JS) | not tested | no run was made |
 
 LuaJIT is reported separately from PUC Lua 5.1: they are not identical
 (number formatting, tail calls, bitwise extensions). Real differences found

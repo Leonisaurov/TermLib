@@ -27,6 +27,7 @@ local test_files = {
   "test_input",
   "test_widgets",
   "test_widgets2",
+  "test_document",
   "test_engine",
   "test_reactive",
   "test_process",

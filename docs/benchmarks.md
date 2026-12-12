@@ -64,6 +64,33 @@ Most of the time is interpreter startup plus loading and hashing the project;
 the engine is a small fraction. Native C fixture builds run as part of
 `tests/test_native.lua`.
 
+## Document storage comparison (Lua 5.5, CPU seconds)
+
+Three real backends behind one byte-offset API (`termlib.document`, measured by
+`benchmarks/document_bench.lua`; medians of repeated runs). This is the
+measurement used to decide the editor's storage strategy.
+
+| Workload (100k lines) | lines | gap buffer | piece table |
+| --- | ---: | ---: | ---: |
+| open | 0.121 | 0.000 | 0.000 |
+| export (save) | 0.008 | 0.000 | 0.003 |
+| 5 line accesses | 0.000 | 0.320 | 0.335 |
+| find | 0.009 | 0.000 | 0.002 |
+| 20 random insert+delete | 0.224 | 0.073 | **0.0001** |
+| memory KB | 7422 | 5957 | 5958 |
+
+At 1M lines: open is 1.14 s with lines and O(1) with gap/piece; export is
+0.038 s (lines), 0.000 s (gap), 0.116 s (piece).
+
+Decision: keep the line array as the Editor's interactive model. Line access
+is the dominant editor operation (cursor, drawing, highlighting) and the line
+array is orders of magnitude faster there; piece table wins bulk edits and
+opening large files in O(1), but without an indexed piece tree it cannot serve
+lines efficiently. The hybrid (piece table + line index tree) is recorded as
+pending instead of being claimed. The Editor gained the document-level
+features that do not require that swap: EOL preservation, atomic save,
+external-change detection and search/replace.
+
 ## Not measured (honest gaps)
 
 - Memory per frame and long-run leak curves.

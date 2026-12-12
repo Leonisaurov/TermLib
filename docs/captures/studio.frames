@@ -6,20 +6,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output  ────────────────────────────────────────────────────────────╮
 │                         │││F3 builds, F4 runs, F1 shows help.                                    │
 │                         │││                                                                      │
@@ -37,20 +37,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/      ╭ Help ──────────────────────────────────────────────────────────────╮
 │▸ checkpoints/│                                                                    │
-│▸ data/       │ TermLib Studio                                                     │work with a dif
-│▸ docs/       │                                                                    │capture, flexbo
-│▸ examples/   │ Keys                                                               │, a rich widget
-│▸ luamake/    │ • F1 this help                                                    │, …) and POSIX,
-│▸ shared/     │ • F2 / Ctrl-S save the current file                                │
-│▸ src/        │ • F3 build the project with luamake                               │ol written enti
-│▸ studio/     │ • F4 run the project with luamake                                 │ real xmake is
-│▸ tests/      │ • F5 search in the current editor                                 │ojects and nati
-│▸ tools/      │ • F6 cycle the theme                                              │ies, executable
-│  LICENSE     │ • F7 change the project directory                                 │n through OS pr
-│  README.md   │ • Ctrl-Q quit (Ctrl-C also quits)                                  │des/toolchains
-│  xmake.lua   │                                                                    │ntegrity.
-│              │ Navigation                                                         │r, tabs, editor
-│              │ Tab moves focus between the menu, explorer, tab bar, editor and    │───────────────
+│▸ corpus/     │ TermLib Studio                                                     │work with a dif
+│▸ data/       │                                                                    │capture, flexbo
+│▸ docs/       │ Keys                                                               │ial UAX #29 con
+│▸ examples/   │ • F1 this help                                                    │ditor, tree vie
+│▸ luamake/    │ • F2 / Ctrl-S save the current file                                │ and headless t
+│▸ shared/     │ • F3 build the project with luamake                               │
+│▸ src/        │ • F4 run the project with luamake                                 │ol written enti
+│▸ studio/     │ • F5 search in the current editor                                 │ real xmake is
+│▸ tests/      │ • F6 cycle the theme                                              │ojects and nati
+│▸ tools/      │ • F7 change the project directory                                 │ies, executable
+│  LICENSE     │ • Ctrl-Q quit (Ctrl-C also quits)                                  │ready-queue sch
+│  README.md   │                                                                    │m rules/hooks/o
+│  termlib-0.3.│ Navigation                                                         │lockfiles and S
+│  xmake.lua   │ Tab moves focus between the menu, explorer, tab bar, editor and    │───────────────
 │              │ output.                                                            │──────────────╮
 │              │                                                                    │              │
 │              │                             [ Close ]                              │              │
@@ -68,20 +68,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output  ────────────────────────────────────────────────────────────╮
 │                         │││F3 builds, F4 runs, F1 shows help.                                    │
 │                         │││                                                                      │
@@ -99,20 +99,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                  ╭ Search ────────────────────────────────────────╮a build tool written enti
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/               ╭ Search ────────────────────────────────────────╮
+│▸ src/                  │                                                │a build tool written enti
 │▸ studio/               │                                                │ct files - real xmake is
 │▸ tests/                │                                                │lds Lua projects and nati
-│▸ tools/                │                                                │red libraries, executable
-│  LICENSE               ╰────────────────────────────────────────────────╯` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ tools/                ╰────────────────────────────────────────────────╯red libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output  ────────────────────────────────────────────────────────────╮
 │                         │││F3 builds, F4 runs, F1 shows help.                                    │
 │                         │││                                                                      │
@@ -130,20 +130,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                  ╭ Search ────────────────────────────────────────╮a build tool written enti
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/               ╭ Search ────────────────────────────────────────╮
+│▸ src/                  │                                                │a build tool written enti
 │▸ studio/               │                                                │ct files - real xmake is
 │▸ tests/                │                                                │lds Lua projects and nati
-│▸ tools/                │                                                │red libraries, executable
-│  LICENSE               ╰────────────────────────────────────────────────╯` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ tools/                ╰────────────────────────────────────────────────╯red libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output  ────────────────────────────────────────────────────────────╮
 │                         │││F3 builds, F4 runs, F1 shows help.                                    │
 │                         │││                                                                      │
@@ -161,20 +161,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output  ────────────────────────────────────────────────────────────╮
 │                         │││found at 6:32                                                         │
 │                         │││                                                                      │
@@ -192,20 +192,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output  ────────────────────────────────────────────────────────────╮
 │                         │││found at 6:32                                                         │
 │                         │││                                                                      │
@@ -223,20 +223,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │
@@ -254,20 +254,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │
@@ -285,20 +285,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │
@@ -316,20 +316,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │
@@ -347,20 +347,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │
@@ -378,20 +378,20 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │
@@ -409,20 +409,51 @@
 │▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
 │▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
 │▸ checkpoints/           ││  5
-│▸ data/                  ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
-│▸ docs/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
-│▸ examples/              ││  8   layout, grapheme-aware Unicode text, reactive state, a rich widget
-│▸ luamake/               ││  9   (editor, tree view, tabs, tables, dialogs, markdown, …) and POSIX,
-│▸ shared/                ││ 10   and headless terminal backends.
-│▸ src/                   ││ 11 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
-│▸ studio/                ││ 12   Lua that executes `xmake.lua`-style project files - real xmake is
-│▸ tests/                 ││ 13   this project ships a pure-Lua one. It builds Lua projects and nati
-│▸ tools/                 ││ 14   projects (gcc/clang, depfiles, static/shared libraries, executable
-│  LICENSE                ││ 15   per-file incremental builds, parallel `-j` execution through OS pr
-│  README.md              ││ 16   a content-hash cache, custom rules/hooks/options/modes/toolchains
-│  xmake.lua              ││ 17   semver package manager with lockfiles and SHA-256 integrity.
-│                         ││ 18 - **TermLib Studio** (`studio/`): a demo IDE (explorer, tabs, editor
-│                         ││────────────────────────────────────────────────────────────────────────
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
+│                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: solarized  ·  6:38  ·  TermLib Studio
+--- frame 15 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
 │                         ││╭  Output - luamake build (running, F8 cancels)  ──────────────────────╮
 │                         │││$ 'lua' './bin/luamake' -P '.' build                                  │
 │                         │││                                                                      │

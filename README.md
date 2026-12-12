@@ -24,7 +24,8 @@ no C modules, no FFI, no embedded runtime.
   and a metrics dashboard.
 
 Runs on Lua 5.1 (LuaJIT) through Lua 5.5. Verified on PUC Lua 5.1, 5.2, 5.3,
-5.4, 5.5 and LuaJIT (267 tests each, plus 3 real pty scenarios). See
+5.4, 5.5 and LuaJIT (289 tests each, plus 3 real pty scenarios and a
+differential corpus against real Xmake 3.1.3). See
 [compatibility.md](docs/compatibility.md).
 
 ## Quick start
@@ -100,6 +101,7 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Unicode](docs/unicode.md) | grapheme segmentation and width policies |
 | [luamake](docs/luamake.md) | build tool reference: DSL, kinds, native builds, packages, security |
 | [Xmake compatibility](docs/xmake-compatibility.md) | feature-by-feature matrix |
+| [Xmake reference + corpus](docs/xmake-reference.md) | how Xmake was obtained, corpus scenarios and results |
 | [Compatibility](docs/compatibility.md) | Lua interpreters and platforms |
 | [Distribution](docs/distribution.md) | install/uninstall/package, CLI manual, LuaRocks, name conflict |
 | [Pending](docs/pending.md) | precise list of unfinished or unverified work |
