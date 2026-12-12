@@ -27,10 +27,42 @@ local function merged(project, target, field)
   local out = {}
   for _, value in ipairs(project[field] or {}) do out[#out + 1] = value end
   for _, value in ipairs(target[field] or {}) do out[#out + 1] = value end
+  -- flags contributed by options attached with target:add_options()
+  for _, name in ipairs(target.option_names or {}) do
+    local option = project.option_map[name]
+    if option and project:option_value(name) then
+      for _, value in ipairs((option.flags and option.flags[field]) or {}) do
+        out[#out + 1] = value
+      end
+    end
+  end
   return out
 end
 
 local function quote(s) return util.shell_quote(s) end
+
+--- Split a flag string into compiler arguments, honouring quotes:
+--- "-Wall -DMSG=\"a b\"" -> { "-Wall", "-DMSG=\"a b\"" }.
+local function split_words(value)
+  local out, current, quote_char = {}, {}, nil
+  for i = 1, #value do
+    local c = value:sub(i, i)
+    if quote_char then
+      current[#current + 1] = c
+      if c == quote_char then quote_char = nil end
+    elseif c == '"' or c == "'" then
+      quote_char = c
+      current[#current + 1] = c
+    elseif c == " " or c == "\t" then
+      if #current > 0 then out[#out + 1] = table.concat(current); current = {} end
+    else
+      current[#current + 1] = c
+    end
+  end
+  if #current > 0 then out[#out + 1] = table.concat(current) end
+  return out
+end
+M.split_words = split_words
 
 local function add_task(ctx, task)
   ctx.tasks[#ctx.tasks + 1] = task
@@ -55,7 +87,7 @@ local function up_to_date(ctx, key, sig, outputs)
   return true
 end
 
-local NATIVE_EXT = { c = "cc", cc = "cxx", cpp = "cxx", cxx = "cxx" }
+local NATIVE_EXT = { c = "cc", cc = "cxx", cpp = "cxx", cxx = "cxx", s = "cc", asm = "cc" }
 
 local function source_language(file)
   return NATIVE_EXT[(util.extension(file) or ""):lower()]
@@ -99,6 +131,40 @@ local function mode_flags(project)
   return { "-O2", "-DNDEBUG" }
 end
 
+local WARNING_FLAGS = {
+  all = "-Wall", extra = "-Wextra", error = "-Werror", pedantic = "-pedantic",
+  shadow = "-Wshadow", undef = "-Wundef", deprecated = "-Wdeprecated",
+  unused = "-Wunused", everything = "-Weverything", none = "-w",
+}
+
+local OPTIMIZE_FLAGS = {
+  none = "-O0", debug = "-O0", fast = "-O1", faster = "-O2", fastest = "-O3",
+  smallest = "-Os", aggressive = "-Ofast", lto = "-flto",
+}
+
+local function warning_flags(list)
+  local out = {}
+  for _, warning in ipairs(list or {}) do
+    if warning == "allextra" then
+      out[#out + 1] = "-Wall"
+      out[#out + 1] = "-Wextra"
+    elseif warning:match("^%-") then out[#out + 1] = warning
+    elseif WARNING_FLAGS[warning] then out[#out + 1] = WARNING_FLAGS[warning]
+    else out[#out + 1] = "-W" .. warning end
+  end
+  return out
+end
+
+local function symbol_flags(list)
+  local out = {}
+  for _, symbol in ipairs(list or {}) do
+    if symbol == "debug" then out[#out + 1] = "-g"
+    elseif symbol == "hidden" then out[#out + 1] = "-fvisibility=hidden"
+    elseif symbol:match("^%-") then out[#out + 1] = symbol end
+  end
+  return out
+end
+
 local function language_flag(project, target, lang)
   local std
   for _, l in ipairs(project.languages) do std = l end
@@ -109,13 +175,36 @@ local function language_flag(project, target, lang)
   return nil
 end
 
+local FPMODEL_FLAGS = { fast = "-ffast-math", strict = "-fno-fast-math" }
+
 local function compile_flags(project, target, lang)
   local flags = {}
   for _, f in ipairs(mode_flags(project)) do flags[#flags + 1] = f end
+  local optimize = target.optimize or project.optimize
+  if optimize and OPTIMIZE_FLAGS[optimize] then
+    flags[#flags + 1] = OPTIMIZE_FLAGS[optimize]
+  end
+  if target.fpmodels and FPMODEL_FLAGS[target.fpmodels] then
+    flags[#flags + 1] = FPMODEL_FLAGS[target.fpmodels]
+  end
+  for _, encoding in ipairs(target.encodings or {}) do
+    local upper = tostring(encoding):upper()
+    flags[#flags + 1] = "-finput-charset=" .. upper
+    flags[#flags + 1] = "-fexec-charset=" .. upper
+  end
+  if target.exceptions == "none" then
+    flags[#flags + 1] = "-fno-exceptions"
+  elseif target.exceptions == "cxx" or target.exceptions == "all" then
+    flags[#flags + 1] = "-fexceptions"
+  end
+  for _, f in ipairs(warning_flags(project.warnings)) do flags[#flags + 1] = f end
+  for _, f in ipairs(warning_flags(target.warnings)) do flags[#flags + 1] = f end
+  for _, f in ipairs(symbol_flags(project.symbols)) do flags[#flags + 1] = f end
+  for _, f in ipairs(symbol_flags(target.symbols)) do flags[#flags + 1] = f end
   local std = language_flag(project, target, lang)
   if std then flags[#flags + 1] = std end
   for _, f in ipairs(merged(project, target, lang == "cxx" and "cxxflags" or "cflags")) do
-    flags[#flags + 1] = f
+    for _, word in ipairs(split_words(tostring(f))) do flags[#flags + 1] = word end
   end
   -- generated flags are quoted so spaces and quotes survive the shell
   for _, d in ipairs(merged(project, target, "defines")) do
@@ -145,8 +234,12 @@ end
 
 local function native_output(target)
   local dir = target:outputdir() or "build/lib"
-  if target.kind == "static" then return dir .. "/lib" .. target.name .. ".a" end
-  if target.kind == "shared" then return dir .. "/lib" .. target.name .. ".so" end
+  local base = target.basename or target.name
+  local prefix = target.prefixname
+  if prefix == nil then prefix = target.kind == "binary" and "" or "lib" end
+  local suffix = target.suffixname or ""
+  if target.kind == "static" then return dir .. "/" .. prefix .. base .. suffix .. ".a" end
+  if target.kind == "shared" then return dir .. "/" .. prefix .. base .. suffix .. ".so" end
   return target:output_file()
 end
 M.native_output = native_output
@@ -166,9 +259,21 @@ end
 
 local function link_flags(project, target)
   local flags = {}
-  for _, f in ipairs(merged(project, target, "ldflags")) do flags[#flags + 1] = f end
+  for _, f in ipairs(merged(project, target, "ldflags")) do
+    for _, word in ipairs(split_words(tostring(f))) do flags[#flags + 1] = word end
+  end
   for _, dir in ipairs(merged(project, target, "linkdirs")) do flags[#flags + 1] = quote("-L" .. dir) end
-  for _, link in ipairs(merged(project, target, "links")) do flags[#flags + 1] = quote("-l" .. link) end
+  for _, dir in ipairs(merged(project, target, "rpathdirs")) do
+    flags[#flags + 1] = quote("-Wl,-rpath," .. dir)
+  end
+  -- A link that names one of the target's dependency targets is already
+  -- passed as a full library path by link_command; repeating it as -lname can
+  -- fail when the dependency lives in a different output directory.
+  local dep_names = {}
+  for _, dep in ipairs(dependencies_closure(project, target)) do dep_names[dep.name] = true end
+  for _, link in ipairs(merged(project, target, "links")) do
+    if not dep_names[link] then flags[#flags + 1] = quote("-l" .. link) end
+  end
   return flags
 end
 
@@ -210,6 +315,7 @@ local function link_command(ctx, target, objects, has_cxx)
       end
     end
     for _, flag in ipairs(link_flags(ctx.project, target)) do parts[#parts + 1] = flag end
+    if target.strip then parts[#parts + 1] = "-s" end
   end
   return "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
 end

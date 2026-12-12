@@ -33,12 +33,19 @@ function Project.new(rootdir, script, config)
     links = {},
     linkdirs = {},
     languages = {},
+    warnings = {},
+    symbols = {},
+    optimize = nil,
     options = {},
     option_map = {},
+    tasks = {},
+    task_map = {},
     requires = {},
     repositories = {},
     rules = {},
     config = config or {},
+    script_globals = {},
+    loaded_scripts = {},
     name = nil,
     version = nil,
     toolchain = nil,
@@ -56,7 +63,25 @@ end
 function Project:option_value(name)
   if self.config[name] ~= nil then return self.config[name] end
   local option = self.option_map[name]
-  return option and option.default or nil
+  if option and option.default ~= nil then return option.default end
+  -- built-in Xmake configuration values
+  if name == "kind" then return "static" end
+  if name == "mode" then return "release" end
+  if name == "plat" then return "linux" end
+  if name == "arch" then return "x86_64" end
+  if name == "builddir" then
+    return util.absolute(util.join(self.rootdir, "build"))
+  end
+  return nil
+end
+
+--- Expand Xmake configuration variables such as "$(kind)" in a setting.
+function Project:expand(value)
+  if type(value) ~= "string" then return value end
+  return (value:gsub("%$%(([%w_%.%-]+)%)", function(name)
+    local v = self:option_value(name)
+    return v ~= nil and tostring(v) or ""
+  end))
 end
 
 function Project:load()
@@ -112,11 +137,14 @@ function Project:make_env(script_path)
   local current = nil
   local current_option = nil
   local current_rule = nil
+  local current_task = nil
 
   local env = setmetatable({}, {
     __index = function(_, key)
       local value = _G[key]
       if value ~= nil then return value end
+      local shared = project.script_globals[key]
+      if shared ~= nil then return shared end
       if UNSUPPORTED[key] then
         return function()
           error("luamake: xmake API '" .. key
@@ -141,22 +169,47 @@ function Project:make_env(script_path)
       local ok = util.exec(cmd)
       if not ok then error("command failed: " .. tostring(cmd), 2) end
     end,
+    execv = function(program, args)
+      local cmd = util.shell_quote(program)
+      for _, value in ipairs(args or {}) do
+        cmd = cmd .. " " .. util.shell_quote(tostring(value))
+      end
+      local ok = util.exec(cmd)
+      if not ok then error("command failed: " .. cmd, 2) end
+    end,
     iorun = function(cmd)
       return (util.exec_capture(cmd) or ""):gsub("%s+$", "")
     end,
     mkdir = function(dir) util.mkdir_p(dir) end,
     host = function() return toolchain.os() end,
     arch = function() return toolchain.arch() end,
+    files = function(pattern)
+      return require("luamake.glob").expand(project._script_dir or ".", pattern)
+    end,
+    dirs = function(pattern)
+      local base = project._script_dir or "."
+      local glob = require("luamake.glob")
+      local out = util.exec_capture("find " .. util.shell_quote(base) .. " -type d 2>/dev/null") or ""
+      local dirs = {}
+      for line in out:gmatch("[^\n]+") do
+        local rel = util.relative(base, line)
+        if rel ~= "." and glob.match(pattern, rel) then dirs[#dirs + 1] = rel end
+      end
+      table.sort(dirs)
+      return dirs
+    end,
   }, { __index = os })
 
   -- subset of xmake's path module
   env.path = {
     directory = util.dirname,
     filename = util.basename,
+    basename = util.basename,
     join = util.join,
     extension = util.extension,
     normalize = util.normalize,
     is_absolute = util.is_absolute,
+    relative = util.relative,
   }
 
   env.target = function(name)
@@ -164,6 +217,7 @@ function Project:make_env(script_path)
       error("duplicate target '" .. tostring(name) .. "'", 2)
     end
     local target = Target.new(name, project)
+    target.scriptdir = project._script_dir or project.rootdir
     project.targets[#project.targets + 1] = target
     project.target_map[name] = target
     current = target
@@ -172,38 +226,111 @@ function Project:make_env(script_path)
     return target
   end
 
-  env.includes = function(pattern)
-    local base = util.dirname(script_path)
-    project:load_file(util.join(base, pattern))
-  end
-
-  env.add_rules = function(...)
-    if current then return current:add_rules(...) end
-    for _, item in ipairs({ ... }) do
-      if type(item) == "table" then
-        for _, sub in ipairs(item) do project.rules[#project.rules + 1] = sub end
+  env.includes = function(...)
+    for _, pattern in ipairs({ ... }) do
+      -- _script_dir is the directory of the script currently being executed
+      -- (set by load_file), so nested includes resolve relative to their own
+      -- xmake.lua rather than to the process working directory.
+      local base = project._script_dir or "."
+      if tostring(pattern):find("[*?[]") then
+        for _, file in ipairs(require("luamake.glob").expand(base, pattern)) do
+          project:load_file(util.join(base, file))
+        end
       else
-        project.rules[#project.rules + 1] = item
+        local target = util.join(base, pattern)
+        if util.is_dir(target) then
+          target = util.join(target, "xmake.lua")
+        end
+        if not util.exists(target) then
+          -- Xmake warns and continues when an included script is absent (the
+          -- "co" project includes a "bms" directory that only exists with
+          -- submodules checked out).
+          require("luamake.log").warn("includes: cannot find " .. target)
+        elseif not project.loaded_scripts[target] then
+          -- Xmake evaluates an included script once even if it is included
+          -- from several places (apue-xmake includes "mytools" twice).
+          project.loaded_scripts[target] = true
+          -- Restore the caller's target scope afterwards: a helper function
+          -- defined in the root script may create targets while an included
+          -- script runs, but root-level settings after includes() must not
+          -- leak into the last included target.
+          local previous = current
+          project:load_file(target)
+          current = previous
+        end
       end
     end
   end
 
+  env.add_rules = function(...)
+    local function push(item)
+      if type(item) == "table" and item.name then
+        local name = tostring(item.name)
+        if name:match("^mode%.") or name:match("^plugin%.") then return end
+        local list = current and current.rules or project.rules
+        list[#list + 1] = item
+        return
+      end
+      if type(item) == "table" then
+        for _, sub in ipairs(item) do push(sub) end
+        return
+      end
+      local name = tostring(item)
+      if name:match("^mode%.") or name:match("^plugin%.") then return end
+      local list = current and current.rules or project.rules
+      list[#list + 1] = item
+    end
+    for _, item in ipairs({ ... }) do push(item) end
+  end
+
   env.set_project = function(name) project.name = name end
   env.set_version = function(version) project.version = version end
+  env.set_config = function(name, value)
+    project.config[name] = value
+  end
+  -- Minimum Xmake version requested by a project. luamake is not Xmake, but
+  -- the declaration is accepted and recorded so real projects load; a project
+  -- requiring a future API still fails later on the missing API itself.
+  env.set_xmakever = function(version)
+    project.xmakever = tostring(version)
+  end
+  -- Build policies tune Xmake internals. luamake records them so real
+  -- projects load; policies that would change luamake behaviour are listed
+  -- in docs/xmake-compatibility.md and are not silently pretended.
+  env.set_policy = function(name, value)
+    project.policies = project.policies or {}
+    project.policies[tostring(name)] = value == nil and true or value
+  end
   env.set_languages = function(...)
     for _, lang in ipairs({ ... }) do project.languages[#project.languages + 1] = lang end
   end
-  env.set_toolchains = function(name) project.toolchain = name end
+  env.set_toolchains = function(name)
+    if current then return current:set_toolchains(name) end
+    project.toolchain = name
+  end
+  env.set_toolchain = function(name)
+    if current then return current:set_toolchain(name) end
+    project.toolchain = name
+  end
 
   -- options ----------------------------------------------------------------
-  env.option = function(name)
+  env.option = function(name, settings)
     if project.option_map[name] then
       error("duplicate option '" .. tostring(name) .. "'", 2)
     end
     local option = { name = name, values = {}, default = nil, description = nil }
+    if type(settings) == "table" then
+      for key, value in pairs(settings) do option[key] = value end
+    end
     project.option_map[name] = option
     project.options[#project.options + 1] = option
-    current_option = option
+    -- New-style option("name", {...}) is complete on that line; only the old
+    -- option() ... option_end() form keeps an open scope.
+    if type(settings) == "table" then
+      current_option = nil
+    else
+      current_option = option
+    end
     return option
   end
   env.option_end = function() current_option = nil end
@@ -213,7 +340,8 @@ function Project:make_env(script_path)
     elseif current then
       current:set_default(value)
     else
-      error("set_default() must be called inside option() or after target()", 2)
+      -- Project scope: Xmake applies it to the targets defined afterwards.
+      project.default_value = value
     end
   end
   env.set_values = function(...)
@@ -223,14 +351,50 @@ function Project:make_env(script_path)
     end
     error("set_values() must be called inside option()", 2)
   end
+  env.set_showmenu = function(value)
+    if current_option then current_option.showmenu = value; return end
+    error("set_showmenu() must be called inside option()", 2)
+  end
   env.set_description = function(text)
     if current_option then current_option.description = text; return end
     error("set_description() must be called inside option()", 2)
   end
 
   -- rules ------------------------------------------------------------------
-  env.rule = function(name)
-    local rule = rules.new(name)
+  env.task = function(name)
+    local task = { name = name }
+    project.tasks[#project.tasks + 1] = task
+    project.task_map[name] = task
+    current_task = task
+    current = nil
+    return task
+  end
+  env.task_end = function() current_task = nil end
+  env.set_menu = function(menu)
+    if current_task then current_task.menu = menu; return end
+    error("set_menu() must be called inside task()", 2)
+  end
+  env.import = function(name)
+    local module
+    if name == "core.project.task" then
+      module = {
+        run = function(task_name, opts)
+          if task_name == "run" then
+            require("luamake.tasks").run(project, { (opts and opts.target) or "" }, {})
+          else
+            error("luamake: task.run('" .. tostring(task_name) .. "') is not supported", 2)
+          end
+        end,
+      }
+    else
+      error("luamake: import('" .. tostring(name) .. "') is not supported", 2)
+    end
+    -- Xmake's import() injects the module into the current scope; the scope
+    -- here is the script environment.
+    env[name:match("([^%.]+)$")] = module
+    return module
+  end
+  env.rule = function(name)    local rule = rules.new(name)
     rules.register(rule)
     current_rule = rule
     return rule
@@ -256,15 +420,59 @@ function Project:make_env(script_path)
   end
 
   -- query helpers ----------------------------------------------------------
-  env.is_os = function(name)
+  env.is_os = function(...)
     local host = toolchain.os()
-    if name == "macosx" or name == "osx" then name = "macosx" end
-    return host == name
+    for _, name in ipairs({ ... }) do
+      local wanted = (name == "osx") and "macosx" or name
+      if host == wanted then return true end
+    end
+    return false
   end
   env.is_plat = env.is_os
-  env.is_arch = function(name) return toolchain.arch() == name end
-  env.is_mode = function(mode) return project:mode() == mode end
+  env.is_arch = function(...)
+    local arch = toolchain.arch()
+    for _, name in ipairs({ ... }) do
+      if arch == name then return true end
+    end
+    return false
+  end
+  env.is_mode = function(...)
+    local mode = project:mode()
+    for _, name in ipairs({ ... }) do
+      if mode == name then return true end
+    end
+    return false
+  end
   env.get_config = function(name) return project:option_value(name) end
+  env.has_config = function(...)
+    for _, name in ipairs({ ... }) do
+      local value = project:option_value(name)
+      if value then return true end
+    end
+    return false
+  end
+
+  env.add_plugindirs = function(...)
+    project.plugindirs = project.plugindirs or {}
+    for _, dir in ipairs({ ... }) do project.plugindirs[#project.plugindirs + 1] = dir end
+  end
+  env.add_moduledirs = function(...)
+    project.moduledirs = project.moduledirs or {}
+    for _, dir in ipairs({ ... }) do project.moduledirs[#project.moduledirs + 1] = dir end
+  end
+  env.add_subdirs = function(...)
+    for _, pattern in ipairs({ ... }) do
+      for _, dir in ipairs(env.os.dirs(pattern)) do
+        local file = util.join(project._script_dir or ".", dir, "xmake.lua")
+        if util.exists(file) and not project.loaded_scripts[file] then
+          project.loaded_scripts[file] = true
+          local previous = current
+          project:load_file(file)
+          current = previous
+        end
+      end
+    end
+  end
 
   env.add_requires = function(...)
     for _, req in ipairs({ ... }) do
@@ -300,16 +508,19 @@ function Project:make_env(script_path)
     "set_outputdir", "set_basedir", "set_entryfile", "set_entrymodule",
     "on_run", "on_build", "before_build", "after_build",
     "before_run", "after_run", "on_config", "on_install", "on_clean",
-    "add_links", "add_linkdirs", "add_syslinks", "set_toolchains", "set_toolchain",
+    "add_links", "add_linkdirs", "add_syslinks", "add_rpathdirs",
+    "set_warnings", "set_optimize", "set_symbols", "set_targetdir",
+    "set_basename", "set_prefixname", "set_suffixname", "add_options",
+    "set_rundir", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
     "add_headerfiles",
   }
   for _, name in ipairs(target_fns) do
     env[name] = function(...)
-      if not current then
-        error(name .. "() must be called after target()", 2)
-      end
       local args = { ... }
-      if name == "add_files" or name == "add_headerfiles"
+      if name == "set_kind" or name == "set_outputdir" or name == "set_targetdir" then
+        args[1] = project:expand(args[1])
+      end
+      if name == "add_files" or name == "remove_files" or name == "add_headerfiles"
         or name == "set_entryfile" or name == "set_basedir" then
         for i, value in ipairs(args) do
           if type(value) == "string" then
@@ -323,7 +534,19 @@ function Project:make_env(script_path)
           end
         end
       end
-      return current[name](current, unpack(args))
+      if current_task and name == "on_run" then
+        current_task.on_run = args[1]
+        return
+      end
+      if current then
+        return current[name](current, unpack(args))
+      end
+      -- Project scope: Xmake keeps these as defaults for targets defined
+      -- afterwards (e.g. set_kind/add_deps before the first target()).
+      project.defaults = project.defaults or {}
+      local list = project.defaults[name] or {}
+      project.defaults[name] = list
+      list[#list + 1] = args
     end
   end
 
@@ -344,19 +567,111 @@ function Project:make_env(script_path)
       local args = { ... }
       if name == "add_includedirs" or name == "add_linkdirs" then
         for i, value in ipairs(args) do
-          if type(value) == "string" then args[i] = script_path(value) end
+          if type(value) == "string" then
+            args[i] = script_path(project:expand(value))
+          end
         end
       end
-      if current then return current[name](current, unpack(args)) end
-      for _, item in ipairs(args) do
-        if type(item) == "table" then
-          for _, sub in ipairs(item) do project[field][#project[field] + 1] = sub end
+      if current_option then
+        current_option.flags = current_option.flags or {}
+        local list = current_option.flags[field] or {}
+        current_option.flags[field] = list
+        for _, value in ipairs(args) do
+          if type(value) == "table" then
+            for _, sub in ipairs(value) do list[#list + 1] = sub end
+          else
+            list[#list + 1] = value
+          end
+        end
+        return
+      end
+      if current then
+        return current[name](current, unpack(args))
+      end
+      local list = project[field]
+      for _, value in ipairs(args) do
+        if type(value) == "table" then
+          for _, sub in ipairs(value) do list[#list + 1] = sub end
         else
-          project[field][#project[field] + 1] = item
+          list[#list + 1] = value
         end
       end
     end
   end
+
+  -- cxflags apply to both C and C++ sources (Xmake semantics)
+  env.add_languages = env.set_languages
+  env.add_cxflags = function(...)
+    local args = { ... }
+    local function push(list)
+      for _, value in ipairs(args) do
+        if type(value) == "string" then list[#list + 1] = value end
+      end
+    end
+    if current_option then
+      current_option.flags = current_option.flags or {}
+      for _, field in ipairs({ "cflags", "cxxflags" }) do
+        current_option.flags[field] = current_option.flags[field] or {}
+        push(current_option.flags[field])
+      end
+      return
+    end
+    if current then
+      push(current.cflags)
+      push(current.cxxflags)
+      return
+    end
+    push(project.cflags)
+    push(project.cxxflags)
+  end
+
+  env.add_installfiles = function(...)
+    project.installfiles = project.installfiles or {}
+    for _, item in ipairs({ ... }) do
+      if type(item) == "table" then
+        for _, sub in ipairs(item) do project.installfiles[#project.installfiles + 1] = sub end
+      else
+        project.installfiles[#project.installfiles + 1] = item
+      end
+    end
+  end
+
+  -- project-or-target setters with real compiler semantics
+  env.set_warnings = function(...)
+    if current then return current:set_warnings(...) end
+    for _, value in ipairs({ ... }) do
+      if type(value) == "table" then
+        for _, sub in ipairs(value) do project.warnings[#project.warnings + 1] = sub end
+      else
+        project.warnings[#project.warnings + 1] = value
+      end
+    end
+  end
+  env.set_symbols = function(...)
+    if current then return current:set_symbols(...) end
+    for _, value in ipairs({ ... }) do
+      if type(value) == "table" then
+        for _, sub in ipairs(value) do project.symbols[#project.symbols + 1] = sub end
+      else
+        project.symbols[#project.symbols + 1] = value
+      end
+    end
+  end
+  env.set_optimize = function(value)
+    if current then return current:set_optimize(value) end
+    project.optimize = value
+  end
+
+  -- Included scripts share their global assignments with the root script
+  -- (Xmake evaluates a project in one global scope). Assignments go to a
+  -- project-level table; reads fall back to it after the standard library.
+  local base_index = getmetatable(env).__index
+  setmetatable(env, {
+    __index = base_index,
+    __newindex = function(_, key, value)
+      project.script_globals[key] = value
+    end,
+  })
 
   return env
 end

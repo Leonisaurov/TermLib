@@ -50,19 +50,49 @@ local TOOLCHAINS = {
   clang = { cc = "clang", cxx = "clang++", ar = "ar" },
 }
 
+--- Resolve a cross-compiler triple such as "aarch64-linux-gnu" by looking for
+--- `<prefix>-gcc`, `<prefix>-g++` and `<prefix>-ar` on PATH.
+function M.cross(prefix)
+  local cc = M.which(prefix .. "-gcc")
+  if not cc then return nil end
+  return {
+    cc = cc,
+    cxx = M.which(prefix .. "-g++") or M.which(prefix .. "-c++") or cc,
+    ar = M.which(prefix .. "-ar") or "ar",
+    name = prefix,
+  }
+end
+
 --- Resolve the toolchain for a target/project.
 -- Priority: target.set_toolchains > project.set_toolchains > CC/CXX env >
--- gcc (if installed) > clang (if installed).
+-- gcc (if installed) > clang (if installed). A toolchain name may be "gcc",
+-- "clang", a cross triple found on PATH (e.g. "aarch64-linux-gnu") or a table
+-- {cc=, cxx=, ar=} for a fully custom toolchain.
 function M.resolve(project, target)
   local name = target and target.toolchain or project.toolchain
   local spec
-  if name then
-    spec = TOOLCHAINS[name]
-    if not spec then
-      error("luamake: unknown toolchain '" .. tostring(name)
-        .. "' (supported: gcc, clang)", 0)
+  if type(name) == "table" then
+    if not name.cc then
+      error("luamake: custom toolchain table needs a 'cc' field", 0)
     end
-    spec = { cc = spec.cc, cxx = spec.cxx, ar = spec.ar, name = name }
+    spec = {
+      cc = name.cc,
+      cxx = name.cxx or name.cc,
+      ar = name.ar or "ar",
+      name = name.name or "custom",
+    }
+  elseif name then
+    spec = TOOLCHAINS[name]
+    if spec then
+      spec = { cc = spec.cc, cxx = spec.cxx, ar = spec.ar, name = name }
+    else
+      spec = M.cross(name)
+      if not spec then
+        error("luamake: unknown toolchain '" .. tostring(name)
+          .. "' (tried gcc, clang and the cross prefix '" .. tostring(name)
+          .. "-gcc' on PATH)", 0)
+      end
+    end
   else
     local cc = os.getenv("CC")
     if cc then

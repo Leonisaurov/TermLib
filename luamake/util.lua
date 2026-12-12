@@ -193,9 +193,14 @@ function M.list_files(root)
 end
 
 --- The Lua interpreter running this script.
+-- An explicit LUA environment variable wins: it lets a test harness point
+-- child processes at a wrapper (e.g. a cross interpreter under qemu) even
+-- when argv[-1] is not directly executable by the host shell.
 function M.interpreter()
+  local env = os.getenv("LUA")
+  if env and env ~= "" then return env end
   if arg and arg[-1] then return arg[-1] end
-  return os.getenv("LUA") or "lua"
+  return "lua"
 end
 
 function M.split_lines(s)

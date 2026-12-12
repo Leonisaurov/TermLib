@@ -86,9 +86,22 @@ function M.run(project, args, opts)
     if target.kind == "binary" then
       local out = project:path(target:output_file())
       log.step("running " .. target.name)
-      local cmd = util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out)
-      if not util.exec(cmd) then
-        error("target '" .. target.name .. "' exited with an error", 0)
+      local entry = target.entryfile or target.files[1] or ""
+      local prefix = target.rundir
+        and ("cd " .. util.shell_quote(project:path(target.rundir)) .. " && ") or ""
+      if hooks.run then
+        hooks.run(target)
+      elseif entry:match("%.lua$") then
+        local cmd = prefix .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out)
+        if not util.exec(cmd) then
+          error("target '" .. target.name .. "' exited with an error", 0)
+        end
+      else
+        -- Native binary: execute it directly (xmake semantics), never through
+        -- the Lua interpreter. `out` already includes the project directory.
+        if not util.exec(prefix .. util.shell_quote(out)) then
+          error("target '" .. target.name .. "' exited with an error", 0)
+        end
       end
     elseif target.kind == "test" then
       run_test_target(project, target, opts)

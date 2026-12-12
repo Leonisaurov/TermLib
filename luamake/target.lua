@@ -2,6 +2,8 @@
 
 local M = {}
 
+local unpack = table.unpack or unpack
+
 local KINDS = {
   binary = true, bundle = true, static = true,
   shared = true, test = true, phony = true, headeronly = true,
@@ -13,7 +15,7 @@ M.Target = Target
 M.kinds = KINDS
 
 function Target.new(name, project)
-  return setmetatable({
+  local target = setmetatable({
     name = name,
     project = project,
     kind = nil,
@@ -29,9 +31,17 @@ function Target.new(name, project)
     links = {},
     linkdirs = {},
     languages = {},
-    default = false,
+    default = project.default_value == true,
     hooks = {},
   }, Target)
+  -- Xmake project-scope target settings become defaults for every target
+  -- defined afterwards.
+  for method, calls in pairs(project.defaults or {}) do
+    for _, args in ipairs(calls) do
+      target[method](target, unpack(args))
+    end
+  end
+  return target
 end
 
 local function append_all(list, ...)
@@ -54,8 +64,28 @@ function Target:set_kind(kind)
 end
 
 function Target:add_files(...) append_all(self.files, ...); return self end
+function Target:add_options(...)
+  self.option_names = self.option_names or {}
+  append_all(self.option_names, ...)
+  return self
+end
 function Target:add_deps(...) append_all(self.deps, ...); return self end
-function Target:add_rules(...) append_all(self.rules, ...); return self end
+function Target:add_rpathdirs(...)
+  self.rpathdirs = self.rpathdirs or {}
+  append_all(self.rpathdirs, ...)
+  return self
+end
+function Target:add_rules(...)
+  for _, rule in ipairs({ ... }) do
+    local name = type(rule) == "table" and rule.name or tostring(rule)
+    -- Xmake builtin rules: modes are implemented by luamake's mode flags and
+    -- plugin.* rules only generate IDE files, so neither is a build rule here.
+    if not (name:match("^mode%.") or name:match("^plugin%.")) then
+      self.rules[#self.rules + 1] = rule
+    end
+  end
+  return self
+end
 function Target:add_includedirs(...) append_all(self.includedirs, ...); return self end
 function Target:add_headerfiles(...) append_all(self.headerfiles or {}, ...); return self end
 
@@ -76,6 +106,33 @@ function Target:add_links(...) append_all(self.links, ...); return self end
 function Target:add_linkdirs(...) append_all(self.linkdirs, ...); return self end
 function Target:add_syslinks(...) append_all(self.links, ...); return self end
 function Target:set_languages(...) append_all(self.languages, ...); return self end
+function Target:set_warnings(...)
+  self.warnings = self.warnings or {}
+  append_all(self.warnings, ...)
+  return self
+end
+function Target:set_optimize(value)
+  self.optimize = value
+  return self
+end
+function Target:set_symbols(...)
+  self.symbols = self.symbols or {}
+  append_all(self.symbols, ...)
+  return self
+end
+function Target:set_targetdir(dir) self._outputdir = dir; return self end
+function Target:set_rundir(dir) self.rundir = dir; return self end
+function Target:set_strip(value) self.strip = value; return self end
+function Target:set_fpmodels(value) self.fpmodels = value; return self end
+function Target:set_encodings(...)
+  self.encodings = self.encodings or {}
+  append_all(self.encodings, ...)
+  return self
+end
+function Target:set_exceptions(value) self.exceptions = value; return self end
+function Target:set_basename(name) self.basename = name; return self end
+function Target:set_prefixname(name) self.prefixname = name; return self end
+function Target:set_suffixname(name) self.suffixname = name; return self end
 function Target:set_toolchains(name) self.toolchain = name; return self end
 function Target:set_toolchain(name) self.toolchain = name; return self end
 
@@ -105,6 +162,10 @@ function Target:basedir()
   return self._basedir or "."
 end
 
+function Target:name() return self.name end
+function Target:targetfile() return self:output_file() end
+function Target:scriptdir() return self.scriptdir or self.project.rootdir end
+
 function Target:outputdir()
   if self._outputdir then return self._outputdir end
   if self.kind == "binary" then return "build/bin" end
@@ -117,8 +178,9 @@ end
 function Target:output_file()
   local dir = self:outputdir()
   if not dir then return nil end
-  if self.kind == "binary" then return dir .. "/" .. self.name end
-  if self.kind == "bundle" then return dir .. "/" .. self.name .. ".lua" end
+  local base = self.basename or self.name
+  if self.kind == "binary" then return dir .. "/" .. base end
+  if self.kind == "bundle" then return dir .. "/" .. base .. ".lua" end
   return dir
 end
 

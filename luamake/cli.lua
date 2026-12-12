@@ -141,6 +141,19 @@ function M.run(argv)
     build = true, run = true, test = true, clean = true,
     install = true, uninstall = true, package = true, pkg = true,
   }
+  -- Project-defined tasks (task("check") ...) take precedence over built-ins,
+  -- as in Xmake.
+  local custom_task = project.task_map[task_name]
+  if custom_task then
+    local ok, err = pcall(function()
+      if custom_task.on_run then custom_task.on_run(custom_task) end
+    end)
+    if not ok then
+      log.error(tostring(err))
+      os.exit(1)
+    end
+    return
+  end
   local release
   if locked_tasks[task_name] and not opts.dry_run then
     local ok_lock, lock_err = pcall(function()
