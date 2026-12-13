@@ -5,9 +5,16 @@
 --     highlight = function(line, line_no) return { { start = 1, stop = 5, style = "bold cyan" } } end,
 --   }
 -- Highlight spans use byte offsets in the line and style specs/objects.
+--
+-- Storage: the text lives in an indexed hybrid document
+-- (termlib.document_indexed), a persistent treap of pieces with a line
+-- index. Cursors and selections stay in (line, grapheme column) pairs and
+-- byte offsets are derived through the document. Undo keeps one O(1)
+-- checkpoint (treap root) per step, so a snapshot never copies the text.
 
 local Widget = require("termlib.widget")
 local unicode = require("termlib.unicode")
+local document_indexed = require("termlib.document_indexed")
 
 local Editor = Widget.extend()
 Editor.__name = "Editor"
@@ -20,6 +27,12 @@ local function copy_cursor_with_anchor(c)
   local copy = copy_cursor(c)
   if copy and c.anchor then copy.anchor = copy_cursor(c.anchor) end
   return copy
+end
+
+local function copy_secondaries(list)
+  local out = {}
+  for _, c in ipairs(list or {}) do out[#out + 1] = copy_cursor_with_anchor(c) end
+  return out
 end
 
 local function same_position(a, b)
@@ -46,9 +59,13 @@ function Editor:init(opts)
   self.scroll_x = 0
   self.cursor = { line = 1, col = 1 }
   self._cache = {}
+  self.doc = document_indexed.new("")
+  self.doc:set_undo_limit(0) -- the widget keeps its own root checkpoints
   self:set_text(opts.text or opts.value or "", true)
 end
 
+--- Replace the whole text. The document object is reused in place so old
+-- undo checkpoints stay valid (nodes are persistent; buffers only grow).
 function Editor:set_text(text, silent)
   text = tostring(text or "")
   -- detect and preserve the dominant line ending
@@ -59,9 +76,7 @@ function Editor:set_text(text, silent)
     self.eol = self.eol or "\n"
   end
   text = text:gsub("\t", string.rep(" ", self.tab_width))
-  self.lines = {}
-  for line in (text .. "\n"):gmatch("(.-)\n") do self.lines[#self.lines + 1] = line end
-  if #self.lines == 0 then self.lines = { "" } end
+  self.doc:replace(0, self.doc:len(), text)
   self.cursor = { line = 1, col = 1 }
   self.secondary = {}
   self.anchor = nil
@@ -73,7 +88,37 @@ function Editor:set_text(text, silent)
 end
 
 function Editor:text()
-  return table.concat(self.lines, "\n")
+  return self.doc:text()
+end
+
+--- Number of logical lines (the indexed document is the storage).
+function Editor:_line_count()
+  return self.doc:line_count()
+end
+
+--- Text of one logical line.
+function Editor:_line_text(line_no)
+  return self.doc:line(line_no) or ""
+end
+
+--- Byte offset of a 1-based line and 1-based grapheme column.
+function Editor:_offset(line_no, col)
+  line_no = math.max(1, math.min(line_no or 1, self:_line_count()))
+  local start = self.doc:line_offset(line_no) or 0
+  return start + self:_byte_col(line_no, col or 1)
+end
+
+--- Byte length of the first `col - 1` grapheme clusters of a line.
+function Editor:_byte_col(line_no, col)
+  local clusters = self:_clusters(line_no)
+  local bytes = 0
+  for i = 1, math.min(col - 1, #clusters) do bytes = bytes + #clusters[i] end
+  return bytes
+end
+
+--- The indexed document backing this editor (read-only use).
+function Editor:document()
+  return self.doc
 end
 
 --- Document text with its original line ending restored.
@@ -125,22 +170,18 @@ end
 -- return line, column.
 function Editor:search(query, from_cursor)
   if not query or query == "" then return nil end
-  local start_line = from_cursor and self.cursor.line or 1
-  local start_col = from_cursor and self.cursor.col or 1
-  local count = #self.lines
-  for step = 0, count - 1 do
-    local line_no = (start_line - 1 + step) % count + 1
-    local line = self.lines[line_no]
-    local init = line_no == start_line and start_col or 1
-    local byte = line:find(query, init, true)
-    if byte then
-      local col = unicode.len(line:sub(1, byte - 1)) + 1
-      local end_col = col + unicode.len(query)
-      self:select_range(line_no, col, line_no, end_col)
-      return line_no, col
-    end
-  end
-  return nil
+  local text = self:text()
+  local init = from_cursor and self:_offset(self.cursor.line, self.cursor.col) or 0
+  local found = text:find(query, init + 1, true)
+  if not found then found = text:find(query, 1, true) end -- wrap around
+  if not found then return nil end
+  local match_start, match_end = found - 1, found - 1 + #query
+  local line = self.doc:line_of_offset(match_start)
+  local col = unicode.len(text:sub((self.doc:line_offset(line) or 0) + 1, match_start)) + 1
+  local end_line = self.doc:line_of_offset(match_end)
+  local end_col = unicode.len(text:sub((self.doc:line_offset(end_line) or 0) + 1, match_end)) + 1
+  self:select_range(line, col, end_line, end_col)
+  return line, col
 end
 
 --- Replace every occurrence of a plain-text query (one undo step).
@@ -164,7 +205,7 @@ function Editor:replace_all(query, replacement)
 end
 
 function Editor:_clusters(line_no)
-  local line = self.lines[line_no] or ""
+  local line = self:_line_text(line_no)
   local cached = self._cache[line_no]
   if cached and cached.text == line then return cached.list end
   local list = unicode.split(line)
@@ -177,8 +218,9 @@ function Editor:_line_len(line_no)
 end
 
 function Editor:_clamp()
+  local count = self:_line_count()
   local function clamp_cursor(c)
-    c.line = math.max(1, math.min(#self.lines, c.line))
+    c.line = math.max(1, math.min(count, c.line))
     c.col = math.max(1, math.min(self:_line_len(c.line) + 1, c.col))
   end
   clamp_cursor(self.cursor)
@@ -242,29 +284,22 @@ end
 function Editor:_snapshot()
   if self._suppress_snapshot then return end
   local state = {
-    lines = {},
+    root = self.doc:checkpoint(),
     cursor = copy_cursor(self.cursor),
     anchor = copy_cursor(self.anchor),
-    secondary = {},
+    secondary = copy_secondaries(self.secondary),
   }
-  for i, line in ipairs(self.lines) do state.lines[i] = line end
-  for _, c in ipairs(self.secondary or {}) do
-    state.secondary[#state.secondary + 1] = copy_cursor_with_anchor(c)
-  end
   self.undo_stack[#self.undo_stack + 1] = state
   if #self.undo_stack > self.max_undo then table.remove(self.undo_stack, 1) end
   self.redo_stack = {}
 end
 
 function Editor:_restore(state)
-  self.lines = {}
-  for i, line in ipairs(state.lines) do self.lines[i] = line end
+  self.doc:restore(state.root)
   self.cursor = copy_cursor(state.cursor)
   self.anchor = copy_cursor(state.anchor)
-  self.secondary = {}
-  for _, c in ipairs(state.secondary or {}) do
-    self.secondary[#self.secondary + 1] = copy_cursor_with_anchor(c)
-  end
+  self.secondary = copy_secondaries(state.secondary)
+  self._cache = {}
   self:_clamp()
   self:_changed()
 end
@@ -287,32 +322,18 @@ end
 function Editor:selected_text()
   local a, b = self:_selection()
   if not a then return "" end
-  if a.line == b.line then
-    local list = self:_clusters(a.line)
-    return table.concat(list, "", a.col, b.col - 1)
-  end
-  local parts = {}
-  local first = self:_clusters(a.line)
-  parts[#parts + 1] = table.concat(first, "", a.col)
-  for i = a.line + 1, b.line - 1 do parts[#parts + 1] = self.lines[i] end
-  local last = self:_clusters(b.line)
-  parts[#parts + 1] = table.concat(last, "", 1, b.col - 1)
-  return table.concat(parts, "\n")
+  local start = self:_offset(a.line, a.col)
+  local stop = self:_offset(b.line, b.col)
+  if stop <= start then return "" end
+  return self.doc:slice(start, stop)
 end
 
 function Editor:_delete_selection_raw()
   local a, b = self:_selection()
   if not a then return false end
-  local first = self:_clusters(a.line)
-  local last = self:_clusters(b.line)
-  local head = table.concat(first, "", 1, a.col - 1)
-  local tail = table.concat(last, "", b.col)
-  if a.line == b.line then
-    self.lines[a.line] = head .. tail
-  else
-    self.lines[a.line] = head .. tail
-    for _ = b.line, a.line + 1, -1 do table.remove(self.lines, _) end
-  end
+  local start = self:_offset(a.line, a.col)
+  local stop = self:_offset(b.line, b.col)
+  if stop > start then self.doc:delete(start, stop - start) end
   self.cursor = { line = a.line, col = a.col }
   self.anchor = nil
   return true
@@ -326,23 +347,18 @@ end
 function Editor:_insert_one(text)
   self:_snapshot()
   self:_delete_selection_raw()
-  local parts = {}
-  for line in (text .. "\n"):gmatch("(.-)\n") do parts[#parts + 1] = line end
-  if #parts == 0 then parts = { "" } end
-  local list = self:_clusters(self.cursor.line)
-  local before = table.concat(list, "", 1, self.cursor.col - 1)
-  local after = table.concat(list, "", self.cursor.col)
-  if #parts == 1 then
-    self.lines[self.cursor.line] = before .. parts[1] .. after
-    self.cursor.col = self.cursor.col + unicode.len(parts[1])
+  local offset = self:_offset(self.cursor.line, self.cursor.col)
+  self.doc:insert(offset, text)
+  local newlines, last = 0, 1
+  for position in text:gmatch("()\n") do
+    newlines = newlines + 1
+    last = position + 1
+  end
+  if newlines == 0 then
+    self.cursor.col = self.cursor.col + unicode.len(text)
   else
-    self.lines[self.cursor.line] = before .. parts[1]
-    for i = 2, #parts - 1 do
-      table.insert(self.lines, self.cursor.line + i - 1, parts[i])
-    end
-    table.insert(self.lines, self.cursor.line + #parts - 1, parts[#parts] .. after)
-    self.cursor.line = self.cursor.line + #parts - 1
-    self.cursor.col = unicode.len(parts[#parts]) + 1
+    self.cursor.line = self.cursor.line + newlines
+    self.cursor.col = unicode.len(text:sub(last)) + 1
   end
   self:_clamp()
   self:_changed()
@@ -366,14 +382,15 @@ function Editor:_backspace_one()
   end
   self:_snapshot()
   if self.cursor.col > 1 then
-    local list = self:_clusters(self.cursor.line)
-    table.remove(list, self.cursor.col - 1)
-    self.lines[self.cursor.line] = table.concat(list)
+    local clusters = self:_clusters(self.cursor.line)
+    local cluster = clusters[self.cursor.col - 1] or ""
+    local offset = self:_offset(self.cursor.line, self.cursor.col - 1)
+    self.doc:delete(offset, #cluster)
     self.cursor.col = self.cursor.col - 1
   elseif self.cursor.line > 1 then
     local prev_len = self:_line_len(self.cursor.line - 1)
-    self.lines[self.cursor.line - 1] = self.lines[self.cursor.line - 1] .. self.lines[self.cursor.line]
-    table.remove(self.lines, self.cursor.line)
+    local offset = (self.doc:line_offset(self.cursor.line) or 0) - 1
+    self.doc:delete(offset, 1) -- the newline joining both lines
     self.cursor.line = self.cursor.line - 1
     self.cursor.col = prev_len + 1
   else
@@ -398,12 +415,13 @@ function Editor:_delete_forward_one()
   end
   self:_snapshot()
   if self.cursor.col <= self:_line_len(self.cursor.line) then
-    local list = self:_clusters(self.cursor.line)
-    table.remove(list, self.cursor.col)
-    self.lines[self.cursor.line] = table.concat(list)
-  elseif self.cursor.line < #self.lines then
-    self.lines[self.cursor.line] = self.lines[self.cursor.line] .. self.lines[self.cursor.line + 1]
-    table.remove(self.lines, self.cursor.line + 1)
+    local clusters = self:_clusters(self.cursor.line)
+    local cluster = clusters[self.cursor.col] or ""
+    local offset = self:_offset(self.cursor.line, self.cursor.col)
+    self.doc:delete(offset, #cluster)
+  elseif self.cursor.line < self:_line_count() then
+    local offset = (self.doc:line_offset(self.cursor.line + 1) or 0) - 1
+    self.doc:delete(offset, 1) -- the newline joining both lines
   else
     table.remove(self.undo_stack)
     return
@@ -447,7 +465,7 @@ function Editor:_move_right_one(extend)
   local line, col = self.cursor.line, self.cursor.col
   if col <= self:_line_len(line) then
     col = col + 1
-  elseif line < #self.lines then
+  elseif line < self:_line_count() then
     line = line + 1
     col = 1
   end
@@ -495,7 +513,7 @@ function Editor:_move_word_right_one(extend)
   local list = self:_clusters(line)
   while col <= #list and not list[col]:match("%s") do col = col + 1 end
   while col <= #list and list[col]:match("%s") do col = col + 1 end
-  if col > #list and line < #self.lines then
+  if col > #list and line < self:_line_count() then
     line = line + 1
     col = 1
   end
@@ -503,8 +521,9 @@ function Editor:_move_word_right_one(extend)
 end
 
 function Editor:select_all()
+  local count = self:_line_count()
   self.anchor = { line = 1, col = 1 }
-  self.cursor = { line = #self.lines, col = self:_line_len(#self.lines) + 1 }
+  self.cursor = { line = count, col = self:_line_len(count) + 1 }
   self:invalidate()
 end
 
@@ -532,9 +551,10 @@ function Editor:undo()
   local state = table.remove(self.undo_stack)
   if not state then return end
   self.redo_stack[#self.redo_stack + 1] = {
-    lines = self.lines,
+    root = self.doc:checkpoint(),
     cursor = copy_cursor(self.cursor),
     anchor = copy_cursor(self.anchor),
+    secondary = copy_secondaries(self.secondary),
   }
   self:_restore(state)
 end
@@ -543,20 +563,23 @@ function Editor:redo()
   local state = table.remove(self.redo_stack)
   if not state then return end
   self.undo_stack[#self.undo_stack + 1] = {
-    lines = self.lines,
+    root = self.doc:checkpoint(),
     cursor = copy_cursor(self.cursor),
     anchor = copy_cursor(self.anchor),
+    secondary = copy_secondaries(self.secondary),
   }
   self:_restore(state)
 end
 
 function Editor:preferred_size(max_w, max_h)
   local w = 0
-  for _, line in ipairs(self.lines) do
-    w = math.max(w, unicode.strwidth(line))
+  local count = self:_line_count()
+  for i = 1, count do
+    w = math.max(w, unicode.strwidth(self:_line_text(i)))
+    if max_w and w >= max_w then w = max_w; break end
   end
-  if self.show_numbers then w = w + #tostring(#self.lines) + 1 end
-  return math.min(w, max_w or math.huge), math.min(math.max(1, #self.lines), max_h or math.huge)
+  if self.show_numbers then w = w + #tostring(count) + 1 end
+  return math.min(w, max_w or math.huge), math.min(math.max(1, count), max_h or math.huge)
 end
 
 function Editor:on_key(event)
@@ -568,7 +591,8 @@ function Editor:on_key(event)
     if key == "a" then self:select_all(); return true end
     if key == "home" then self:_move(1, 1, shift); return true end
     if key == "end" then
-      self:_move(#self.lines, self:_line_len(#self.lines) + 1, shift)
+      local count = self:_line_count()
+      self:_move(count, self:_line_len(count) + 1, shift)
       return true
     end
     if key == "left" then self:move_word_left(shift); return true end
@@ -606,7 +630,7 @@ end
 
 function Editor:on_mouse(event)
   if event.button == "left" and (event.action == "press" or event.action == "drag") then
-    local gutter = self.show_numbers and (#tostring(#self.lines) + 1) or 0
+    local gutter = self.show_numbers and (#tostring(self:_line_count()) + 1) or 0
     local line, col
     if self.wrap and self._visible_rows then
       local row = self._visible_rows[event.y - self.y + 1]
@@ -621,7 +645,7 @@ function Editor:on_mouse(event)
         col = col + 1
       end
     else
-      line = math.max(1, math.min(#self.lines, self.scroll + (event.y - self.y)))
+      line = math.max(1, math.min(self:_line_count(), self.scroll + (event.y - self.y)))
       local target = math.max(0, event.x - self.x - gutter + self.scroll_x)
       local clusters = self:_clusters(line)
       col = 1
@@ -664,7 +688,7 @@ end
 --- Visual chunks of a logical line at the current text width.
 function Editor:_wrap_chunks(line_no, text_w)
   if not text_w then
-    local gutter = self.show_numbers and (#tostring(#self.lines) + 1) or 0
+    local gutter = self.show_numbers and (#tostring(self:_line_count()) + 1) or 0
     text_w = math.max(1, self.w - gutter)
   end
   local clusters = self:_clusters(line_no)
@@ -702,7 +726,7 @@ function Editor:_move_vertical(delta, extend)
   if delta > 0 then
     if index < #chunks then
       target_line, target_chunk = line, chunks[index + 1]
-    elseif line < #self.lines then
+    elseif line < self:_line_count() then
       target_line = line + 1
       target_chunk = self:_wrap_chunks(target_line)[1]
     end
@@ -723,7 +747,8 @@ end
 
 function Editor:draw(screen)
   if self.w <= 0 or self.h <= 0 then return end
-  local digits = self.show_numbers and #tostring(#self.lines) or 0
+  local count = self:_line_count()
+  local digits = self.show_numbers and #tostring(count) or 0
   local gutter = self.show_numbers and (digits + 1) or 0
   local text_w = math.max(1, self.w - gutter)
 
@@ -764,7 +789,7 @@ function Editor:draw(screen)
   local rows = {}
   if self.wrap then
     local line_no = self.scroll
-    while #rows < self.h and self.lines[line_no] do
+    while #rows < self.h and line_no <= count do
       for _, chunk in ipairs(self:_wrap_chunks(line_no, text_w)) do
         rows[#rows + 1] = { line = line_no, from = chunk.from, to = chunk.to }
         if #rows >= self.h then break end
@@ -778,7 +803,7 @@ function Editor:draw(screen)
       self.scroll = self.cursor.line
       rows = {}
       local current = self.cursor.line
-      while #rows < self.h and self.lines[current] do
+      while #rows < self.h and current <= count do
         for _, chunk in ipairs(self:_wrap_chunks(current, text_w)) do
           rows[#rows + 1] = { line = current, from = chunk.from, to = chunk.to }
           if #rows >= self.h then break end
@@ -789,7 +814,7 @@ function Editor:draw(screen)
   else
     for i = 0, self.h - 1 do
       local line_no = self.scroll + i
-      if not self.lines[line_no] then break end
+      if line_no > count then break end
       rows[#rows + 1] = { line = line_no, from = 1, to = math.huge }
     end
   end
@@ -798,7 +823,7 @@ function Editor:draw(screen)
   screen:push_clip(self.x, self.y, self.w, self.h)
   for index, row in ipairs(rows) do
     local line_no, from_col, to_col = row.line, row.from, row.to
-    local line = self.lines[line_no]
+    local line = self:_line_text(line_no)
     local y = self.y + index - 1
     if self.show_numbers and from_col == 1 then
       screen:print(self.x, y, string.format("%" .. digits .. "d ", line_no), num_st)

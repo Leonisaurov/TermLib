@@ -17,6 +17,8 @@
 --   replace(offset, n, s)
 --   begin_group() / end_group()   coalesce edits into one undo step
 --   undo() / redo() / can_undo() / can_redo()
+--   checkpoint() / restore(root)  O(1) root swap for external undo stacks
+--   set_undo_limit(n)   cap (or disable with 0) the internal undo history
 --   version()           increments on every applied edit
 
 local M = {}
@@ -127,8 +129,31 @@ end
 
 function Document:_snapshot()
   if self._group_depth > 0 then return end
+  if self._undo_limit and self._undo_limit <= 0 then return end
   self._undo[#self._undo + 1] = self.root
+  if self._undo_limit then
+    while #self._undo > self._undo_limit do table.remove(self._undo, 1) end
+  end
   self._redo = {}
+end
+
+--- Cap the internal undo history (0 disables it) and trim the oldest entries.
+-- Useful for owners such as the Editor that keep their own checkpoints.
+function Document:set_undo_limit(n)
+  self._undo_limit = n
+  while n and #self._undo > n do table.remove(self._undo, 1) end
+end
+
+--- Opaque checkpoint of the current tree, for an external undo stack.
+-- Nodes are shared, so an old checkpoint stays valid and costs no copy.
+function Document:checkpoint()
+  return self.root
+end
+
+--- Restore a tree returned by checkpoint().
+function Document:restore(root)
+  self.root = root
+  self._version = self._version + 1
 end
 
 function Document:begin_group()
@@ -140,8 +165,11 @@ function Document:end_group()
   if self._group_depth == 0 then return end
   self._group_depth = self._group_depth - 1
   if self._group_depth == 0 then
-    if self._group_root ~= self.root then
+    if self._group_root ~= self.root and not (self._undo_limit and self._undo_limit <= 0) then
       self._undo[#self._undo + 1] = self._group_root
+      if self._undo_limit then
+        while #self._undo > self._undo_limit do table.remove(self._undo, 1) end
+      end
       self._redo = {}
     end
     self._group_root = nil
@@ -189,6 +217,11 @@ function Document:memory()
   end
   visit(self.root)
   return #self.original + #self.added + nodes * 48
+end
+
+--- Text of the byte range [start, stop) (0-based start).
+function Document:slice(start, stop)
+  return self:_range(start, stop)
 end
 
 --- Collect the text of a byte range [start, stop) (0-based start).

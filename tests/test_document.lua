@@ -110,6 +110,48 @@ t.describe("editor document features", function()
   end)
 end)
 
+t.describe("editor indexed storage", function()
+  local function editor(text)
+    local e = tui.editor{ text = text or "" }
+    e:layout{ x = 1, y = 1, w = 60, h = 10 }
+    return e
+  end
+
+  t.it("edits go through the indexed document", function()
+    local e = editor("one\ntwo\nthree")
+    t.eq(e:document():line_count(), 3)
+    t.eq(e:document():text(), "one\ntwo\nthree")
+    e:goto_line(2, 2)
+    e:insert("X")
+    t.eq(e:document():text(), "one\ntXwo\nthree")
+    t.eq(e:document():line_count(), 3)
+    e:backspace()
+    t.eq(e:document():text(), "one\ntwo\nthree")
+  end)
+
+  t.it("undo restores the previous root instead of copying the text", function()
+    local e = editor("alpha\nbeta")
+    local root = e:document():checkpoint()
+    e:insert("!")
+    t.ok(e:document():checkpoint() ~= root)
+    e:undo()
+    t.ok(e:document():checkpoint() == root)
+    t.eq(e:text(), "alpha\nbeta")
+  end)
+
+  t.it("handles a large document through the widget", function()
+    local lines = {}
+    for i = 1, 20000 do lines[i] = "line " .. i end
+    local e = editor(table.concat(lines, "\n"))
+    t.eq(e:document():line_count(), 20000)
+    e:goto_line(20000, 1)
+    e:insert("end")
+    t.eq(e:document():line(20000), "endline 20000")
+    e:undo()
+    t.eq(e:document():line(20000), "line 20000")
+  end)
+end)
+
 t.describe("indexed document", function()
   local indexed = document.indexed
 
