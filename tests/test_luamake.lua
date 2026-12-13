@@ -176,11 +176,12 @@ target("lib")
     write(root, "xmake.lua", [[
 target("app")
     set_kind("static")
-    add_files("src/*.c|skip.c")
+    add_files("src/**.c|skip.c|impl/**.c")
 ]])
     write(root, "src/keep.c", "int keep(void) { return 1; }\n")
     write(root, "src/skip.c", "int skip(void) { return 2; }\n")
     write(root, "src/other.c", "int other(void) { return 3; }\n")
+    write(root, "src/impl/deep.c", "int deep(void) { return 4; }\n")
     glob.invalidate()
     local project = Project.new(root, "xmake.lua"):load()
     local files = project.target_map.app.files

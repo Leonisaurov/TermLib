@@ -323,12 +323,24 @@ local function expand_pattern(project, pattern)
   local matches = glob.expand(project.rootdir, main)
   if #parts == 0 then return matches end
   local kept = {}
+  local function exclusion_matches(pattern_ex, file)
+    if glob.match(pattern_ex, file) then return true end
+    if not pattern_ex:find("/") then
+      return util.basename(file) == pattern_ex or glob.match("*/" .. pattern_ex, file)
+    end
+    -- Xmake exclusions match the tail of the path as well
+    -- ("libc/**.c|string/impl/**.c" excludes libc/string/impl/...).
+    local position = file:find("/", 1, true)
+    while position do
+      if glob.match(pattern_ex, file:sub(position + 1)) then return true end
+      position = file:find("/", position + 1, true)
+    end
+    return false
+  end
   for _, file in ipairs(matches) do
     local excluded = false
     for _, pattern_ex in ipairs(parts) do
-      if glob.match(pattern_ex, file)
-        or (not pattern_ex:find("/") and (util.basename(file) == pattern_ex
-          or glob.match("*/" .. pattern_ex, file))) then
+      if exclusion_matches(pattern_ex, file) then
         excluded = true
         break
       end
