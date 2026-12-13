@@ -28,14 +28,14 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**297 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
-LuaJIT (Linux x86_64), and **297 passed, 0 failed** under `qemu-aarch64`
+**324 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
+LuaJIT (Linux x86_64), and **324 passed, 0 failed** under `qemu-aarch64`
 with the cross-built ARM64 Lua 5.3.6. Three real-pty scenarios pass:
 keyboard activation + Ctrl-C restore, mouse click, resize while running.
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 246);
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 267);
 the executed total is 297 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks:
@@ -52,15 +52,15 @@ inside two blocks:
 | `test_render_regions` | 2 (+40 loop) | terminal-model application of escapes; regional vs full diff on reproducible random screens |
 | `test_input` | 17 | keys, modifiers, navigation, alt, split sequences, mouse, wheel, paste |
 | `test_widgets` | 19 | box layout, focus, button, input, list, menu, checkbox, table, progress |
-| `test_widgets2` | 25 | tabs, tree, radio, slider, sparkline, select, dialog, tooltip, markdown, editor, explorer |
-| `test_document` | 10 | lines/gap/piece backends, editor save/EOL/external change/search/replace |
+| `test_widgets2` | 29 | tabs, tree, radio, slider, sparkline, select, dialog, tooltip, markdown, editor, explorer |
+| `test_document` | 15 | lines/gap/piece backends, editor save/EOL/external change/search/replace |
 | `test_engine` | 21 | constraints, grid, clipping, scroll view, split pane, layers, mouse capture, regions, capture phase |
 | `test_reactive` | 13 | signals, computed, effects, batching, stores, widget bind/dispose |
-| `test_process` | 11 | exit codes, output capture and bounds, polling, timeouts, group cancellation, partial status, pid identity, cwd, job manager |
-| `test_app` | 9 | headless runs, focus, typing, mouse, Ctrl-C, timers, resize, paste |
-| `test_luamake` | 21 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean, remove_files scoping |
-| `test_native` | 11 | real C builds, static/shared artifacts, depfiles, flags, spaces, errors, parallel scheduler |
-| `test_package` | 14 | SHA-256 both primitive paths, semver, lockfile, offline, archive integrity, unsafe tar |
+| `test_process` | 12 | exit codes, output capture and bounds, polling, timeouts, group cancellation, partial status, pid identity, cwd, job manager |
+| `test_app` | 10 | headless runs, focus, typing, mouse, Ctrl-C, timers, resize, paste |
+| `test_luamake` | 22 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean, remove_files scoping |
+| `test_native` | 12 | real C builds, static/shared artifacts, depfiles, flags, spaces, errors, parallel scheduler |
+| `test_package` | 22 | SHA-256 both primitive paths, semver, lockfile, offline, archive integrity, unsafe tar |
 
 ## Stress campaign (paths and concurrency)
 
@@ -104,7 +104,7 @@ builds under Xmake 3.1.3 here). Details, hashes and per-project causes are in
 ## External corpus (authentic projects)
 
 `corpus/external_runner.lua`: 14 pinned upstream projects, all 14 build with
-real Xmake 3.1.3 here, 8 build with luamake without modifying their build
+real Xmake 3.1.3 here, 13 build with luamake without modifying their build
 files. This percentage is kept separate from the self-authored corpus. Full
 table in [external-projects.md](external-projects.md).
 

@@ -3,39 +3,55 @@
 Precise list of what is not done, partial, or unverified. Nothing here is
 claimed as implemented elsewhere in the docs.
 
-## Recovered in generation 5
-
-- G4 checkpoint verified again: restored in isolation, 289 tests passed.
-- Process-engine race (generations-old intermittent `-1` exit) fixed with an
-  atomic status publication; a second bug was found while testing the fix:
-  cancellation targeted a pid that was not the session leader, so descendant
-  processes could survive. `/proc` process identity and process-group
-  detection fixed it; regression tests are deterministic now.
-- `remove_files` is resolved relative to the including script (unblocked
-  apue-xmake).
-- Six-interpreter matrix re-run: 297 tests each.
-
 ## Xmake interoperability
 
-- External projects: 8/14 build with luamake without modifying their build
-  files (all 14 build with Xmake 3.1.3 here). Remaining blockers: tbox
-  (`set_configvar`), template-xmake-cpp (`package()` DSL), xmake-template
-  (`add_requires` configs), c-tour/raylib-xmake-starter/pybind11_xmake
-  (`add_packages`). Table in [external-projects.md](external-projects.md).
-- Xmake packages (`add_packages`) are not applied yet; the package manager
-  exists but has no target-level integration.
+- External projects: **13/14** build with luamake without modifying their
+  build files (all 14 build with Xmake 3.1.3 here). Only `xmake-template`
+  remains: it needs the C++ modules subsystem (scanner, header units, BMI
+  ordering) and a git-sourced package whose own recipe builds with Xmake.
+  Table and per-project notes in [external-projects.md](external-projects.md).
+- Package definitions: a subset of the Xmake package DSL is implemented.
+  An API outside the subset fails with a clear diagnostic instead of being
+  ignored (see the matrix in [xmake-compatibility.md](xmake-compatibility.md)).
+- Git repository URLs for packages are rejected; a pinned archive is
+  required.
 - Only Xmake 3.1.3 was tested.
 
 ## TermLib editor
 
-- The Editor still stores whole lines. The measured comparison is in
-  benchmarks.md; the indexed hybrid (piece table + line index) is not
-  implemented.
-- Multi-selection / multi-cursor, word wrap and incremental highlighter
-  invalidation are not implemented.
-- Undo is snapshot-based (full line copies), not delta-based.
+- `document.indexed()` exists and is measured, but the Editor widget still
+  stores whole lines; migrating it to the indexed document is the next step.
+- Multi-cursor editing and display word-wrap are implemented; multiple
+  non-contiguous selections per cursor, block (column) editing, word-aware
+  wrapping and incremental highlighter invalidation are not.
+- Undo is snapshot-based for the widget (full line copies); the indexed
+  document has grouped root-swap undo, but the widget does not use it yet.
 - 1M-line editing was measured for the storage backends, not through the
   widget; the widget benchmark covers up to a 10k-line capture.
+
+## luamake
+
+- MSVC/Windows, precompiled headers, response files, code-generation rules
+  and several DSL functions remain unsupported (see the matrix).
+- Process cancellation cannot trap SIGINT in pure Lua; descendants that
+  leave the process group are outside the guarantee (documented in
+  [process.md](process.md)).
+- Package source builds are native luamake only up to fetch/verify/extract/
+  resolve/install; recipes that invoke cmake/make/autoconf/meson are
+  interoperability and are labelled as such.
+- Development dependencies and optional-dependency subtree pruning are
+  partial; remote repositories were verified against a local HTTP server
+  and the local xmake-repo clone, not arbitrary internet mirrors.
+- LuaRocks package format is documented as incompatible; no rock was
+  published.
+
+## Studio
+
+- Global search, target inspector, dependency graph and package list are
+  implemented; package install/update runs asynchronously through luamake.
+- No integrated terminal emulator (the output panel is stdout/stderr and is
+  presented as such).
+- No clipboard, LSP, completion or configurable keybindings yet.
 
 ## Portability
 
@@ -47,31 +63,12 @@ claimed as implemented elsewhere in the docs.
 - macOS, Windows, BSD: untested.
 - Fengari: not run.
 
-## Packages
+## Benchmarks
 
-- Development and optional dependencies are not implemented.
-- Package source builds (`on_install` of a package manifest) are not
-  implemented.
-- Remote repositories were verified against a local HTTP server only.
-- LuaRocks package format is documented as incompatible; no rock was
-  published.
-
-## Studio
-
-- Global project-wide search (F5 searches the current file).
-- Dependency-graph and package-manager views.
-- No integrated terminal emulator (the output panel is stdout/stderr and is
-  presented as such).
-- No clipboard, LSP, completion or multi-cursor.
-
-## luamake
-
-- `compile_commands.json` export is not implemented.
-- MSVC/Windows, precompiled headers and several DSL functions remain
-  unsupported (see the matrix).
-- Process cancellation cannot trap SIGINT in pure Lua; descendants that
-  leave the process group are outside the guarantee (documented in
-  [process.md](process.md)).
+- Competitive luamake vs Xmake timings on the external corpus are not done.
+- No long soak/leak test beyond benchmark peak RSS and pty sessions.
+- No percentiles from many repetitions: document benchmarks are medians of a
+  few runs on one machine.
 
 ## Distribution
 

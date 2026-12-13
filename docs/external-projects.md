@@ -19,29 +19,34 @@ The runner never touches the clone; each side gets its own copy under
 ## Reproduction
 
 ```sh
-lua corpus/external_runner.lua            # all 14
-lua corpus/external_runner.lua --only sv  # one project
+# optional environment for the luamake side: a package repository and a
+# shared package cache; both are configuration, not project modifications
+LUAMAKE_XMAKE_REPO=$PWD/build/xmake-home/.xmake/repositories/xmake-repo \
+LUAMAKE_PACKAGE_CACHE=$PWD/build/corpus/g5-cache \
+LUAMAKE_PREFER_SYSTEM=1 \
+lua corpus/external_runner.lua
 ```
 
-It writes `build/corpus/g5/results.lua` with the per-project outcome. The
-current table (last run of generation 5, before the package-manager work):
+It writes `build/corpus/g5/results.lua` with the per-project outcome.
 
-| Project | Xmake | luamake | Class | luamake first error |
+## Current results (generation 5, last full run)
+
+| Project | Xmake | luamake | Class | Notes |
 | --- | --- | --- | --- | --- |
-| tbox | ok | fail | incompatible | `set_configvar` not supported |
+| tbox | ok | ok | equivalent-build | real configure checks via its own `check_interfaces` module |
 | sv | ok | ok | equivalent-build | |
 | fileSys | ok | ok | equivalent-build | |
 | co | ok | ok | equivalent-build | |
 | hn-vm-c | ok | ok | equivalent-build | |
 | hn-toolkits-c | ok | ok | equivalent-build | |
-| apue-xmake | ok | ok | equivalent-build | |
+| apue-xmake | ok | ok | equivalent-build | `remove_files` scoping |
 | ACM-Xmake-Template | ok | ok | equivalent-build | |
-| template-xmake-cpp | ok | fail | incompatible | `package()` DSL (ms-proxy) collides with the Lua stdlib table |
-| xmake-template | ok | fail | incompatible | `add_requires` with `configs` |
+| template-xmake-cpp | ok | ok | equivalent-build | inline `package()` DSL (ms-proxy) |
+| xmake-template | ok | fail | incompatible | needs C++ modules (scanner/header units) and a git-sourced package built by Xmake |
 | TemplateCppProject | ok | ok | equivalent-build | |
-| c-tour | ok | fail | incompatible | `add_packages` (cunit) |
-| raylib-xmake-starter | ok | fail | incompatible | `add_packages` (raylib) |
-| pybind11_xmake | ok | fail | incompatible | `add_packages` (pybind11) |
+| c-tour | ok | ok | equivalent-build | CUnit built from source through its CMake recipe |
+| raylib-xmake-starter | ok | ok | equivalent-build | system raylib through pkg-config (prefer-system) |
+| pybind11_xmake | ok | ok | equivalent-build | pybind11 header package + host Python includes |
 
 ## Denominators
 
@@ -49,12 +54,27 @@ These are never mixed with the self-authored differential corpus:
 
 - projects attempted: **14**
 - buildable with real Xmake 3.1.3 here: **14**
-- built with luamake: **8**
-- equivalent build (both succeed): **8**
-- incompatible (Xmake succeeds, luamake fails): **6**
+- built with luamake: **13**
+- equivalent build (both succeed): **13**
+- incompatible (Xmake succeeds, luamake fails): **1**
 - both fail: 0
 - blocked by the environment: 0
 - missing clone: 0
 
-External compatibility is therefore **8/14 (57.1 %)** of the projects that
-Xmake itself can build here. The goal for generation 5 is at least 12/14.
+External compatibility is therefore **13/14 (92.9 %)** of the projects that
+Xmake itself can build here. This is a corpus-specific number, not general
+Xmake compatibility. The remaining project needs the C++ modules subsystem;
+it is documented instead of special-cased.
+
+## What each side really did
+
+- luamake's own engine parsed every `xmake.lua`, planned the graph and drove
+  the compilers/archivers.
+- Some packages were built by recipes that invoke an external build system
+  (CUnit through CMake). That is interoperability with the package
+  ecosystem, recorded in the package metadata, not luamake's native build
+  engine.
+- Some packages were provided by the host (raylib via pkg-config, Python
+  headers for pybind11). They are labelled as system packages.
+- `xmake-template` is not counted as built: its package is a git source that
+  its own recipe builds with Xmake, and the target uses C++ modules.

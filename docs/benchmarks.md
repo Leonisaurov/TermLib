@@ -64,32 +64,42 @@ Most of the time is interpreter startup plus loading and hashing the project;
 the engine is a small fraction. Native C fixture builds run as part of
 `tests/test_native.lua`.
 
-## Document storage comparison (Lua 5.5, CPU seconds)
+## Document storage comparison (Lua 5.4, CPU seconds)
 
-Three real backends behind one byte-offset API (`termlib.document`, measured by
-`benchmarks/document_bench.lua`; medians of repeated runs). This is the
-measurement used to decide the editor's storage strategy.
+Four real backends behind one byte-offset API (`termlib.document`, measured by
+`benchmarks/document_bench.lua`; medians of repeated runs on Linux x86_64,
+one machine under load). This is the measurement used to decide the editor's
+storage strategy.
 
-| Workload (100k lines) | lines | gap buffer | piece table |
-| --- | ---: | ---: | ---: |
-| open | 0.121 | 0.000 | 0.000 |
-| export (save) | 0.008 | 0.000 | 0.003 |
-| 5 line accesses | 0.000 | 0.320 | 0.335 |
-| find | 0.009 | 0.000 | 0.002 |
-| 20 random insert+delete | 0.224 | 0.073 | **0.0001** |
-| memory KB | 7422 | 5957 | 5958 |
+| Workload | lines | gap buffer | piece table | indexed |
+| --- | ---: | ---: | ---: | ---: |
+| 1k open | 0.0011 | 0.0000 | 0.0000 | 0.0012 |
+| 1k 50 line accesses | 0.0000 | 0.0306 | 0.0313 | 0.0044 |
+| 1k 200 edits | 0.0223 | 0.0055 | 0.0046 | 0.0074 |
+| 10k open | 0.0107 | 0.0000 | 0.0000 | 0.0063 |
+| 10k 20 line accesses | 0.0000 | 0.1182 | 0.1270 | 0.0171 |
+| 10k 100 edits | 0.0973 | 0.0289 | 0.0011 | 0.0024 |
+| 100k open | 0.1123 | 0.0000 | 0.0000 | 0.0634 |
+| 100k 5 line accesses | 0.0000 | 0.2865 | 0.3159 | 0.0253 |
+| 100k 20 edits | 0.1916 | 0.0618 | 0.0001 | 0.0003 |
+| 100k memory KB | 7422 | 5957 | 5958 | 5958 |
+| 1M open | 1.2357 | 0.0000 | 0.0000 | 0.9331 |
+| 1M export | 0.1386 | 0.0000 | 0.2761 | 0.1518 |
 
-At 1M lines: open is 1.14 s with lines and O(1) with gap/piece; export is
-0.038 s (lines), 0.000 s (gap), 0.116 s (piece).
+Reading the table honestly: gap buffer and piece table open in O(1) because
+they copy nothing eagerly; their first line access or edit pays for it. The
+indexed backend is the only one that serves random line access in
+sub-linear time (about 10x faster than gap/piece at 10k/100k) while keeping
+edits close to the piece table (0.0003 s for 20 edits at 100k). The line
+array is fastest at line access but rebuilds its offset index after every
+edit, and opening 1M lines costs over a second.
 
-Decision: keep the line array as the Editor's interactive model. Line access
-is the dominant editor operation (cursor, drawing, highlighting) and the line
-array is orders of magnitude faster there; piece table wins bulk edits and
-opening large files in O(1), but without an indexed piece tree it cannot serve
-lines efficiently. The hybrid (piece table + line index tree) is recorded as
-pending instead of being claimed. The Editor gained the document-level
-features that do not require that swap: EOL preservation, atomic save,
-external-change detection and search/replace.
+Decision: keep the line array as the Editor's interactive model for now.
+`document.indexed()` is implemented, tested against a reference model and
+exposed in TermLib; migrating the Editor widget to it is recorded as the
+next step rather than claimed. The Editor gained multi-cursor editing,
+word-wrap and the document-level features that do not require the swap:
+EOL preservation, atomic save, external-change detection and search/replace.
 
 ## Not measured (honest gaps)
 
