@@ -123,6 +123,21 @@ t.describe("process engine", function()
     end
   end)
 
+  t.it("manages a larger batch without losing jobs", function()
+    local manager = process.manager{ max_jobs = 4 }
+    local expected_failed = 0
+    for i = 1, 30 do
+      while not manager:start("sh -c 'sleep 0.01; exit " .. (i % 3 == 0 and 1 or 0) .. "'") do
+        manager:poll()
+        process.sleep(0.01)
+      end
+      if i % 3 == 0 then expected_failed = expected_failed + 1 end
+    end
+    manager:wait()
+    t.eq(manager.stats.started, 30)
+    t.eq(manager.stats.failed, expected_failed)
+  end)
+
   t.it("manages several concurrent jobs", function()
     local manager = process.manager{ max_jobs = 3 }
     local started = 0

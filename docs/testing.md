@@ -10,6 +10,7 @@ luajit tests/run.lua
 lua bin/luamake test
 python3 tests/pty_test.py
 lua tests/stress_paths.lua 18                         # adversarial path campaign
+lua tests/fuzz_document.lua 25 500                    # reproducible document fuzz campaign
 lua corpus/runner.lua                                # differential vs real Xmake
 lua corpus/external_runner.lua                       # 14 authentic external projects
 lua tools/termux-check.lua                           # Android/Termux environment probe
