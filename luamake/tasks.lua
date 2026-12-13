@@ -24,7 +24,13 @@ end
 local function prepare_packages(project, opts)
   if project._packages_prepared then return end
   project._packages_prepared = true
-  if #(project.requires or {}) > 0 then
+  local needed = #(project.requires or {}) > 0
+  if not needed then
+    for _, target in ipairs(project.targets or {}) do
+      if #(target.packages or {}) > 0 then needed = true; break end
+    end
+  end
+  if needed then
     require("luamake.package").prepare(project, opts)
   end
 end
@@ -89,17 +95,21 @@ function M.run(project, args, opts)
       local entry = target.entryfile or target.files[1] or ""
       local prefix = target.rundir
         and ("cd " .. util.shell_quote(project:path(target.rundir)) .. " && ") or ""
+      local runargs = ""
+      for _, value in ipairs(target.runargs or {}) do
+        runargs = runargs .. " " .. util.shell_quote(tostring(value))
+      end
       if hooks.run then
         hooks.run(target)
       elseif entry:match("%.lua$") then
-        local cmd = prefix .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out)
+        local cmd = prefix .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out) .. runargs
         if not util.exec(cmd) then
           error("target '" .. target.name .. "' exited with an error", 0)
         end
       else
         -- Native binary: execute it directly (xmake semantics), never through
         -- the Lua interpreter. `out` already includes the project directory.
-        if not util.exec(prefix .. util.shell_quote(out)) then
+        if not util.exec(prefix .. util.shell_quote(out) .. runargs) then
           error("target '" .. target.name .. "' exited with an error", 0)
         end
       end
@@ -118,6 +128,23 @@ end
 
 function M.test(project, args, opts)
   local names = args
+  if (not names or #names == 0) and #(project.tests or {}) > 0 then
+    -- add_tests() registrations run their command in the project root
+    for _, test in ipairs(project.tests) do
+      local command = project:expand(test.command)
+      local runargs = ""
+      for _, value in ipairs(test.runargs or {}) do
+        runargs = runargs .. " " .. util.shell_quote(tostring(value))
+      end
+      log.step("test " .. test.name)
+      local cmd = "cd " .. util.shell_quote(project.rootdir) .. " && " .. command .. runargs
+      if not util.exec(cmd) then
+        error("test failed: " .. test.name, 0)
+      end
+      log.ok("passed " .. test.name)
+    end
+    return
+  end
   if not names or #names == 0 then
     names = {}
     for _, target in ipairs(project.targets) do
@@ -269,11 +296,8 @@ function M.pkg(project, args, opts)
   elseif sub == "install" then
     local spec = args[2]
     if not spec then error("pkg install needs a package name", 0) end
-    if opts.repo then
-      project.repositories[#project.repositories + 1] = { url = opts.repo }
-    end
     local name, constraint = pkg.parse_requirement(spec)
-    project.requires[#project.requires + 1] = name .. " " .. (constraint or "*")
+    project.requires[#project.requires + 1] = { name = name, constraint = constraint or "*" }
     local packages = pkg.resolve(project, opts)
     log.ok(#packages .. " package(s) resolved")
   elseif sub == "remove" then

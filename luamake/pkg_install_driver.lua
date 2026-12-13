@@ -1,0 +1,73 @@
+-- luamake: package install driver.
+--
+-- Runs a package definition's on_install() in a separate Lua process whose
+-- working directory is the extracted source tree. Inputs come from the
+-- environment (set by luamake/package.lua):
+--   LUAMAKE_PKG_ROOT     repository root (package.path)
+--   LUAMAKE_PKG_DEF      package definition file
+--   LUAMAKE_PKG_PREFIX   install prefix (package:installdir())
+--   LUAMAKE_PKG_VERSION  resolved version
+--   LUAMAKE_PKG_CONFIGS  Lua file returning the configuration table
+--   LUAMAKE_PKG_RESULT   where to write { engines = {...} }
+--   LUAMAKE_PKG_MODE     debug/release
+
+local root = os.getenv("LUAMAKE_PKG_ROOT") or "."
+local driver_dir = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
+local install_root = driver_dir .. "/.."
+package.path = install_root .. "/?.lua;" .. install_root .. "/?/init.lua;"
+  .. root .. "/?.lua;" .. root .. "/?/init.lua;" .. package.path
+
+local pkgdef = require("luamake.pkgdef")
+
+local def
+local def_path = os.getenv("LUAMAKE_PKG_DEF")
+if def_path and def_path ~= "" then
+  def = pkgdef.load(def_path)
+else
+  -- Inline definition: re-evaluate the project script in this process and
+  -- take the definition it registers. The driver's cwd is the extracted
+  -- source tree, so relative commands run there.
+  local Project = require("luamake.project")
+  local project = Project.new(root, "xmake.lua", {
+    mode = os.getenv("LUAMAKE_PKG_MODE") or "release",
+  }):load()
+  local name = assert(os.getenv("LUAMAKE_PKG_NAME"), "LUAMAKE_PKG_NAME is not set")
+  def = project.package_defs[name]
+  if not def then error("package definition not found: " .. name) end
+end
+local prefix = assert(os.getenv("LUAMAKE_PKG_PREFIX"), "LUAMAKE_PKG_PREFIX is not set")
+local version = os.getenv("LUAMAKE_PKG_VERSION") or "0.0.0"
+
+local configs = {}
+local configs_path = os.getenv("LUAMAKE_PKG_CONFIGS")
+if configs_path then
+  local chunk = loadfile(configs_path)
+  if chunk then configs = chunk() or {} end
+end
+
+local pkg = pkgdef.new_package(def, prefix, version, configs, {
+  mode = os.getenv("LUAMAKE_PKG_MODE") or "release",
+  srcdir = ".",
+})
+
+local fn = def.hooks.install
+if not fn then
+  io.stderr:write("package " .. tostring(def.name) .. " has no on_install\n")
+  os.exit(1)
+end
+
+local ok, err = pcall(fn, pkg)
+if not ok then
+  io.stderr:write("on_install failed: ", tostring(err), "\n")
+  os.exit(1)
+end
+
+local result_path = os.getenv("LUAMAKE_PKG_RESULT")
+if result_path then
+  local engines = pkg:engines()
+  local quoted = {}
+  for index, name in ipairs(engines) do quoted[index] = string.format("%q", name) end
+  local f = assert(io.open(result_path, "w"))
+  f:write("return { engines = { ", table.concat(quoted, ", "), " } }\n")
+  f:close()
+end

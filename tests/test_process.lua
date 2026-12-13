@@ -51,11 +51,22 @@ t.describe("process engine", function()
   end)
 
   t.it("runs a command in a working directory", function()
-    local dir = (t.root or ".") .. "/build/tests/process"
+    local run_id = tostring({}):match("0x(%x+)") or tostring(os.time())
+    local dir = (t.root or ".") .. "/build/tests/process-" .. run_id
     os.execute("rm -rf " .. dir .. " && mkdir -p " .. dir)
     local job = process.spawn("pwd", { cwd = dir })
     local result = job:collect()
     t.contains(result.stdout, "build/tests/process")
+  end)
+
+  t.it("finishes with an error when the working directory does not exist", function()
+    -- Regression: the `cd` prefix used to fail before the wrapper, so no
+    -- status file was ever written and wait() without a timeout hung.
+    local job = process.spawn("pwd", { cwd = "build/tests/definitely-missing-dir" })
+    local code = job:wait({ timeout_ms = 2000, interval = 0.02 })
+    t.ok(code ~= nil, "job finished instead of hanging")
+    t.ok(code ~= 0, "job reports failure")
+    job:cleanup()
   end)
 
   t.it("bounds captured output", function()
@@ -80,7 +91,8 @@ t.describe("process engine", function()
   end)
 
   t.it("cancels the whole process group", function()
-    local dir = (t.root or ".") .. "/build/tests/process-group"
+    local run_id = tostring({}):match("0x(%x+)") or tostring(os.time())
+    local dir = (t.root or ".") .. "/build/tests/process-group-" .. run_id
     os.execute("rm -rf " .. dir .. " && mkdir -p " .. dir)
     for round = 1, 3 do
       local marker = dir .. "/child-ran-" .. round

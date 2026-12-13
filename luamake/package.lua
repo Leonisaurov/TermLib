@@ -3,6 +3,8 @@
 -- Repositories:
 --   * local directory: packages/<name>/<version>/... (directory packages)
 --     plus an optional index.lua with archive entries
+--   * Xmake-style repository: packages/<letter>/<name>/xmake.lua package
+--     definitions (see luamake/pkgdef.lua)
 --   * file://URL: same as a local directory
 --   * http(s)://URL: index.lua + archives fetched with curl (documented
 --     external tool; offline mode uses only the cache)
@@ -20,6 +22,11 @@ local semver = require("luamake.semver")
 local sha256 = require("luamake.sha256")
 
 local M = {}
+
+-- Directory of this module: the install driver ships next to it.
+local MODULE_DIR = (debug.getinfo(1, "S").source or ""):gsub("^@", "")
+  :match("^(.*)[/\\][^/\\]*$") or "."
+local INSTALL_DRIVER = util.join(MODULE_DIR, "pkg_install_driver.lua")
 
 -- ---------------------------------------------------------------------------
 -- helpers
@@ -74,6 +81,29 @@ function M.hash_dir(path)
   return sha256.sha256(table.concat(parts, "\n"))
 end
 
+--- Canonical string for a package configuration table.
+local function config_key(configs)
+  local keys = {}
+  for key in pairs(configs or {}) do keys[#keys + 1] = key end
+  table.sort(keys)
+  local parts = {}
+  for _, key in ipairs(keys) do
+    parts[#parts + 1] = key .. "=" .. tostring(configs[key])
+  end
+  return table.concat(parts, ",")
+end
+M.config_key = config_key
+
+--- Root of the package cache. A shared cache can be selected with
+-- LUAMAKE_PACKAGE_CACHE (used by the external corpus runner so 14 projects
+-- do not rebuild the same packages); the default is the project itself.
+function M.cache_root(project)
+  if project.package_cache and project.package_cache ~= "" then return project.package_cache end
+  local env = os.getenv("LUAMAKE_PACKAGE_CACHE")
+  if env and env ~= "" then return env end
+  return project:path(".luamake")
+end
+
 -- ---------------------------------------------------------------------------
 -- repositories / index
 -- ---------------------------------------------------------------------------
@@ -124,6 +154,28 @@ local function repo_url_for(project, repo, entry_url)
   return base:gsub("/$", "") .. "/" .. entry_url
 end
 
+-- Xmake-style package definitions: packages/<letter>/<name>/xmake.lua
+local function xmake_definition_path(project, repo, name)
+  if repo.kind ~= "local" then return nil end
+  local base = repo_base(project, repo)
+  local candidates = {
+    util.join(base, "packages", name:sub(1, 1), name, "xmake.lua"),
+    util.join(base, "packages", name:sub(1, 1):lower(), name, "xmake.lua"),
+  }
+  for _, path in ipairs(candidates) do
+    if util.exists(path) then return path end
+  end
+  return nil
+end
+
+local definition_cache = {}
+local function load_definition(path)
+  if not definition_cache[path] then
+    definition_cache[path] = require("luamake.pkgdef").load(path)
+  end
+  return definition_cache[path]
+end
+
 local function repo_candidates(project, repo, name, opts)
   local candidates = {}
   if repo.kind == "local" then
@@ -136,6 +188,22 @@ local function repo_candidates(project, repo, name, opts)
           kind = "dir",
           path = util.join(pkgdir, version),
           source = repo.url,
+        }
+      end
+    end
+    local def_path = xmake_definition_path(project, repo, name)
+    if def_path then
+      local def = load_definition(def_path)
+      for version, hash in pairs(def.versions or {}) do
+        candidates[#candidates + 1] = {
+          name = name,
+          version = version,
+          kind = "source",
+          def = def,
+          def_path = def_path,
+          sha256 = hash,
+          source = repo.url,
+          deps = def.deps,
         }
       end
     end
@@ -154,6 +222,61 @@ local function repo_candidates(project, repo, name, opts)
     end
   end
   return candidates
+end
+
+-- ---------------------------------------------------------------------------
+-- system packages (interoperability with pkg-config)
+-- ---------------------------------------------------------------------------
+
+local function parse_flags(text)
+  local result = { includedirs = {}, linkdirs = {}, links = {}, defines = {}, cflags = {} }
+  for word in (text or ""):gmatch("%S+") do
+    local inc = word:match("^%-I(.+)$")
+    local lib = word:match("^%-L(.+)$")
+    local link = word:match("^%-l(.+)$")
+    local define = word:match("^%-D(.+)$")
+    if inc then result.includedirs[#result.includedirs + 1] = inc
+    elseif lib then result.linkdirs[#result.linkdirs + 1] = lib
+    elseif link then result.links[#result.links + 1] = link
+    elseif define then result.defines[#result.defines + 1] = define
+    else result.cflags[#result.cflags + 1] = word end
+  end
+  return result
+end
+
+local function system_candidate(name)
+  if name == "python" then
+    local includes = util.exec_capture("python3-config --includes 2>/dev/null")
+    if includes and includes ~= "" then
+      local parsed = parse_flags(includes .. " " .. (util.exec_capture("python3-config --ldflags 2>/dev/null") or ""))
+      parsed.name = "python"
+      local version = util.trim(util.exec_capture("python3 --version 2>/dev/null") or "")
+      parsed.version = version:gsub("^Python%s+", "") ~= "" and version:gsub("^Python%s+", "") or "system"
+      return {
+        name = name,
+        version = parsed.version,
+        kind = "system",
+        manifest = parsed,
+        source = "system:python3-config",
+      }
+    end
+  end
+  if not util.exec("command -v pkg-config >/dev/null 2>&1") then return nil end
+  if not util.exec("pkg-config --exists " .. quote(name) .. " 2>/dev/null") then return nil end
+  local cflags = util.exec_capture("pkg-config --cflags " .. quote(name) .. " 2>/dev/null") or ""
+  local libs = util.exec_capture("pkg-config --libs " .. quote(name) .. " 2>/dev/null") or ""
+  local version = util.trim(util.exec_capture("pkg-config --modversion " .. quote(name) .. " 2>/dev/null") or "")
+  local parsed = parse_flags(cflags .. " " .. libs)
+  parsed.name = name
+  parsed.version = version ~= "" and version or "system"
+  parsed.description = "system package detected through pkg-config"
+  return {
+    name = name,
+    version = parsed.version,
+    kind = "system",
+    manifest = parsed,
+    source = "system:pkg-config",
+  }
 end
 
 -- ---------------------------------------------------------------------------
@@ -185,9 +308,16 @@ end
 function M.write_lock(project, packages)
   local lines = { "return {", "  packages = {" }
   for _, pkg in ipairs(packages) do
+    local configs = {}
+    local keys = {}
+    for key in pairs(pkg.configs or {}) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+      configs[#configs + 1] = string.format("%s = %q", key, tostring(pkg.configs[key]))
+    end
     lines[#lines + 1] = string.format(
-      "    { name = %q, version = %q, source = %q, sha256 = %q },",
-      pkg.name, pkg.version, pkg.source or "", pkg.sha256 or "")
+      "    { name = %q, version = %q, source = %q, sha256 = %q, kind = %q, configs = { %s } },",
+      pkg.name, pkg.version, pkg.source or "", pkg.sha256 or "", pkg.kind or "", table.concat(configs, ", "))
   end
   lines[#lines + 1] = "  },"
   lines[#lines + 1] = "}"
@@ -199,7 +329,10 @@ end
 -- ---------------------------------------------------------------------------
 
 function M.package_dir(project, pkg)
-  return project:path(".luamake/packages/" .. pkg.name .. "-" .. pkg.version)
+  local suffix = ""
+  local key = config_key(pkg.configs)
+  if key ~= "" then suffix = "-" .. sha256.sha256(key):sub(1, 8) end
+  return M.cache_root(project) .. "/packages/" .. pkg.name .. "-" .. pkg.version .. suffix
 end
 
 local function meta_path(dir)
@@ -216,14 +349,16 @@ end
 
 local function write_meta(dir, pkg, hash)
   util.write_file(meta_path(dir), string.format(
-    "name=%s\nversion=%s\nsha256=%s\nsource=%s\n",
-    pkg.name, pkg.version, hash or "", pkg.source or ""))
+    "name=%s\nversion=%s\nsha256=%s\nsource=%s\nkind=%s\nconfigs=%s\nengines=%s\n",
+    pkg.name, pkg.version, hash or "", pkg.source or "", pkg.kind or "",
+    config_key(pkg.configs), table.concat(pkg.engines or {}, ",")))
 end
 
---- Download an archive into the project download cache.
+--- Download an archive into the package cache.
 function M.download(project, url, opts)
   local base = util.basename(url:gsub("%?.*$", ""))
-  local dest = project:path(".luamake/downloads/" .. base)
+  local cache = M.cache_root(project)
+  local dest = cache .. "/downloads/" .. sha256.sha256(url):sub(1, 12) .. "-" .. base
   if util.exists(dest) then return dest end
   if opts.offline or not url:match("^https?://") then
     if not util.exists(dest) then
@@ -241,27 +376,56 @@ function M.download(project, url, opts)
   return dest
 end
 
---- Extract a tar or tar.gz archive safely (rejects absolute paths, "..",
--- and symlinks that escape the destination).
+--- Pre-seed the download cache with an already-present archive (for
+-- reproducible offline runs). Returns the cache path.
+function M.cache_archive(project, url, archive)
+  local base = util.basename(url:gsub("%?.*$", ""))
+  local dest = M.cache_root(project) .. "/downloads/"
+    .. sha256.sha256(url):sub(1, 12) .. "-" .. base
+  if not util.exists(dest) then
+    util.mkdir_p(util.dirname(dest))
+    if not util.exec("cp " .. quote(archive) .. " " .. quote(dest)) then
+      error("cannot cache archive " .. archive, 0)
+    end
+  end
+  return dest
+end
+
+--- Extract a tar, tar.gz or zip archive safely (rejects absolute paths,
+-- "..", duplicate entries and symlinks that escape the destination).
 function M.extract(archive, dest)
   local f = io.open(archive, "rb")
   if not f then error("cannot read archive " .. archive, 0) end
-  local magic = f:read(2)
+  local magic = f:read(4) or ""
   f:close()
-  local gzipped = magic == "\31\139"
+  local zipped = magic:sub(1, 2) == "PK"
+  local gzipped = magic:sub(1, 2) == "\31\139"
   local tar_cmd = gzipped and "tar -tzf " or "tar -tf "
   local extract_cmd = gzipped and "tar -xzf " or "tar -xf "
+  if zipped then
+    tar_cmd = "unzip -Z1 "
+    extract_cmd = "unzip -q "
+  end
   local listing = util.exec_capture(tar_cmd .. quote(archive) .. " 2>/dev/null")
   if not listing then error("cannot list archive " .. archive, 0) end
+  local seen = {}
   for entry in listing:gmatch("[^\n]+") do
     local normalized = entry:gsub("^%./", "")
     if normalized:sub(1, 1) == "/" or normalized == ".."
        or normalized:find("^%.%./") or normalized:find("/%.%./") or normalized:find("/%.%.$") then
       error("unsafe archive entry '" .. entry .. "' in " .. archive, 0)
     end
+    if seen[normalized] then
+      error("duplicate archive entry '" .. entry .. "' in " .. archive, 0)
+    end
+    seen[normalized] = true
   end
   util.mkdir_p(dest)
-  if not util.exec(extract_cmd .. quote(archive) .. " -C " .. quote(dest) .. " --no-same-owner") then
+  if zipped then
+    if not util.exec(extract_cmd .. quote(archive) .. " -d " .. quote(dest)) then
+      error("cannot extract " .. archive, 0)
+    end
+  elseif not util.exec(extract_cmd .. quote(archive) .. " -C " .. quote(dest) .. " --no-same-owner") then
     error("cannot extract " .. archive, 0)
   end
   -- reject symlinks escaping the destination
@@ -284,8 +448,33 @@ local function find_manifest_root(dir)
   return dir
 end
 
+--- Source root of an extracted archive: descend through a single wrapper
+-- directory (GitHub archives embed <name>-<version>/).
+local function source_root(dir)
+  for _ = 1, 4 do
+    local out = util.exec_capture("ls -A " .. quote(dir) .. " 2>/dev/null") or ""
+    local entries = {}
+    for line in out:gmatch("[^\n]+") do entries[#entries + 1] = line end
+    if #entries == 1 and util.is_dir(util.join(dir, entries[1])) then
+      dir = util.join(dir, entries[1])
+    else
+      break
+    end
+  end
+  return dir
+end
+
+--- Root that guards a removal: the project, or the configured shared cache
+-- when the path lives there.
+local function removal_root(project, path)
+  if util.relative(project.rootdir, path):sub(1, 2) ~= ".." then return project.rootdir end
+  local cache = M.cache_root(project)
+  if util.relative(cache, path):sub(1, 2) ~= ".." then return cache end
+  return project.rootdir
+end
+
 local function install_dir_package(project, pkg, dest)
-  util.remove_all(dest, project.rootdir)
+  util.remove_all(dest, removal_root(project, dest))
   util.mkdir_p(dest)
   if not util.exec("cp -R " .. quote(pkg.path) .. "/. " .. quote(dest) .. "/") then
     error("cannot copy package " .. pkg.path, 0)
@@ -313,16 +502,16 @@ local function install_archive_package(project, pkg, dest, opts)
   end
   pkg.sha256 = hash
   local tmp = dest .. ".tmp"
-  util.remove_all(tmp, project.rootdir)
+  util.remove_all(tmp, removal_root(project, tmp))
   M.extract(archive, tmp)
   local root = find_manifest_root(tmp)
-  util.remove_all(dest, project.rootdir)
+  util.remove_all(dest, removal_root(project, dest))
   if root ~= tmp then
     util.mkdir_p(dest)
     if not util.exec("cp -R " .. quote(root) .. "/. " .. quote(dest) .. "/") then
       error("cannot install package " .. pkg.name, 0)
     end
-    util.remove_all(tmp, project.rootdir)
+    util.remove_all(tmp, removal_root(project, tmp))
   else
     os.rename(tmp, dest)
   end
@@ -330,12 +519,192 @@ local function install_archive_package(project, pkg, dest, opts)
   pkg.dir = dest
 end
 
+-- ---------------------------------------------------------------------------
+-- source builds (Xmake-style package definitions)
+-- ---------------------------------------------------------------------------
+
+local function package_configs(project, pkg)
+  local configs = {}
+  local def = pkg.def
+  for name, spec in pairs(def and def.configs or {}) do
+    if spec.default ~= nil then configs[name] = spec.default end
+  end
+  for name, value in pairs(pkg.configs or {}) do configs[name] = value end
+  configs.mode = project:mode()
+  return configs
+end
+
+local function serialize_value(value, indent)
+  indent = indent or ""
+  if type(value) == "string" then return string.format("%q", value) end
+  if type(value) == "number" or type(value) == "boolean" then return tostring(value) end
+  if type(value) == "table" then
+    local parts = { "{" }
+    local keys = {}
+    for k in pairs(value) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for _, key in ipairs(keys) do
+      parts[#parts + 1] = indent .. "  [" .. serialize_value(key) .. "] = "
+        .. serialize_value(value[key], indent .. "  ") .. ","
+    end
+    parts[#parts + 1] = indent .. "}"
+    return table.concat(parts, "\n")
+  end
+  return "nil"
+end
+
+local function first_archive_url(pkg)
+  local urls = pkg.def and pkg.def.urls or {}
+  local vars = { version = pkg.version, plat = require("luamake.toolchain").os(),
+    arch = require("luamake.toolchain").arch() }
+  local git_url
+  for _, raw in ipairs(urls) do
+    local url = require("luamake.pkgdef").substitute(raw, vars)
+    if url:match("%.git$") then
+      git_url = git_url or url
+    elseif url:match("^https?://") or url:match("^file://") or util.is_absolute(url) then
+      return url
+    end
+  end
+  return git_url
+end
+M.first_archive_url = first_archive_url
+
+--- Scan an install prefix for headers and libraries a consumer needs.
+local function export_from_prefix(prefix, def)
+  local export = {
+    includedirs = {}, linkdirs = {}, links = {}, defines = {}, cflags = {},
+  }
+  local inc = util.join(prefix, "include")
+  if util.is_dir(inc) then export.includedirs[#export.includedirs + 1] = "include" end
+  local libdirs = {}
+  for _, dir in ipairs(list_subdirs(prefix)) do
+    if dir == "lib" or dir == "lib64" or dir == "bin" then
+      local path = util.join(prefix, dir)
+      libdirs[#libdirs + 1] = path
+      local libs = util.exec_capture("find " .. quote(path) .. " -maxdepth 1 -type f "
+        .. "\\( -name 'lib*.a' -o -name 'lib*.so' -o -name 'lib*.so.*' -o -name 'lib*.dylib' \\) "
+        .. "-printf '%f\\n' 2>/dev/null | sort") or ""
+      for line in libs:gmatch("[^\n]+") do
+        local name = line:match("^lib(.+)$") or line
+        name = name:gsub("%.so.*$", ""):gsub("%.a$", ""):gsub("%.dylib$", "")
+        if name ~= "" then export.links[#export.links + 1] = name end
+      end
+    end
+  end
+  for _, dir in ipairs(libdirs) do
+    if util.is_dir(dir) then export.linkdirs[#export.linkdirs + 1] = util.relative(prefix, dir) end
+  end
+  local exports = def and def.exports or {}
+  for _, field in ipairs({ "includedirs", "linkdirs", "links", "defines", "cflags", "syslinks" }) do
+    for _, value in ipairs(exports[field] or {}) do
+      local list = export[field == "syslinks" and "links" or field]
+      local exists = false
+      for _, current in ipairs(list) do if current == value then exists = true end end
+      if not exists then list[#list + 1] = value end
+    end
+  end
+  return export
+end
+
+local function install_source_package(project, pkg, dest, opts)
+  local def = pkg.def
+  local url = first_archive_url(pkg)
+  if not url then error("package " .. pkg.name .. " has no installable URL", 0) end
+  if url:match("%.git$") then
+    error("package " .. pkg.name .. ": git repository URLs are not supported (pin an archive)", 0)
+  end
+  local archive
+  if url:match("^https?://") then
+    archive = M.download(project, url, opts)
+  else
+    archive = url:match("^file://(.*)$") or url
+    if not util.exists(archive) then error("package archive not found: " .. archive, 0) end
+  end
+  local hash = sha256.sha256_file(archive)
+  if pkg.sha256 and pkg.sha256 ~= "" and hash ~= pkg.sha256 then
+    error("integrity check failed for " .. pkg.name .. " " .. pkg.version
+      .. ": expected " .. pkg.sha256 .. ", got " .. hash, 0)
+  end
+  pkg.sha256 = hash
+
+  local workdir = dest .. ".src"
+  util.remove_all(workdir, removal_root(project, workdir))
+  util.mkdir_p(workdir)
+  M.extract(archive, workdir)
+  local srcdir = source_root(workdir)
+
+  util.remove_all(dest, removal_root(project, dest))
+  util.mkdir_p(dest)
+  local absdest = util.absolute(dest)
+  local configs = package_configs(project, pkg)
+  local configs_path = absdest .. ".configs.lua"
+  util.write_file(configs_path, "return " .. serialize_value(configs) .. "\n")
+  local result_path = absdest .. ".result.lua"
+
+  local env = {
+    LUAMAKE_PKG_ROOT = util.absolute(project.rootdir),
+    LUAMAKE_PKG_PREFIX = absdest,
+    LUAMAKE_PKG_VERSION = pkg.version,
+    LUAMAKE_PKG_CONFIGS = configs_path,
+    LUAMAKE_PKG_RESULT = result_path,
+    LUAMAKE_PKG_MODE = project:mode(),
+  }
+  if pkg.def_path then
+    env.LUAMAKE_PKG_DEF = util.absolute(pkg.def_path)
+  else
+    env.LUAMAKE_PKG_NAME = pkg.name
+  end
+  local assignments = {}
+  for key, value in pairs(env) do assignments[#assignments + 1] = key .. "=" .. quote(value) end
+  table.sort(assignments)
+  local driver = util.absolute(INSTALL_DRIVER)
+  log.step("building " .. pkg.name .. " " .. pkg.version .. " from source")
+  local log_path = absdest .. ".log"
+  local cmd = "cd " .. quote(util.absolute(srcdir)) .. " && "
+    .. table.concat(assignments, " ") .. " "
+    .. quote(util.interpreter()) .. " " .. quote(driver)
+    .. " > " .. quote(log_path) .. " 2>&1"
+  if not util.exec(cmd) then
+    local out = util.read_file(log_path) or ""
+    error("package " .. pkg.name .. " " .. pkg.version .. " failed to build:\n"
+      .. out:sub(-4000), 0)
+  end
+  local result = util.read_file(result_path)
+  pkg.engines = {}
+  if result then
+    local chunk = loadstring and loadstring(result) or load(result, "@result", "t", {})
+    local ok, value = pcall(chunk or function() return nil end)
+    if ok and type(value) == "table" then pkg.engines = value.engines end
+  end
+
+  local export = export_from_prefix(dest, def)
+  local lines = { "return {" }
+  for _, field in ipairs({ "includedirs", "linkdirs", "links", "defines", "cflags" }) do
+    local parts = {}
+    for _, value in ipairs(export[field]) do parts[#parts + 1] = string.format("%q", value) end
+    lines[#lines + 1] = "  " .. field .. " = { " .. table.concat(parts, ", ") .. " },"
+  end
+  lines[#lines + 1] = "}"
+  util.write_file(util.join(dest, ".luamake-export"), table.concat(lines, "\n") .. "\n")
+  write_meta(dest, pkg, hash)
+  pkg.dir = dest
+  util.remove_all(workdir, removal_root(project, workdir))
+  os.remove(configs_path)
+  os.remove(result_path)
+end
+
 --- Install one resolved package (cached by content hash).
 function M.install(project, pkg, opts)
   opts = opts or {}
+  if pkg.kind == "system" then
+    pkg.dir = ""
+    return pkg
+  end
   local dest = M.package_dir(project, pkg)
   local meta = read_meta(dest)
-  if meta and meta.version == pkg.version and (not pkg.sha256 or pkg.sha256 == "" or meta.sha256 == pkg.sha256) then
+  if meta and meta.version == pkg.version
+     and (not pkg.sha256 or pkg.sha256 == "" or meta.sha256 == pkg.sha256) then
     pkg.dir = dest
     pkg.sha256 = meta.sha256
     return pkg
@@ -343,6 +712,8 @@ function M.install(project, pkg, opts)
   log.step("installing " .. pkg.name .. " " .. pkg.version)
   if pkg.kind == "dir" then
     install_dir_package(project, pkg, dest)
+  elseif pkg.kind == "source" then
+    install_source_package(project, pkg, dest, opts)
   else
     install_archive_package(project, pkg, dest, opts)
   end
@@ -350,142 +721,401 @@ function M.install(project, pkg, opts)
   return pkg
 end
 
---- Read an installed package manifest.
+-- ---------------------------------------------------------------------------
+-- manifests
+-- ---------------------------------------------------------------------------
+
+local function package_dir_of(project, pkg)
+  return pkg.dir or M.package_dir(project, pkg)
+end
+
+--- Read an installed package manifest (luamake.pkg, generated export, or
+-- the system-package table).
 function M.manifest(project, pkg)
-  local dir = pkg.dir or M.package_dir(project, pkg)
-  local path = util.join(dir, "luamake.pkg")
-  if not util.exists(path) then
-    return { name = pkg.name, version = pkg.version, includedirs = { "." } }
+  if pkg.manifest then
+    return pkg.manifest
   end
-  return load_lua_file(path, {}) or {}
+  local dir = package_dir_of(project, pkg)
+  local manifest = {}
+  local path = util.join(dir, "luamake.pkg")
+  if util.exists(path) then
+    manifest = load_lua_file(path, {}) or {}
+  end
+  local export_path = util.join(dir, ".luamake-export")
+  if util.exists(export_path) then
+    local export = load_lua_file(export_path, {}) or {}
+    for field, list in pairs(export) do
+      manifest[field] = manifest[field] or {}
+      for _, value in ipairs(list) do manifest[field][#manifest[field] + 1] = value end
+    end
+  end
+  if not util.exists(path) and not util.exists(export_path) then
+    manifest = { name = pkg.name, version = pkg.version, includedirs = { "." } }
+  end
+  manifest.name = manifest.name or pkg.name
+  manifest.version = manifest.version or pkg.version
+  return manifest
 end
 
 -- ---------------------------------------------------------------------------
 -- resolution
 -- ---------------------------------------------------------------------------
 
-local function parse_requirement(req)
+--- Normalize a requirement (string "name constraint" or a table) into
+-- { name, constraint, configs, optional, system }.
+function M.normalize_requirement(req)
+  if type(req) == "string" then
+    local name, constraint = M.parse_requirement(req)
+    return { name = name, constraint = constraint }
+  end
+  if type(req) == "table" then
+    if req.name then
+      return {
+        name = req.name,
+        constraint = req.constraint or "*",
+        configs = req.configs,
+        optional = req.optional,
+        system = req.system,
+      }
+    end
+    -- add_requires({ "foo", "bar" }) passed a plain list
+    local list = {}
+    for _, sub in ipairs(req) do list[#list + 1] = M.normalize_requirement(sub) end
+    return list
+  end
+  error("invalid requirement: " .. tostring(req), 0)
+end
+
+function M.parse_requirement(req)
   local name, constraint = tostring(req):match("^([%w_%-%.]+)%s*(.-)%s*$")
   if not name then return nil end
   return name, constraint ~= "" and constraint or "*"
 end
-M.parse_requirement = parse_requirement
 
-local function candidate_available(project, cand, opts)
-  local dest = M.package_dir(project, cand)
-  local meta = read_meta(dest)
-  if meta and meta.version == cand.version then return true end
-  if cand.kind == "dir" and cand.path and util.exists(cand.path) then return true end
-  if cand.kind == "archive" and not opts.offline then return true end
-  return false
-end
-
-function M.find_candidate(project, name, constraints, lock, opts)
-  if lock and lock[name] and candidate_available(project, lock[name], opts) then
-    local version = lock[name].version
-    local ok = true
-    for _, constraint in ipairs(constraints) do
-      if not semver.satisfies(version, constraint) then ok = false; break end
-    end
-    if ok then
-      local locked = {}
-      for k, v in pairs(lock[name]) do locked[k] = v end
-      locked.kind = locked.kind or "cache"
-      if not locked.kind or locked.kind == "cache" then
-        -- reuse the installed/cached copy; its origin is the recorded source
-        locked.kind = "dir"
-        locked.path = M.package_dir(project, locked)
-      end
-      return locked
+local function requirement_deps(cand)
+  local deps = {}
+  for _, dep in ipairs(cand.deps or {}) do
+    if type(dep) == "table" then
+      deps[#deps + 1] = (dep.name or "") .. " " .. (dep.version or "")
+    else
+      deps[#deps + 1] = dep
     end
   end
+  return deps
+end
 
-  local candidates = {}
+local function manifest_deps(manifest)
+  local deps = {}
+  for _, dep in ipairs(manifest.deps or {}) do deps[#deps + 1] = dep end
+  return deps
+end
+
+--- Dependencies of a candidate without installing it.
+local function candidate_deps(project, cand)
+  if cand.kind == "dir" then
+    local path = util.join(cand.path, "luamake.pkg")
+    if util.exists(path) then
+      local manifest = load_lua_file(path, {}) or {}
+      return manifest_deps(manifest)
+    end
+    return {}
+  elseif cand.kind == "source" then
+    return requirement_deps(cand)
+  elseif cand.kind == "archive" then
+    return requirement_deps(cand)
+  end
+  return {}
+end
+
+local BUILD_TOOLS = {
+  cmake = "cmake", ninja = "ninja", make = "make", meson = "meson",
+  autoconf = "autoconf", automake = "automake", ["pkg-config"] = "pkg-config",
+  m4 = "m4", gcc = "gcc", clang = "clang",
+}
+
+--- Language runtimes whose headers/libs are part of the host ABI: using the
+-- installed one is both faster and ABI-correct (the extension links against
+-- the host interpreter anyway). Everything else follows Xmake order (repo
+-- first, system only when nothing else is available or system=true).
+local HOST_RUNTIME = { python = true }
+
+local function candidates_for(project, name, opts)
+  local list = {}
+  if HOST_RUNTIME[name] then
+    local system = system_candidate(name)
+    if system then return { system } end
+  end
   for _, repo in ipairs(project.repositories or {}) do
     local kind, path = repo_kind(repo.url)
     for _, cand in ipairs(repo_candidates(project, { url = repo.url, kind = kind, path = path }, name, opts)) do
-      candidates[#candidates + 1] = cand
+      list[#list + 1] = cand
     end
   end
-  local best
-  for _, cand in ipairs(candidates) do
-    local ok = true
-    for _, constraint in ipairs(constraints) do
-      if not semver.satisfies(cand.version, constraint) then ok = false; break end
+  -- Package definitions declared inline in xmake.lua (package("x") ...
+  -- package_end()) or already loaded from a project script.
+  local def = (project.package_defs or {})[name]
+  if def then
+    for version, hash in pairs(def.versions or {}) do
+      list[#list + 1] = {
+        name = name, version = version, kind = "source", def = def,
+        sha256 = hash, source = "project", deps = def.deps,
+      }
     end
-    if ok and (not best or semver.compare(cand.version, best.version) > 0) then best = cand end
   end
-  return best
+  if #list == 0 or opts.system then
+    local system = system_candidate(name)
+    if system then list[#list + 1] = system end
+  end
+  table.sort(list, function(a, b)
+    local va, vb = semver.valid(a.version), semver.valid(b.version)
+    if va and vb then return semver.compare(a.version, b.version) > 0 end
+    if va then return true end
+    if vb then return false end
+    return tostring(a.version) > tostring(b.version)
+  end)
+  return list
+end
+
+local function satisfies_all(version, constraints)
+  for _, constraint in ipairs(constraints) do
+    if not semver.satisfies(version, constraint) then return false end
+  end
+  return true
+end
+
+local function copy_constraints(map)
+  local out = {}
+  for name, entry in pairs(map) do
+    local copy = { list = {}, configs = {}, optional = entry.optional }
+    for index, constraint in ipairs(entry.list) do copy.list[index] = constraint end
+    for key, value in pairs(entry.configs) do copy.configs[key] = value end
+    out[name] = copy
+  end
+  return out
+end
+
+local function copy_map(map)
+  local out = {}
+  for key, value in pairs(map) do out[key] = value end
+  return out
+end
+
+--- Backtracking resolver. Returns an ordered list of resolved candidates.
+function M.resolve_graph(project, requirements, lock, opts)
+  local constraints = {} -- name -> { list = {constraint...}, configs = {}, optional = bool }
+  local resolved = {}
+  local order = {}
+
+  local function push(req)
+    local name = req.name
+    if not name or name == "" then error("invalid requirement: " .. tostring(req), 0) end
+    local entry = constraints[name]
+    if not entry then
+      entry = { list = {}, configs = {}, optional = req.optional }
+      constraints[name] = entry
+    end
+    entry.list[#entry.list + 1] = req.constraint or "*"
+    for key, value in pairs(req.configs or {}) do entry.configs[key] = value end
+    if req.optional then entry.optional = true end
+    if resolved[name] and not satisfies_all(resolved[name].version, entry.list) then
+      return false
+    end
+    return true
+  end
+
+  for _, req in ipairs(requirements) do
+    if not push(req) then return nil, "version conflict for '" .. req.name .. "'" end
+  end
+
+  local function unresolved_name()
+    local best, best_count
+    for name in pairs(constraints) do
+      if not resolved[name] then
+        local count = #candidates_for(project, name, opts)
+        if not best or count < best_count then best, best_count = name, count end
+      end
+    end
+    return best
+  end
+
+  local function search()
+    local name = unresolved_name()
+    if not name then return true end
+    local entry = constraints[name]
+    local candidates = candidates_for(project, name, opts)
+    -- Prefer the locked version when it still satisfies everything.
+    if lock and lock[name] then
+      for index, cand in ipairs(candidates) do
+        if cand.version == lock[name].version and satisfies_all(cand.version, entry.list) then
+          table.remove(candidates, index)
+          table.insert(candidates, 1, cand)
+          break
+        end
+      end
+    end
+    if #candidates == 0 and entry.optional then
+      resolved[name] = { name = name, version = "0.0.0", kind = "optional", optional = true }
+      if search() then
+        order[#order + 1] = name
+        return true
+      end
+      resolved[name] = nil
+      return false
+    end
+    for _, cand in ipairs(candidates) do
+      if satisfies_all(cand.version, entry.list) then
+        local saved_constraints = copy_constraints(constraints)
+        local saved_resolved = copy_map(resolved)
+        local configs = {}
+        for key, value in pairs(entry.configs) do configs[key] = value end
+        cand.configs = configs
+        resolved[name] = cand
+        cand.dep_names = {}
+        local ok = true
+        for _, dep in ipairs(candidate_deps(project, cand)) do
+          local dep_req = M.normalize_requirement(dep)
+          if type(dep_req) == "table" and dep_req.name then
+            -- Build-tool dependencies are provided by the host when present.
+            local tool = BUILD_TOOLS[dep_req.name]
+            if tool and util.exec("command -v " .. tool .. " >/dev/null 2>&1") then
+              -- satisfied by the environment, nothing to resolve
+            elseif not push(dep_req) then
+              ok = false
+              break
+            else
+              cand.dep_names[#cand.dep_names + 1] = dep_req.name
+            end
+          end
+        end
+        if ok and search() then
+          order[#order + 1] = name
+          return true
+        end
+        constraints = saved_constraints
+        resolved = saved_resolved
+      end
+    end
+    return false
+  end
+
+  local ok = search()
+  if not ok then
+    local missing = {}
+    for name, entry in pairs(constraints) do
+      if not resolved[name] then
+        missing[#missing + 1] = name .. " (" .. table.concat(entry.list, ", ") .. ")"
+      end
+    end
+    table.sort(missing)
+    return nil, "cannot resolve package "
+      .. (#missing > 0 and table.concat(missing, "; ") or "graph")
+      .. (opts.offline and " in offline mode" or "")
+  end
+  local list = {}
+  for _, name in ipairs(order) do
+    if resolved[name] and resolved[name].kind ~= "optional" then list[#list + 1] = resolved[name] end
+  end
+  -- order contains dependencies before dependents (post-order)
+  return list
+end
+
+--- Collect requirements from the project and its targets.
+function M.collect_requirements(project)
+  local requirements = {}
+  for _, req in ipairs(project.requires or {}) do
+    local normalized = M.normalize_requirement(req)
+    if type(normalized) == "table" and normalized.name then
+      requirements[#requirements + 1] = normalized
+    elseif type(normalized) == "table" then
+      for _, sub in ipairs(normalized) do requirements[#requirements + 1] = sub end
+    end
+  end
+  for _, target in ipairs(project.targets or {}) do
+    for _, req in ipairs(target.packages or {}) do
+      local normalized = M.normalize_requirement(req)
+      if type(normalized) == "table" and normalized.name then
+        requirements[#requirements + 1] = normalized
+      end
+    end
+  end
+  return requirements
 end
 
 --- Resolve add_requires()/project.requires, install packages and write the
 -- lockfile. Returns the list of installed packages.
 function M.resolve(project, opts)
   opts = opts or {}
-  if #(project.requires or {}) == 0 then return {} end
+  local requirements = M.collect_requirements(project)
+  if #requirements == 0 then return {} end
   local lock = M.read_lock(project)
-  local resolved = {}
-  local constraints = {}
-  local queue = {}
-  for _, req in ipairs(project.requires) do queue[#queue + 1] = req end
-
-  while #queue > 0 do
-    local req = table.remove(queue, 1)
-    local name, constraint = parse_requirement(req)
-    if not name then error("invalid requirement: " .. tostring(req), 0) end
-    constraints[name] = constraints[name] or {}
-    constraints[name][#constraints[name] + 1] = constraint
-
-    local existing = resolved[name]
-    if existing then
-      for _, c in ipairs(constraints[name]) do
-        if not semver.satisfies(existing.version, c) then
-          error("version conflict for '" .. name .. "': " .. existing.version
-            .. " does not satisfy " .. c, 0)
-        end
-      end
-    else
-      local cand = M.find_candidate(project, name, constraints[name], lock, opts)
-      if not cand then
-        error("cannot resolve package '" .. name .. "'"
-          .. (#constraints[name] > 0 and (" (" .. table.concat(constraints[name], ", ") .. ")") or "")
-          .. (opts.offline and " in offline mode" or ""), 0)
-      end
-      M.install(project, cand, opts)
-      resolved[name] = cand
-      local manifest = M.manifest(project, cand)
-      for _, dep in ipairs(manifest.deps or {}) do queue[#queue + 1] = dep end
-    end
+  local resolved, err = M.resolve_graph(project, requirements, lock, opts)
+  if not resolved then error(err, 0) end
+  for _, pkg in ipairs(resolved) do
+    M.install(project, pkg, opts)
   end
-
-  local list = {}
-  for _, pkg in pairs(resolved) do list[#list + 1] = pkg end
-  table.sort(list, function(a, b) return a.name < b.name end)
-  M.write_lock(project, list)
-  return list
+  table.sort(resolved, function(a, b) return a.name < b.name end)
+  M.write_lock(project, resolved)
+  return resolved
 end
 
---- Add package include/link settings to the project defaults.
-function M.apply(project, packages)
-  local function add(field, value)
-    local list = project[field]
-    if not list then return end
-    for _, existing in ipairs(list) do
-      if existing == value then return end
-    end
-    list[#list + 1] = value
+--- Add package include/link settings.
+local function resolve_relative(pkg, dir)
+  if util.is_absolute(dir) then return dir end
+  if not pkg.dir or pkg.dir == "" then return dir end
+  -- Compile/link commands run with the project root as cwd, while pkg.dir is
+  -- a path from the luamake process cwd: absolute avoids the mismatch.
+  return util.absolute(util.join(pkg.dir, dir))
+end
+
+local function add_unique(list, value)
+  for _, existing in ipairs(list) do
+    if existing == value then return end
   end
+  list[#list + 1] = value
+end
+
+local function apply_manifest(container, pkg, manifest)
+  for _, dir in ipairs(manifest.includedirs or { "." }) do
+    add_unique(container.includedirs, resolve_relative(pkg, dir))
+  end
+  for _, dir in ipairs(manifest.linkdirs or {}) do
+    add_unique(container.linkdirs, resolve_relative(pkg, dir))
+  end
+  for _, link in ipairs(manifest.links or {}) do add_unique(container.links, link) end
+  for _, define in ipairs(manifest.defines or {}) do add_unique(container.defines, define) end
+  for _, flag in ipairs(manifest.cflags or {}) do add_unique(container.cflags, flag) end
+  for _, flag in ipairs(manifest.cxxflags or {}) do add_unique(container.cxxflags or container.cflags, flag) end
+  for _, flag in ipairs(manifest.ldflags or {}) do add_unique(container.ldflags or container.cflags, flag) end
+end
+
+--- Add package settings to project defaults (legacy behavior for
+-- add_requires at project scope).
+function M.apply(project, packages)
   for _, pkg in ipairs(packages or {}) do
     local manifest = M.manifest(project, pkg)
-    for _, dir in ipairs(manifest.includedirs or { "." }) do
-      add("includedirs", util.join(pkg.dir, dir))
+    apply_manifest(project, pkg, manifest)
+  end
+end
+
+--- Apply target-scoped add_packages() settings, including package dependencies.
+function M.apply_targets(project, packages)
+  local by_name = {}
+  for _, pkg in ipairs(packages or {}) do by_name[pkg.name] = pkg end
+  local function apply_closure(target, pkg, seen)
+    if seen[pkg.name] then return end
+    seen[pkg.name] = true
+    apply_manifest(target, pkg, M.manifest(project, pkg))
+    for _, dep_name in ipairs(pkg.dep_names or {}) do
+      local dep = by_name[dep_name]
+      if dep then apply_closure(target, dep, seen) end
     end
-    for _, dir in ipairs(manifest.linkdirs or {}) do
-      add("linkdirs", util.join(pkg.dir, dir))
+  end
+  for _, target in ipairs(project.targets or {}) do
+    for _, req in ipairs(target.packages or {}) do
+      local name = type(req) == "table" and req.name or M.parse_requirement(req)
+      local pkg = by_name[name]
+      if pkg then apply_closure(target, pkg, {}) end
     end
-    for _, link in ipairs(manifest.links or {}) do add("links", link) end
-    for _, define in ipairs(manifest.defines or {}) do add("defines", define) end
-    for _, flag in ipairs(manifest.cflags or {}) do add("cflags", flag) end
   end
 end
 
@@ -493,6 +1123,7 @@ end
 function M.prepare(project, opts)
   local packages = M.resolve(project, opts)
   M.apply(project, packages)
+  M.apply_targets(project, packages)
   return packages
 end
 
@@ -501,7 +1132,7 @@ end
 -- ---------------------------------------------------------------------------
 
 function M.list_installed(project)
-  local dir = project:path(".luamake/packages")
+  local dir = M.cache_root(project) .. "/packages"
   local packages = {}
   for _, entry in ipairs(list_subdirs(dir)) do
     local meta = read_meta(util.join(dir, entry))
@@ -519,7 +1150,7 @@ function M.remove(project, name, version)
   local removed = 0
   for _, pkg in ipairs(M.list_installed(project)) do
     if pkg.name == name and (not version or pkg.version == version) then
-      util.remove_all(util.join(project:path(".luamake/packages"), pkg.dir), project.rootdir)
+      util.remove_all(util.join(M.cache_root(project) .. "/packages", pkg.dir), removal_root(project, util.join(M.cache_root(project) .. "/packages", pkg.dir)))
       removed = removed + 1
     end
   end

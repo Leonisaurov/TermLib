@@ -5,6 +5,9 @@ local document = require("termlib.document")
 
 local SAMPLE = "alpha\nbeta\ngamma\ndelta"
 
+-- Unique per process so parallel interpreter runs never share the save file.
+local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
+
 local BACKENDS = {
   { name = "lines", create = document.lines },
   { name = "gap", create = document.gapbuffer },
@@ -72,8 +75,9 @@ t.describe("editor document features", function()
   end)
 
   t.it("saves atomically and detects external changes", function()
-    local path = (t.root or ".") .. "/build/tests/editor-save.txt"
-    os.execute("mkdir -p " .. (t.root or ".") .. "/build/tests")
+    local dir = (t.root or ".") .. "/build/tests/editor-save-" .. RUN_ID
+    os.execute("mkdir -p " .. dir)
+    local path = dir .. "/editor-save.txt"
     local e = editor("first version")
     local ok = e:save(path)
     t.ok(ok)

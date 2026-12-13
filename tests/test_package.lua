@@ -236,5 +236,206 @@ target("app")
     t.not_ok(util.exists(util.join(root, "project/.luamake/packages/foo-1.2.0")))
   end)
 
+  t.it("applies add_packages settings to the target", function()
+    local root = fixture("target-packages")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local dir = util.join(repo, "packages/foo/1.0.0")
+    util.write_file(util.join(dir, "luamake.pkg"),
+      "return { name = \"foo\", version = \"1.0.0\", includedirs = { \"inc\" }, defines = { \"FOO=1\" }, links = { \"foo\" } }\n")
+    util.write_file(util.join(dir, "inc/foo.h"), "")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("foo")
+add_repositories("repo")
+target("app")
+    set_kind("binary")
+    add_files("main.lua")
+    add_packages("foo")
+]])
+    util.write_file(util.join(root, "project/main.lua"), "print('app')\n")
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    package.prepare(project, {})
+    local target = project:get("app")
+    local inc, def, link = false, false, false
+    for _, value in ipairs(target.includedirs) do
+      if value:find("foo%-1%.0%.0/inc") then inc = true end
+    end
+    for _, value in ipairs(target.defines) do if value == "FOO=1" then def = true end end
+    for _, value in ipairs(target.links) do if value == "foo" then link = true end end
+    t.ok(inc, "include dir applied")
+    t.ok(def, "define applied")
+    t.ok(link, "link applied")
+  end)
+
+  t.it("backtracks when a dependency constrains a package", function()
+    local root = fixture("backtrack")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local function pkg(name, version, deps)
+      local dir = util.join(repo, "packages", name, version)
+      util.write_file(util.join(dir, "luamake.pkg"),
+        "return { name = " .. string.format("%q", name) .. ", version = "
+        .. string.format("%q", version) .. ", deps = { "
+        .. (deps and string.format("%q", deps) or "") .. " } }\n")
+    end
+    pkg("foo", "1.0.0")
+    pkg("foo", "2.0.0")
+    pkg("bar", "1.0.0", "foo <2.0")
+    pkg("baz", "1.0.0", "foo >=1.0")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("bar", "baz")
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    local by_name = {}
+    for _, p in ipairs(packages) do by_name[p.name] = p end
+    t.eq(by_name.foo.version, "1.0.0", "backtracked to the version both constraints accept")
+    t.eq(#packages, 3)
+  end)
+
+  t.it("reports an unresolvable version conflict", function()
+    local root = fixture("conflict")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local function pkg(name, version, deps)
+      local dir = util.join(repo, "packages", name, version)
+      util.write_file(util.join(dir, "luamake.pkg"),
+        "return { name = " .. string.format("%q", name) .. ", version = "
+        .. string.format("%q", version) .. ", deps = { "
+        .. (deps and string.format("%q", deps) or "") .. " } }\n")
+    end
+    pkg("foo", "1.0.0")
+    pkg("foo", "2.0.0")
+    pkg("bar", "1.0.0", "foo <2.0")
+    pkg("baz", "1.0.0", "foo >=2.0")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("bar", "baz")
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    t.error_matches(function() package.prepare(project, {}) end, "cannot resolve package")
+  end)
+
+  t.it("drops an optional dependency that cannot be resolved", function()
+    local root = fixture("optional")
+    util.remove_all(root, ROOT)
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("does-not-exist", {optional = true})
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(#packages, 0)
+  end)
+
+  t.it("keys installs by package configuration", function()
+    local root = fixture("configs")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local dir = util.join(repo, "packages/foo/1.0.0")
+    util.write_file(util.join(dir, "luamake.pkg"),
+      "return { name = \"foo\", version = \"1.0.0\", includedirs = { \"src\" } }\n")
+    util.write_file(util.join(dir, "src/foo.lua"), "return 1\n")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("foo", {configs = {fast = true}})
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(packages[1].configs.fast, true)
+    t.ok(packages[1].dir:match("foo%-1%.0%.0%-%x%x%x%x%x%x%x%x") ~= nil, "config suffix in install dir")
+  end)
+
+  t.it("builds and consumes an inline package definition", function()
+    local root = fixture("inline-package")
+    util.remove_all(root, ROOT)
+    local project_dir = util.join(root, "project")
+    local src = util.join(root, "hello-src")
+    util.write_file(util.join(src, "hello.h"), "#define HELLO 1\n")
+    local archive = util.join(root, "hello-1.0.0.tar.gz")
+    t.ok(util.exec("tar -czf " .. util.shell_quote(archive) .. " -C "
+      .. util.shell_quote(src) .. " ."), "archive created")
+    local hash = sha256.sha256_file(archive)
+    util.write_file(util.join(project_dir, "xmake.lua"), string.format([[
+package("hello")
+    set_urls("file://%s")
+    add_versions("1.0.0", "%s")
+    on_install(function (package)
+        os.cp("hello.h", package:installdir("include"))
+    end)
+package_end()
+
+add_requires("hello 1.0.0")
+target("app")
+    set_kind("binary")
+    add_files("main.lua")
+    add_packages("hello")
+]], archive, hash))
+    util.write_file(util.join(project_dir, "main.lua"), "print('app')\n")
+    require("luamake.glob").invalidate()
+    local project = Project.new(project_dir, "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(#packages, 1)
+    local installed = util.join(project_dir, ".luamake/packages/hello-1.0.0/include/hello.h")
+    t.ok(util.exists(installed), "on_install copied the header")
+    local target = project:get("app")
+    local found = false
+    for _, value in ipairs(target.includedirs) do
+      if value:find("hello%-1%.0%.0/include") then found = true end
+    end
+    t.ok(found, "package include dir applied")
+  end)
+
+  t.it("rejects a zip archive escaping the destination", function()
+    if not util.exec("command -v python3 >/dev/null 2>&1") then return end
+    local root = fixture("unsafe-zip")
+    util.remove_all(root, ROOT)
+    util.mkdir_p(root)
+    local archive = util.join(root, "evil.zip")
+    t.ok(util.exec("python3 -c "
+      .. util.shell_quote("import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('../evil.lua','os.exit(1)'); z.close()")
+      .. " " .. util.shell_quote(archive)), "zip created")
+    t.error_matches(function()
+      package.extract(archive, util.join(root, "out"))
+    end, "unsafe archive entry")
+    t.not_ok(util.exists(util.join(root, "evil.lua")))
+  end)
+
+  t.it("uses the shared package cache when configured", function()
+    local root = fixture("shared-cache")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local dir = util.join(repo, "packages/foo/1.0.0")
+    util.write_file(util.join(dir, "luamake.pkg"),
+      "return { name = \"foo\", version = \"1.0.0\", includedirs = { \"src\" } }\n")
+    util.write_file(util.join(dir, "src/foo.lua"), "return 1\n")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("foo")
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local cache = util.join(root, "shared")
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    project.package_cache = cache
+    package.prepare(project, {})
+    t.ok(util.exists(util.join(cache, "packages/foo-1.0.0/src/foo.lua")),
+      "package installed in the shared cache")
+  end)
+
   util.remove_all(fixture(""), ROOT)
 end)

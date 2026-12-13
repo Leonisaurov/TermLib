@@ -40,8 +40,13 @@ function Project.new(rootdir, script, config)
     option_map = {},
     tasks = {},
     task_map = {},
+    tests = {},
     requires = {},
     repositories = {},
+    packages = {},
+    package_defs = {},
+    configvars = {},
+    configfiles = {},
     rules = {},
     config = config or {},
     script_globals = {},
@@ -60,6 +65,25 @@ function Project:mode()
   return self.config.mode or (self.option_map.mode and self.option_map.mode.default) or "release"
 end
 
+--- Config variables that really apply: project-level ones plus those of
+-- enabled options (Xmake's set_configvar inside option() is conditional).
+function Project:effective_configvars()
+  local vars = {}
+  for name, value in pairs(self.configvars or {}) do vars[name] = value end
+  -- after_check hooks can disable options (e.g. tbox: float disabled by micro)
+  for _ = 1, 2 do
+    for _, option in ipairs(self.options or {}) do
+      if option.after_check then pcall(option.after_check, option) end
+    end
+  end
+  for _, option in ipairs(self.options or {}) do
+    if option.enabled and option:enabled() then
+      for name, value in pairs(option.configvars or {}) do vars[name] = value end
+    end
+  end
+  return vars
+end
+
 function Project:option_value(name)
   if self.config[name] ~= nil then return self.config[name] end
   local option = self.option_map[name]
@@ -69,9 +93,11 @@ function Project:option_value(name)
   if name == "mode" then return "release" end
   if name == "plat" then return "linux" end
   if name == "arch" then return "x86_64" end
-  if name == "builddir" then
+  if name == "builddir" or name == "buildir" then
     return util.absolute(util.join(self.rootdir, "build"))
   end
+  if name == "projectdir" then return util.absolute(self.rootdir) end
+  if name == "scriptdir" then return util.absolute(self._script_dir or self.rootdir) end
   return nil
 end
 
@@ -90,6 +116,12 @@ function Project:load()
     error("no " .. self.script .. " found in " .. self.rootdir, 0)
   end
   self:load_file(path)
+  -- add_configfiles() output is generated after every script ran (configvars
+  -- may be defined in included scripts).
+  if #self.configfiles > 0 then
+    require("luamake.configfiles").generate(self)
+    require("luamake.glob").invalidate()
+  end
   self:validate()
   return self
 end
@@ -114,16 +146,16 @@ function Project:load_file(path)
 end
 
 local UNSUPPORTED = {
-  add_asflags = true, add_configdirs = true, add_configfiles = true,
+  add_asflags = true, add_configdirs = true,
   add_csflags = true, add_cxflags = true, add_dxflags = true,
   add_find_package = true, add_frameworks = true, add_mflags = true,
-  add_orders = true, add_packages = true, add_rpathdirs = true,
+  add_orders = true, add_rpathdirs = true,
   add_rcflags = true, add_shflags = true, add_sysincludedirs = true,
   add_toolchains = true, add_vectorexts = true, add_forceincludes = true,
-  set_basename = true, set_configvar = true, set_dependir = true,
-  set_encodings = true, set_extension = true, set_filename = true,
+  set_basename = true, set_dependir = true,
+  set_encodings = true, set_filename = true,
   set_optimize = true, set_pcheader = true, set_pcxxheader = true,
-  set_plat = true, set_arch = true, set_policy = true, set_prefixname = true,
+  set_plat = true, set_arch = true, set_prefixname = true,
   set_runtimes = true, set_strip = true, set_suffixname = true,
   set_symbols = true, set_targetdir = true, set_toolset = true,
   set_warnings = true, on_prepare = true, on_uninstall = true,
@@ -141,6 +173,13 @@ function Project:make_env(script_path)
 
   local env = setmetatable({}, {
     __index = function(_, key)
+      if current and current._is_package and current[key] ~= nil then
+        local value = current[key]
+        if type(value) == "function" then
+          return function(...) return value(current, ...) end
+        end
+        return value
+      end
       local value = _G[key]
       if value ~= nil then return value end
       local shared = project.script_globals[key]
@@ -181,6 +220,23 @@ function Project:make_env(script_path)
       return (util.exec_capture(cmd) or ""):gsub("%s+$", "")
     end,
     mkdir = function(dir) util.mkdir_p(dir) end,
+    cp = function(src, dst)
+      util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
+      if not util.exec("cp -R " .. util.shell_quote(src) .. " " .. util.shell_quote(dst)) then
+        error("os.cp failed: " .. tostring(src) .. " -> " .. tostring(dst), 2)
+      end
+    end,
+    mv = function(src, dst)
+      util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
+      if not util.exec("mv " .. util.shell_quote(src) .. " " .. util.shell_quote(dst)) then
+        error("os.mv failed: " .. tostring(src) .. " -> " .. tostring(dst), 2)
+      end
+    end,
+    rm = function(path) util.remove_all(path, ".") end,
+    tryrm = function(path) util.remove_all(path, ".") end,
+    isfile = function(path) return util.is_file(path) end,
+    isdir = function(path) return util.is_dir(path) end,
+    curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
     host = function() return toolchain.os() end,
     arch = function() return toolchain.arch() end,
     files = function(pattern)
@@ -263,10 +319,11 @@ function Project:make_env(script_path)
   end
 
   env.add_rules = function(...)
+    local Target = require("luamake.target")
     local function push(item)
       if type(item) == "table" and item.name then
         local name = tostring(item.name)
-        if name:match("^mode%.") or name:match("^plugin%.") then return end
+        if Target.is_builtin_rule(name) then return end
         local list = current and current.rules or project.rules
         list[#list + 1] = item
         return
@@ -276,7 +333,7 @@ function Project:make_env(script_path)
         return
       end
       local name = tostring(item)
-      if name:match("^mode%.") or name:match("^plugin%.") then return end
+      if Target.is_builtin_rule(name) then return end
       local list = current and current.rules or project.rules
       list[#list + 1] = item
     end
@@ -284,7 +341,53 @@ function Project:make_env(script_path)
   end
 
   env.set_project = function(name) project.name = name end
-  env.set_version = function(version) project.version = version end
+  env.set_version = function(version, opt)
+    project.version = version
+    if type(opt) == "table" and opt.build then
+      -- Xmake expands the build pattern at configure time (e.g. "%Y%m%d").
+      local ok, value = pcall(os.date, opt.build)
+      if ok then project.version_build = value end
+    end
+  end
+  env.set_configvar = function(name, value)
+    if current and current._is_package then
+      return current:set_configvar(name, value)
+    end
+    if current_option then
+      current_option.configvars[tostring(name)] = value
+      return
+    end
+    project.configvars[tostring(name)] = value
+  end
+  env.set_configdir = function(dir)
+    project.configdir = script_path(project:expand(dir))
+  end
+  env.add_configfiles = function(...)
+    local args = { ... }
+    local shared_opt
+    local last = args[#args]
+    if type(last) == "table" and not last[1] and not last.pattern then
+      shared_opt = table.remove(args)
+    end
+    local function add(pattern, opt)
+      project.configfiles[#project.configfiles + 1] = {
+        pattern = pattern,
+        opt = opt or shared_opt,
+        scriptdir = project._script_dir or ".",
+      }
+    end
+    for _, item in ipairs(args) do
+      if type(item) == "table" then
+        if item[1] then
+          for _, sub in ipairs(item) do add(sub) end
+        else
+          add(item.pattern or item[1], item)
+        end
+      else
+        add(item)
+      end
+    end
+  end
   env.set_config = function(name, value)
     project.config[name] = value
   end
@@ -298,6 +401,7 @@ function Project:make_env(script_path)
   -- projects load; policies that would change luamake behaviour are listed
   -- in docs/xmake-compatibility.md and are not silently pretended.
   env.set_policy = function(name, value)
+    if current and current._is_package then return current:set_policy(name, value) end
     project.policies = project.policies or {}
     project.policies[tostring(name)] = value == nil and true or value
   end
@@ -314,11 +418,31 @@ function Project:make_env(script_path)
   end
 
   -- options ----------------------------------------------------------------
+  local Option = {}
+  Option.__index = Option
+  function Option:enabled()
+    if self._forced ~= nil then return self._forced end
+    local value = self.project and self.project.config[self.name]
+    if value ~= nil then return value ~= false and value ~= "false" end
+    return self.default == true
+  end
+  function Option:enable(value) self._forced = value ~= false end
+  function Option:dep(name) return self.project and self.project.option_map[name] end
+  function Option:value()
+    local value = self.project and self.project.config[self.name]
+    if value ~= nil then return value end
+    return self.default
+  end
+  function Option:values() return self.value_list or {} end
+
   env.option = function(name, settings)
     if project.option_map[name] then
       error("duplicate option '" .. tostring(name) .. "'", 2)
     end
-    local option = { name = name, values = {}, default = nil, description = nil }
+    local option = setmetatable({
+      name = name, values = {}, default = nil, description = nil,
+      configvars = {}, deps = {}, project = project,
+    }, Option)
     if type(settings) == "table" then
       for key, value in pairs(settings) do option[key] = value end
     end
@@ -351,11 +475,57 @@ function Project:make_env(script_path)
     end
     error("set_values() must be called inside option()", 2)
   end
+  env.format = function(fmt, ...) return string.format(fmt, ...) end
+  env.vformat = env.format
+  env.set_category = function(value)
+    if current_option then current_option.category = value; return end
+    if current_package then return end
+  end
+  env.is_config = function(name, value)
+    local current_value = project:option_value(name)
+    if value == nil then return current_value ~= nil end
+    return tostring(current_value) == tostring(value)
+  end
+  env.is_kind = function(...)
+    local kind = (current and current.kind) or project:option_value("kind")
+    for _, name in ipairs({ ... }) do if kind == name then return true end end
+    return false
+  end
+  env.has_package = function(name)
+    local wanted = tostring(name)
+    for _, req in ipairs(project.requires or {}) do
+      local req_name = type(req) == "table" and req.name or tostring(req):match("^([%w_%-%.]+)")
+      if req_name == wanted then return true end
+    end
+    for _, target in ipairs(project.targets or {}) do
+      for _, req in ipairs(target.packages or {}) do
+        local req_name = type(req) == "table" and req.name or tostring(req):match("^([%w_%-%.]+)")
+        if req_name == wanted then return true end
+      end
+    end
+    return false
+  end
+  env.after_check = function(fn)
+    if current_option then current_option.after_check = fn; return end
+    error("after_check() must be called inside option()", 2)
+  end
+  env.before_check = function(fn)
+    if current_option then current_option.before_check = fn; return end
+    error("before_check() must be called inside option()", 2)
+  end
+  -- Capability checks from trycheck: they matter for auto-detection in Xmake;
+  -- here the host toolchain is assumed capable and the option stays as set.
+  for _, name in ipairs({ "add_ctypes", "add_cincludes", "add_cfuncs",
+    "add_cxxincludes", "add_cxxfuncs", "add_csnippets", "add_cxxsnippets",
+    "add_ldflags", "add_shflags" }) do
+    env[name] = function() end
+  end
   env.set_showmenu = function(value)
     if current_option then current_option.showmenu = value; return end
     error("set_showmenu() must be called inside option()", 2)
   end
   env.set_description = function(text)
+    if current and current._is_package then return current:set_description(text) end
     if current_option then current_option.description = text; return end
     error("set_description() must be called inside option()", 2)
   end
@@ -386,6 +556,11 @@ function Project:make_env(script_path)
           end
         end,
       }
+    elseif name:match("^package%.tools%.") then
+      module = require("luamake.pkgdef").import_module(name)
+      if not module then
+        error("luamake: import('" .. tostring(name) .. "') is not supported", 2)
+      end
     else
       error("luamake: import('" .. tostring(name) .. "') is not supported", 2)
     end
@@ -475,14 +650,29 @@ function Project:make_env(script_path)
   end
 
   env.add_requires = function(...)
-    for _, req in ipairs({ ... }) do
+    local args = { ... }
+    local opts
+    -- Xmake: add_requires("foo", "bar", {configs = {...}, optional = true})
+    local last = args[#args]
+    if type(last) == "table" and not last[1] and not last.name then
+      opts = table.remove(args)
+    end
+    local function add(req)
+      local name, constraint = tostring(req):match("^([%w_%-%.]+)%s*(.-)%s*$")
+      if not name then error("invalid requirement: " .. tostring(req), 2) end
+      project.requires[#project.requires + 1] = {
+        name = name,
+        constraint = constraint ~= "" and constraint or "*",
+        configs = opts and opts.configs,
+        optional = opts and opts.optional,
+        system = opts and opts.system,
+      }
+    end
+    for _, req in ipairs(args) do
       if type(req) == "table" then
-        if req.configs then
-          error("luamake: add_requires() with configs is not supported by this pure-Lua build tool", 2)
-        end
-        for _, sub in ipairs(req) do project.requires[#project.requires + 1] = sub end
+        for _, sub in ipairs(req) do add(sub) end
       else
-        project.requires[#project.requires + 1] = req
+        add(req)
       end
     end
   end
@@ -502,16 +692,29 @@ function Project:make_env(script_path)
     end
   end
 
+  -- Inline Xmake-style package definitions (package("x") ... package_end()).
+  -- The definition is stored on the project and installed by the package
+  -- manager; see luamake/pkgdef.lua.
+  env.package = function(name)
+    local pkgdef = require("luamake.pkgdef")
+    local def = pkgdef.new_definition(tostring(name))
+    project.package_defs[tostring(name)] = def
+    current = pkgdef.new_proxy(def)
+    return def
+  end
+  env.package_end = function() current = nil end
+
   -- target-scoped setters --------------------------------------------------
   local target_fns = {
-    "set_kind", "add_files", "remove_files", "add_deps",
+    "set_kind", "add_files", "remove_files", "add_deps", "add_packages",
     "set_outputdir", "set_basedir", "set_entryfile", "set_entrymodule",
     "on_run", "on_build", "before_build", "after_build",
     "before_run", "after_run", "on_config", "on_install", "on_clean",
     "add_links", "add_linkdirs", "add_syslinks", "add_rpathdirs",
     "set_warnings", "set_optimize", "set_symbols", "set_targetdir",
     "set_basename", "set_prefixname", "set_suffixname", "add_options",
-    "set_rundir", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
+    "set_rundir", "set_runargs", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
+    "set_extension", "set_runtimes",
     "add_headerfiles",
   }
   for _, name in ipairs(target_fns) do
@@ -520,8 +723,10 @@ function Project:make_env(script_path)
       if name == "set_kind" or name == "set_outputdir" or name == "set_targetdir" then
         args[1] = project:expand(args[1])
       end
-      if name == "add_files" or name == "remove_files" or name == "add_headerfiles"
-        or name == "set_entryfile" or name == "set_basedir" then
+      local package_scope = current and current._is_package
+      if not package_scope
+        and (name == "add_files" or name == "remove_files" or name == "add_headerfiles"
+          or name == "set_entryfile" or name == "set_basedir") then
         for i, value in ipairs(args) do
           if type(value) == "string" then
             args[i] = script_path(value)
@@ -536,6 +741,10 @@ function Project:make_env(script_path)
       end
       if current_task and name == "on_run" then
         current_task.on_run = args[1]
+        return
+      end
+      if current_option and name == "add_deps" then
+        for _, value in ipairs(args) do current_option.deps[#current_option.deps + 1] = value end
         return
       end
       if current then
@@ -565,7 +774,8 @@ function Project:make_env(script_path)
   for name, field in pairs(shared_fns) do
     env[name] = function(...)
       local args = { ... }
-      if name == "add_includedirs" or name == "add_linkdirs" then
+      local package_scope = current and current._is_package
+      if not package_scope and (name == "add_includedirs" or name == "add_linkdirs") then
         for i, value in ipairs(args) do
           if type(value) == "string" then
             args[i] = script_path(project:expand(value))
@@ -623,6 +833,17 @@ function Project:make_env(script_path)
     end
     push(project.cflags)
     push(project.cxxflags)
+  end
+
+  -- mxflags/oxflags are Xmake aliases (macro + objc); only C/C++ is native here.
+  env.add_mxflags = env.add_cxflags
+
+  env.add_tests = function(name, command, opt)
+    project.tests[#project.tests + 1] = {
+      name = name,
+      command = command,
+      runargs = opt and opt.runargs,
+    }
   end
 
   env.add_installfiles = function(...)

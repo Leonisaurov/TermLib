@@ -136,6 +136,14 @@ function M.run(argv)
     log.error(tostring(err))
     os.exit(1)
   end
+  if opts.repo then
+    -- --repo is a per-invocation package repository (all tasks, not just pkg).
+    local exists = false
+    for _, repo in ipairs(project.repositories) do
+      if repo.url == opts.repo then exists = true end
+    end
+    if not exists then project.repositories[#project.repositories + 1] = { url = opts.repo } end
+  end
 
   local locked_tasks = {
     build = true, run = true, test = true, clean = true,

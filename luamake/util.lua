@@ -199,7 +199,15 @@ end
 function M.interpreter()
   local env = os.getenv("LUA")
   if env and env ~= "" then return env end
-  if arg and arg[-1] then return arg[-1] end
+  if arg and arg[-1] then
+    local path = arg[-1]
+    -- Commands that change directory (package builds, job cwd) need an
+    -- absolute interpreter path; arg[-1] is often relative.
+    if path:find("[/\\]") and not M.is_absolute(path) then
+      path = M.absolute(path)
+    end
+    return path
+  end
   return "lua"
 end
 

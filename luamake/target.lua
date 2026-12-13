@@ -70,17 +70,53 @@ function Target:add_options(...)
   return self
 end
 function Target:add_deps(...) append_all(self.deps, ...); return self end
+function Target:add_packages(...)
+  self.packages = self.packages or {}
+  for _, item in ipairs({ ... }) do
+    if type(item) == "table" then
+      if item.name then
+        self.packages[#self.packages + 1] = item
+      else
+        -- Xmake: add_packages("foo", {configs = {...}}) attaches the options
+        -- to the last package.
+        local last = self.packages[#self.packages]
+        if not last then error("add_packages(): options without a package", 2) end
+        last.configs = last.configs or {}
+        for key, value in pairs(item.configs or item) do last.configs[key] = value end
+      end
+    else
+      local name, constraint = tostring(item):match("^([%w_%-%.]+)%s*(.-)%s*$")
+      self.packages[#self.packages + 1] = { name = name, constraint = constraint ~= "" and constraint or "*" }
+    end
+  end
+  return self
+end
 function Target:add_rpathdirs(...)
   self.rpathdirs = self.rpathdirs or {}
   append_all(self.rpathdirs, ...)
   return self
 end
+local XMAKE_BUILTIN_RULE = {
+  "mode%.", "plugin%.", "utils%.", "cxx%.", "asm%.", "lex%.", "yacc%.",
+  "flex%.", "bison%.", "vscode%.", "gnu%.", "cl%.", "mingw%.", "auto%.",
+  "platform%.", "toolchain%.",
+}
+
+local function is_xmake_builtin_rule(name)
+  for _, prefix in ipairs(XMAKE_BUILTIN_RULE) do
+    if name:match("^" .. prefix) then return true end
+  end
+  return false
+end
+Target.is_builtin_rule = is_xmake_builtin_rule
+
 function Target:add_rules(...)
   for _, rule in ipairs({ ... }) do
     local name = type(rule) == "table" and rule.name or tostring(rule)
-    -- Xmake builtin rules: modes are implemented by luamake's mode flags and
-    -- plugin.* rules only generate IDE files, so neither is a build rule here.
-    if not (name:match("^mode%.") or name:match("^plugin%.")) then
+    -- Xmake builtin rules (modes, IDE plugins, install helpers, C++ module
+    -- scanners) are not build rules here: modes are luamake's mode flags and
+    -- the rest only affect install/IDE output or languages we do not claim.
+    if not is_xmake_builtin_rule(name) then
       self.rules[#self.rules + 1] = rule
     end
   end
@@ -122,6 +158,11 @@ function Target:set_symbols(...)
 end
 function Target:set_targetdir(dir) self._outputdir = dir; return self end
 function Target:set_rundir(dir) self.rundir = dir; return self end
+function Target:set_runargs(...)
+  self.runargs = self.runargs or {}
+  append_all(self.runargs, ...)
+  return self
+end
 function Target:set_strip(value) self.strip = value; return self end
 function Target:set_fpmodels(value) self.fpmodels = value; return self end
 function Target:set_encodings(...)
@@ -131,10 +172,17 @@ function Target:set_encodings(...)
 end
 function Target:set_exceptions(value) self.exceptions = value; return self end
 function Target:set_basename(name) self.basename = name; return self end
+function Target:set_extension(ext)
+  ext = tostring(ext)
+  if ext ~= "" and ext:sub(1, 1) ~= "." then ext = "." .. ext end
+  self.extension = ext
+  return self
+end
 function Target:set_prefixname(name) self.prefixname = name; return self end
 function Target:set_suffixname(name) self.suffixname = name; return self end
 function Target:set_toolchains(name) self.toolchain = name; return self end
 function Target:set_toolchain(name) self.toolchain = name; return self end
+function Target:set_runtimes(name) self.runtimes = name; return self end
 
 function Target:remove_files(...)
   append_all(self.removed_files, ...)
@@ -179,8 +227,13 @@ function Target:output_file()
   local dir = self:outputdir()
   if not dir then return nil end
   local base = self.basename or self.name
-  if self.kind == "binary" then return dir .. "/" .. base end
+  if self.kind == "binary" then return dir .. "/" .. base .. (self.extension or "") end
   if self.kind == "bundle" then return dir .. "/" .. base .. ".lua" end
+  if self.kind == "shared" then
+    local prefix = self.prefixname
+    if prefix == nil then prefix = "lib" end
+    return dir .. "/" .. prefix .. base .. (self.extension or ".so")
+  end
   return dir
 end
 

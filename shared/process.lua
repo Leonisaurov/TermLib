@@ -2,16 +2,20 @@
 --
 -- Launches a command through the shell in the background, redirecting output
 -- to files, so Lua can poll state without blocking:
---   * exit status   : wrapper subshell writes $? to a status file
---   * stdout/stderr : captured progressively by reading the files by offset
---   * cancellation  : kill -TERM on the shell pid (best effort)
+--   * exit status   : wrapper subshell writes $? to a temp file, published by
+--                     an atomic rename; only a complete integer is accepted
+--   * stdout/stderr : captured progressively by reading the files by offset,
+--                     bounded by max_output_bytes
+--   * cancellation  : SIGTERM to the process group (setsid), escalating to
+--                     SIGKILL after a grace period in poll()
 --   * timeouts      : poll-count based deadline (no monotonic clock in Lua)
 --
 -- Guarantees that depend on POSIX: the shell, background jobs, `kill`,
--- `sleep`, `mktemp`. What is NOT guaranteed: signals cannot be installed or
--- handled from pure Lua, cancelling kills the launched shell (descendants may
--- survive), and there is no process-group supervision. Those limits are real
--- and documented instead of being papered over.
+-- `sleep`, `mktemp`, `setsid` (when available), /proc for pid identity.
+-- What is NOT guaranteed: signals cannot be installed or handled from pure
+-- Lua; descendants that deliberately leave the session/process group are
+-- outside the cancellation guarantee; without /proc, pid-reuse protection
+-- degrades. Those limits are real and documented instead of papered over.
 --
 -- Used by luamake (build scheduling) and TermLib Studio (asynchronous builds).
 
@@ -132,7 +136,6 @@ function M.spawn(command, opts)
   }, Job)
 
   local prefix = ""
-  if opts.cwd then prefix = prefix .. "cd " .. quote(opts.cwd) .. " && " end
   if opts.env then
     local keys = {}
     for k in pairs(opts.env) do keys[#keys + 1] = k end
@@ -145,8 +148,18 @@ function M.spawn(command, opts)
   -- The wrapper writes its own pid: with setsid the `$!` of the launching
   -- shell is not necessarily the session leader (setsid(1) forks when it is
   -- already a group leader), so relying on it made group cancellation racy.
-  local wrapper = string.format("echo $$ > %s; (%s); echo $? > %s; mv %s %s",
-    quote(job.pid_path), command,
+  -- The working directory is changed inside the wrapper: a failing `cd`
+  -- must still publish a status, otherwise wait() would poll forever.
+  local cwd_guard = ""
+  if opts.cwd then
+    cwd_guard = string.format(
+      "cd %s || { echo 1 > %s; mv %s %s; exit 1; }; ",
+      quote(opts.cwd),
+      quote(job.status_path .. ".tmp"),
+      quote(job.status_path .. ".tmp"), quote(job.status_path))
+  end
+  local wrapper = string.format("echo $$ > %s; %s(%s); echo $? > %s; mv %s %s",
+    quote(job.pid_path), cwd_guard, command,
     quote(job.status_path .. ".tmp"),
     quote(job.status_path .. ".tmp"), quote(job.status_path))
   local cmd
