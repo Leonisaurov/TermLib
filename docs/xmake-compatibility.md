@@ -29,7 +29,7 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | Other modes | 🟡 | accepted as an option value, no extra flags |
 | `is_os`/`is_plat`, `is_arch`, `is_mode`, `get_config` | ✅ | host detection via `uname` |
 | Per-OS/arch configuration | ✅ | plain Lua `if` in `xmake.lua` |
-| `set_configvar`, `add_configfiles` | ⬜ | clear diagnostic (tbox blocker) |
+| `set_configvar`, `add_configfiles` | ✅ | template substitution (`${NAME}`, `${define NAME}`, `${undefine NAME}`), `onlycopy`; options' configvars apply only when the option is enabled |
 | `set_policy` | 🟡 | recorded in the project; policies that would change luamake behaviour are not silently faked |
 | `set_xmakever` | ✅ | recorded (luamake is not Xmake; a project needing a missing API still fails on that API) |
 | `set_config` / `has_config` / `get_config` | ✅ | option values from `--key=value` |
@@ -57,6 +57,8 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | `set_toolset` | ⬜ | clear diagnostic |
 | `set_languages` (target) | 🟡 | C/C++ standard only |
 | `set_warnings`, `set_optimize`, `set_symbols`, `set_strip`, `set_fpmodels`, `set_encodings`, `set_exceptions`, `set_basename`, `add_rpathdirs`, `add_options` | ✅ | mapped to gcc/clang flags where meaningful |
+| `set_extension`, `set_runargs`, `add_tests` | ✅ | output suffix, run arguments and registered test commands |
+| Flags marked `{public = true}` | ✅ | exported to dependent targets; private flags stay private (Xmake semantics) |
 | `.S` assembly sources | ✅ | compiled through the C compiler driver |
 
 ## Hooks
@@ -78,12 +80,13 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| `add_requires("name constraint")` | ✅ | own manifest format |
-| `add_requires` with `configs` | ❌ | clear diagnostic |
-| `add_repositories` | ✅ | local dir, `file://`, `http(s)://` with `index.lua` |
-| `add_packages` | ⬜ | clear diagnostic |
-| `add_find_package` | ⬜ | clear diagnostic |
-| xmake-repo package format | ❌ | incompatible format (evaluated, not adopted) |
+| `add_requires("name constraint")` | ✅ | own manifest format or Xmake-style package definitions |
+| `add_requires` with `configs` / `optional` / `system` | ✅ | configs are recorded and key the install directory; optional unresolvable packages are dropped; `system` forces system detection |
+| `add_repositories` | ✅ | local dir, `file://`, `http(s)://` with `index.lua`, and xmake-repo layout (`packages/<letter>/<name>/xmake.lua`) |
+| `add_packages` | ✅ | target and project scope, applied after resolution (with package dependency closure) |
+| `add_find_package` | ⬜ | clear diagnostic; system packages are detected through pkg-config and the host Python runtime |
+| xmake-repo package format | 🟡 | subset in `luamake/pkgdef.lua`: urls/versions/sha256, deps, configs, on_install/on_test, exported flags. `on_install` may invoke cmake/make/autoconf/meson through provided helpers, recorded as interoperability |
+| Package source builds | 🟡 | native luamake does fetch/verify/extract/resolve/install; the recipe's external build system is not luamake's engine |
 | LuaRocks rockspecs | ❌ | incompatible format (evaluated, not adopted) |
 
 ## Engine

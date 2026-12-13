@@ -249,11 +249,14 @@ function Target:set_entrymodule(mod) self.entrymodule = mod; return self end
 function Target:set_default(value) self.default = value == nil or value ~= false; return self end
 
 -- Hooks accept optional platform filters before the function (Xmake style:
--- on_config("linux", fn)); the function is what matters here.
+-- on_config("linux", fn)); a bare string names a script module instead.
 local function last_function(...)
   local list = { ... }
   for index = #list, 1, -1 do
     if type(list[index]) == "function" then return list[index] end
+  end
+  for index = #list, 1, -1 do
+    if type(list[index]) == "string" then return list[index] end
   end
   return nil
 end
@@ -268,6 +271,118 @@ function Target:on_config(...) self.hooks.config = last_function(...); return se
 function Target:on_link(...) self.hooks.link = last_function(...); return self end
 function Target:on_install(...) self.hooks.install = last_function(...); return self end
 function Target:on_clean(...) self.hooks.clean = last_function(...); return self end
+
+function Target:is_plat(...)
+  local host = require("luamake.toolchain").os()
+  for _, name in ipairs({ ... }) do
+    if name == "osx" then name = "macosx" end
+    if name == host then return true end
+  end
+  return false
+end
+
+function Target:has_tool(kind, ...)
+  local project = self.project
+  if not project then return false end
+  local ok, tc = pcall(require("luamake.toolchain").resolve, project, self)
+  if not ok or not tc then return false end
+  local tool = kind == "cc" and tc.cc or (kind == "cxx" and tc.cxx or (kind == "ar" and tc.ar or tc.cc))
+  local base = tostring(tool):match("([^/\\]+)$") or tostring(tool)
+  base = base:gsub("%-%d+%.%d+%.%d+$", "")
+  local aliases = {
+    gcc = { "gcc", "cc" }, gxx = { "g++", "c++" },
+    clang = { "clang" }, clangxx = { "clang++" },
+    cl = { "cl" }, msvc = { "cl" },
+  }
+  for _, name in ipairs({ ... }) do
+    for _, candidate in ipairs(aliases[name] or { name }) do
+      if base == candidate or base:match("^" .. candidate:gsub("%+", "%%+") .. "$") then return true end
+    end
+  end
+  return false
+end
+
+function Target:data(name)
+  return (self._data or {})[name]
+end
+
+function Target:data_set(name, value)
+  self._data = self._data or {}
+  self._data[name] = value
+end
+
+--- Generic xmake target:set(kind, name, value). Only the kinds that affect
+-- this builder are implemented; others are recorded.
+function Target:set(kind, name, value)
+  if kind == "configvar" then
+    if self.project then self.project.configvars[name] = value end
+    return
+  end
+  self._settings = self._settings or {}
+  self._settings[kind] = self._settings[kind] or {}
+  self._settings[kind][name] = value
+end
+
+function Target:get(kind, name)
+  if kind == "configvar" and self.project then return self.project.configvars[name] end
+  return (self._settings or {})[kind] and self._settings[kind][name]
+end
+
+--- Compile a C snippet with the target's toolchain (real feature detection).
+function Target:check_csnippets(snippets, opt)
+  opt = opt or {}
+  local util = require("luamake.util")
+  local project = self.project
+  if not project then return false end
+  local tc = require("luamake.toolchain").resolve(project, self)
+  local dir = project:path("build/.checks/" .. self.name)
+  util.mkdir_p(dir)
+  local includes = ""
+  if opt.includes then
+    local list = type(opt.includes) == "table" and opt.includes or { opt.includes }
+    for _, inc in ipairs(list) do includes = includes .. "#include <" .. inc .. ">\n" end
+  end
+  local flags = { "-I" .. util.shell_quote(project:path(".")) }
+  for _, dir2 in ipairs(self.includedirs or {}) do flags[#flags + 1] = "-I" .. util.shell_quote(dir2) end
+  for _, define in ipairs(self.defines or {}) do flags[#flags + 1] = "-D" .. util.shell_quote(define) end
+  for _, link in ipairs(self.links or {}) do flags[#flags + 1] = "-l" .. link end
+  local cflags = opt.configs and opt.configs.cflags
+  if cflags and cflags ~= "" then flags[#flags + 1] = cflags end
+  for name, snippet in pairs(snippets) do
+    local key = tostring(name)
+    if self._checks and self._checks[key] ~= nil then
+      if not self._checks[key] then return false end
+    else
+      local source = includes .. snippet .. "\nint main(void) { return 0; }\n"
+      local path = util.join(dir, (key:gsub("[^%w_]", "_")) .. ".c")
+      util.write_file(path, source)
+      local cmd = tc.cc .. " " .. util.shell_quote(path) .. " -o "
+        .. util.shell_quote(path .. ".bin") .. " " .. table.concat(flags, " ")
+      local ok = util.exec(cmd)
+      self._checks = self._checks or {}
+      self._checks[key] = ok and true or false
+      if not ok then return false end
+    end
+  end
+  return true
+end
+
+function Target:check_cxxsnippets(snippets, opt)
+  return self:check_csnippets(snippets, opt)
+end
+
+function Target:has_cfuncs(func, opt)
+  opt = opt or {}
+  local includes = ""
+  if opt.includes then
+    local list = type(opt.includes) == "table" and opt.includes or { opt.includes }
+    for _, inc in ipairs(list) do includes = includes .. "#include <" .. inc .. ">\n" end
+  end
+  return self:check_csnippets({ [opt.name or func] = includes .. "void probe(void) { " .. func .. "; }" },
+    { configs = { cflags = opt.configs and opt.configs.cflags } })
+end
+
+function Target:has_cxxfuncs(func, opt) return self:has_cfuncs(func, opt) end
 
 function Target:basedir()
   return self._basedir or "."

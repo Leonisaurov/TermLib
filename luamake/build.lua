@@ -823,6 +823,9 @@ end
 --- Build the given targets and all their dependencies.
 function M.build(project, targets, opts)
   opts = opts or {}
+  -- on_config hooks and add_configfiles output run before planning: tbox's
+  -- interface checks set the configvars its config.h needs.
+  project:ensure_configs()
   local order = graph.closure(targets, project.target_map)
   local ctx = {
     project = project,
@@ -837,7 +840,14 @@ function M.build(project, targets, opts)
   }
 
   for _, target in ipairs(order) do
-    if target.hooks.config then target.hooks.config(target) end
+    if target.hooks.config and not target._config_ran then
+      target._config_ran = true
+      if type(target.hooks.config) == "string" then
+        project:run_module(target.hooks.config, target)
+      else
+        target.hooks.config(target)
+      end
+    end
     plan_target(ctx, target)
   end
 

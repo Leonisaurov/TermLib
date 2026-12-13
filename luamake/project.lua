@@ -15,6 +15,14 @@ local unpack = table.unpack or unpack
 
 local M = {}
 
+-- Xmake scripts commonly use ("x"):trim(); extend the shared string table
+-- once (same idiom as many Lua projects; documented in the compatibility doc).
+if not string.trim then
+  function string.trim(s)
+    return (tostring(s):gsub("^%s+", ""):gsub("%s+$", ""))
+  end
+end
+
 local Project = {}
 Project.__index = Project
 M.Project = Project
@@ -125,12 +133,6 @@ function Project:load()
     error("no " .. self.script .. " found in " .. self.rootdir, 0)
   end
   self:load_file(path)
-  -- add_configfiles() output is generated after every script ran (configvars
-  -- may be defined in included scripts).
-  if #self.configfiles > 0 then
-    require("luamake.configfiles").generate(self)
-    require("luamake.glob").invalidate()
-  end
   self:validate()
   return self
 end
@@ -151,6 +153,77 @@ function Project:load_file(path)
   self._script_dir = previous_dir
   if not ok then
     error("xmake.lua: " .. tostring(run_err), 0)
+  end
+  return env
+end
+
+--- Find a script module in the project's module directories.
+function Project:find_module(name)
+  for _, dir in ipairs(self.moduledirs or {}) do
+    local path = util.join(self.rootdir, dir, tostring(name):gsub("%.", "/") .. ".lua")
+    if util.exists(path) then return path end
+  end
+  return nil
+end
+
+--- Load a script module once; its environment holds its global functions.
+function Project:load_module(name)
+  self.module_cache = self.module_cache or {}
+  if self.module_cache[name] then return self.module_cache[name] end
+  local path = self:find_module(name)
+  if not path then
+    error("module not found: " .. tostring(name) .. " (use add_moduledirs)", 0)
+  end
+  local env = self:make_env(path)
+  local chunk, err
+  if setfenv then
+    chunk, err = loadfile(path)
+    if chunk then setfenv(chunk, env) end
+  else
+    chunk, err = loadfile(path, "t", env)
+  end
+  if not chunk then error(err, 0) end
+  local previous_dir = self._script_dir
+  self._script_dir = util.dirname(path)
+  local ok, run_err = pcall(chunk)
+  self._script_dir = previous_dir
+  if not ok then error("module " .. name .. ": " .. tostring(run_err), 0) end
+  self.module_cache[name] = env
+  return env
+end
+
+--- Run a module's main() (used by on_config("module.name")).
+function Project:run_module(name, ...)
+  local env = self:load_module(name)
+  if type(env.main) == "function" then return env.main(...) end
+  return nil
+end
+
+--- Run every target's on_config hook (function or module name) once.
+function Project:run_config_hooks()
+  for _, target in ipairs(self.targets or {}) do
+    local hook = target.hooks and target.hooks.config
+    if hook and not target._config_ran then
+      target._config_ran = true
+      if type(hook) == "string" then
+        self:run_module(hook, target)
+      else
+        hook(target)
+      end
+    end
+  end
+end
+
+--- Generate add_configfiles() output at build time: on_config hooks can set
+-- configvars (e.g. tbox's interface checks), so this cannot happen while the
+-- project script is still being evaluated.
+function Project:ensure_configs()
+  if self._configs_done then return end
+  self._configs_done = true
+  self:run_config_hooks()
+  if #(self.configfiles or {}) > 0 then
+    require("luamake.configfiles").generate(self)
+    require("luamake.glob").invalidate()
   end
 end
 
@@ -246,6 +319,10 @@ function Project:make_env(script_path)
     isfile = function(path) return util.is_file(path) end,
     isdir = function(path) return util.is_dir(path) end,
     curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
+    default_njob = function()
+      local count = tonumber(((util.exec_capture("nproc") or ""):match("%d+")))
+      return count or 4
+    end,
     host = function() return toolchain.os() end,
     arch = function() return toolchain.arch() end,
     files = function(pattern)
@@ -276,6 +353,26 @@ function Project:make_env(script_path)
     is_absolute = util.is_absolute,
     relative = util.relative,
   }
+
+  -- xmake extensions used by project modules (table.join) and the coloured
+  -- print helper. The table shadow only affects this script scope.
+  local std_table = table
+  env.table = setmetatable({
+    join = function(...)
+      local out = {}
+      for _, list in ipairs({ ... }) do
+        for key, value in pairs(list) do
+          if type(key) == "number" then out[#out + 1] = value else out[key] = value end
+        end
+      end
+      return out
+    end,
+  }, { __index = std_table })
+  env.cprint = function(fmt, ...)
+    local msg = tostring(fmt):gsub("%${[%w_%.]+}", "")
+    local ok, formatted = pcall(string.format, msg, ...)
+    print(ok and formatted or msg)
+  end
 
   env.target = function(name)
     if project.target_map[name] then
@@ -563,17 +660,31 @@ function Project:make_env(script_path)
           end
         end,
       }
+    elseif name == "core.base.option" then
+      module = { get = function(key) return project:option_value(key) end }
+    elseif name == "async.runjobs" or name == "private.async.runjobs" then
+      module = function(_, fn, opt)
+        opt = opt or {}
+        for index = 1, (opt.total or 1) do fn(index) end
+      end
     elseif name:match("^package%.tools%.") then
       module = require("luamake.pkgdef").import_module(name)
       if not module then
         error("luamake: import('" .. tostring(name) .. "') is not supported", 2)
       end
+    elseif project:find_module(name) then
+      module = project:load_module(name)
     else
       error("luamake: import('" .. tostring(name) .. "') is not supported", 2)
     end
     -- Xmake's import() injects the module into the current scope; the scope
     -- here is the script environment.
     env[name:match("([^%.]+)$")] = module
+    if type(module) == "table" then
+      for key, value in pairs(module) do
+        if env[key] == nil then env[key] = value end
+      end
+    end
     return module
   end
   env.rule = function(name)    local rule = rules.new(name)
@@ -640,7 +751,7 @@ function Project:make_env(script_path)
   end
   env.add_moduledirs = function(...)
     project.moduledirs = project.moduledirs or {}
-    for _, dir in ipairs({ ... }) do project.moduledirs[#project.moduledirs + 1] = dir end
+    for _, dir in ipairs({ ... }) do project.moduledirs[#project.moduledirs + 1] = script_path(dir) end
   end
   env.add_subdirs = function(...)
     for _, pattern in ipairs({ ... }) do
