@@ -1,6 +1,7 @@
 -- luamake: command line interface.
 
 local log = require("luamake.log")
+local util = require("luamake.util")
 local Project = require("luamake.project")
 local tasks = require("luamake.tasks")
 local version = require("luamake.init").version
@@ -141,11 +142,17 @@ function M.run(argv)
   end
   if opts.repo then
     -- --repo is a per-invocation package repository (all tasks, not just pkg).
+    -- A relative filesystem path is relative to the caller's cwd, not to the
+    -- project directory.
+    local url = opts.repo
+    if not url:match("^%a[%w+.-]*://") and not util.is_absolute(url) then
+      url = util.absolute(url)
+    end
     local exists = false
     for _, repo in ipairs(project.repositories) do
-      if repo.url == opts.repo then exists = true end
+      if repo.url == url then exists = true end
     end
-    if not exists then project.repositories[#project.repositories + 1] = { url = opts.repo } end
+    if not exists then project.repositories[#project.repositories + 1] = { url = url } end
   end
 
   local locked_tasks = {
