@@ -100,9 +100,10 @@ and [distribution.md](distribution.md).
 
 ## Next concrete action
 
-1. Continue with response files and code-generation rules (G5-C) or the
-   Editor migration to `document.indexed()` (G5-E).
-2. Run a long fuzz/soak campaign before the final generation report.
+1. Migrate the Editor widget to `document.indexed()` (G5-E) or implement
+   code-generation rules (G5-C).
+2. Before the final generation report: a long fuzz/soak campaign and more
+   repetitions/percentiles for the benchmarks.
 
 ## Architecture decisions (G5)
 
