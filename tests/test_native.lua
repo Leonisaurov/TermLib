@@ -366,6 +366,40 @@ export int add(int a, int b) { return a - b; }
   end)
 end)
 
+t.describe("external extensions", function()
+  t.it("builds a Rust static library through a rule outside the project", function()
+    if not util.exec("command -v rustc >/dev/null 2>&1") then return end
+    local base = fixture("extension")
+    util.remove_all(base, ROOT)
+    local shared = util.join(base, "shared")
+    local project_dir = util.join(base, "project")
+    util.mkdir_p(shared)
+    util.mkdir_p(util.join(project_dir, "src"))
+    t.ok(util.exec("cp -R "
+      .. util.shell_quote(util.join(ROOT, "examples/extensions/rust-c/extensions/rust.lua"))
+      .. " " .. util.shell_quote(shared .. "/")), "extension copied outside the project")
+    util.write_file(util.join(project_dir, "xmake.lua"), string.format([[
+set_project("outside")
+includes(%q)
+target("app")
+    set_kind("binary")
+    add_rules("rust.staticlib")
+    add_files("src/main.c", "src/fast.rs")
+    add_links("dl", "pthread", "m")
+    set_outputdir("build/bin")
+]], util.absolute(shared) .. "/rust.lua"))
+    util.write_file(util.join(project_dir, "src/main.c"),
+      "#include <stdio.h>\nint rust_add(int a, int b);\n"
+      .. "int main(void) { printf(\"%d\\n\", rust_add(20, 22)); return 0; }\n")
+    util.write_file(util.join(project_dir, "src/fast.rs"),
+      "#[no_mangle]\npub extern \"C\" fn rust_add(a: i32, b: i32) -> i32 { a + b }\n")
+    require("luamake.glob").invalidate()
+    local project = Project.new(project_dir, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(project_dir, "build/bin/app"), "42")
+  end)
+end)
+
 t.describe("parallel scheduler", function()
   t.it("overlaps independent processes", function()
     local Scheduler = require("luamake.scheduler")

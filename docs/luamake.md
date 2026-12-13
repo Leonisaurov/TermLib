@@ -157,7 +157,9 @@ rule_end()
 ```
 
 Rule hooks run for matching files of any target. A rule can also define
-`on_link`.
+`on_plan_file` (declare extra link inputs at planning time) and `on_link`.
+Rules are the extension mechanism for new languages: they can live outside
+the project and be included by path. See [extensions.md](extensions.md).
 
 ### Code generators
 

@@ -725,7 +725,8 @@ local function plan_rules(ctx, target, dep_ids)
             name = "rule " .. rule_name .. " " .. file,
             deps = dep_ids,
             run = function()
-              rule.on_build_file(target, file, { project = ctx.project })
+              rule.on_build_file(target, file,
+                { project = ctx.project, projectdir = util.absolute(ctx.project.rootdir) })
             end,
           })
         end
@@ -865,6 +866,7 @@ local function plan_native(ctx, target, dep_ids)
   local tc = resolve_toolchain(ctx, target)
   local sources = native_sources(target)
   local objects, object_sigs = {}, {}
+  local rule_objects = {} -- archives/objects produced by rules, linked last
   local compile_ids = {}
   local has_cxx = false
   local interfaces, module_imports, module_sources, module_task_ids =
@@ -873,7 +875,7 @@ local function plan_native(ctx, target, dep_ids)
   -- Custom rules: like xmake, a matching on_build_file rule replaces the
   -- default compile step for that file (the rule is responsible for the object).
   local rule_ids = {}
-  for _, source in ipairs(sources) do
+  for _, source in ipairs(target.files) do
     local matching = {}
     for _, rule_name in ipairs(target.rules) do
       local rule = rules.get(rule_name)
@@ -889,10 +891,20 @@ local function plan_native(ctx, target, dep_ids)
     local source_rule_ids = {}
     for _, item in ipairs(matching) do
       local rule = item.rule
+      if rule.on_plan_file then
+        -- The rule declares what it will produce so the link command can
+        -- include it; the link task already depends on the rule task.
+        for _, extra in ipairs(rule.on_plan_file(target, source,
+          { project = project, projectdir = util.absolute(project.rootdir) }) or {}) do
+          rule_objects[#rule_objects + 1] = extra
+        end
+      end
       local id = add_task(ctx, {
         name = "rule " .. item.name .. " " .. source,
         deps = dep_ids,
-        run = function() rule.on_build_file(target, source, { project = project }) end,
+        run = function()
+          rule.on_build_file(target, source, { project = project, projectdir = util.absolute(project.rootdir) })
+        end,
       })
       source_rule_ids[#source_rule_ids + 1] = id
       rule_ids[#rule_ids + 1] = id
@@ -907,7 +919,7 @@ local function plan_native(ctx, target, dep_ids)
         module_dep_ids[#module_dep_ids + 1] = module_task_ids[dep]
       end
     end
-    if not interfaces[source] then
+    if lang and not interfaces[source] then
       local obj = object_path(target, source)
       if not ctx.opts.dry_run then
         util.mkdir_p(project:path(util.dirname(obj)))
@@ -947,6 +959,9 @@ local function plan_native(ctx, target, dep_ids)
   end
 
   -- link
+  -- Rule-produced archives go after the compiled objects: a static library
+  -- only resolves symbols that are already undefined when the linker sees it.
+  for _, extra in ipairs(rule_objects) do objects[#objects + 1] = extra end
   local module_ids = {}
   for _, id in pairs(module_task_ids) do module_ids[#module_ids + 1] = id end
   local out = native_output(target)

@@ -3,13 +3,16 @@
 -- add_rules("name"). Semantics (documented subset of xmake):
 --   * on_build_file(target, sourcefile, opt) runs before a source compiles.
 --     Return false to skip the default compile step for that file.
+--   * on_plan_file(target, sourcefile, opt) runs at planning time and returns
+--     extra link inputs (objects/archives) the rule will produce; they are
+--     linked and the rule task is ordered before the link.
 --   * on_link(target) runs after the target's objects are linked.
---   * extensions limits on_build_file to matching file extensions.
+--   * extensions limits on_build_file/on_plan_file to matching extensions.
 
 local M = { registry = {} }
 
 function M.new(name)
-  return { name = name, extensions = nil, on_build_file = nil, on_link = nil }
+  return { name = name, extensions = nil, on_build_file = nil, on_plan_file = nil, on_link = nil }
 end
 
 function M.register(rule)

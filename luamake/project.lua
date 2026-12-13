@@ -444,7 +444,7 @@ function Project:make_env(script_path)
           project:load_file(util.join(base, file))
         end
       else
-        local target = util.join(base, pattern)
+        local target = util.is_absolute(pattern) and pattern or util.join(base, pattern)
         if util.is_dir(target) then
           target = util.join(target, "xmake.lua")
         end
@@ -750,6 +750,10 @@ function Project:make_env(script_path)
   env.on_build_file = function(fn)
     if not current_rule then error("on_build_file() must be called inside rule()", 2) end
     current_rule.on_build_file = fn
+  end
+  env.on_plan_file = function(fn)
+    if not current_rule then error("on_plan_file() must be called inside rule()", 2) end
+    current_rule.on_plan_file = fn
   end
   env.on_link = function(fn)
     if current_rule then current_rule.on_link = fn; return end
