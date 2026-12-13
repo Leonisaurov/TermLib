@@ -57,9 +57,12 @@ claimed as implemented elsewhere in the docs.
 
 - ARM64 Linux is verified under QEMU emulation only (no hardware). See
   [portability.md](portability.md).
-- Android/Termux: no authentic validation. The SDK/NDK and an AVD exist in
-  this environment; `tools/termux-check.lua` is the reproducible package for
-  a real device. GNU/Linux under proot is not accepted as Termux evidence.
+- Android ARM64/Bionic is verified under QEMU with a statically linked
+  NDK-built Lua (324 tests). The Termux app, Android runtime sandbox and a
+  real device are not validated; `tools/termux-check.lua` is the reproducible
+  package for a device. The AVD was not booted because the host had under
+  1 GB of available RAM. GNU/Linux under proot is not accepted as Termux
+  evidence.
 - macOS, Windows, BSD: untested.
 - Fengari: not run.
 

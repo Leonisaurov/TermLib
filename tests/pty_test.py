@@ -19,6 +19,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELLO = [sys.executable and "lua", os.path.join(ROOT, "build", "bin", "hello")]
+STUDIO = ["lua", os.path.join(ROOT, "studio", "main.lua")]
 
 
 def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
@@ -110,6 +111,11 @@ def main():
 
     out, code = run_pty(HELLO, [(0.5, resize), (1.6, b"\x03")])
     ok &= check("resize while running", out, code, ["TermLib"])
+
+    # 4. Studio: open global search (Ctrl-F), search, quit (Ctrl-Q)
+    out, code = run_pty(STUDIO, [(1.0, b"\x06"), (1.8, b"termlib"), (2.6, b"\r"),
+                                (3.4, b"\x11")], timeout=12)
+    ok &= check("studio global search and quit", out, code, ["Global search", "termlib"])
 
     return 0 if ok else 1
 

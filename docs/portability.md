@@ -10,7 +10,7 @@ validation unless it says so.
 | --- | --- | --- |
 | Linux x86_64 (glibc) | verified | 297 tests on six interpreter families, 3 pty scenarios, native gcc/clang builds, packages, parallel builds |
 | Linux ARM64 (glibc) under QEMU | verified (emulation) | cross-built C/C++/static/shared/mixed project, ELF AArch64 checked, executed under `qemu-aarch64`; 297 tests with the ARM64 Lua 5.3.6 interpreter |
-| Android ARM64 (Bionic) | not validated | SDK/NDK and an AVD exist in this environment; see below |
+| Android ARM64 (Bionic) | verified under QEMU | NDK-built statically linked Lua 5.4.9, 324 tests passed; Bionic libc, not the Termux app |
 | Termux (Android app) | not validated | `tools/termux-check.lua` prepared; no authentic Termux environment available here |
 | macOS / Windows / BSD | untested | POSIX backend expected to work on macOS/BSD; Windows is a plain-text fallback for TermLib and unsupported for luamake |
 
@@ -58,16 +58,43 @@ behaviour (instruction cache, real devices) are not validated.
 
 ## Android / Termux
 
+### Android ARM64 (Bionic) under QEMU - verified
+
+The Android NDK in this environment cross-builds Lua 5.4.9 for
+`aarch64-linux-android21` and the resulting **Bionic** interpreter runs under
+`qemu-aarch64` (statically linked, so no device linker is needed):
+
+```sh
+NDK=$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64
+# in an unpacked lua-5.4.9:
+make posix -j4 CC="$NDK/bin/aarch64-linux-android21-clang" \
+  AR="$NDK/bin/llvm-ar rcu" RANLIB="$NDK/bin/llvm-ranlib" \
+  MYCFLAGS="-DLUA_USE_POSIX" MYLDFLAGS="-static"
+qemu-aarch64 src/lua -v
+# wrapper so spawned subprocesses can start the ARM64 ELF:
+#   #!/bin/sh
+#   exec qemu-aarch64 <abs>/src/lua "$@"
+LUA=<wrapper> qemu-aarch64 src/lua tests/run.lua   # 324 passed, 0 failed
+```
+
+This validates TermLib and luamake on Android's libc (Bionic), headers and
+ARM64 code generation. It does not validate the Termux app, the Android
+runtime sandbox, SELinux, permissions or a real device.
+
+### Termux - not validated
+
 What exists in this environment:
 
 - Android SDK with platform-tools (`adb`), NDK `29.0.14206865`, emulator and
-  an `Android14` AVD.
-- No Termux app, no rooted device, no Bionic userland accessible from here.
+  an `Android14` AVD (x86_64, KVM present). Booting the AVD was not attempted:
+  the host had less than 1 GB of available RAM (measured with `free`), which
+  is not enough for an Android system image and could trigger the host OOM
+  killer. This is an environmental limitation, not a project result.
+- No Termux app, no rooted device, no Bionic userland accessible as an OS.
 
 Why GNU/Linux under proot is not Termux validation: proot runs a glibc
 userland on top of the host kernel; Termux is Android/Bionic with its own
-`PREFIX`, linker, `/proc` restrictions, SELinux and app sandbox. Passing
-tests under proot says nothing about Bionic or the Termux app.
+`PREFIX`, linker, `/proc` restrictions, SELinux and app sandbox.
 
 `tools/termux-check.lua` inspects `PREFIX`, `HOME`, `TMPDIR`, required POSIX
 tools, `/proc` readability, `io.popen`, a real headless TermLib render and

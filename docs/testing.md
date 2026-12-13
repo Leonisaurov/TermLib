@@ -30,8 +30,10 @@ process, so interpreter runs can execute in parallel.
 
 **324 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
 LuaJIT (Linux x86_64), and **324 passed, 0 failed** under `qemu-aarch64`
-with the cross-built ARM64 Lua 5.3.6. Three real-pty scenarios pass:
-keyboard activation + Ctrl-C restore, mouse click, resize while running.
+with the cross-built ARM64 Lua 5.3.6. Under Android/Bionic ARM64 (NDK build,
+QEMU) the same suite is 324 passed. Four real-pty scenarios pass:
+keyboard activation + Ctrl-C restore, mouse click, resize while running, and
+Studio global search + quit.
 
 ## Suites
 

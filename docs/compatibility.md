@@ -40,7 +40,7 @@ and fixed across generations:
 | Linux ARM64 | ✅ verified under QEMU | ✅ verified under QEMU | cross-built with aarch64 GCC 16, executed with qemu-aarch64; 324 tests with the ARM64 Lua 5.3.6. Emulation only, not hardware |
 | macOS | 🟡 expected | 🟡 expected | POSIX backend and clang pipeline should work; untested |
 | Windows | 🟡 partial | ❌ unsupported | TermLib: plain-text fallback only without a custom backend. luamake assumes a POSIX shell |
-| Android/Termux | ⬜ not tested | ⬜ not tested | SDK/NDK and an AVD exist here but no authentic Termux run was made; `tools/termux-check.lua` is ready for a device |
+| Android/Termux | ⬜ Termux app not tested | 🟡 Android ARM64/Bionic verified under QEMU (324 tests); the Termux app itself was not validated | NDK cross-build, Bionic libc; `tools/termux-check.lua` is ready for a real device |
 
 ## Terminal capabilities
 
