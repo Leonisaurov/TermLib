@@ -492,6 +492,42 @@ tools["package.tools.autoconf"] = {
     package:_record_engine("autoconf")
   end,
 }
+-- Interoperability: some package recipes delegate their own build to Xmake.
+-- The host Xmake is an external tool (LUAMAKE_XMAKE or `xmake` in PATH) and
+-- the delegation is recorded in the package metadata.
+tools["package.tools.xmake"] = {
+  install = function(package, configs, opt)
+    opt = opt or {}
+    local xmake = os.getenv("LUAMAKE_XMAKE") or "xmake"
+    local prefix = package:installdir()
+    -- -P . pins the project to the package source tree: without it Xmake can
+    -- walk up to an enclosing project when the source lives inside one.
+    local configure = { "f", "-c", "-y", "-P", "." }
+    if type(configs) == "table" then
+      local keys = {}
+      for key in pairs(configs) do keys[#keys + 1] = key end
+      table.sort(keys)
+      for _, key in ipairs(keys) do
+        local value = configs[key]
+        if type(value) == "boolean" then value = value and "y" or "n" end
+        configure[#configure + 1] = "--" .. tostring(key) .. "=" .. tostring(value)
+      end
+    end
+    if opt.includedirs then
+      configure[#configure + 1] = "--includedirs=" .. tostring(opt.includedirs)
+    end
+    local function run(args)
+      local cmd = util.shell_quote(xmake)
+      for _, value in ipairs(args) do cmd = cmd .. " " .. util.shell_quote(tostring(value)) end
+      if not util.exec(cmd) then error("xmake failed: " .. cmd, 2) end
+    end
+    run(configure)
+    run({ "build", "-y", "-P", "." })
+    run({ "install", "-y", "-P", ".", "-o", prefix })
+    package:_record_engine("xmake")
+  end,
+}
+
 tools["package.tools.meson"] = {
   install = function(package, args, opt)
     opt = opt or {}

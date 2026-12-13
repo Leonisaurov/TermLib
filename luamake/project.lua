@@ -158,44 +158,76 @@ function Project:load_file(path)
 end
 
 --- Find a script module in the project's module directories.
+-- A dotted name resolves like Xmake's import(): the longest existing file
+-- path wins and the remaining components are fields of that module, so
+-- "actions.configure" can be a function inside actions.lua.
 function Project:find_module(name)
+  local parts = {}
+  for part in tostring(name):gmatch("[^.]+") do parts[#parts + 1] = part end
   for _, dir in ipairs(self.moduledirs or {}) do
-    local path = util.join(self.rootdir, dir, tostring(name):gsub("%.", "/") .. ".lua")
-    if util.exists(path) then return path end
+    for count = #parts, 1, -1 do
+      local path = util.join(self.rootdir, dir, table.concat(parts, "/", 1, count) .. ".lua")
+      if util.exists(path) then
+        local fields = {}
+        for index = count + 1, #parts do fields[#fields + 1] = parts[index] end
+        return path, fields
+      end
+    end
   end
   return nil
 end
 
 --- Load a script module once; its environment holds its global functions.
+-- Returns the module itself, or the requested field for a dotted name.
 function Project:load_module(name)
   self.module_cache = self.module_cache or {}
-  if self.module_cache[name] then return self.module_cache[name] end
-  local path = self:find_module(name)
+  local path, fields = self:find_module(name)
   if not path then
     error("module not found: " .. tostring(name) .. " (use add_moduledirs)", 0)
   end
-  local env = self:make_env(path)
-  local chunk, err
-  if setfenv then
-    chunk, err = loadfile(path)
-    if chunk then setfenv(chunk, env) end
-  else
-    chunk, err = loadfile(path, "t", env)
+  local env = self.module_cache[path]
+  if not env then
+    env = self:make_env(path)
+    local chunk, err
+    if setfenv then
+      chunk, err = loadfile(path)
+      if chunk then setfenv(chunk, env) end
+    else
+      chunk, err = loadfile(path, "t", env)
+    end
+    if not chunk then error(err, 0) end
+    local previous_dir = self._script_dir
+    self._script_dir = util.dirname(path)
+    local ok, run_err = pcall(chunk)
+    self._script_dir = previous_dir
+    if not ok then error("module " .. name .. ": " .. tostring(run_err), 0) end
+    self.module_cache[path] = env
   end
-  if not chunk then error(err, 0) end
-  local previous_dir = self._script_dir
-  self._script_dir = util.dirname(path)
-  local ok, run_err = pcall(chunk)
-  self._script_dir = previous_dir
-  if not ok then error("module " .. name .. ": " .. tostring(run_err), 0) end
-  self.module_cache[name] = env
-  return env
+  local value = env
+  for _, field in ipairs(fields or {}) do
+    value = value[field]
+    if value == nil then
+      error("module " .. tostring(name) .. " has no field '" .. field .. "'", 0)
+    end
+  end
+  return value
 end
 
---- Run a module's main() (used by on_config("module.name")).
+--- Run a hook given as a module name: a dotted field function, or the
+-- module's main() for a plain module (Xmake's on_config("module.name")).
 function Project:run_module(name, ...)
-  local env = self:load_module(name)
-  if type(env.main) == "function" then return env.main(...) end
+  local value = self:load_module(name)
+  if type(value) == "function" then return value(...) end
+  if type(value) == "table" and type(value.main) == "function" then
+    return value.main(...)
+  end
+  return nil
+end
+
+--- Run a target hook that may be a function or a module name string.
+function Project:run_hook(hook, ...)
+  if type(hook) == "function" then return hook(...) end
+  if type(hook) == "string" then return self:run_module(hook, ...) end
   return nil
 end
 

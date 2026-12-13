@@ -316,8 +316,9 @@ function M.write_lock(project, packages)
       configs[#configs + 1] = string.format("%s = %q", key, tostring(pkg.configs[key]))
     end
     lines[#lines + 1] = string.format(
-      "    { name = %q, version = %q, source = %q, sha256 = %q, kind = %q, configs = { %s } },",
-      pkg.name, pkg.version, pkg.source or "", pkg.sha256 or "", pkg.kind or "", table.concat(configs, ", "))
+      "    { name = %q, version = %q, source = %q, sha256 = %q, git_commit = %q, kind = %q, configs = { %s } },",
+      pkg.name, pkg.version, pkg.source or "", pkg.sha256 or "", pkg.git_commit or "",
+      pkg.kind or "", table.concat(configs, ", "))
   end
   lines[#lines + 1] = "  },"
   lines[#lines + 1] = "}"
@@ -349,8 +350,8 @@ end
 
 local function write_meta(dir, pkg, hash)
   util.write_file(meta_path(dir), string.format(
-    "name=%s\nversion=%s\nsha256=%s\nsource=%s\nkind=%s\nconfigs=%s\nengines=%s\n",
-    pkg.name, pkg.version, hash or "", pkg.source or "", pkg.kind or "",
+    "name=%s\nversion=%s\nsha256=%s\ngit_commit=%s\nsource=%s\nkind=%s\nconfigs=%s\nengines=%s\n",
+    pkg.name, pkg.version, hash or "", pkg.git_commit or "", pkg.source or "", pkg.kind or "",
     config_key(pkg.configs), table.concat(pkg.engines or {}, ",")))
 end
 
@@ -607,31 +608,67 @@ local function export_from_prefix(prefix, def)
   return export
 end
 
+local function is_git_url(url)
+  return url:match("%.git$") ~= nil or url:match("^git://") ~= nil
+    or url:match("^git@") ~= nil or url:match("^ssh://") ~= nil
+end
+M.is_git_url = is_git_url
+
+--- Ref to check out for a git-sourced package: a commit pinned by the
+-- lockfile, else the value add_versions() recorded (tag/commit), else the
+-- package version itself.
+local function git_ref(pkg)
+  if pkg.git_commit and pkg.git_commit ~= "" then return pkg.git_commit end
+  local versions = pkg.def and pkg.def.versions or {}
+  return versions[pkg.version] or pkg.version
+end
+
 local function install_source_package(project, pkg, dest, opts)
   local def = pkg.def
   local url = first_archive_url(pkg)
   if not url then error("package " .. pkg.name .. " has no installable URL", 0) end
-  if url:match("%.git$") then
-    error("package " .. pkg.name .. ": git repository URLs are not supported (pin an archive)", 0)
-  end
-  local archive
-  if url:match("^https?://") then
-    archive = M.download(project, url, opts)
-  else
-    archive = url:match("^file://(.*)$") or url
-    if not util.exists(archive) then error("package archive not found: " .. archive, 0) end
-  end
-  local hash = sha256.sha256_file(archive)
-  if pkg.sha256 and pkg.sha256 ~= "" and hash ~= pkg.sha256 then
-    error("integrity check failed for " .. pkg.name .. " " .. pkg.version
-      .. ": expected " .. pkg.sha256 .. ", got " .. hash, 0)
-  end
-  pkg.sha256 = hash
 
+  local hash
   local workdir = dest .. ".src"
   util.remove_all(workdir, removal_root(project, workdir))
-  util.mkdir_p(workdir)
-  M.extract(archive, workdir)
+  if is_git_url(url) then
+    if opts.offline then
+      error("package " .. pkg.name .. ": git source not cached and offline: " .. url, 0)
+    end
+    local ref = git_ref(pkg)
+    log.step("cloning " .. url .. " at " .. tostring(ref))
+    if not util.exec("git clone --quiet " .. quote(url) .. " " .. quote(workdir)) then
+      error("package " .. pkg.name .. ": git clone failed: " .. url, 0)
+    end
+    if ref and ref ~= "" then
+      if not util.exec("cd " .. quote(workdir) .. " && git checkout --quiet " .. quote(ref)) then
+        error("package " .. pkg.name .. ": git ref not found: " .. tostring(ref), 0)
+      end
+    end
+    pkg.git_commit = util.trim(
+      util.exec_capture("git -C " .. quote(workdir) .. " rev-parse HEAD") or "")
+    if pkg.git_commit == "" then
+      error("package " .. pkg.name .. ": cannot resolve the git commit", 0)
+    end
+    hash = pkg.git_commit
+  else
+    local archive
+    if url:match("^https?://") then
+      archive = M.download(project, url, opts)
+    else
+      archive = url:match("^file://(.*)$") or url
+      if not util.exists(archive) then error("package archive not found: " .. archive, 0) end
+    end
+    hash = sha256.sha256_file(archive)
+    if pkg.sha256 and pkg.sha256 ~= "" and hash ~= pkg.sha256 then
+      error("integrity check failed for " .. pkg.name .. " " .. pkg.version
+        .. ": expected " .. pkg.sha256 .. ", got " .. hash, 0)
+    end
+    pkg.sha256 = hash
+
+    util.mkdir_p(workdir)
+    M.extract(archive, workdir)
+  end
   local srcdir = source_root(workdir)
 
   util.remove_all(dest, removal_root(project, dest))
@@ -687,7 +724,7 @@ local function install_source_package(project, pkg, dest, opts)
   end
   lines[#lines + 1] = "}"
   util.write_file(util.join(dest, ".luamake-export"), table.concat(lines, "\n") .. "\n")
-  write_meta(dest, pkg, hash)
+  write_meta(dest, pkg, is_git_url(url) and nil or hash)
   pkg.dir = dest
   util.remove_all(workdir, removal_root(project, workdir))
   os.remove(configs_path)
@@ -704,9 +741,11 @@ function M.install(project, pkg, opts)
   local dest = M.package_dir(project, pkg)
   local meta = read_meta(dest)
   if meta and meta.version == pkg.version
-     and (not pkg.sha256 or pkg.sha256 == "" or meta.sha256 == pkg.sha256) then
+     and (not pkg.sha256 or pkg.sha256 == "" or meta.sha256 == pkg.sha256)
+     and (not pkg.git_commit or pkg.git_commit == "" or meta.git_commit == pkg.git_commit) then
     pkg.dir = dest
     pkg.sha256 = meta.sha256
+    pkg.git_commit = meta.git_commit
     return pkg
   end
   log.step("installing " .. pkg.name .. " " .. pkg.version)
@@ -968,6 +1007,10 @@ function M.resolve_graph(project, requirements, lock, opts)
     if lock and lock[name] then
       for index, cand in ipairs(candidates) do
         if cand.version == lock[name].version and satisfies_all(cand.version, entry.list) then
+          -- The lockfile pins the exact git commit when the source is a repo.
+          if lock[name].git_commit and lock[name].git_commit ~= "" then
+            cand.git_commit = lock[name].git_commit
+          end
           table.remove(candidates, index)
           table.insert(candidates, 1, cand)
           break

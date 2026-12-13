@@ -88,7 +88,7 @@ function M.run(project, args, opts)
   M.build(project, args, opts)
   for _, target in ipairs(targets) do
     local hooks = target.hooks
-    if hooks.before_run then hooks.before_run(target) end
+    if hooks.before_run then project:run_hook(hooks.before_run, target) end
     if target.kind == "binary" then
       local out = project:path(target:output_file())
       log.step("running " .. target.name)
@@ -100,7 +100,7 @@ function M.run(project, args, opts)
         runargs = runargs .. " " .. util.shell_quote(tostring(value))
       end
       if hooks.run then
-        hooks.run(target)
+        project:run_hook(hooks.run, target)
       elseif entry:match("%.lua$") then
         local cmd = prefix .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out) .. runargs
         if not util.exec(cmd) then
@@ -116,13 +116,13 @@ function M.run(project, args, opts)
     elseif target.kind == "test" then
       run_test_target(project, target, opts)
     elseif hooks.run then
-      hooks.run(target)
+      project:run_hook(hooks.run, target)
     elseif target.kind == "phony" then
       log.warn("target '" .. target.name .. "' has nothing to run")
     else
       log.info(target.name .. " is a library; output at " .. tostring(target:output_file()))
     end
-    if hooks.after_run then hooks.after_run(target) end
+    if hooks.after_run then project:run_hook(hooks.after_run, target) end
   end
 end
 

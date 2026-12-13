@@ -764,7 +764,7 @@ local function plan_target(ctx, target)
     before_id = add_task(ctx, {
       name = "before_build " .. target.name,
       deps = dep_ids,
-      run = function() target.hooks.before_build(target) end,
+      run = function() ctx.project:run_hook(target.hooks.before_build, target) end,
     })
     dep_ids = { before_id }
   end
@@ -779,14 +779,14 @@ local function plan_target(ctx, target)
     ctx.final[target.name] = add_task(ctx, {
       name = "on_build " .. target.name,
       deps = ctx.final[target.name] and { ctx.final[target.name] } or dep_ids,
-      run = function() target.hooks.build(target) end,
+      run = function() ctx.project:run_hook(target.hooks.build, target) end,
     })
   end
   if target.hooks.after_build then
     ctx.final[target.name] = add_task(ctx, {
       name = "after_build " .. target.name,
       deps = ctx.final[target.name] and { ctx.final[target.name] } or dep_ids,
-      run = function() target.hooks.after_build(target) end,
+      run = function() ctx.project:run_hook(target.hooks.after_build, target) end,
     })
   end
 end
