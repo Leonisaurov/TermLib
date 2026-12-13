@@ -17,6 +17,7 @@ local HELP = [[
 - **F3** build the project with luamake
 - **F4** run the project with luamake
 - **F5** search in the current editor
+- **Ctrl-F** global search across the project (Enter searches, Enter on a result opens it)
 - **F6** cycle the theme
 - **F7** change the project directory
 - **Ctrl-Q** quit (Ctrl-C also quits)
@@ -124,7 +125,7 @@ function M.run(root_dir)
 
   -- actions -----------------------------------------------------------------
   local open_file, save_current, run_luamake, cancel_build, open_search,
-    cycle_theme, open_help, open_project, open_palette, open_diagnostics
+    open_global_search, cycle_theme, open_help, open_project, open_palette, open_diagnostics
 
   open_file = function(path)
     local existing = state.files[path]
@@ -260,6 +261,73 @@ function M.run(root_dir)
     dialog:open(app)
   end
 
+  open_global_search = function()
+    local search_input = tui.input{ placeholder = "search text in project..." }
+    local results = {}
+    local list = tui.list{ items = {}, flex = 1 }
+    local dialog
+    local function run(query)
+      results = {}
+      if not query or query == "" then return end
+      local pipe = io.popen("find " .. tui.util.shell_quote(state.project)
+        .. " -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/.luamake/*' 2>/dev/null")
+      local files = {}
+      if pipe then
+        for line in pipe:lines() do files[#files + 1] = line end
+        pipe:close()
+      end
+      table.sort(files)
+      for _, path in ipairs(files) do
+        local f = io.open(path, "rb")
+        if f then
+          local data = f:read("*a") or ""
+          f:close()
+          -- skip binary and huge files
+          if not data:find("\0", 1, true) and #data <= 2 * 1024 * 1024 then
+            local line_no = 0
+            for line in (data .. "\n"):gmatch("(.-)\n") do
+              line_no = line_no + 1
+              if line:find(query, 1, true) then
+                results[#results + 1] = { path = path, line = line_no, text = line }
+                if #results >= 300 then break end
+              end
+            end
+          end
+        end
+        if #results >= 300 then break end
+      end
+      local items = {}
+      for _, result in ipairs(results) do
+        local rel = result.path:gsub("^" .. state.project:gsub("([^%w])", "%%%1") .. "/", "")
+        items[#items + 1] = string.format("%s:%d  %s", rel, result.line,
+          (result.text:gsub("^%s+", ""):sub(1, 72)))
+      end
+      list.items = items
+      list:invalidate()
+      output:set_value(string.format("%d matches for %q", #results, query))
+    end
+    search_input.on_submit = run
+    list.on_select = function(_, index)
+      local result = results[index]
+      if not result then return end
+      if dialog then dialog:close() end
+      open_file(result.path)
+      local editor = current_editor()
+      if editor then editor:goto_line(result.line, 1) end
+    end
+    local content = tui.box{ direction = "column" }
+    content:add(search_input)
+    content:add(list)
+    dialog = tui.dialog{
+      title = "Global search (Enter to search)",
+      width = math.min(90, app.width - 4),
+      height = math.min(18, app.height - 2),
+      content = content,
+      buttons = { { text = "Close" } },
+    }
+    dialog:open(app)
+  end
+
   cycle_theme = function()
     state.theme = state.theme % #THEMES + 1
     app:set_theme(THEMES[state.theme].theme)
@@ -308,6 +376,7 @@ function M.run(root_dir)
     { name = "run", run = function() run_luamake("run hello") end },
     { name = "stop", run = function() cancel_build() end },
     { name = "search", run = function() open_search() end },
+    { name = "global-search", run = function() open_global_search() end },
     { name = "diagnostics", run = function() open_diagnostics() end },
     { name = "theme", run = function() cycle_theme() end },
     { name = "project", run = function() open_project() end },
@@ -419,6 +488,8 @@ function M.run(root_dir)
       open_diagnostics()
     elseif event.ctrl and event.key == "p" then
       open_palette()
+    elseif event.ctrl and event.key == "f" then
+      open_global_search()
     elseif event.ctrl and event.key == "s" then
       save_current()
     elseif event.ctrl and event.key == "q" then
