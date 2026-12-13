@@ -101,6 +101,12 @@ function Editor:_line_text(line_no)
   return self.doc:line(line_no) or ""
 end
 
+--- 0-based byte offset of a (line, grapheme column) position; defaults to
+-- the primary cursor. Public bridge for services such as LSP.
+function Editor:byte_offset(line_no, col)
+  return self:_offset(line_no or self.cursor.line, col or self.cursor.col)
+end
+
 --- Byte offset of a 1-based line and 1-based grapheme column.
 function Editor:_offset(line_no, col)
   line_no = math.max(1, math.min(line_no or 1, self:_line_count()))

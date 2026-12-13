@@ -29,6 +29,8 @@ M.widget = require("termlib.widget")
 M.theme = require("termlib.theme")
 M.commands = require("termlib.commands")
 M.inspect = require("termlib.inspect")
+M.json = require("termlib.json")
+M.lsp = require("termlib.lsp")
 
 local App = require("termlib.app")
 M.App = App

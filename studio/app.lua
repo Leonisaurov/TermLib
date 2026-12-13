@@ -23,6 +23,10 @@ local HELP = [[
 - **Ctrl-K** package manager (lockfile view)
 - **F6** cycle the theme
 - **F7** change the project directory
+- **Ctrl-Space** LSP completion
+- **F10** LSP hover
+- **F12 / Shift-F12** LSP definition / references
+- **Ctrl-R** restart the language server
 - **Ctrl-Q** quit (Ctrl-C also quits)
 
 ## Navigation
@@ -79,6 +83,17 @@ function M.run(root_dir)
     project = root_dir,
     files = {},   -- path -> { editor, tab, dirty, name }
     theme = 1,
+    lsp = {},             -- language -> client
+    lsp_ready = {},       -- language -> initialized
+    lsp_open = {},        -- path -> didOpen sent
+    lsp_diagnostics = {}, -- path -> LSP diagnostics
+  }
+
+  -- Optional language servers: used only when the binary is installed.
+  local LSP_SERVERS = {
+    lua = { command = { "lua-language-server" }, language = "lua" },
+    c = { command = { "clangd" }, language = "c" },
+    cpp = { command = { "clangd" }, language = "cpp" },
   }
 
   -- widgets -----------------------------------------------------------------
@@ -130,6 +145,8 @@ function M.run(root_dir)
   local open_file, save_current, run_luamake, cancel_build, open_search,
     open_global_search, cycle_theme, open_help, open_project, open_palette, open_diagnostics,
     open_targets, open_dependency_graph, open_packages
+  local lsp_for, lsp_did_open, lsp_did_change, lsp_poll, lsp_restart,
+    open_completion, open_hover, open_definition, open_references, goto_position
 
   open_file = function(path)
     local existing = state.files[path]
@@ -148,7 +165,7 @@ function M.run(root_dir)
       text = content,
       show_numbers = true,
       highlight = path:match("%.lua$") and highlighter.lua or nil,
-      on_change = function()
+      on_change = function(value)
         local info = state.files[path]
         if info then
           info.dirty = true
@@ -156,6 +173,7 @@ function M.run(root_dir)
           if tab then tab.title = "● " .. name end
           tabs:invalidate()
         end
+        if lsp_did_change then lsp_did_change(path, value) end
         refresh_status()
       end,
     }
@@ -163,8 +181,247 @@ function M.run(root_dir)
     local index = #tabs.tabs
     state.files[path] = { editor = editor, tab = index, dirty = false, name = name }
     tabs:set_active(index)
+    if lsp_did_open then lsp_did_open(path, content) end
     app:focus_widget(editor)
     refresh_status()
+  end
+
+  -- LSP (optional: only when the language server binary is installed) -------
+  local function lsp_language(path)
+    local ext = (path:match("%.(%w+)$") or ""):lower()
+    if ext == "lua" then return "lua" end
+    if ext == "c" or ext == "h" then return "c" end
+    if ext == "cpp" or ext == "cc" or ext == "cxx" or ext == "hpp" or ext == "hxx" then return "cpp" end
+    return nil
+  end
+
+  local function server_available(name)
+    local ok = os.execute("command -v " .. name .. " >/dev/null 2>&1")
+    return ok == true or ok == 0
+  end
+
+  local function lsp_ready(path)
+    local language = lsp_language(path)
+    if language and state.lsp_ready[language] then return state.lsp[language] end
+    return nil
+  end
+
+  lsp_for = function(path)
+    local language = lsp_language(path)
+    if not language then return nil end
+    if state.lsp[language] then return state.lsp[language] end
+    local spec = LSP_SERVERS[language]
+    if not server_available(spec.command[1]) then return nil end
+    local client = tui.lsp.new{
+      command = spec.command,
+      rootdir = state.project,
+      name = spec.command[1],
+      on_diagnostic = function(uri, list)
+        state.lsp_diagnostics[tui.lsp.path_from_uri(uri)] = list
+        refresh_status()
+        app:invalidate()
+      end,
+    }
+    state.lsp[language] = client
+    client:initialize(function(err)
+      if err then
+        output:set_value("LSP error (" .. spec.command[1] .. "): " .. tostring(err.message))
+        return
+      end
+      state.lsp_ready[language] = true
+      local opened = 0
+      for path, info in pairs(state.files) do
+        if lsp_language(path) == language then
+          client:did_open(path, language, info.editor:text())
+          state.lsp_open[path] = true
+          opened = opened + 1
+        end
+      end
+      output:set_value("LSP ready: " .. spec.command[1] .. " (" .. client.encoding
+        .. " positions, " .. opened .. " documents)")
+      refresh_status()
+    end)
+    return client
+  end
+
+  lsp_did_open = function(path, text)
+    local client = lsp_for(path)
+    if not client then return end
+    if state.lsp_ready[lsp_language(path)] then
+      client:did_open(path, lsp_language(path), text)
+      state.lsp_open[path] = true
+    end
+  end
+
+  lsp_did_change = function(path, text)
+    local client = lsp_ready(path)
+    if client and state.lsp_open[path] then client:did_change(path, text) end
+  end
+
+  lsp_poll = function()
+    local changed = false
+    for _, client in pairs(state.lsp) do
+      if client:poll() > 0 then changed = true end
+    end
+    if changed then
+      refresh_status()
+      app:invalidate()
+    end
+  end
+
+  lsp_restart = function()
+    for language, client in pairs(state.lsp) do
+      client:shutdown(1)
+      state.lsp[language] = nil
+      state.lsp_ready[language] = nil
+    end
+    for path in pairs(state.lsp_open) do state.lsp_open[path] = nil end
+    state.lsp_diagnostics = {}
+    local path = current_path()
+    if path and state.files[path] then lsp_did_open(path, state.files[path].editor:text()) end
+    output:set_value("language servers restarted")
+  end
+
+  goto_position = function(path, position)
+    if not position then return end
+    open_file(path)
+    local editor = current_editor()
+    if not editor then return end
+    local line_no = (position.line or 0) + 1
+    local line_text = editor:document():line(line_no) or ""
+    local client = state.lsp[lsp_language(path) or ""]
+    local byte = client and client:offset(line_text, 0, position.character or 0)
+      or (position.character or 0)
+    editor:goto_line(line_no, tui.unicode.len(line_text:sub(1, byte)) + 1)
+    app:focus_widget(editor)
+  end
+
+  local function cursor_lsp_position()
+    local editor, path = current_editor(), current_path()
+    if not editor or not path then return nil end
+    local client = lsp_ready(path)
+    if not client then
+      output:set_value("LSP not ready for " .. path)
+      return nil
+    end
+    local line, character = client:position(editor:text(), editor:byte_offset())
+    return client, path, line, character
+  end
+
+  local function insert_completion(text)
+    local editor = current_editor()
+    if not editor then return end
+    editor:insert(text)
+    app:focus_widget(editor)
+  end
+
+  open_completion = function()
+    local client, path, line, character = cursor_lsp_position()
+    if not client then return end
+    local items, request_id = {}, nil
+    local list = tui.list{ items = {}, flex = 1 }
+    local dialog
+    request_id = client:completion(path, line, character, function(err, result)
+      if err or not result then
+        output:set_value("completion: " .. tostring(err and err.message or "no result")
+          .. " at " .. line .. ":" .. character)
+        return
+      end
+      items = result.items or result
+      local labels = {}
+      for i, item in ipairs(items) do
+        labels[i] = string.format("%-24s %s", item.label, tostring(item.detail or ""))
+      end
+      list:set_items(labels)
+      app:invalidate()
+    end)
+    list.on_select = function(_, index)
+      local item = items[index]
+      if not item then return end
+      local text = item.insertText or (item.textEdit and item.textEdit.newText) or item.label
+      if dialog then dialog:close() end
+      insert_completion(text)
+    end
+    dialog = tui.dialog{
+      title = "Completion (" .. path:match("[^/]+$") .. ")", width = math.min(70, app.width - 4),
+      height = math.min(16, app.height - 2), content = list,
+      buttons = { { text = "Close" } },
+      on_close = function() if request_id then client:cancel(request_id) end end,
+    }
+    dialog:open(app)
+  end
+
+  open_hover = function()
+    local client, path, line, character = cursor_lsp_position()
+    if not client then return end
+    client:hover(path, line, character, function(err, result)
+      local text = ""
+      if result and result.contents then
+        local contents = result.contents
+        if type(contents) == "string" then
+          text = contents
+        elseif contents.value then
+          text = contents.value
+        elseif type(contents) == "table" then
+          for _, part in ipairs(contents) do text = text .. tostring(part.value or part) .. "\n" end
+        end
+      end
+      if text == "" then text = err and tostring(err.message) or "(no hover information)" end
+      local dialog = tui.dialog{
+        title = "Hover", width = math.min(70, app.width - 4),
+        height = math.min(12, app.height - 2),
+        content = tui.markdown{ text = text, flex = 1 },
+        buttons = { { text = "Close" } },
+      }
+      dialog:open(app)
+    end)
+  end
+
+  open_definition = function()
+    local client, path, line, character = cursor_lsp_position()
+    if not client then return end
+    client:definition(path, line, character, function(err, result)
+      local location = result
+      if type(result) == "table" and result[1] then location = result[1] end
+      if not location then
+        output:set_value(err and tostring(err.message) or "no definition found")
+        return
+      end
+      local target = tui.lsp.path_from_uri(location.uri or location.targetUri)
+      local range = location.range or location.targetSelectionRange
+      goto_position(target, range and range.start)
+    end)
+  end
+
+  open_references = function()
+    local client, path, line, character = cursor_lsp_position()
+    if not client then return end
+    client:references(path, line, character, function(err, result)
+      local locations = result or {}
+      if #locations == 0 then
+        output:set_value(err and tostring(err.message) or "no references found")
+        return
+      end
+      local items = {}
+      for _, location in ipairs(locations) do
+        items[#items + 1] = string.format("%s:%d",
+          tui.lsp.path_from_uri(location.uri), location.range.start.line + 1)
+      end
+      local dialog
+      local list = tui.list{ items = items, flex = 1 }
+      list.on_select = function(_, index)
+        local location = locations[index]
+        if not location then return end
+        if dialog then dialog:close() end
+        goto_position(tui.lsp.path_from_uri(location.uri), location.range.start)
+      end
+      dialog = tui.dialog{
+        title = "References (" .. #locations .. ")", width = math.min(70, app.width - 4),
+        height = math.min(16, app.height - 2), content = list,
+        buttons = { { text = "Close" } },
+      }
+      dialog:open(app)
+    end)
   end
 
   save_current = function()
@@ -356,6 +613,14 @@ function M.run(root_dir)
       if not value or value == "" then return end
       state.project = value
       explorer:set_path(value)
+      -- Servers are rooted at the project directory: restart them there.
+      for language, client in pairs(state.lsp) do
+        client:shutdown(1)
+        state.lsp[language] = nil
+        state.lsp_ready[language] = nil
+      end
+      for path in pairs(state.lsp_open) do state.lsp_open[path] = nil end
+      state.lsp_diagnostics = {}
       if dialog then dialog:close() end
       refresh_status()
     end
@@ -388,6 +653,11 @@ function M.run(root_dir)
     { name = "theme", run = function() cycle_theme() end },
     { name = "project", run = function() open_project() end },
     { name = "help", run = function() open_help() end },
+    { name = "lsp-completion", run = function() open_completion() end },
+    { name = "lsp-hover", run = function() open_hover() end },
+    { name = "lsp-definition", run = function() open_definition() end },
+    { name = "lsp-references", run = function() open_references() end },
+    { name = "lsp-restart", run = function() lsp_restart() end },
     { name = "quit", run = function() app:quit() end },
   }
 
@@ -417,13 +687,30 @@ function M.run(root_dir)
 
   -- Diagnostics: file:line: message lines from build output.
   open_diagnostics = function()
-    local entries = state.diagnostics or {}
+    local entries = {}
+    for _, diag in ipairs(state.diagnostics or {}) do
+      entries[#entries + 1] = { path = diag.path, line = diag.line, message = diag.message }
+    end
+    local severities = { "error", "warning", "info", "hint" }
+    for path, list in pairs(state.lsp_diagnostics or {}) do
+      for _, diag in ipairs(list) do
+        entries[#entries + 1] = {
+          path = path,
+          line = diag.range.start.line + 1,
+          message = (severities[diag.severity or 1] or "error") .. ": " .. tostring(diag.message),
+        }
+      end
+    end
+    table.sort(entries, function(a, b)
+      if a.path ~= b.path then return a.path < b.path end
+      return a.line < b.line
+    end)
     local texts = {}
     for _, diag in ipairs(entries) do
       texts[#texts + 1] = string.format("%s:%d  %s", diag.path, diag.line, diag.message)
     end
     if #texts == 0 then
-      output:set_value("no diagnostics yet (build first)")
+      output:set_value("no diagnostics yet (build or open a file with a language server)")
       return
     end
     local list = tui.list{ items = texts, flex = 1 }
@@ -545,8 +832,10 @@ function M.run(root_dir)
     local pos = editor and string.format("%d:%d", editor.cursor.line, editor.cursor.col) or "-"
     local path = current_path()
     local dirty = path and state.files[path].dirty and " (modified)" or ""
-    status.text = string.format(" %s%s  ·  theme: %s  ·  %s  ·  TermLib Studio",
-      state.project, dirty, THEMES[state.theme].name, pos)
+    local lsp_count = path and #(state.lsp_diagnostics[path] or {}) or 0
+    local lsp_info = next(state.lsp_ready) and "  ·  LSP" or ""
+    status.text = string.format(" %s%s  ·  theme: %s  ·  %s%s  ·  %d diag  ·  TermLib Studio",
+      state.project, dirty, THEMES[state.theme].name, pos, lsp_info, lsp_count)
     status:invalidate()
   end
 
@@ -600,16 +889,31 @@ function M.run(root_dir)
       open_packages()
     elseif event.ctrl and event.key == "s" then
       save_current()
+    elseif event.ctrl and event.key == "space" then
+      open_completion()
+    elseif event.key == "f10" then
+      open_hover()
+    elseif event.key == "f12" then
+      if event.shift then open_references() else open_definition() end
+    elseif event.ctrl and event.key == "r" then
+      lsp_restart()
     elseif event.ctrl and event.key == "q" then
       app:quit()
     end
   end
 
   app:every(200, refresh_status)
+  -- LSP responses arrive asynchronously: poll without blocking the loop.
+  app:every(100, function()
+    if next(state.lsp) then lsp_poll() end
+  end)
+  app.on_quit = function()
+    for _, client in pairs(state.lsp) do client:shutdown(1) end
+  end
 
   -- start -------------------------------------------------------------------
   app:set_root(root_box)
-  local initial = tui.util.join(root_dir, "README.md")
+  local initial = os.getenv("STUDIO_OPEN") or tui.util.join(root_dir, "README.md")
   if not tui.util.exists(initial) then
     initial = tui.util.join(root_dir, "xmake.lua")
   end

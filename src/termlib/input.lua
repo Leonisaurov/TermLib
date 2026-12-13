@@ -250,6 +250,7 @@ local NAMED_KEYS = {
 function M.encode(token)
   local literal = token:match("^text:(.*)$")
   if literal then return literal end
+  if token == "ctrl+space" then return "\0" end
   local ctrl = token:match("^ctrl%+(.+)$")
   if ctrl and #ctrl == 1 then
     return string.char(ctrl:lower():byte() - 96)

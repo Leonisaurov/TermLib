@@ -1,0 +1,434 @@
+--- frame 1 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  0 diag  ·  TermLib Studio
+--- frame 2 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 3 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 4 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 5 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 6 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 7 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/╭ Completion (lsp-demo.lua) ─────────────────────────────────────────╮
+│▸ corpus/     │                                                                    │
+│▸ data/       │                                                                    │
+│▸ docs/       │                                                                    │
+│▸ examples/   │                                                                    │
+│▸ luamake/    │                                                                    │
+│▸ shared/     │                                                                    │
+│▸ src/        │                                                                    │
+│▸ studio/     │                                                                    │
+│▸ tests/      │                                                                    │
+│▸ tools/      │                                                                    │
+│  LICENSE     │                                                                    │
+│  README.md   │                                                                    │
+│  compile_comm│                             [ Close ]                              │───────────────
+│  termlib-0.3.│                                                                    │──────────────╮
+│  xmake.lua   ╰────────────────────────────────────────────────────────────────────╯ments)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 8 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/╭ Completion (lsp-demo.lua) ─────────────────────────────────────────╮
+│▸ corpus/     │                                                                    │
+│▸ data/       │ > App                                                              │
+│▸ docs/       │   ansi                                                             │
+│▸ examples/   │   app                                                              │
+│▸ luamake/    │   commands                                                         │
+│▸ shared/     │   document                                                         │
+│▸ src/        │   event                                                            │
+│▸ studio/     │   inspect                                                          │
+│▸ tests/      │   json                                                             │
+│▸ tools/      │   keys                                                             │
+│  LICENSE     │   lsp                                                              │
+│  README.md   │                                                                    │
+│  compile_comm│                             [ Close ]                              │───────────────
+│  termlib-0.3.│                                                                    │──────────────╮
+│  xmake.lua   ╰────────────────────────────────────────────────────────────────────╯ments)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  3:17  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 9 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/╭ Completion (lsp-demo.lua) ─────────────────────────────────────────╮
+│▸ corpus/     │                                                                    │
+│▸ data/       │   App                                                              │
+│▸ docs/       │ > ansi                                                             │
+│▸ examples/   │   app                                                              │
+│▸ luamake/    │   commands                                                         │
+│▸ shared/     │   document                                                         │
+│▸ src/        │   event                                                            │
+│▸ studio/     │   inspect                                                          │
+│▸ tests/      │   json                                                             │
+│▸ tools/      │   keys                                                             │
+│  LICENSE     │   lsp                                                              │
+│  README.md   │                                                                    │
+│  compile_comm│                             [ Close ]                              │───────────────
+│  termlib-0.3.│                                                                    │──────────────╮
+│  xmake.lua   ╰────────────────────────────────────────────────────────────────────╯ments)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  3:17  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 10 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ ● lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.ansi
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ . (modified)  ·  theme: default  ·  3:21  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 11 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ ● lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.ansi
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ . (modified)  ·  theme: default  ·  3:21  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 12 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ ● lsp-demo.lua
+│.                        ││1 local tui = require("termlib")
+│▸ apps/                  ││2
+│▸ benchmarks/            ││3 local app = tui.ansi
+│▸ bin/                   ││4
+│▸ build/                 ││
+│▸ checkpoints/           ││
+│▸ corpus/                ││
+│▸ data/                  ││
+│▸ docs/                  ││
+│▸ examples/              ││
+│▸ luamake/               ││
+│▸ shared/                ││
+│▸ src/                   ││
+│▸ studio/                ││
+│▸ tests/                 ││
+│▸ tools/                 ││
+│  LICENSE                ││
+│  README.md              ││
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ . (modified)  ·  theme: default  ·  3:21  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 13 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ ● lsp-demo.lua  init.lua
+│.                        ││ 1 -- TermLib: pure-Lua terminal UI toolkit.
+│▸ apps/                  ││ 2 --
+│▸ benchmarks/            ││ 3 --   local tui = require("termlib")
+│▸ bin/                   ││ 4 --   local app = tui.app()
+│▸ build/                 ││ 5 --   local box = tui.box{ border = "rounded", title = "Hello", paddin
+│▸ checkpoints/           ││ 6 --   box:add(tui.label("Press the button or Ctrl-C to quit"))
+│▸ corpus/                ││ 7 --   box:add(tui.button{ text = "Quit", on_click = function() app:qui
+│▸ data/                  ││ 8 --   app:set_root(box)
+│▸ docs/                  ││ 9 --   app:run()
+│▸ examples/              ││10 --
+│▸ luamake/               ││11 -- Add src/?.lua and src/?/init.lua to package.path (or use the bundl
+│▸ shared/                ││12
+│▸ src/                   ││13 local M = { version = "0.3.0" }
+│▸ studio/                ││14
+│▸ tests/                 ││15 M.ansi = require("termlib.ansi")
+│▸ tools/                 ││16 M.utf8 = require("termlib.utf8")
+│  LICENSE                ││17 M.unicode = require("termlib.unicode")
+│  README.md              ││18 M.wcwidth = require("termlib.wcwidth")
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  15:3  ·  LSP  ·  0 diag  ·  TermLib Studio
+--- frame 14 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ ● lsp-demo.lua  init.lua
+│.                        ││ 1 -- TermLib: pure-Lua terminal UI toolkit.
+│▸ apps/                  ││ 2 --
+│▸ benchmarks/            ││ 3 --   local tui = require("termlib")
+│▸ bin/                   ││ 4 --   local app = tui.app()
+│▸ build/                 ││ 5 --   local box = tui.box{ border = "rounded", title = "Hello", paddin
+│▸ checkpoints/           ││ 6 --   box:add(tui.label("Press the button or Ctrl-C to quit"))
+│▸ corpus/                ││ 7 --   box:add(tui.button{ text = "Quit", on_click = function() app:qui
+│▸ data/                  ││ 8 --   app:set_root(box)
+│▸ docs/                  ││ 9 --   app:run()
+│▸ examples/              ││10 --
+│▸ luamake/               ││11 -- Add src/?.lua and src/?/init.lua to package.path (or use the bundl
+│▸ shared/                ││12
+│▸ src/                   ││13 local M = { version = "0.3.0" }
+│▸ studio/                ││14
+│▸ tests/                 ││15 M.ansi = require("termlib.ansi")
+│▸ tools/                 ││16 M.utf8 = require("termlib.utf8")
+│  LICENSE                ││17 M.unicode = require("termlib.unicode")
+│  README.md              ││18 M.wcwidth = require("termlib.wcwidth")
+│  compile_commands.json  ││────────────────────────────────────────────────────────────────────────
+│  termlib-0.3.0-1.rockspe││╭  Output  ────────────────────────────────────────────────────────────╮
+│  xmake.lua              │││LSP ready: lua-language-server (utf-16 positions, 1 documents)        │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  15:3  ·  LSP  ·  0 diag  ·  TermLib Studio

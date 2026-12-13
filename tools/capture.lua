@@ -17,7 +17,20 @@ local tui = require("termlib")
 local name = arg[1] or "hello"
 local out_path = arg[2] or (root .. "/docs/captures/" .. name .. ".frames")
 local keys = {}
-for i = 3, #arg do keys[#keys + 1] = arg[i] end
+for i = 3, #arg do
+  local token = arg[i]
+  local seconds = token:match("^sleep:(%d+%.?%d*)$")
+  if seconds then
+    -- Real pause for asynchronous work (LSP responses, timers); the headless
+    -- terminal accepts function items and calls them on read.
+    keys[#keys + 1] = function()
+      os.execute("sleep " .. seconds)
+      return ""
+    end
+  else
+    keys[#keys + 1] = token
+  end
+end
 
 local target
 if name == "hello" then
