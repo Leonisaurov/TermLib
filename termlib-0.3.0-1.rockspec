@@ -17,6 +17,7 @@ build = {
     ["termlib.ansi"] = "./src/termlib/ansi.lua",
     ["termlib.app"] = "./src/termlib/app.lua",
     ["termlib.document"] = "./src/termlib/document.lua",
+    ["termlib.document_indexed"] = "./src/termlib/document_indexed.lua",
     ["termlib.event"] = "./src/termlib/event.lua",
     ["termlib.input"] = "./src/termlib/input.lua",
     ["termlib.reactive"] = "./src/termlib/reactive.lua",

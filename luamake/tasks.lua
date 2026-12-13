@@ -214,7 +214,7 @@ function M.package(project, args, opts)
   local ver = project.version or "0.0.0"
   local out = "build/" .. name .. "-" .. ver .. ".tar.gz"
   local items = {}
-  for _, item in ipairs({ "xmake.lua", "README.md", "LICENSE", "src", "examples", "docs", "tests", "luamake", "bin", "shared", "studio", "tools", "benchmarks" }) do
+  for _, item in ipairs({ "xmake.lua", "README.md", "LICENSE", "src", "examples", "docs", "tests", "data", "luamake", "bin", "shared", "studio", "tools", "benchmarks" }) do
     if util.exists(project:path(item)) then
       items[#items + 1] = util.shell_quote(item)
     end

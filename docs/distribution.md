@@ -59,35 +59,32 @@ options:
   -m, --mode NAME     build mode (debug/release/...)
   --key=value         project option
   --offline           no network for package resolution
+  --prefer-system     use an installed system package before building it
   --repo URL          extra package repository
   --dot               graph as Graphviz DOT
   -h, --help          usage
 ```
 
-## LuaRocks evaluation
+## LuaRocks
 
-TermLib is a pure-Lua library, so it can be packaged as a LuaRocks rock
-without C compilation. A rockspec would look like:
+TermLib is a pure-Lua library, so it packages as a LuaRocks rock without C
+compilation. The rockspec is generated from the source tree:
 
-```lua
-package = "termlib"
-version = "0.3.0-1"
-source = { url = "git+file:///path/to/TermLib" } -- or a release tarball
-description = { summary = "Pure-Lua TUI framework", license = "MIT" }
-dependencies = { "lua >= 5.1" }
-build = {
-  type = "builtin",
-  modules = {
-    ["termlib"] = "src/termlib/init.lua",
-    ["termlib.app"] = "src/termlib/app.lua",
-    -- ... one entry per module
-  },
-}
+```sh
+lua tools/gen_rockspec.lua 0.3.0     # writes termlib-0.3.0-1.rockspec
 ```
 
-Status: **evaluated, not published or executed**. No repository is modified
-without authorization, and `luarocks make` was not run in this session.
-LuaRocks would only cover TermLib; luamake is a standalone tool and is
+Verified in generation 5 in an isolated tree:
+
+```sh
+luarocks --tree $PWD/build/rocks-verify --lua-version 5.4 make termlib-0.3.0-1.rockspec
+LUA_PATH="$PWD/build/rocks-verify/share/lua/5.4/?.lua;$PWD/build/rocks-verify/share/lua/5.4/?/init.lua;;" \
+  lua5.4 -e 'local tui = require("termlib"); print(tui.version)'
+luarocks --tree $PWD/build/rocks-verify --lua-version 5.4 remove termlib
+```
+
+The rock loads (including `document.indexed`) and uninstalls cleanly. No
+repository is modified or published. LuaRocks covers TermLib only; luamake is
 distributed through `install`/the archive instead.
 
 ## Name conflict: `luamake`
