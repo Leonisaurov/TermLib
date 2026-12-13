@@ -87,10 +87,45 @@ local function up_to_date(ctx, key, sig, outputs)
   return true
 end
 
-local NATIVE_EXT = { c = "cc", cc = "cxx", cpp = "cxx", cxx = "cxx", s = "cc", asm = "cc" }
+local NATIVE_EXT = { c = "cc", cc = "cxx", cpp = "cxx", cxx = "cxx", s = "cc", asm = "cc",
+  cppm = "cxx", ixx = "cxx", mpp = "cxx", mxx = "cxx", ccm = "cxx" }
 
 local function source_language(file)
   return NATIVE_EXT[(util.extension(file) or ""):lower()]
+end
+
+-- ---------------------------------------------------------------------------
+-- C++ modules (GCC subset)
+-- ---------------------------------------------------------------------------
+
+local MODULE_EXT = { cppm = true, ixx = true, mpp = true, mxx = true, ccm = true }
+
+--- Module name declared by a source ("export module foo;" or "module foo;"),
+-- including partitions ("foo:part").
+local function scan_module_name(text)
+  for raw in text:gmatch("[^\n]+") do
+    local line = raw:gsub("//.*$", "")
+    local name = line:match("^%s*export%s+module%s+([%w_%.:]+)")
+      or line:match("^%s*module%s+([%w_%.:]+)")
+    if name then return name end
+  end
+  return nil
+end
+
+--- Names imported by a source ("import foo;" / "import foo:part;").
+-- Header units ("import <vector>;", "import \"x.h\";") are ignored.
+local function scan_module_imports(text)
+  local list, seen = {}, {}
+  for raw in text:gmatch("[^\n]+") do
+    local line = raw:gsub("//.*$", "")
+    local name = line:match("^%s*export%s+import%s+([%w_%.:]+)%s*[;{]")
+      or line:match("^%s*import%s+([%w_%.:]+)%s*[;{]")
+    if name and not seen[name] then
+      seen[name] = true
+      list[#list + 1] = name
+    end
+  end
+  return list
 end
 
 local function native_sources(target)
@@ -252,6 +287,9 @@ local function object_argv(ctx, target, source, obj, lang)
   parts[#parts + 1] = "-MF"
   parts[#parts + 1] = quote(obj .. ".d")
   if target.kind == "shared" then parts[#parts + 1] = tc.pic end
+  if lang == "cxx" and ctx.modules_enabled and ctx.modules_enabled[target.name] then
+    parts[#parts + 1] = "-fmodules-ts"
+  end
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
     parts[#parts + 1] = flag
   end
@@ -370,6 +408,14 @@ local function source_flags(ctx, target, lang)
   }
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
     parts[#parts + 1] = "flag=" .. flag
+  end
+  if lang == "cxx" and ctx.modules_enabled and ctx.modules_enabled[target.name] then
+    parts[#parts + 1] = "modules=1"
+    -- Coarse but correct invalidation: every C++ unit is re-signed when any
+    -- module interface of the target changes.
+    for _, hash in ipairs(ctx.module_hashes and ctx.module_hashes[target.name] or {}) do
+      parts[#parts + 1] = "module=" .. hash
+    end
   end
   return parts
 end
@@ -723,6 +769,97 @@ local function plan_lua(ctx, target, dep_ids)
   ctx.final[target.name] = id
 end
 
+--- Plan C++ module interface units (GCC subset). Returns the interface
+-- sources, the import graph, the module -> source map and the task ids.
+local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
+  local interfaces, imports, declared = {}, {}, {}
+  for _, source in ipairs(sources) do
+    if source_language(source) == "cxx" then
+      local text = util.read_file(ctx.project:path(source)) or ""
+      imports[source] = scan_module_imports(text)
+      local name = scan_module_name(text)
+      if name then
+        if declared[name] and declared[name] ~= source then
+          error("module '" .. name .. "' declared by both " .. declared[name]
+            .. " and " .. source, 0)
+        end
+        declared[name] = source
+        interfaces[source] = true
+      end
+    end
+  end
+  if not next(interfaces) then return interfaces, imports, declared, {} end
+
+  local tc = resolve_toolchain(ctx, target)
+  if not tostring(tc.cxx):match("g%+%+") and not tostring(tc.cxx):match("gcc") then
+    error("C++ modules are supported with GCC only (found " .. tostring(tc.cxx) .. ")", 0)
+  end
+  ctx.modules_enabled = ctx.modules_enabled or {}
+  ctx.modules_enabled[target.name] = true
+  ctx.module_hashes = ctx.module_hashes or {}
+  local hashes = {}
+  for source in pairs(interfaces) do
+    hashes[#hashes + 1] = cache.hash(util.read_file(ctx.project:path(source)) or "")
+  end
+  table.sort(hashes)
+  ctx.module_hashes[target.name] = hashes
+
+  -- Interface units must compile after the interfaces they import.
+  local order, state = {}, {}
+  local function visit(source)
+    if state[source] == "done" then return end
+    if state[source] == "visiting" then
+      error("circular C++ module dependency at " .. source, 0)
+    end
+    state[source] = "visiting"
+    for _, name in ipairs(imports[source] or {}) do
+      local dep = declared[name]
+      if dep then visit(dep) end
+    end
+    state[source] = "done"
+    order[#order + 1] = source
+  end
+  for _, source in ipairs(sources) do
+    if interfaces[source] then visit(source) end
+  end
+
+  local ids = {}
+  for _, source in ipairs(order) do
+    local obj = object_path(target, source)
+    if not ctx.opts.dry_run then util.mkdir_p(ctx.project:path(util.dirname(obj))) end
+    local sig = source_signature(ctx, target, source, "cxx", obj)
+    local key = "file:" .. target.name .. ":" .. source
+    objects[#objects + 1] = obj
+    object_sigs[#object_sigs + 1] = source_content_signature(ctx, target, source, "cxx")
+    ctx.compile_commands[#ctx.compile_commands + 1] = {
+      directory = util.absolute(ctx.project.rootdir),
+      file = util.absolute(ctx.project:path(source)),
+      output = obj,
+      command = table.concat(object_argv(ctx, target, source, obj, "cxx"), " "),
+    }
+    local module_deps = {}
+    for _, name in ipairs(imports[source] or {}) do
+      local dep = declared[name]
+      if dep and ids[dep] then module_deps[#module_deps + 1] = ids[dep] end
+    end
+    if not up_to_date(ctx, key, sig, { obj }) then
+      ids[source] = add_task(ctx, {
+        name = "cxx-module " .. target.name .. " " .. source,
+        cmd = object_command(ctx, target, source, obj, "cxx"),
+        deps = concat_lists(dep_ids, module_deps),
+        sig_key = key,
+        sig = sig,
+        outputs = { obj },
+        on_success = function(task)
+          local final_sig = source_signature(ctx, target, source, "cxx", obj)
+          ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+        end,
+      })
+    end
+  end
+  return interfaces, imports, declared, ids
+end
+
 local function plan_native(ctx, target, dep_ids)
   local project = ctx.project
   local tc = resolve_toolchain(ctx, target)
@@ -730,6 +867,8 @@ local function plan_native(ctx, target, dep_ids)
   local objects, object_sigs = {}, {}
   local compile_ids = {}
   local has_cxx = false
+  local interfaces, module_imports, module_sources, module_task_ids =
+    plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
 
   -- Custom rules: like xmake, a matching on_build_file rule replaces the
   -- default compile step for that file (the rule is responsible for the object).
@@ -761,44 +900,55 @@ local function plan_native(ctx, target, dep_ids)
 
     local lang = source_language(source)
     if lang == "cxx" then has_cxx = true end
-    local obj = object_path(target, source)
-    if not ctx.opts.dry_run then
-      util.mkdir_p(project:path(util.dirname(obj)))
+    local module_dep_ids = {}
+    for _, name in ipairs(module_imports[source] or {}) do
+      local dep = module_sources[name]
+      if dep and module_task_ids[dep] then
+        module_dep_ids[#module_dep_ids + 1] = module_task_ids[dep]
+      end
     end
-    local sig = source_signature(ctx, target, source, lang, obj)
-    local content_sig = source_content_signature(ctx, target, source, lang)
-    local key = "file:" .. target.name .. ":" .. source
-    objects[#objects + 1] = obj
-    object_sigs[#object_sigs + 1] = content_sig
-    if lang then
-      -- compile_commands.json lists every native source, compiled or not
-      ctx.compile_commands[#ctx.compile_commands + 1] = {
-        directory = util.absolute(project.rootdir),
-        file = util.absolute(project:path(source)),
-        output = obj,
-        command = table.concat(object_argv(ctx, target, source, obj, lang), " "),
-      }
-    end
-    local generated_now = ctx.generator_dirty and ctx.generator_dirty[source]
-    if #matching == 0 and (generated_now or not up_to_date(ctx, key, sig, { obj })) then
-      compile_ids[#compile_ids + 1] = add_task(ctx, {
-        name = "cc " .. target.name .. " " .. source,
-        cmd = object_command(ctx, target, source, obj, lang),
-        deps = concat_lists(dep_ids, source_rule_ids),
-        sig_key = key,
-        sig = sig,
-        outputs = { obj },
-        on_success = function(task)
-          -- store the signature as it is after the depfile exists, so the
-          -- next build is up to date on the first comparison
-          local final_sig = source_signature(ctx, target, source, lang, obj)
-          ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
-        end,
-      })
+    if not interfaces[source] then
+      local obj = object_path(target, source)
+      if not ctx.opts.dry_run then
+        util.mkdir_p(project:path(util.dirname(obj)))
+      end
+      local sig = source_signature(ctx, target, source, lang, obj)
+      local content_sig = source_content_signature(ctx, target, source, lang)
+      local key = "file:" .. target.name .. ":" .. source
+      objects[#objects + 1] = obj
+      object_sigs[#object_sigs + 1] = content_sig
+      if lang then
+        -- compile_commands.json lists every native source, compiled or not
+        ctx.compile_commands[#ctx.compile_commands + 1] = {
+          directory = util.absolute(project.rootdir),
+          file = util.absolute(project:path(source)),
+          output = obj,
+          command = table.concat(object_argv(ctx, target, source, obj, lang), " "),
+        }
+      end
+      local generated_now = ctx.generator_dirty and ctx.generator_dirty[source]
+      if #matching == 0 and (generated_now or not up_to_date(ctx, key, sig, { obj })) then
+        compile_ids[#compile_ids + 1] = add_task(ctx, {
+          name = "cc " .. target.name .. " " .. source,
+          cmd = object_command(ctx, target, source, obj, lang),
+          deps = concat_lists(dep_ids, source_rule_ids, module_dep_ids),
+          sig_key = key,
+          sig = sig,
+          outputs = { obj },
+          on_success = function(task)
+            -- store the signature as it is after the depfile exists, so the
+            -- next build is up to date on the first comparison
+            local final_sig = source_signature(ctx, target, source, lang, obj)
+            ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+          end,
+        })
+      end
     end
   end
 
   -- link
+  local module_ids = {}
+  for _, id in pairs(module_task_ids) do module_ids[#module_ids + 1] = id end
   local out = native_output(target)
   if not ctx.opts.dry_run then
     util.mkdir_p(project:path(util.dirname(out)))
@@ -832,7 +982,7 @@ local function plan_native(ctx, target, dep_ids)
     link_sig .. "|" .. table.concat(object_sigs, ",") .. "|" .. tostring(#sources))
 
   local key = "target:" .. target.name
-  local needs_link = #compile_ids > 0 or #rule_ids > 0 or dep_busy
+  local needs_link = #compile_ids > 0 or #rule_ids > 0 or #module_ids > 0 or dep_busy
     or not up_to_date(ctx, key, link_sig, { out })
   ctx.busy[target.name] = needs_link
 
@@ -841,7 +991,7 @@ local function plan_native(ctx, target, dep_ids)
     link_id = add_task(ctx, {
       name = "link " .. target.name,
       cmd = link_command(ctx, target, objects, has_cxx),
-      deps = concat_lists(compile_ids, rule_ids, dep_ids),
+      deps = concat_lists(compile_ids, rule_ids, dep_ids, module_ids),
       sig_key = key,
       sig = link_sig,
       outputs = { out },

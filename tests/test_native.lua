@@ -309,6 +309,63 @@ target("app")
   end)
 end)
 
+t.describe("C++ modules (GCC subset)", function()
+  local root = fixture("modules")
+  local MODULE_XMAKE = [[
+set_project("modapp")
+set_version("1.0")
+
+target("app")
+    set_kind("binary")
+    set_languages("c++23")
+    add_files("src/hello.cppm", "src/main.cpp")
+    set_outputdir("build/bin")
+]]
+
+  local function make_module_project(interface)
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", MODULE_XMAKE)
+    write(root, "src/hello.cppm", interface or [[
+export module hello;
+export int add(int a, int b) { return a + b; }
+]])
+    write(root, "src/main.cpp", [[
+import hello;
+#include <cstdio>
+int main() { std::printf("%d\n", add(20, 22)); return 0; }
+]])
+    require("luamake.glob").invalidate()
+    return Project.new(root, "xmake.lua"):load()
+  end
+
+  t.it("compiles an interface unit before its importers and links", function()
+    local project = make_module_project()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(root, "build/bin/app"), "42")
+    t.ok(util.exists(util.join(root, "gcm.cache/hello.gcm")), "GCC BMI written")
+    t.contains(read(root, "compile_commands.json") or "", "src/hello.cppm")
+  end)
+
+  t.it("rebuilds importers when the interface changes", function()
+    make_module_project([[
+export module hello;
+export int add(int a, int b) { return a - b; }
+]])
+    local project = Project.new(root, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(root, "build/bin/app"), "-2")
+  end)
+
+  t.it("is incremental when nothing changed", function()
+    local project = Project.new(root, "xmake.lua"):load()
+    local output = util.join(root, "build/bin/app")
+    local before = util.trim(util.exec_capture("stat -c %y " .. util.shell_quote(output)) or "")
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    local after = util.trim(util.exec_capture("stat -c %y " .. util.shell_quote(output)) or "")
+    t.eq(after, before)
+  end)
+end)
+
 t.describe("parallel scheduler", function()
   t.it("overlaps independent processes", function()
     local Scheduler = require("luamake.scheduler")
