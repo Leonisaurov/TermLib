@@ -352,6 +352,16 @@ t.describe("editor", function()
     e:backspace()
     t.eq(e:text(), "a\nc")
   end)
+
+  t.it("wraps long lines when wrap is enabled", function()
+    local e = tui.editor{ text = "0123456789ABCDEF", wrap = true }
+    e:layout{ x = 1, y = 1, w = 8, h = 6 }
+    local s = tui.screen.new(8, 6)
+    e:draw(s)
+    local text = s:to_string()
+    t.contains(text, "01234567")
+    t.contains(text, "89ABCDEF")
+  end)
 end)
 
 t.describe("file explorer", function()

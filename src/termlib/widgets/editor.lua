@@ -33,6 +33,7 @@ function Editor:init(opts)
   self.tab_width = opts.tab_width or 2
   self.tab_inserts = opts.tab_inserts or false
   self.show_numbers = opts.show_numbers or false
+  self.wrap = opts.wrap or false
   self.highlight = opts.highlight
   self.on_change = opts.on_change
   self.readonly = opts.readonly or false
@@ -606,13 +607,29 @@ end
 function Editor:on_mouse(event)
   if event.button == "left" and (event.action == "press" or event.action == "drag") then
     local gutter = self.show_numbers and (#tostring(#self.lines) + 1) or 0
-    local line = math.max(1, math.min(#self.lines, self.scroll + (event.y - self.y)))
-    local target = math.max(0, event.x - self.x - gutter + self.scroll_x)
-    local list = self:_clusters(line)
-    local col, acc = 1, 0
-    while col <= #list and acc + math.max(1, unicode.strwidth(list[col])) <= target do
-      acc = acc + math.max(1, unicode.strwidth(list[col]))
-      col = col + 1
+    local line, col
+    if self.wrap and self._visible_rows then
+      local row = self._visible_rows[event.y - self.y + 1]
+      if not row then return true end
+      line = row.line
+      local clusters = self:_clusters(line)
+      local target = math.max(0, event.x - self.x - gutter)
+      col = row.from
+      local acc = 0
+      while col <= #clusters and acc + math.max(1, unicode.strwidth(clusters[col])) <= target do
+        acc = acc + math.max(1, unicode.strwidth(clusters[col]))
+        col = col + 1
+      end
+    else
+      line = math.max(1, math.min(#self.lines, self.scroll + (event.y - self.y)))
+      local target = math.max(0, event.x - self.x - gutter + self.scroll_x)
+      local clusters = self:_clusters(line)
+      col = 1
+      local acc = 0
+      while col <= #clusters and acc + math.max(1, unicode.strwidth(clusters[col])) <= target do
+        acc = acc + math.max(1, unicode.strwidth(clusters[col]))
+        col = col + 1
+      end
     end
     if event.action == "press" then
       self.anchor = nil
@@ -653,12 +670,16 @@ function Editor:draw(screen)
   if self.cursor.line < self.scroll then self.scroll = self.cursor.line end
   if self.cursor.line >= self.scroll + self.h then self.scroll = self.cursor.line - self.h + 1 end
 
-  local list = self:_clusters(self.cursor.line)
-  local prefix = table.concat(list, "", 1, self.cursor.col - 1)
-  local cursor_x = unicode.strwidth(prefix)
-  if cursor_x < self.scroll_x then self.scroll_x = cursor_x end
-  if cursor_x >= self.scroll_x + text_w then self.scroll_x = cursor_x - text_w + 1 end
-  self.scroll_x = math.max(0, self.scroll_x)
+  if not self.wrap then
+    local list = self:_clusters(self.cursor.line)
+    local prefix = table.concat(list, "", 1, self.cursor.col - 1)
+    local cursor_x = unicode.strwidth(prefix)
+    if cursor_x < self.scroll_x then self.scroll_x = cursor_x end
+    if cursor_x >= self.scroll_x + text_w then self.scroll_x = cursor_x - text_w + 1 end
+    self.scroll_x = math.max(0, self.scroll_x)
+  else
+    self.scroll_x = 0
+  end
 
   local base = self:style_of(self.focused and "editor_focused" or "editor")
   local num_st = self:style_of("editor_gutter")
@@ -679,51 +700,113 @@ function Editor:draw(screen)
     return a, b
   end
 
+  -- Visual rows: one per logical line, or wrapped chunks when wrap is on.
+  local rows = {}
+  if self.wrap then
+    local line_no = self.scroll
+    while #rows < self.h and self.lines[line_no] do
+      local clusters = self:_clusters(line_no)
+      local count = #clusters
+      local col = 1
+      repeat
+        local width, stop = 0, col - 1
+        while stop < count do
+          local cell = math.max(1, unicode.strwidth(clusters[stop + 1]))
+          if width + cell > text_w then break end
+          width = width + cell
+          stop = stop + 1
+        end
+        if stop == col - 1 and stop < count then stop = col end -- at least one cluster
+        rows[#rows + 1] = { line = line_no, from = col, to = stop + 1 }
+        col = stop + 1
+      until col > count or #rows >= self.h
+      if count == 0 then rows[#rows + 1] = { line = line_no, from = 1, to = 2 } end
+      line_no = line_no + 1
+    end
+    -- Keep the cursor line on screen even when earlier lines wrap a lot.
+    local visible = false
+    for _, row in ipairs(rows) do if row.line == self.cursor.line then visible = true end end
+    if not visible then
+      self.scroll = self.cursor.line
+      rows = {}
+      local current = self.cursor.line
+      while #rows < self.h and self.lines[current] do
+        local clusters = self:_clusters(current)
+        local col = 1
+        repeat
+          local width, stop = 0, col - 1
+          while stop < #clusters do
+            local cell = math.max(1, unicode.strwidth(clusters[stop + 1]))
+            if width + cell > text_w then break end
+            width = width + cell
+            stop = stop + 1
+          end
+          if stop == col - 1 and stop < #clusters then stop = col end
+          rows[#rows + 1] = { line = current, from = col, to = stop + 1 }
+          col = stop + 1
+        until col > #clusters or #rows >= self.h
+        if #clusters == 0 then rows[#rows + 1] = { line = current, from = 1, to = 2 } end
+        current = current + 1
+      end
+    end
+  else
+    for i = 0, self.h - 1 do
+      local line_no = self.scroll + i
+      if not self.lines[line_no] then break end
+      rows[#rows + 1] = { line = line_no, from = 1, to = math.huge }
+    end
+  end
+  self._visible_rows = rows
+
   screen:push_clip(self.x, self.y, self.w, self.h)
-  for i = 0, self.h - 1 do
-    local line_no = self.scroll + i
+  for index, row in ipairs(rows) do
+    local line_no, from_col, to_col = row.line, row.from, row.to
     local line = self.lines[line_no]
-    if not line then break end
-    local y = self.y + i
-    if self.show_numbers then
+    local y = self.y + index - 1
+    if self.show_numbers and from_col == 1 then
       screen:print(self.x, y, string.format("%" .. digits .. "d ", line_no), num_st)
     end
     local text_x = self.x + gutter - self.scroll_x
-    screen:print(text_x, y, line, base)
-
     local clusters = self:_clusters(line_no)
-    local function draw_cols(from_col, to_col, st)
-      if to_col <= from_col then return end
+    screen:print(text_x, y, table.concat(clusters, "", from_col, math.min(to_col - 1, #clusters)), base)
+
+    local function draw_cols(from, to, st)
+      from = math.max(from, from_col)
+      to = math.min(to, to_col)
+      if to <= from then return end
       local offset = 0
-      if from_col > 1 then
-        offset = unicode.strwidth(table.concat(clusters, "", 1, from_col - 1))
+      if from > from_col then
+        offset = unicode.strwidth(table.concat(clusters, "", from_col, from - 1))
       end
-      screen:print(text_x + offset, y, table.concat(clusters, "", from_col, to_col - 1), st)
+      screen:print(text_x + offset, y, table.concat(clusters, "", from, to - 1), st)
     end
 
     if self.highlight then
       local spans = self.highlight(line, line_no)
       for _, span in ipairs(spans or {}) do
-        local from_col = unicode.len(line:sub(1, math.max(0, span.start - 1))) + 1
-        local to_col = from_col + unicode.len(line:sub(span.start, math.max(span.start - 1, span.stop)))
-        draw_cols(from_col, to_col, span.style or "bold")
+        local span_from = unicode.len(line:sub(1, math.max(0, span.start - 1))) + 1
+        local span_to = span_from + unicode.len(line:sub(span.start, math.max(span.start - 1, span.stop)))
+        draw_cols(span_from, span_to, span.style or "bold")
       end
     end
 
     for _, entry in ipairs(cursor_entries) do
       local sel_a, sel_b = ordered_selection(entry)
       if sel_a and line_no >= sel_a.line and line_no <= sel_b.line then
-        local from_col = line_no == sel_a.line and sel_a.col or 1
-        local to_col = line_no == sel_b.line and sel_b.col or (#clusters + 1)
-        draw_cols(from_col, to_col, sel_st)
+        local sel_from = line_no == sel_a.line and sel_a.col or 1
+        local sel_to = line_no == sel_b.line and sel_b.col or (#clusters + 1)
+        draw_cols(sel_from, sel_to, sel_st)
       end
     end
 
     for _, entry in ipairs(cursor_entries) do
-      if line_no == entry.line then
-        local cx = unicode.strwidth(table.concat(clusters, "", 1, entry.col - 1))
+      if line_no == entry.line and entry.col >= from_col and entry.col <= to_col then
+        local cx = 0
+        if entry.col > from_col then
+          cx = unicode.strwidth(table.concat(clusters, "", from_col, entry.col - 1))
+        end
         if entry.primary then
-          cursor_screen_x = self.x + gutter + cx - self.scroll_x
+          cursor_screen_x = text_x + cx
           cursor_screen_y = y
         else
           -- Secondary cursors are drawn as a reversed cell: the terminal has
