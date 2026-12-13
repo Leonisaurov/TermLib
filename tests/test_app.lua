@@ -117,6 +117,19 @@ t.describe("app", function()
     t.eq(fired, 1)
   end)
 
+  t.it("closes a dialog with escape even when a child has focus", function()
+    local terminal = tui.terminal.new{
+      backend = "headless", script = { "escape" }, width = 40, height = 10,
+    }
+    local app = tui.app{ terminal = terminal }
+    app:set_root(tui.label("x"))
+    local dialog = tui.dialog{ title = "T", content = tui.list{ items = { "a", "b" } } }
+    dialog:open(app)
+    t.eq(#app.layers, 1)
+    app:run()
+    t.eq(#app.layers, 0)
+  end)
+
   t.it("dispatches paste events to the focused widget", function()
     local text
     local app, w = app_with({ "\27[200~hello\27[201~" }, function(box)

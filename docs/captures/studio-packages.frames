@@ -1,0 +1,62 @@
+--- frame 1 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpoints/           ││  5
+│▸ corpus/                ││  6 - **TermLib** (`src/termlib`): widget-based TUI framework with a dif
+│▸ data/                  ││  7   renderer, region invalidation, layers, focus/event capture, flexbo
+│▸ docs/                  ││  8   layout, Unicode 15.1.0 grapheme segmentation (official UAX #29 con
+│▸ examples/              ││  9   test passing), reactive state, a rich widget set (editor, tree vie
+│▸ luamake/               ││ 10   tables, dialogs, markdown, …) and POSIX, plain-text and headless t
+│▸ shared/                ││ 11   backends.
+│▸ src/                   ││ 12 - **luamake** (`luamake/`, `bin/luamake`): a build tool written enti
+│▸ studio/                ││ 13   Lua that executes `xmake.lua`-style project files - real xmake is
+│▸ tests/                 ││ 14   this project ships a pure-Lua one. It builds Lua projects and nati
+│▸ tools/                 ││ 15   projects (gcc/clang, depfiles, static/shared libraries, executable
+│  LICENSE                ││ 16   per-file incremental builds and a dynamic parallel ready-queue sch
+│  README.md              ││ 17   over real OS processes, content-hash caching, custom rules/hooks/o
+│  termlib-0.3.0-1.rockspe││ 18   modes/toolchains and a semver package manager with lockfiles and S
+│  xmake.lua              ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio
+--- frame 2 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│.                        ││  1 # TermLib
+│▸ benchmarks/            ││  2
+│▸ bin/                   ││  3 A terminal UI framework and a build tool, both written **entirely in
+│▸ build/                 ││  4 no C modules, no FFI, no embedded runtime.
+│▸ checkpo╭ Packages (luamake.lock) ─────────────────────────────────────────────────────╮
+│▸ corpus/│                                                                              │with a dif
+│▸ data/  │ > no packages in luamake.lock                                                │re, flexbo
+│▸ docs/  │                                                                              │AX #29 con
+│▸ example│                                                                              │, tree vie
+│▸ luamake│                                                                              │headless t
+│▸ shared/│                                                                              │
+│▸ src/   │                                                                              │itten enti
+│▸ studio/│                                                                              │ xmake is
+│▸ tests/ │                                                                              │s and nati
+│▸ tools/ │                                                                              │executable
+│  LICENSE│                                                                              │-queue sch
+│  README.│                                                                              │es/hooks/o
+│  termlib│                                                                              │iles and S
+│  xmake.l│                                                                              │──────────
+│         │                            [ Update ]  [ Close ]                             │─────────╮
+│         │                                                                              │         │
+│         ╰──────────────────────────────────────────────────────────────────────────────╯         │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ .  ·  theme: default  ·  1:1  ·  TermLib Studio

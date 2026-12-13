@@ -18,6 +18,9 @@ local HELP = [[
 - **F4** run the project with luamake
 - **F5** search in the current editor
 - **Ctrl-F** global search across the project (Enter searches, Enter on a result opens it)
+- **Ctrl-T** target inspector
+- **Ctrl-G** dependency graph
+- **Ctrl-K** package manager (lockfile view)
 - **F6** cycle the theme
 - **F7** change the project directory
 - **Ctrl-Q** quit (Ctrl-C also quits)
@@ -125,7 +128,8 @@ function M.run(root_dir)
 
   -- actions -----------------------------------------------------------------
   local open_file, save_current, run_luamake, cancel_build, open_search,
-    open_global_search, cycle_theme, open_help, open_project, open_palette, open_diagnostics
+    open_global_search, cycle_theme, open_help, open_project, open_palette, open_diagnostics,
+    open_targets, open_dependency_graph, open_packages
 
   open_file = function(path)
     local existing = state.files[path]
@@ -378,6 +382,9 @@ function M.run(root_dir)
     { name = "search", run = function() open_search() end },
     { name = "global-search", run = function() open_global_search() end },
     { name = "diagnostics", run = function() open_diagnostics() end },
+    { name = "targets", run = function() open_targets() end },
+    { name = "graph", run = function() open_dependency_graph() end },
+    { name = "packages", run = function() open_packages() end },
     { name = "theme", run = function() cycle_theme() end },
     { name = "project", run = function() open_project() end },
     { name = "help", run = function() open_help() end },
@@ -438,6 +445,101 @@ function M.run(root_dir)
     dialog:open(app)
   end
 
+  open_targets = function()
+    local ok, project = pcall(function()
+      return require("luamake.project").new(state.project, "xmake.lua"):load()
+    end)
+    if not ok then
+      output:set_value("cannot load project: " .. tostring(project))
+      return
+    end
+    local info = require("luamake.inspect")
+    local names = info.target_names(project)
+    local list = tui.list{ items = names, flex = 1 }
+    list.on_select = function(_, index)
+      local target = info.target(project, names[index])
+      local lines = {
+        "# Target " .. target.name,
+        "",
+        "- kind: **" .. tostring(target.kind) .. "**",
+        "- output: `" .. tostring(target.output) .. "`",
+        "- deps: " .. (#target.deps > 0 and table.concat(target.deps, ", ") or "(none)"),
+        "- files: " .. #target.files,
+        "- packages: " .. (#target.packages > 0 and table.concat((function()
+          local out = {}
+          for _, p in ipairs(target.packages) do out[#out + 1] = type(p) == "table" and p.name or tostring(p) end
+          return out
+        end)(), ", ") or "(none)"),
+        "- defines: " .. (#target.defines > 0 and table.concat(target.defines, " ") or "(none)"),
+        "- links: " .. (#target.links > 0 and table.concat(target.links, " ") or "(none)"),
+      }
+      local detail = tui.dialog{
+        title = "Target inspector",
+        width = math.min(80, app.width - 4),
+        height = math.min(16, app.height - 2),
+        content = tui.markdown{ text = table.concat(lines, "\n"), flex = 1 },
+        buttons = { { text = "Close" } },
+      }
+      detail:open(app)
+    end
+    local dialog = tui.dialog{
+      title = "Targets (" .. #names .. ")",
+      width = math.min(70, app.width - 4),
+      height = math.min(18, app.height - 2),
+      content = list,
+      buttons = { { text = "Close" } },
+    }
+    dialog:open(app)
+  end
+
+  open_dependency_graph = function()
+    local ok, project = pcall(function()
+      return require("luamake.project").new(state.project, "xmake.lua"):load()
+    end)
+    if not ok then
+      output:set_value("cannot load project: " .. tostring(project))
+      return
+    end
+    local tree = require("luamake.inspect").tree(project)
+    local dialog = tui.dialog{
+      title = "Dependency graph",
+      width = math.min(80, app.width - 4),
+      height = math.min(20, app.height - 2),
+      content = tui.markdown{ text = "```\n" .. tree .. "\n```", flex = 1 },
+      buttons = { { text = "Close" } },
+    }
+    dialog:open(app)
+  end
+
+  open_packages = function()
+    local ok, project = pcall(function()
+      return require("luamake.project").new(state.project, "xmake.lua"):load()
+    end)
+    if not ok then
+      output:set_value("cannot load project: " .. tostring(project))
+      return
+    end
+    local entries = require("luamake.inspect").packages(project)
+    local items = {}
+    for _, entry in ipairs(entries) do
+      items[#items + 1] = string.format("%-20s %-10s %-8s %s", entry.name, entry.version,
+        entry.installed and "installed" or "missing", entry.kind or "")
+    end
+    if #items == 0 then items = { "no packages in luamake.lock" } end
+    local dialog
+    dialog = tui.dialog{
+      title = "Packages (luamake.lock)",
+      width = math.min(80, app.width - 4),
+      height = math.min(18, app.height - 2),
+      content = tui.list{ items = items, flex = 1 },
+      buttons = {
+        { text = "Update", close = true, on_click = function() run_luamake("pkg update") end },
+        { text = "Close" },
+      },
+    }
+    dialog:open(app)
+  end
+
   refresh_status = function()
     local editor = current_editor()
     local pos = editor and string.format("%d:%d", editor.cursor.line, editor.cursor.col) or "-"
@@ -490,6 +592,12 @@ function M.run(root_dir)
       open_palette()
     elseif event.ctrl and event.key == "f" then
       open_global_search()
+    elseif event.ctrl and event.key == "t" then
+      open_targets()
+    elseif event.ctrl and event.key == "g" then
+      open_dependency_graph()
+    elseif event.ctrl and event.key == "k" then
+      open_packages()
     elseif event.ctrl and event.key == "s" then
       save_current()
     elseif event.ctrl and event.key == "q" then

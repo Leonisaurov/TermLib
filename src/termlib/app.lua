@@ -349,6 +349,12 @@ function App:dispatch(event)
       self:quit()
       return
     end
+    -- Escape is offered to the top modal layer first (dialogs close even when
+    -- a child widget such as a list has focus).
+    if event.key == "escape" then
+      local layer = self:top_layer()
+      if layer and layer.modal and layer.widget:handle(event) then return end
+    end
     local focused = self:get_focused()
     local handled = focused and self:dispatch_to(focused, event)
     if not handled then
