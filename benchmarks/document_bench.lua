@@ -42,6 +42,7 @@ local BACKENDS = {
   { name = "lines", create = document.lines },
   { name = "gap", create = document.gapbuffer },
   { name = "piece", create = document.piecetable },
+  { name = "indexed", create = document.indexed },
 }
 
 local results = {}
@@ -108,14 +109,14 @@ for _, r in ipairs(results) do
   labels[r.label][r.backend] = r.seconds
 end
 
-print(string.format("%-22s %12s %12s %12s", "workload", "lines", "gap", "piece"))
+print(string.format("%-22s %12s %12s %12s %12s", "workload", "lines", "gap", "piece", "indexed"))
 for _, label in ipairs(order) do
   local row = labels[label]
   if label:match("memory") then
-    print(string.format("%-22s %12.0f %12.0f %12.0f", label,
-      row.lines or 0, row.gap or 0, row.piece or 0))
+    print(string.format("%-22s %12.0f %12.0f %12.0f %12.0f", label,
+      row.lines or 0, row.gap or 0, row.piece or 0, row.indexed or 0))
   else
-    print(string.format("%-22s %12.4f %12.4f %12.4f", label,
-      row.lines or 0, row.gap or 0, row.piece or 0))
+    print(string.format("%-22s %12.4f %12.4f %12.4f %12.4f", label,
+      row.lines or 0, row.gap or 0, row.piece or 0, row.indexed or 0))
   end
 end

@@ -12,6 +12,7 @@ local BACKENDS = {
   { name = "lines", create = document.lines },
   { name = "gap", create = document.gapbuffer },
   { name = "piece", create = document.piecetable },
+  { name = "indexed", create = document.indexed },
 }
 
 t.describe("document backends", function()
@@ -106,5 +107,99 @@ t.describe("editor document features", function()
     t.eq(e:text(), "y1 y2 y3")
     e:undo()
     t.eq(e:text(), "x1 x2 x3")
+  end)
+end)
+
+t.describe("indexed document", function()
+  local indexed = document.indexed
+
+  local function reference_lines(text)
+    local lines = {}
+    for line in (text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
+    if #lines == 0 then lines = { "" } end
+    return lines
+  end
+
+  t.it("matches a reference string over reproducible random operations", function()
+    local seed = 12345
+    local function rand(n)
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed % n
+    end
+    local ALPHABET = { "a", "b", "c", "\n", "é", "日", "\r\n", "x", "  " }
+    local reference = "start\ntext"
+    local doc = indexed(reference)
+    for step = 1, 400 do
+      local op = rand(3)
+      if op == 1 then
+        local offset = rand(#reference + 1)
+        local s = ALPHABET[rand(#ALPHABET) + 1]
+        doc:insert(offset, s)
+        reference = reference:sub(1, offset) .. s .. reference:sub(offset + 1)
+      elseif op == 2 and #reference > 0 then
+        local offset = rand(#reference)
+        local n = rand(math.min(8, #reference - offset)) + 1
+        doc:delete(offset, n)
+        reference = reference:sub(1, offset) .. reference:sub(offset + n + 1)
+      end
+      t.eq(doc:text(), reference, "step " .. step .. " text")
+      t.eq(doc:len(), #reference, "step " .. step .. " length")
+      local lines = reference_lines(reference)
+      t.eq(doc:line_count(), #lines, "step " .. step .. " line count")
+      local probe_line = rand(#lines) + 1
+      t.eq(doc:line(probe_line), lines[probe_line], "step " .. step .. " line " .. probe_line)
+      local probe_offset = rand(#reference + 1)
+      local expected_line = 1
+      for position = 1, probe_offset do
+        if reference:sub(position, position) == "\n" then expected_line = expected_line + 1 end
+      end
+      t.eq(doc:line_of_offset(probe_offset), expected_line, "step " .. step .. " line of offset")
+    end
+  end)
+
+  t.it("groups undo and redo without copying the document", function()
+    local doc = indexed("hello")
+    doc:begin_group()
+    doc:insert(5, " world")
+    doc:insert(11, "!")
+    doc:end_group()
+    t.eq(doc:text(), "hello world!")
+    t.ok(doc:can_undo())
+    t.ok(doc:undo())
+    t.eq(doc:text(), "hello")
+    t.ok(doc:redo())
+    t.eq(doc:text(), "hello world!")
+    t.not_ok(doc:can_redo())
+  end)
+
+  t.it("keeps offsets coherent on a single very long line", function()
+    local long = string.rep("0123456789", 100000) -- 1 MB, one line
+    local doc = indexed(long)
+    t.eq(doc:line_count(), 1)
+    doc:insert(500000, "XYZ")
+    t.eq(doc:len(), #long + 3)
+    t.eq(doc:line(1):sub(500001, 500003), "XYZ")
+    doc:delete(500000, 3)
+    t.eq(doc:text(), long)
+  end)
+
+  t.it("maps line and column to byte offsets", function()
+    local doc = indexed("one\ntwo\nthree")
+    t.eq(doc:line_offset(1), 0)
+    t.eq(doc:line_offset(2), 4)
+    t.eq(doc:line_offset(3), 8)
+    t.eq(doc:offset(2, 2), 5)
+    local line, col = doc:line_col(9)
+    t.eq(line, 3)
+    t.eq(col, 2)
+  end)
+
+  t.it("preserves CRLF content byte for byte", function()
+    local doc = indexed("one\r\ntwo\r\n")
+    t.eq(doc:line(1), "one\r")
+    t.eq(doc:line(2), "two\r")
+    doc:insert(0, "zero\r\n")
+    t.eq(doc:text(), "zero\r\none\r\ntwo\r\n")
+    t.eq(doc:line_count(), 4)
   end)
 end)

@@ -19,6 +19,11 @@
 
 local M = {}
 
+-- Indexed hybrid backend (piece table + line index); see termlib/document_indexed.lua.
+M.indexed = function(text)
+  return require("termlib.document_indexed").new(text)
+end
+
 local function split_lines(text)
   local lines = {}
   for line in ((text or "") .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
