@@ -41,7 +41,9 @@ local function command(name)
   return path
 end
 local termux = env("PREFIX") and env("PREFIX"):match("com%.termux") ~= nil
+local android = termux or env("ANDROID_DATA") ~= nil or env("ANDROID_ROOT") ~= nil
 print("Termux detected: " .. tostring(termux) .. (termux and "" or " (diagnostic still useful on any POSIX host)"))
+print("Android environment: " .. tostring(android))
 print()
 
 check("PREFIX", function() return env("PREFIX") or "not set (not Termux)" end)
@@ -49,6 +51,20 @@ check("HOME", function() return env("HOME") or error("HOME is not set") end)
 check("TMPDIR", function() return env("TMPDIR") or "not set (defaults to /tmp)" end)
 check("LUA_PATH", function() return env("LUA_PATH") or "not set (the launcher sets it)" end)
 check("TERM", function() return env("TERM") or "not set (plain-text backend will be used)" end)
+check("TERMUX_VERSION", function() return env("TERMUX_VERSION") or "not set (not Termux)" end)
+check("ANDROID_DATA", function() return env("ANDROID_DATA") or "not set (not Android)" end)
+check("uname", function()
+  local p = io.popen("uname -a 2>/dev/null")
+  local out = p and p:read("*l")
+  if p then p:close() end
+  return out or "unavailable"
+end)
+check("interpreter", function()
+  local p = io.popen("lua -v 2>&1")
+  local out = p and p:read("*l")
+  if p then p:close() end
+  return out or "lua not in PATH"
+end)
 
 for _, tool in ipairs({
   "sh", "find", "sed", "grep", "sort", "head", "tail", "mktemp", "kill",

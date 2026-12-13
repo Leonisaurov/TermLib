@@ -35,6 +35,7 @@ local test_files = {
   "test_luamake",
   "test_native",
   "test_package",
+  "test_sdk",
 }
 
 for _, name in ipairs(test_files) do

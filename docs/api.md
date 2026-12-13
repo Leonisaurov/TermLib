@@ -6,6 +6,19 @@ Load the library with `local tui = require("termlib")` (put `src/?.lua` and
 Classes live in `tui.widgets.<Name>` (e.g. `tui.widgets.Input`); lowercase
 constructors such as `tui.input(opts)` are shortcuts for `<Class>.new(opts)`.
 
+## Stability policy
+
+| Level | What | Promise |
+| --- | --- | --- |
+| stable | `tui.app`/`App`, widget constructors and their documented methods, `widget`, `screen`, `terminal`, `style`, `theme`, `unicode`, `utf8`, `wcwidth`, `keys`, `event`, `reactive`, `document` backends (`lines`, `gapbuffer`, `piecetable`, `indexed` core), `size`, `util` | no breaking change without a major version and a deprecation warning |
+| experimental | `commands`, `inspect`, `document.indexed()` extras (`checkpoint`, `restore`, `slice`, `set_undo_limit`), luamake extensions (`add_generator`, rules with `on_plan_file`), C++ modules subset, plugin/extension shapes | may change in a minor release; changes are listed in the handoff/docs |
+| internal | names starting with `_`, `*.internal` fields, widget storage details, the script sandbox environment | no promise |
+
+Versioning is semantic (`MAJOR.MINOR.PATCH`, currently 0.x): a 0.x minor may
+break experimental APIs, stable APIs only with a documented deprecation
+cycle. Widgets are disposable objects: `widget:detach()` releases reactive
+effects, and an application owns its trees and layers.
+
 ## Application
 
 ### `tui.app(opts)` / `tui.App.new(opts)`
@@ -61,6 +74,41 @@ Key names: printable characters (`"a"`, `"日"`, `"space"`), `enter`, `tab`,
 
 Mouse buttons: `left`, `middle`, `right`, `wheel_up`, `wheel_down`, `none`.
 Actions: `press`, `release`, `drag`, `move`.
+
+### Commands and keybindings (`tui.commands`, experimental)
+
+```lua
+local commands = tui.commands.new()
+commands:register("save", { description = "Save", keys = { "ctrl+s" },
+  run = function() save() end })
+app:set_commands(commands) -- bound chords run before the focused widget
+```
+
+| Method | Description |
+| --- | --- |
+| `commands:register(name, spec)` | `spec = {description, run, keys, group, enabled}` |
+| `commands:bind(key, name)` / `unbind(key, name?)` | add/remove a chord binding |
+| `commands:handle(event)` | run the first enabled command bound to the chord |
+| `commands:run(name, ...)` | run by name |
+| `commands:list(filter)` / `palette(query)` | sorted commands; palette filters by substring |
+| `commands:key_of(name)` / `bindings()` | introspection |
+| `tui.commands.chord(event)` | canonical chord string ("ctrl+shift+p") |
+
+Instances are independent: several applications in one process do not share
+shortcuts.
+
+### Development tools (`tui.inspect`, experimental)
+
+| Function | Description |
+| --- | --- |
+| `inspect.walk(root, fn)` | depth-first widget traversal |
+| `inspect.tree(root, opts)` | readable tree; `opts.bounds`, `opts.focus`, `opts.max_depth` |
+| `inspect.stats(root)` | widget/focusable/visible counts, per-class totals, depth |
+| `inspect.regions(app)` | full-repaint flag and dirty region count |
+| `inspect.enable_perf(app)` / `inspect.perf(app)` | per-frame draw timing (last/average/max) |
+| `inspect.leaks(app)` | still-mounted widgets, registered effects, layers |
+
+Everything is opt-in: normal rendering does no inspection work.
 
 ## Widget base
 

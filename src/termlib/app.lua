@@ -281,8 +281,15 @@ function App:draw_tree(screen)
   end
 end
 
+--- Attach a command registry (termlib.commands) for global shortcuts.
+function App:set_commands(commands)
+  self.commands = commands
+  return self
+end
+
 function App:draw()
   if not self.screen then return end
+  local started = self.perf_enabled and os.clock() or nil
   local plain = self.terminal.plain
   if self.full_dirty or plain then
     self.screen:clear()
@@ -313,6 +320,15 @@ function App:draw()
   end
   self.dirty_regions = {}
   self.dirty = false
+  if started then
+    local elapsed = os.clock() - started
+    local perf = self.perf
+    perf.last = elapsed
+    perf.frames = perf.frames + 1
+    perf.total = perf.total + elapsed
+    perf.max = math.max(perf.max, elapsed)
+    perf.average = perf.total / perf.frames
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -355,6 +371,9 @@ function App:dispatch(event)
       local layer = self:top_layer()
       if layer and layer.modal and layer.widget:handle(event) then return end
     end
+    -- Global shortcuts run before focused widgets: only explicitly bound
+    -- chords are intercepted (see termlib.commands).
+    if self.commands and self.commands:handle(event) then return end
     local focused = self:get_focused()
     local handled = focused and self:dispatch_to(focused, event)
     if not handled then

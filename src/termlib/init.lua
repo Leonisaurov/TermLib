@@ -27,6 +27,8 @@ M.util = require("termlib.util")
 M.document = require("termlib.document")
 M.widget = require("termlib.widget")
 M.theme = require("termlib.theme")
+M.commands = require("termlib.commands")
+M.inspect = require("termlib.inspect")
 
 local App = require("termlib.app")
 M.App = App
