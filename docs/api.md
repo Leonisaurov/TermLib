@@ -169,7 +169,7 @@ the focused child visible. `scrollview:scroll_to(offset)`, `:max_offset()`,
 | `tui.tabs(opts)` | Tabs | `tabs = { { title, content } }`, `active`; Left/Right switch; `set_active`, `remove_tab` |
 | `tui.treeview(opts)` | TreeView | `nodes` (`{ text, children, expanded }`), `on_select`, `on_change`; Right/Left expand/collapse |
 | `tui.markdown(opts)` | Markdown | `text`; headings, lists, quotes, code fences, inline styles; scrolls |
-| `tui.editor(opts)` | Editor | `text`, `readonly`, `show_numbers`, `tab_width`, `tab_inserts`, `highlight(line, line_no)`, `on_change`, `max_undo`; selection, undo/redo, `goto_line`, `select_range`, `text()`, `set_text` |
+| `tui.editor(opts)` | Editor | `text`, `readonly`, `show_numbers`, `wrap`, `tab_width`, `tab_inserts`, `highlight(line, line_no)`, `on_change`, `max_undo`; selection, undo/redo, `goto_line`, `select_range`, `text()`, `set_text`; Ctrl+click adds a cursor and all cursors edit together |
 | `tui.fileexplorer(opts)` | FileExplorer | `path`, `show_hidden`, `on_open(path, entry)`, `on_change_dir(path)`; Enter opens, Backspace goes up |
 | `tui.sparkline(opts)` | Sparkline | `values`, `min`, `max`, `chars`; `set_values`, `push(v)` |
 | `tui.popup(opts)` | Popup | `child`, `x`, `y`, `w`, `h`, `transparent`; `close()` pops its layer |
@@ -179,7 +179,31 @@ the focused child visible. `scrollview:scroll_to(offset)`, `:max_offset()`,
 Editor keys: arrows (Shift extends the selection), Home/End, PageUp/PageDown,
 Enter, Backspace/Delete, Ctrl-A (select all), Ctrl-Z/Ctrl-Y (undo/redo),
 Ctrl-Left/Right (word movement), Ctrl-Home/End (document bounds). Tab bubbles
-to the app unless `tab_inserts = true`.
+to the app unless `tab_inserts = true`. Ctrl+click places an extra cursor;
+movement, insertion, backspace and deletion apply to every cursor, and one
+undo step covers the whole multi-cursor edit. With `wrap = true` long lines
+are laid out over several screen rows.
+
+## Documents
+
+Byte-offset text storage backends behind one interface (`tui.document`):
+
+| Constructor | Structure |
+| --- | --- |
+| `tui.document.lines(text)` | array of lines |
+| `tui.document.gapbuffer(text)` | gap buffer |
+| `tui.document.piecetable(text)` | piece table |
+| `tui.document.indexed(text)` | piece table in a balanced tree with a line index |
+
+Common interface (byte offsets are 0-based): `text()`, `len()`,
+`line_count()`, `line(i)`, `insert(offset, s)`, `delete(offset, n)`,
+`find(needle, init)`, `memory()`.
+
+`indexed` additionally provides `line_offset(i)`, `line_of_offset(o)`,
+`line_col(o)`, `offset(line, col)`, `replace(offset, n, s)`,
+`begin_group()`/`end_group()`, `undo()`/`redo()`, `can_undo()`,
+`can_redo()` and `version()`. Its nodes are persistent: undo/redo swaps a
+tree root and shares untouched nodes instead of copying the document.
 
 ## Styling
 

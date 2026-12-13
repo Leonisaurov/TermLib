@@ -12,6 +12,8 @@ test suite executed there before being accepted.
 | `termlib-gen3-baseline.tar.gz` | - | 267 | `b5d7853402b9dac10bf45ef36caf768d7645950be53a560d571dbebaef29f363` |
 | `termlib-gen4-baseline.tar.gz` | 150 | 289 | `99b2dbae22596dc8bc4d7e51c8d342a629655d60bb62b9d68846fa6aaeaf92b6` |
 | `termlib-gen5-partial.tar.gz` | 208 | 297 (current tree) | `05439811d0fb5ae258b1741258e389b5946c535a2f6a5ef1f64329443004c0bc` |
+| `termlib-gen5-packages.tar.gz` | 215 | 297+ (package work) | `ba975224b984d6a36ec71f9b3781902f57e0e449071c8cf6609f2700ab24470d` |
+| `termlib-gen5-relay2.tar.gz` | 221 | 324 (current tree) | `46f880f1e3e00394ac60fb02cae342b1c8ccfc143fc6ce00b6395e6179b64b7a` |
 
 The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
 SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.

@@ -6,7 +6,7 @@ the handoff; a continuation prompt may be older than it.
 
 ## Current state (second G5 relay)
 
-- HEAD after this relay's commits: `3d021e2` plus the final docs commit.
+- HEAD after this relay's commits: `47c33a9` plus the final docs commit.
 - Commits this relay, oldest first:
   - `f07f82d` indexed hybrid document (TermLib)
   - `8600d05` compile_commands.json, public flags, option semantics
@@ -16,9 +16,13 @@ the handoff; a continuation prompt may be older than it.
   - `d6c925a` project modules, configure checks, build-time config files
   - `a02e16b` Studio global search
   - `36f43ad` Studio target/graph/package views + Escape-to-close dialogs
-  - `6b72577` docs: 324 tests, 13/14 external, indexed benchmark
+  - `6b72577` docs: 326 tests, 13/14 external, indexed benchmark
   - `36e90db` competitive luamake vs Xmake benchmark
   - `3d021e2` self-testing archive + verified LuaRocks install
+  - `714269a` final relay docs + Studio PTY test
+  - `bf16eea` display word-wrap in the Editor
+  - `581c27b` document fuzz campaign + process batch
+  - `47c33a9` response files
 - Checkpoints:
   - `checkpoints/termlib-gen5-packages.tar.gz` (215 files, SHA-256
     `ba975224b984d6a36ec71f9b3781902f57e0e449071c8cf6609f2700ab24470d`)
@@ -30,16 +34,16 @@ the handoff; a continuation prompt may be older than it.
 
 | Check | Result |
 | --- | --- |
-| Six interpreter families (5.1, 5.2, 5.3, 5.4, 5.5, LuaJIT) | 324 passed, 0 failed each |
-| ARM64 Linux (glibc) under QEMU, Lua 5.3.6 | 324 passed, 0 failed |
-| Android ARM64 (Bionic) under QEMU, NDK-built static Lua 5.4.9 | 324 passed, 0 failed |
+| Six interpreter families (5.1, 5.2, 5.3, 5.4, 5.5, LuaJIT) | 326 passed, 0 failed each |
+| ARM64 Linux (glibc) under QEMU, Lua 5.3.6 | 326 passed, 0 failed |
+| Android ARM64 (Bionic) under QEMU, NDK-built static Lua 5.4.9 | 326 passed, 0 failed |
 | Real PTY scenarios | 4 passed (keyboard/Ctrl-C, mouse, resize, Studio global search) |
 | Unicode 15.1.0 GraphemeBreakTest | 1187 cases, 0 failed (inside the suite) |
 | Stress paths | 18 sequential passed |
 | Differential corpus | basic 41/41, advanced 5/6 |
 | External corpus (14 authentic projects) | **13/14 equivalent builds** |
 | G4 checkpoint restore | SHA-256 OK, 289 passed |
-| Source archive unpacked and run | 324 passed |
+| Source archive unpacked and run | 326 passed |
 | LuaRocks isolated install/load/remove | verified |
 | Document benchmark | lines / gap / piece / indexed (docs/benchmarks.md) |
 | Competitive benchmark | luamake vs Xmake on sv (docs/benchmarks.md) |

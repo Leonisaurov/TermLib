@@ -397,6 +397,13 @@ target("app")
       if value:find("hello%-1%.0%.0/include") then found = true end
     end
     t.ok(found, "package include dir applied")
+
+    -- Offline reuse: the download cache and install dir are enough.
+    util.remove_all(util.join(project_dir, "luamake.lock"), ROOT)
+    local offline_project = Project.new(project_dir, "xmake.lua"):load()
+    local offline_packages = package.prepare(offline_project, { offline = true })
+    t.eq(#offline_packages, 1)
+    t.eq(offline_packages[1].version, "1.0.0")
   end)
 
   t.it("rejects a zip archive escaping the destination", function()

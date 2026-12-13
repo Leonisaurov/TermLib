@@ -59,7 +59,7 @@ claimed as implemented elsewhere in the docs.
 - ARM64 Linux is verified under QEMU emulation only (no hardware). See
   [portability.md](portability.md).
 - Android ARM64/Bionic is verified under QEMU with a statically linked
-  NDK-built Lua (324 tests). The Termux app, Android runtime sandbox and a
+  NDK-built Lua (326 tests). The Termux app, Android runtime sandbox and a
   real device are not validated; `tools/termux-check.lua` is the reproducible
   package for a device. The AVD was not booted because the host had under
   1 GB of available RAM. GNU/Linux under proot is not accepted as Termux
