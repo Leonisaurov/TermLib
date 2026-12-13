@@ -73,18 +73,18 @@ function M.tree(project)
     table.sort(children[name])
   end
   local lines = {}
-  local function walk(name, prefix, last, seen)
-    local marker = prefix == "" and "" or (last and "└─ " or "├─ ")
+  local function walk(name, prefix, last, seen, depth)
+    local marker = depth == 0 and "" or (last and "└─ " or "├─ ")
     lines[#lines + 1] = prefix .. marker .. name
     if seen[name] then
-      lines[#lines + 1] = prefix .. (last and "   " or "│  ") .. "(cycle)"
+      lines[#lines + 1] = prefix .. (depth == 0 and "" or (last and "   " or "│  ")) .. "(cycle)"
       return
     end
     seen[name] = true
     local list = children[name] or {}
+    local child_prefix = prefix .. (depth == 0 and "" or (last and "   " or "│  "))
     for index, child in ipairs(list) do
-      local next_prefix = prefix == "" and "" or prefix .. (last and "   " or "│  ")
-      walk(child, next_prefix, index == #list, seen)
+      walk(child, child_prefix, index == #list, seen, depth + 1)
     end
     seen[name] = nil
   end
@@ -93,7 +93,7 @@ function M.tree(project)
     if not has_parent[target.name] then roots[#roots + 1] = target.name end
   end
   table.sort(roots)
-  for _, root in ipairs(roots) do walk(root, "", true, {}) end
+  for _, root in ipairs(roots) do walk(root, "", true, {}, 0) end
   return table.concat(lines, "\n")
 end
 
