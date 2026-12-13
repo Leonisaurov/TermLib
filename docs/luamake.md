@@ -159,6 +159,34 @@ rule_end()
 Rule hooks run for matching files of any target. A rule can also define
 `on_link`.
 
+### Code generators
+
+`add_generator` is a luamake extension (not an Xmake API) for generated
+sources with declared inputs and outputs:
+
+```lua
+target("app")
+    add_files("src/main.c", "build/gen/parser.c")
+    add_generator("parser", {
+        inputs  = { "grammar/parser.y", "tools/bison-gen.sh" },
+        outputs = { "build/gen/parser.c", "build/gen/parser.h" },
+        command = { "sh", "tools/bison-gen.sh", "$(inputs)", "$(outputs)" },
+        -- or: run = function(ctx) -- ctx.project/target/inputs/outputs (absolute)
+        --     io.writefile(ctx.outputs[1], ...) end,
+        signature = "v1", -- optional extra invalidation key
+    })
+```
+
+- Outputs may be listed in `add_files` before they exist; the literal path
+  is kept when a generator declares it.
+- The generator runs before the target's compile tasks and its outputs are
+  registered in `compile_commands.json` like any other source.
+- Incremental: it is skipped only when the input contents, the command,
+  the callback bytecode (where the interpreter can dump it), the declared
+  `signature` and the output contents all match the cached entry.
+- On failure (or a missing declared output) every declared output is
+  removed, so a half-written artifact is never compiled.
+
 ## Incremental builds, cache and reproducibility
 
 - Every compile task is signed by source content, previous depfile headers,

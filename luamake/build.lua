@@ -549,6 +549,120 @@ local function lua_signature(project, target)
   return cache.hash(table.concat(parts, "\n"))
 end
 
+--- Stable signature of a Lua callback: its dumped bytecode when the
+-- interpreter supports it, so editing the generator invalidates its outputs.
+local function function_signature(fn)
+  if not fn then return "" end
+  local ok, dumped = pcall(string.dump, fn)
+  if ok and type(dumped) == "string" then return cache.hash(dumped) end
+  return "unhashable"
+end
+
+--- True when every cached output still exists with the recorded content.
+local function outputs_unchanged(ctx, entry)
+  if not entry.hashes then return true end
+  for index, output in ipairs(entry.outputs or {}) do
+    if not util.exists(ctx.project:path(output)) then return false end
+    if cache.hash(util.read_file(ctx.project:path(output)) or "") ~= entry.hashes[index] then
+      return false
+    end
+  end
+  return true
+end
+
+--- Plan the target's code generators. Returns task ids and the set of
+-- generated files that will be rewritten by a task in this build.
+local function plan_generators(ctx, target, dep_ids)
+  local project = ctx.project
+  local ids, dirty, seen = {}, {}, {}
+  for _, generator in ipairs(target.generators or {}) do
+    local outputs = generator.outputs or {}
+    if #outputs == 0 then
+      error("generator '" .. generator.name .. "' of target '" .. target.name
+        .. "' declares no outputs", 0)
+    end
+    for _, output in ipairs(outputs) do
+      if seen[output] then error("generator output declared twice: " .. output, 0) end
+      seen[output] = true
+    end
+    local parts = {
+      "engine=" .. ENGINE_REV,
+      "name=" .. generator.name,
+      "command=" .. table.concat(generator.command or {}, " "),
+      "run=" .. function_signature(generator.run),
+      "signature=" .. tostring(generator.signature),
+    }
+    for _, input in ipairs(generator.inputs or {}) do
+      parts[#parts + 1] = "input=" .. input .. ":" .. cache.hash(util.read_file(project:path(input)) or "")
+    end
+    for _, output in ipairs(outputs) do parts[#parts + 1] = "output=" .. output end
+    local sig = cache.hash(table.concat(parts, "\n"))
+    local key = "generator:" .. target.name .. ":" .. generator.name
+    local entry = ctx.cache:get(key)
+    if entry and entry.sig == sig and outputs_unchanged(ctx, entry) then
+      log.debug("generator up to date: " .. target.name .. " " .. generator.name)
+    else
+      for _, output in ipairs(outputs) do dirty[output] = true end
+      ids[#ids + 1] = add_task(ctx, {
+        name = "generate " .. target.name .. " " .. generator.name,
+        deps = dep_ids,
+        run = function(task)
+          local absolute_inputs, absolute_outputs = {}, {}
+          for _, input in ipairs(generator.inputs or {}) do
+            absolute_inputs[#absolute_inputs + 1] = project:path(input)
+          end
+          for _, output in ipairs(outputs) do
+            absolute_outputs[#absolute_outputs + 1] = project:path(output)
+          end
+          local function fail(message)
+            -- Never leave a half-written artifact behind.
+            for _, output in ipairs(absolute_outputs) do os.remove(output) end
+            error(message, 0)
+          end
+          for _, output in ipairs(absolute_outputs) do
+            util.mkdir_p(util.dirname(output))
+          end
+          local function execute()
+            if generator.run then
+              return generator.run({ project = project, target = target,
+                inputs = absolute_inputs, outputs = absolute_outputs })
+            end
+            local function expand(value)
+              return (tostring(value):gsub("%$%(([%w_]+)%)", function(name)
+                if name == "inputs" then return table.concat(absolute_inputs, " ") end
+                if name == "outputs" then return table.concat(absolute_outputs, " ") end
+                return "$(" .. name .. ")"
+              end))
+            end
+            local argv = {}
+            for _, value in ipairs(generator.command or {}) do argv[#argv + 1] = expand(value) end
+            if #argv == 0 then fail("generator '" .. generator.name .. "' has no command or run function") end
+            local quoted = {}
+            for _, value in ipairs(argv) do quoted[#quoted + 1] = util.shell_quote(value) end
+            log.step("generate " .. generator.name .. ": " .. table.concat(argv, " "))
+            if not util.exec(table.concat(quoted, " ")) then
+              fail("generator '" .. generator.name .. "' command failed: " .. table.concat(argv, " "))
+            end
+          end
+          local ok, err = pcall(execute)
+          if not ok then fail("generator '" .. generator.name .. "' failed: " .. tostring(err)) end
+          local hashes = {}
+          for index, output in ipairs(outputs) do
+            if not util.exists(project:path(output)) then
+              fail("generator '" .. generator.name .. "' did not produce " .. output)
+            end
+            hashes[index] = cache.hash(util.read_file(project:path(output)) or "")
+          end
+          task.outputs = outputs
+          ctx.cache:set(key, { sig = sig, outputs = outputs, hashes = hashes })
+          log.ok("generated " .. generator.name)
+        end,
+      })
+    end
+  end
+  return ids, dirty
+end
+
 local function plan_rules(ctx, target, dep_ids)
   local ids = {}
   for _, rule_name in ipairs(target.rules) do
@@ -665,7 +779,8 @@ local function plan_native(ctx, target, dep_ids)
         command = table.concat(object_argv(ctx, target, source, obj, lang), " "),
       }
     end
-    if #matching == 0 and not up_to_date(ctx, key, sig, { obj }) then
+    local generated_now = ctx.generator_dirty and ctx.generator_dirty[source]
+    if #matching == 0 and (generated_now or not up_to_date(ctx, key, sig, { obj })) then
       compile_ids[#compile_ids + 1] = add_task(ctx, {
         name = "cc " .. target.name .. " " .. source,
         cmd = object_command(ctx, target, source, obj, lang),
@@ -758,6 +873,10 @@ local function plan_target(ctx, target)
     local id = ctx.final[dep]
     if id then dep_ids[#dep_ids + 1] = id end
   end
+
+  local generator_ids, generator_dirty = plan_generators(ctx, target, dep_ids)
+  dep_ids = concat_lists(dep_ids, generator_ids)
+  ctx.generator_dirty = generator_dirty
 
   local before_id
   if target.hooks.before_build then

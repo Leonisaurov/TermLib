@@ -157,6 +157,24 @@ function Target:add_includedirs(...)
 end
 function Target:add_headerfiles(...) append_all(self.headerfiles or {}, ...); return self end
 
+--- Declare a code generator (luamake extension, not an Xmake API).
+--   add_generator("name", {
+--     inputs  = { "grammar.y" },          -- hashed for invalidation
+--     outputs = { "build/gen/parser.c" }, -- declared artifacts
+--     command = { "bison", "-o", "$(outputs)", "$(inputs)" },
+--     -- or run = function(ctx) ... end (ctx.project/target/inputs/outputs)
+--     signature = "optional extra string", -- include the generator's own state
+--   })
+-- The generator runs before the target compiles, is skipped when its inputs,
+-- command and outputs are unchanged, and removes its outputs on failure.
+function Target:add_generator(name, spec)
+  spec = spec or {}
+  spec.name = tostring(name)
+  self.generators = self.generators or {}
+  self.generators[#self.generators + 1] = spec
+  return self
+end
+
 --- xmake-style target:add("objectfiles", path, ...) for custom rules.
 function Target:add(kind, ...)
   if kind == "objectfiles" then
@@ -469,8 +487,16 @@ end
 function Target:resolve(project)
   local seen = {}
   local files = {}
+  -- Files produced by this target's generators do not exist yet at configure
+  -- time: keep the literal path instead of dropping it as an empty glob.
+  local generated = {}
+  for _, generator in ipairs(self.generators or {}) do
+    for _, output in ipairs(generator.outputs or {}) do generated[output] = true end
+  end
   for _, pattern in ipairs(self.files) do
-    for _, f in ipairs(expand_pattern(project, pattern)) do
+    local matches = expand_pattern(project, pattern)
+    if #matches == 0 and generated[pattern] then matches = { pattern } end
+    for _, f in ipairs(matches) do
       if not seen[f] then
         seen[f] = true
         files[#files + 1] = f

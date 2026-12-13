@@ -224,6 +224,91 @@ target("broken")
   util.remove_all(fixture(""), ROOT)
 end)
 
+t.describe("code generators", function()
+  local root = fixture("generator")
+  local GENERATOR_XMAKE = [[
+set_project("genapp")
+set_version("1.0")
+
+target("app")
+    set_kind("binary")
+    add_files("src/main.c", "build/gen/value.c")
+    add_generator("value", {
+        inputs = { "gen/value.txt" },
+        outputs = { "build/gen/value.c" },
+        run = function (ctx)
+            local data = io.readfile(ctx.inputs[1])
+            io.writefile(ctx.outputs[1], "int value(void) { return " .. data .. "; }\n")
+        end,
+    })
+    set_outputdir("build/bin")
+]]
+
+  local function make_generator_project(script)
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", script or GENERATOR_XMAKE)
+    write(root, "gen/value.txt", "42")
+    write(root, "src/main.c", [[
+#include <stdio.h>
+int value(void);
+int main(void) { printf("%d\n", value()); return 0; }
+]])
+    require("luamake.glob").invalidate()
+    return Project.new(root, "xmake.lua"):load()
+  end
+
+  t.it("runs a generator, compiles its output and lists it in compile_commands", function()
+    local project = make_generator_project()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(root, "build/bin/app"), "42")
+    t.contains(read(root, "build/gen/value.c") or "", "return 42")
+    t.contains(read(root, "compile_commands.json") or "", "build/gen/value.c")
+  end)
+
+  t.it("regenerates when an input changes", function()
+    write(root, "gen/value.txt", "7")
+    local project = Project.new(root, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(root, "build/bin/app"), "7")
+  end)
+
+  t.it("skips when inputs, command and outputs are unchanged", function()
+    local project = Project.new(root, "xmake.lua"):load()
+    local before = cache.new(util.join(root, ".luamake/cache.lua")):get("generator:app:value")
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    local after = cache.new(util.join(root, ".luamake/cache.lua")):get("generator:app:value")
+    t.eq(after.sig, before.sig)
+    t.eq(after.hashes[1], before.hashes[1])
+  end)
+
+  t.it("regenerates when a declared output was deleted", function()
+    os.remove(util.join(root, "build/gen/value.c"))
+    local project = Project.new(root, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.ok(util.exists(util.join(root, "build/gen/value.c")), "output regenerated")
+  end)
+
+  t.it("removes partial outputs when the generator fails", function()
+    local failing = [[
+set_project("genfail")
+target("app")
+    set_kind("binary")
+    add_files("src/main.c", "build/gen/value.c")
+    add_generator("value", {
+        outputs = { "build/gen/value.c" },
+        run = function (ctx)
+            io.writefile(ctx.outputs[1], "broken")
+            error("boom")
+        end,
+    })
+]]
+    local project = make_generator_project(failing)
+    local ok = pcall(function() build.build(project, { project:get("app") }, { jobs = 2 }) end)
+    t.not_ok(ok)
+    t.not_ok(util.exists(util.join(root, "build/gen/value.c")), "partial output removed")
+  end)
+end)
+
 t.describe("parallel scheduler", function()
   t.it("overlaps independent processes", function()
     local Scheduler = require("luamake.scheduler")

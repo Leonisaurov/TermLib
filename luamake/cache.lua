@@ -61,7 +61,13 @@ function Cache:save()
     for _, o in ipairs(v.outputs or {}) do
       out[#out + 1] = string.format("    %q,", o)
     end
-    out[#out + 1] = "  } },"
+    out[#out + 1] = "  },"
+    if v.hashes then
+      out[#out + 1] = "    hashes = {"
+      for _, h in ipairs(v.hashes) do out[#out + 1] = string.format("      %q,", h) end
+      out[#out + 1] = "    },"
+    end
+    out[#out + 1] = "  },"
   end
   out[#out + 1] = "}"
   util.write_file_atomic(self.path, table.concat(out, "\n") .. "\n")

@@ -333,6 +333,13 @@ function Project:make_env(script_path)
     iorun = function(cmd)
       return (util.exec_capture(cmd) or ""):gsub("%s+$", "")
     end,
+    iorunv = function(program, args)
+      local cmd = util.shell_quote(program)
+      for _, value in ipairs(args or {}) do
+        cmd = cmd .. " " .. util.shell_quote(tostring(value))
+      end
+      return (util.exec_capture(cmd) or ""):gsub("%s+$", "")
+    end,
     mkdir = function(dir) util.mkdir_p(dir) end,
     cp = function(src, dst)
       util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
@@ -373,6 +380,12 @@ function Project:make_env(script_path)
       return dirs
     end,
   }, { __index = os })
+
+  -- xmake extends the standard io module in scripts.
+  env.io = setmetatable({
+    readfile = function(path) return util.read_file(path) end,
+    writefile = function(path, data) util.write_file(path, data) end,
+  }, { __index = io })
 
   -- subset of xmake's path module
   env.path = {
@@ -865,7 +878,7 @@ function Project:make_env(script_path)
     "set_basename", "set_prefixname", "set_suffixname", "add_options",
     "set_rundir", "set_runargs", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
     "set_extension", "set_runtimes",
-    "add_headerfiles",
+    "add_headerfiles", "add_generator",
   }
   for _, name in ipairs(target_fns) do
     env[name] = function(...)
@@ -874,7 +887,15 @@ function Project:make_env(script_path)
         args[1] = project:expand(args[1])
       end
       local package_scope = current and current._is_package
-      if not package_scope
+      if name == "add_generator" and type(args[2]) == "table" then
+        for _, field in ipairs({ "inputs", "outputs" }) do
+          if type(args[2][field]) == "table" then
+            for i, value in ipairs(args[2][field]) do
+              args[2][field][i] = script_path(value)
+            end
+          end
+        end
+      elseif not package_scope
         and (name == "add_files" or name == "remove_files" or name == "add_headerfiles"
           or name == "set_entryfile" or name == "set_basedir") then
         for i, value in ipairs(args) do
