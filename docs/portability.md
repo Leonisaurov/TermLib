@@ -8,9 +8,9 @@ validation unless it says so.
 
 | Target | Status | Evidence |
 | --- | --- | --- |
-| Linux x86_64 (glibc) | verified | 326 tests on six interpreter families, 4 pty scenarios, native gcc/clang builds, packages, parallel builds |
-| Linux ARM64 (glibc) under QEMU | verified (emulation) | cross-built C/C++/static/shared/mixed project, ELF AArch64 checked, executed under `qemu-aarch64`; 326 tests with the ARM64 Lua 5.3.6 interpreter |
-| Android ARM64 (Bionic) | verified under QEMU | NDK-built statically linked Lua 5.4.9, 326 tests passed; Bionic libc, not the Termux app |
+| Linux x86_64 (glibc) | verified | 328 tests on six interpreter families, 4 pty scenarios, native gcc/clang builds, packages, parallel builds |
+| Linux ARM64 (glibc) under QEMU | verified (emulation) | cross-built C/C++/static/shared/mixed project, ELF AArch64 checked, executed under `qemu-aarch64`; 328 tests with the ARM64 Lua 5.3.6 interpreter |
+| Android ARM64 (Bionic) | verified under QEMU | NDK-built statically linked Lua 5.4.9, 328 tests passed; Bionic libc, not the Termux app |
 | Termux (Android app) | not validated | `tools/termux-check.lua` prepared; no authentic Termux environment available here |
 | macOS / Windows / BSD | untested | POSIX backend expected to work on macOS/BSD; Windows is a plain-text fallback for TermLib and unsupported for luamake |
 
@@ -45,7 +45,7 @@ that invokes `qemu-aarch64 -L <sysroot>`.
 PATH=$PWD/build/toolchains/arm64/root/usr/bin:$PATH \
 LUA=$PWD/build/arm64/bin/lua \
 build/arm64/bin/lua tests/run.lua
-# 326 passed, 0 failed
+# 328 passed, 0 failed
 ```
 
 `LUA` is required because this kernel has no binfmt_misc registration for
@@ -74,7 +74,7 @@ qemu-aarch64 src/lua -v
 # wrapper so spawned subprocesses can start the ARM64 ELF:
 #   #!/bin/sh
 #   exec qemu-aarch64 <abs>/src/lua "$@"
-LUA=<wrapper> qemu-aarch64 src/lua tests/run.lua   # 326 passed, 0 failed
+LUA=<wrapper> qemu-aarch64 src/lua tests/run.lua   # 328 passed, 0 failed
 ```
 
 This validates TermLib and luamake on Android's libc (Bionic), headers and

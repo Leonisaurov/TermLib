@@ -29,17 +29,17 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**326 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
-LuaJIT (Linux x86_64), and **326 passed, 0 failed** under `qemu-aarch64`
+**328 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
+LuaJIT (Linux x86_64), and **328 passed, 0 failed** under `qemu-aarch64`
 with the cross-built ARM64 Lua 5.3.6. Under Android/Bionic ARM64 (NDK build,
-QEMU) the same suite is 326 passed. Four real-pty scenarios pass:
+QEMU) the same suite is 328 passed. Four real-pty scenarios pass:
 keyboard activation + Ctrl-C restore, mouse click, resize while running, and
 Studio global search + quit.
 
 ## Suites
 
 Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 267);
-the executed total is 326 because the render differential registers 40
+the executed total is 328 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks:
 

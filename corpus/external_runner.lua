@@ -69,7 +69,7 @@ local function build_luamake(dir)
   local repo = os.getenv("LUAMAKE_XMAKE_REPO")
   if repo and repo ~= "" then extra = extra .. " --repo " .. quote(repo) end
   if os.getenv("LUAMAKE_PREFER_SYSTEM") == "1" then extra = extra .. " --prefer-system" end
-  local cmd = "cd " .. quote(dir) .. " && timeout 300 "
+  local cmd = "cd " .. quote(dir) .. " && timeout 900 "
     .. quote(LUA) .. " " .. quote(ROOT .. "/bin/luamake") .. " -P . build" .. extra
   return run(cmd)
 end

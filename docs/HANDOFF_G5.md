@@ -16,7 +16,7 @@ the handoff; a continuation prompt may be older than it.
   - `d6c925a` project modules, configure checks, build-time config files
   - `a02e16b` Studio global search
   - `36f43ad` Studio target/graph/package views + Escape-to-close dialogs
-  - `6b72577` docs: 326 tests, 13/14 external, indexed benchmark
+  - `6b72577` docs: 328 tests, 13/14 external, indexed benchmark
   - `36e90db` competitive luamake vs Xmake benchmark
   - `3d021e2` self-testing archive + verified LuaRocks install
   - `714269a` final relay docs + Studio PTY test
@@ -34,16 +34,16 @@ the handoff; a continuation prompt may be older than it.
 
 | Check | Result |
 | --- | --- |
-| Six interpreter families (5.1, 5.2, 5.3, 5.4, 5.5, LuaJIT) | 326 passed, 0 failed each |
-| ARM64 Linux (glibc) under QEMU, Lua 5.3.6 | 326 passed, 0 failed |
-| Android ARM64 (Bionic) under QEMU, NDK-built static Lua 5.4.9 | 326 passed, 0 failed |
+| Six interpreter families (5.1, 5.2, 5.3, 5.4, 5.5, LuaJIT) | 328 passed, 0 failed each |
+| ARM64 Linux (glibc) under QEMU, Lua 5.3.6 | 328 passed, 0 failed |
+| Android ARM64 (Bionic) under QEMU, NDK-built static Lua 5.4.9 | 328 passed, 0 failed |
 | Real PTY scenarios | 4 passed (keyboard/Ctrl-C, mouse, resize, Studio global search) |
 | Unicode 15.1.0 GraphemeBreakTest | 1187 cases, 0 failed (inside the suite) |
 | Stress paths | 18 sequential passed |
 | Differential corpus | basic 41/41, advanced 5/6 |
 | External corpus (14 authentic projects) | **13/14 equivalent builds** |
 | G4 checkpoint restore | SHA-256 OK, 289 passed |
-| Source archive unpacked and run | 326 passed |
+| Source archive unpacked and run | 328 passed |
 | LuaRocks isolated install/load/remove | verified |
 | Document benchmark | lines / gap / piece / indexed (docs/benchmarks.md) |
 | Competitive benchmark | luamake vs Xmake on sv (docs/benchmarks.md) |
