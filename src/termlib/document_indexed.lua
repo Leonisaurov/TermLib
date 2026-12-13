@@ -1,10 +1,12 @@
 -- TermLib: indexed hybrid document (piece table + line index).
 --
 -- A persistent implicit treap over pieces of the original text and an
--- append-only "added" buffer. Every node carries subtree aggregates (byte
--- size and newline count), so locating a byte offset, a line start or the
--- line of an offset is O(log n) on average, while edits are O(log n) and
--- undo/redo is a root swap (old roots share their nodes: no document copies).
+-- append-only list of "added" segments. Every node carries subtree
+-- aggregates (byte size and newline count), so locating a byte offset, a
+-- line start or the line of an offset is O(log n) on average, while edits
+-- are O(log n) and undo/redo is a root swap (old roots share their nodes: no
+-- document copies). Pieces are capped at CHUNK bytes and each piece builds
+-- its newline index lazily, so a line lookup never scans a whole buffer.
 --
 -- Interface (same as the other backends, byte offsets are 0-based):
 --   doc:text() / len() / line_count() / line(i) / insert(offset, s) /
@@ -22,6 +24,10 @@
 --   version()           increments on every applied edit
 
 local M = {}
+
+-- Pieces are capped to this many bytes so line lookups scan a bounded
+-- window instead of an arbitrarily large piece.
+local CHUNK = 4096
 
 local Node = {}
 Node.__index = Node
@@ -63,17 +69,19 @@ function M.new(text)
   text = text or ""
   local doc = setmetatable({
     original = text,
-    added = "",
+    added = {}, -- append-only list of strings, one per inserted chunk
     _priority = 0,
     _undo = {},
     _redo = {},
     _group_depth = 0,
     _version = 0,
   }, Document)
-  if #text > 0 then
-    local piece = { buffer = "original", start = 1, stop = #text, newlines = count_newlines(text) }
-    doc.root = make_node(piece, nil, nil, doc:_next_priority())
+  local root
+  for start = 1, #text, CHUNK do
+    local piece = doc:_new_piece("original", start, math.min(#text, start + CHUNK - 1))
+    root = doc:_merge(root, make_node(piece, nil, nil, doc:_next_priority()))
   end
+  doc.root = root
   return doc
 end
 
@@ -83,9 +91,11 @@ function Document:_next_priority()
   return self._priority
 end
 
-function Document:_buffer(name)
-  if name == "original" then return self.original end
-  return self.added
+--- Buffer string a piece points into. Added chunks are kept in segments so
+-- an edit never copies the whole inserted history.
+function Document:_piece_buffer(piece)
+  if piece.buffer == "original" then return self.original end
+  return self.added[piece.segment]
 end
 
 function Document:_merge(left, right)
@@ -97,9 +107,29 @@ function Document:_merge(left, right)
   return make_node(right.piece, self:_merge(left, right.left), right.right, right.priority)
 end
 
-function Document:_new_piece(buffer, start, stop)
-  local text = self:_buffer(buffer):sub(start, stop)
-  return { buffer = buffer, start = start, stop = stop, newlines = count_newlines(text) }
+function Document:_new_piece(buffer, start, stop, segment)
+  local piece = { buffer = buffer, segment = segment, start = start, stop = stop }
+  local text = self:_piece_buffer(piece):sub(start, stop)
+  piece.newlines = count_newlines(text)
+  return piece
+end
+
+--- Lazily indexed newline positions of a piece (absolute in its buffer).
+-- Pieces are immutable ranges, so the index is built once and shared by
+-- every tree that references the piece.
+function Document:_piece_newlines(piece)
+  if piece.nl then return piece.nl end
+  local text = self:_piece_buffer(piece)
+  local list = {}
+  local position = piece.start - 1
+  while true do
+    local found = text:find("\n", position + 1, true)
+    if not found or found > piece.stop then break end
+    list[#list + 1] = found
+    position = found
+  end
+  piece.nl = list
+  return list
 end
 
 --- Split a tree into the first `offset` bytes and the rest.
@@ -116,9 +146,10 @@ function Document:_split(root, offset)
   end
   local inside = offset - left_size
   local piece = root.piece
-  local left_piece = self:_new_piece(piece.buffer, piece.start, piece.start + inside - 1)
+  local left_piece = self:_new_piece(piece.buffer, piece.start, piece.start + inside - 1, piece.segment)
   local right_piece = {
     buffer = piece.buffer,
+    segment = piece.segment,
     start = piece.start + inside,
     stop = piece.stop,
     newlines = piece.newlines - left_piece.newlines,
@@ -216,7 +247,9 @@ function Document:memory()
     visit(node.right)
   end
   visit(self.root)
-  return #self.original + #self.added + nodes * 48
+  local added = 0
+  for _, segment in ipairs(self.added) do added = added + #segment end
+  return #self.original + added + nodes * 48
 end
 
 --- Text of the byte range [start, stop) (0-based start).
@@ -237,7 +270,7 @@ function Document:_range(start, stop)
     local piece_from = math.max(from, left_size)
     local piece_to = math.min(to, left_size + size)
     if piece_from < piece_to then
-      local buffer = self:_buffer(node.piece.buffer)
+      local buffer = self:_piece_buffer(node.piece)
       out[#out + 1] = buffer:sub(
         node.piece.start + (piece_from - left_size),
         node.piece.start + (piece_to - left_size) - 1)
@@ -255,7 +288,7 @@ function Document:text()
   local function visit(node)
     if not node then return end
     visit(node.left)
-    out[#out + 1] = self:_buffer(node.piece.buffer):sub(node.piece.start, node.piece.stop)
+    out[#out + 1] = self:_piece_buffer(node.piece):sub(node.piece.start, node.piece.stop)
     visit(node.right)
   end
   visit(self.root)
@@ -269,10 +302,14 @@ function Document:insert(offset, s)
   end
   self:_snapshot()
   local left, right = self:_split(self.root, offset)
-  local start = #self.added + 1
-  self.added = self.added .. s
-  local piece = { buffer = "added", start = start, stop = #self.added, newlines = count_newlines(s) }
-  self.root = self:_merge(self:_merge(left, make_node(piece, nil, nil, self:_next_priority())), right)
+  local subtree
+  for start = 1, #s, CHUNK do
+    local chunk = s:sub(start, math.min(#s, start + CHUNK - 1))
+    self.added[#self.added + 1] = chunk
+    local piece = self:_new_piece("added", 1, #chunk, #self.added)
+    subtree = self:_merge(subtree, make_node(piece, nil, nil, self:_next_priority()))
+  end
+  self.root = self:_merge(self:_merge(left, subtree), right)
   self._version = self._version + 1
 end
 
@@ -308,15 +345,9 @@ function Document:_newline_offset(k)
     if k <= left_lines then
       node = node.left
     elseif k <= left_lines + piece.newlines then
-      local text = self:_buffer(piece.buffer):sub(piece.start, piece.stop)
-      local want = k - left_lines
-      local position = 0
-      for _ = 1, want do
-        local found = text:find("\n", position + 1, true)
-        if not found then return nil end
-        position = found
-      end
-      return base + node_size(node.left) + position - 1
+      local position = self:_piece_newlines(piece)[k - left_lines]
+      if not position then return nil end
+      return base + node_size(node.left) + position - piece.start
     else
       k = k - left_lines - piece.newlines
       base = base + node_size(node.left) + piece_size(piece)
@@ -360,8 +391,16 @@ function Document:_lines_before(offset)
       count = count + node_lines(node.left)
       local inside = offset - base - left_size
       if inside > 0 then
-        local text = self:_buffer(node.piece.buffer):sub(node.piece.start, node.piece.start + inside - 1)
-        count = count + count_newlines(text)
+        -- Binary search the piece's lazy newline index: bounded by the
+        -- piece size, never by the whole document.
+        local list = self:_piece_newlines(node.piece)
+        local limit = node.piece.start + inside - 1
+        local lo, hi = 1, #list
+        while lo <= hi do
+          local mid = math.floor((lo + hi) / 2)
+          if list[mid] <= limit then lo = mid + 1 else hi = mid - 1 end
+        end
+        count = count + hi
       end
       return count
     end

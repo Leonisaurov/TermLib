@@ -83,7 +83,7 @@ function Editor:set_text(text, silent)
   self.undo_stack = {}
   self.redo_stack = {}
   self._cache = {}
-  self._saved_hash = self:_content_hash()
+  self._saved_text = text
   if not silent then self:invalidate() end
 end
 
@@ -128,26 +128,16 @@ function Editor:raw_text()
   return (self:text():gsub("\n", eol))
 end
 
-function Editor:_content_hash()
-  -- djb2 over the document content (no bit operations needed)
-  local h = 5381
-  local text = self:text()
-  for i = 1, #text do
-    h = (h * 33 + text:byte(i)) % 4294967296
-  end
-  return string.format("%08x", h)
-end
-
 --- True when the file changed on disk since the last load/save.
+-- Compares the normalized file contents with the saved text: the heavy
+-- lifting stays in the C string comparison instead of a Lua byte loop.
 function Editor:changed_on_disk(path)
   local f = io.open(path, "rb")
   if not f then return false end
   local data = f:read("*a")
   f:close()
   if data:find("\r\n", 1, true) then data = data:gsub("\r\n", "\n") end
-  local h, probe = 5381, data
-  for i = 1, #probe do h = (h * 33 + probe:byte(i)) % 4294967296 end
-  return string.format("%08x", h) ~= (self._saved_hash or "")
+  return data ~= (self._saved_text or "")
 end
 
 --- Atomically write the document (temp file + rename), preserving the EOL.
@@ -162,7 +152,7 @@ function Editor:save(path)
     os.remove(tmp)
     return false, rename_err
   end
-  self._saved_hash = self:_content_hash()
+  self._saved_text = self:text()
   return true
 end
 
@@ -170,6 +160,27 @@ end
 -- return line, column.
 function Editor:search(query, from_cursor)
   if not query or query == "" then return nil end
+  if not query:find("\n", 1, true) then
+    -- Single-line query: first scan a window of logical lines from the
+    -- cursor (wrapping), which keeps near matches cheap; if the match is
+    -- farther away fall through to the whole-text search below.
+    local count = self:_line_count()
+    local start_line = from_cursor and self.cursor.line or 1
+    local start_col = from_cursor and self.cursor.col or 1
+    for step = 0, math.min(count, 200) - 1 do
+      local line_no = (start_line - 1 + step) % count + 1
+      local line = self:_line_text(line_no)
+      local init = line_no == start_line and self:_byte_col(line_no, start_col) + 1 or 1
+      local byte = line:find(query, init, true)
+      if byte then
+        local col = unicode.len(line:sub(1, byte - 1)) + 1
+        local end_col = col + unicode.len(query)
+        self:select_range(line_no, col, line_no, end_col)
+        return line_no, col
+      end
+    end
+  end
+  -- Whole-text search (multi-line query or a far single-line match).
   local text = self:text()
   local init = from_cursor and self:_offset(self.cursor.line, self.cursor.col) or 0
   local found = text:find(query, init + 1, true)
