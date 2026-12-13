@@ -16,6 +16,16 @@ local function copy_cursor(c)
   return c and { line = c.line, col = c.col } or nil
 end
 
+local function copy_cursor_with_anchor(c)
+  local copy = copy_cursor(c)
+  if copy and c.anchor then copy.anchor = copy_cursor(c.anchor) end
+  return copy
+end
+
+local function same_position(a, b)
+  return a and b and a.line == b.line and a.col == b.col
+end
+
 function Editor:init(opts)
   opts = opts or {}
   self.super.init(self, opts)
@@ -30,6 +40,7 @@ function Editor:init(opts)
   self.undo_stack = {}
   self.redo_stack = {}
   self.anchor = nil
+  self.secondary = {}
   self.scroll = 1
   self.scroll_x = 0
   self.cursor = { line = 1, col = 1 }
@@ -51,6 +62,7 @@ function Editor:set_text(text, silent)
   for line in (text .. "\n"):gmatch("(.-)\n") do self.lines[#self.lines + 1] = line end
   if #self.lines == 0 then self.lines = { "" } end
   self.cursor = { line = 1, col = 1 }
+  self.secondary = {}
   self.anchor = nil
   self.undo_stack = {}
   self.redo_stack = {}
@@ -164,21 +176,80 @@ function Editor:_line_len(line_no)
 end
 
 function Editor:_clamp()
-  self.cursor.line = math.max(1, math.min(#self.lines, self.cursor.line))
-  self.cursor.col = math.max(1, math.min(self:_line_len(self.cursor.line) + 1, self.cursor.col))
-  if self.anchor then
-    self.anchor.line = math.max(1, math.min(#self.lines, self.anchor.line))
-    self.anchor.col = math.max(1, math.min(self:_line_len(self.anchor.line) + 1, self.anchor.col))
+  local function clamp_cursor(c)
+    c.line = math.max(1, math.min(#self.lines, c.line))
+    c.col = math.max(1, math.min(self:_line_len(c.line) + 1, c.col))
+  end
+  clamp_cursor(self.cursor)
+  if self.anchor then clamp_cursor(self.anchor) end
+  for _, c in ipairs(self.secondary or {}) do
+    clamp_cursor(c)
+    if c.anchor then clamp_cursor(c.anchor) end
   end
 end
 
+--- Apply an operation to every cursor, last position first so earlier
+-- offsets stay valid. One undo snapshot covers the whole multi-cursor edit.
+function Editor:_run_multi(fn, notify)
+  local entries = { { cursor = self.cursor, anchor = self.anchor, primary = true } }
+  for _, c in ipairs(self.secondary or {}) do
+    entries[#entries + 1] = { cursor = c, anchor = c.anchor }
+  end
+  table.sort(entries, function(a, b)
+    if a.cursor.line ~= b.cursor.line then return a.cursor.line > b.cursor.line end
+    return a.cursor.col > b.cursor.col
+  end)
+  local saved_suppress = self._suppress_snapshot
+  local saved_in_multi = self._in_multi
+  self._in_multi = true
+  for index, entry in ipairs(entries) do
+    self.cursor = entry.cursor
+    self.anchor = entry.anchor
+    self._suppress_snapshot = index > 1 or saved_suppress
+    fn()
+    entry.cursor, entry.anchor = self.cursor, self.anchor
+    if not entry.primary then entry.cursor.anchor = entry.anchor end
+  end
+  self._suppress_snapshot = saved_suppress
+  self._in_multi = saved_in_multi
+  self.secondary = {}
+  for _, entry in ipairs(entries) do
+    if entry.primary then
+      self.cursor, self.anchor = entry.cursor, entry.anchor
+    else
+      self.secondary[#self.secondary + 1] = entry.cursor
+    end
+  end
+  self:_dedupe_cursors()
+  self:_clamp()
+  if notify then self:_changed() else self:invalidate() end
+end
+
+function Editor:_dedupe_cursors()
+  local seen = { [self.cursor.line .. ":" .. self.cursor.col] = true }
+  local kept = {}
+  for _, c in ipairs(self.secondary or {}) do
+    local key = c.line .. ":" .. c.col
+    if not seen[key] then
+      seen[key] = true
+      kept[#kept + 1] = c
+    end
+  end
+  self.secondary = kept
+end
+
 function Editor:_snapshot()
+  if self._suppress_snapshot then return end
   local state = {
     lines = {},
     cursor = copy_cursor(self.cursor),
     anchor = copy_cursor(self.anchor),
+    secondary = {},
   }
   for i, line in ipairs(self.lines) do state.lines[i] = line end
+  for _, c in ipairs(self.secondary or {}) do
+    state.secondary[#state.secondary + 1] = copy_cursor_with_anchor(c)
+  end
   self.undo_stack[#self.undo_stack + 1] = state
   if #self.undo_stack > self.max_undo then table.remove(self.undo_stack, 1) end
   self.redo_stack = {}
@@ -189,11 +260,16 @@ function Editor:_restore(state)
   for i, line in ipairs(state.lines) do self.lines[i] = line end
   self.cursor = copy_cursor(state.cursor)
   self.anchor = copy_cursor(state.anchor)
+  self.secondary = {}
+  for _, c in ipairs(state.secondary or {}) do
+    self.secondary[#self.secondary + 1] = copy_cursor_with_anchor(c)
+  end
   self:_clamp()
   self:_changed()
 end
 
 function Editor:_changed()
+  if self._in_multi then self:invalidate(); return end
   if self.on_change then self.on_change(self:text()) end
   self:invalidate()
 end
@@ -243,6 +319,10 @@ end
 
 function Editor:insert(text)
   if self.readonly or text == nil or text == "" then return end
+  self:_run_multi(function() self:_insert_one(text) end, true)
+end
+
+function Editor:_insert_one(text)
   self:_snapshot()
   self:_delete_selection_raw()
   local parts = {}
@@ -273,6 +353,10 @@ end
 
 function Editor:backspace()
   if self.readonly then return end
+  self:_run_multi(function() self:_backspace_one() end, true)
+end
+
+function Editor:_backspace_one()
   if self:_selection() then
     self:_snapshot()
     self:_delete_selection_raw()
@@ -301,6 +385,10 @@ end
 
 function Editor:delete_forward()
   if self.readonly then return end
+  self:_run_multi(function() self:_delete_forward_one() end, true)
+end
+
+function Editor:_delete_forward_one()
   if self:_selection() then
     self:_snapshot()
     self:_delete_selection_raw()
@@ -336,6 +424,10 @@ function Editor:_move(line, col, extend)
 end
 
 function Editor:move_left(extend)
+  self:_run_multi(function() self:_move_left_one(extend) end)
+end
+
+function Editor:_move_left_one(extend)
   local line, col = self.cursor.line, self.cursor.col
   if col > 1 then
     col = col - 1
@@ -347,6 +439,10 @@ function Editor:move_left(extend)
 end
 
 function Editor:move_right(extend)
+  self:_run_multi(function() self:_move_right_one(extend) end)
+end
+
+function Editor:_move_right_one(extend)
   local line, col = self.cursor.line, self.cursor.col
   if col <= self:_line_len(line) then
     col = col + 1
@@ -358,22 +454,26 @@ function Editor:move_right(extend)
 end
 
 function Editor:move_up(extend)
-  self:_move(self.cursor.line - 1, self.cursor.col, extend)
+  self:_run_multi(function() self:_move(self.cursor.line - 1, self.cursor.col, extend) end)
 end
 
 function Editor:move_down(extend)
-  self:_move(self.cursor.line + 1, self.cursor.col, extend)
+  self:_run_multi(function() self:_move(self.cursor.line + 1, self.cursor.col, extend) end)
 end
 
 function Editor:move_home(extend)
-  self:_move(self.cursor.line, 1, extend)
+  self:_run_multi(function() self:_move(self.cursor.line, 1, extend) end)
 end
 
 function Editor:move_end(extend)
-  self:_move(self.cursor.line, self:_line_len(self.cursor.line) + 1, extend)
+  self:_run_multi(function() self:_move(self.cursor.line, self:_line_len(self.cursor.line) + 1, extend) end)
 end
 
 function Editor:move_word_left(extend)
+  self:_run_multi(function() self:_move_word_left_one(extend) end)
+end
+
+function Editor:_move_word_left_one(extend)
   local line, col = self.cursor.line, self.cursor.col
   local list = self:_clusters(line)
   while col > 1 and list[col - 1]:match("%s") do col = col - 1 end
@@ -386,6 +486,10 @@ function Editor:move_word_left(extend)
 end
 
 function Editor:move_word_right(extend)
+  self:_run_multi(function() self:_move_word_right_one(extend) end)
+end
+
+function Editor:_move_word_right_one(extend)
   local line, col = self.cursor.line, self.cursor.col
   local list = self:_clusters(line)
   while col <= #list and not list[col]:match("%s") do col = col + 1 end
@@ -512,7 +616,14 @@ function Editor:on_mouse(event)
     end
     if event.action == "press" then
       self.anchor = nil
-      self.cursor = { line = line, col = col }
+      if event.ctrl then
+        -- Ctrl+click adds a cursor instead of moving the only one.
+        self.secondary = self.secondary or {}
+        self.secondary[#self.secondary + 1] = { line = line, col = col }
+      else
+        self.secondary = {}
+        self.cursor = { line = line, col = col }
+      end
       if self.app then self.app:capture_mouse(self) end
     else
       self.anchor = self.anchor or copy_cursor(self.cursor)
@@ -549,11 +660,24 @@ function Editor:draw(screen)
   if cursor_x >= self.scroll_x + text_w then self.scroll_x = cursor_x - text_w + 1 end
   self.scroll_x = math.max(0, self.scroll_x)
 
-  local sel_a, sel_b = self:_selection()
   local base = self:style_of(self.focused and "editor_focused" or "editor")
   local num_st = self:style_of("editor_gutter")
   local sel_st = self:style_of("editor_selection")
   local cursor_screen_x, cursor_screen_y
+
+  local cursor_entries = {
+    { line = self.cursor.line, col = self.cursor.col, anchor = self.anchor, primary = true },
+  }
+  for _, c in ipairs(self.secondary or {}) do
+    cursor_entries[#cursor_entries + 1] = { line = c.line, col = c.col, anchor = c.anchor }
+  end
+  local function ordered_selection(entry)
+    if not entry.anchor then return nil end
+    local a, b = entry.anchor, entry
+    if a.line > b.line or (a.line == b.line and a.col > b.col) then a, b = b, a end
+    if a.line == b.line and a.col == b.col then return nil end
+    return a, b
+  end
 
   screen:push_clip(self.x, self.y, self.w, self.h)
   for i = 0, self.h - 1 do
@@ -586,15 +710,27 @@ function Editor:draw(screen)
       end
     end
 
-    if sel_a and line_no >= sel_a.line and line_no <= sel_b.line then
-      local from_col = line_no == sel_a.line and sel_a.col or 1
-      local to_col = line_no == sel_b.line and sel_b.col or (#clusters + 1)
-      draw_cols(from_col, to_col, sel_st)
+    for _, entry in ipairs(cursor_entries) do
+      local sel_a, sel_b = ordered_selection(entry)
+      if sel_a and line_no >= sel_a.line and line_no <= sel_b.line then
+        local from_col = line_no == sel_a.line and sel_a.col or 1
+        local to_col = line_no == sel_b.line and sel_b.col or (#clusters + 1)
+        draw_cols(from_col, to_col, sel_st)
+      end
     end
 
-    if line_no == self.cursor.line then
-      cursor_screen_x = self.x + gutter + cursor_x - self.scroll_x
-      cursor_screen_y = y
+    for _, entry in ipairs(cursor_entries) do
+      if line_no == entry.line then
+        local cx = unicode.strwidth(table.concat(clusters, "", 1, entry.col - 1))
+        if entry.primary then
+          cursor_screen_x = self.x + gutter + cx - self.scroll_x
+          cursor_screen_y = y
+        else
+          -- Secondary cursors are drawn as a reversed cell: the terminal has
+          -- only one hardware cursor.
+          screen:print(text_x + cx, y, clusters[entry.col] or " ", "reverse")
+        end
+      end
     end
   end
   screen:pop_clip()

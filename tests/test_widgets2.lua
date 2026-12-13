@@ -327,6 +327,31 @@ t.describe("editor", function()
     e:backspace()
     t.eq(e:text(), "x")
   end)
+
+  t.it("edits at several cursors in one undo step", function()
+    local e = editor("aaa\nbbb")
+    e.secondary = { { line = 2, col = 1 } }
+    e:insert("X")
+    t.eq(e:text(), "Xaaa\nXbbb")
+    e:undo()
+    t.eq(e:text(), "aaa\nbbb")
+  end)
+
+  t.it("moves every cursor", function()
+    local e = editor("abc\ndef")
+    e.secondary = { { line = 2, col = 1 } }
+    e:move_right()
+    t.eq(e.cursor.col, 2)
+    t.eq(e.secondary[1].col, 2)
+  end)
+
+  t.it("backspaces at every cursor", function()
+    local e = editor("ab\ncd")
+    e.cursor = { line = 1, col = 3 }
+    e.secondary = { { line = 2, col = 3 } }
+    e:backspace()
+    t.eq(e:text(), "a\nc")
+  end)
 end)
 
 t.describe("file explorer", function()
