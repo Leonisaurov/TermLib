@@ -1,0 +1,434 @@
+--- frame 1 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                           │││ 4                                                                  │
+│                           │││ 5 - line lookups are `O(log n)` with bounded piece scans;          │
+│                           │││ 6 - undo is a root swap, so it never copies the document;          │
+│                           │││ 7 - multi-cursor edits are a single undo step.                     │
+│                           │││ 8                                                                  │
+│                           │││ 9 This note is opened, edited and previewed by the same widget.    │
+│                           │││10                                                                  │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 2 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                           │││ 4                                                                  │
+│                           │││ 5 - line lookups are `O(log n)` with bounded piece scans;          │
+│                           │││ 6 - undo is a root swap, so it never copies the document;          │
+│                           │││ 7 - multi-cursor edits are a single undo step.                     │
+│                           │││ 8                                                                  │
+│                           │││ 9 This note is opened, edited and previewed by the same widget.    │
+│                           │││10                                                                  │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 3 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                           │││ 4                                                                  │
+│                           │││ 5 - line lookups are `O(log n)` with bounded piece scans;          │
+│                           │││ 6 - undo is a root swap, so it never copies the document;          │
+│                           │││ 7 - multi-cursor edits are a single undo step.                     │
+│                           │││ 8                                                                  │
+│                           │││ 9 This note is opened, edited and previewed by the same widget.    │
+│                           │││10                                                                  │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 4 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││The indexed editor                                                  │
+│    welcome.md             │││                                                                    │
+│                           │││The Editor stores text in a persistent treap of pieces with a line  │
+│                           │││index:                                                              │
+│                           │││                                                                    │
+│                           │││• line lookups are O(log n) with bounded piece scans;               │
+│                           │││• undo is a root swap, so it never copies the document;             │
+│                           │││• multi-cursor edits are a single undo step.                        │
+│                           │││                                                                    │
+│                           │││This note is opened, edited and previewed by the same widget.       │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 5 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││The indexed editor                                                  │
+│    welcome.md             │││                                                                    │
+│                           │││The Editor stores text in a persistent treap of pieces with a line  │
+│                           │││index:                                                              │
+│                           │││                                                                    │
+│                           │││• line lookups are O(log n) with bounded piece scans;               │
+│                           │││• undo is a root swap, so it never copies the document;             │
+│                           │││• multi-cursor edits are a single undo step.                        │
+│                           │││                                                                    │
+│                           │││This note is opened, edited and previewed by the same widget.       │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 6 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                           │││ 4                                                                  │
+│                           │││ 5 - line lookups are `O(log n)` with bounded piece scans;          │
+│                           │││ 6 - undo is a root swap, so it never copies the document;          │
+│                           │││ 7 - multi-cursor edits are a single undo step.                     │
+│                           │││ 8                                                                  │
+│                           │││ 9 This note is opened, edited and previewed by the same widget.    │
+│                           │││10                                                                  │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 7 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                 ╭ Command palette ─────────────────────────────────────────────╮                 │
+│                 │                                                              │ scans;          │
+│                 │ type to filter                                               │cument;          │
+│                 │ > delete             Delete the current note                 │                 │
+│                 │                                                              │                 │
+│                 │                     [ Open ]  [ Cancel ]                     │ same widget.    │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 ╰──────────────────────────────────────────────────────────────╯                 │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 8 ---
+ Notes                                                                     ./notes/indexed-editor.md
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                 ╭ Command palette ─────────────────────────────────────────────╮                 │
+│                 │                                                              │ scans;          │
+│                 │ theme                                                        │cument;          │
+│                 │ > theme              Next theme                              │                 │
+│                 │                                                              │                 │
+│                 │                     [ Open ]  [ Cancel ]                     │ same widget.    │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 ╰──────────────────────────────────────────────────────────────╯                 │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 9 ---
+ Notes                                                                                  theme: ocean
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                           │││ 4                                                                  │
+│                           │││ 5 - line lookups are `O(log n)` with bounded piece scans;          │
+│                           │││ 6 - undo is a root swap, so it never copies the document;          │
+│                           │││ 7 - multi-cursor edits are a single undo step.                     │
+│                           │││ 8                                                                  │
+│                           │││ 9 This note is opened, edited and previewed by the same widget.    │
+│                           │││10                                                                  │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 10 ---
+ Notes                                                                                 theme: forest
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                           │││ 4                                                                  │
+│                           │││ 5 - line lookups are `O(log n)` with bounded piece scans;          │
+│                           │││ 6 - undo is a root swap, so it never copies the document;          │
+│                           │││ 7 - multi-cursor edits are a single undo step.                     │
+│                           │││ 8                                                                  │
+│                           │││ 9 This note is opened, edited and previewed by the same widget.    │
+│                           │││10                                                                  │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 11 ---
+ Notes                                                                                 theme: forest
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                 ╭ Search notes ────────────────────────────────────────────────╮                 │
+│                 │                                                              │ scans;          │
+│                 │ type to filter                                               │cument;          │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                     [ Open ]  [ Cancel ]                     │ same widget.    │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 ╰──────────────────────────────────────────────────────────────╯                 │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 12 ---
+ Notes                                                                                 theme: forest
+╭ Notes ────────────────────╮│╭ Document - indexed-editor.md ──────────────────────────────────────╮
+│▸ indexed-editor.md        │││ Edit  Preview                                                      │
+│    unicode.md             │││ 1 # The indexed editor                                             │
+│    welcome.md             │││ 2                                                                  │
+│                           │││ 3 The Editor stores text in a persistent treap of pieces with a lin│
+│                           │││   e index:                                                         │
+│                 ╭ Search notes ────────────────────────────────────────────────╮                 │
+│                 │                                                              │ scans;          │
+│                 │ uni                                                          │cument;          │
+│                 │ > unicode.md                                                 │                 │
+│                 │                                                              │                 │
+│                 │                     [ Open ]  [ Cancel ]                     │ same widget.    │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 │                                                              │                 │
+│                 ╰──────────────────────────────────────────────────────────────╯                 │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 13 ---
+ Notes                                                                            ./notes/unicode.md
+╭ Notes ────────────────────╮│╭ Document - unicode.md ─────────────────────────────────────────────╮
+│    indexed-editor.md      │││ Edit  Preview                                                      │
+│▸ unicode.md               │││1 # Unicode notes                                                   │
+│    welcome.md             │││2                                                                   │
+│                           │││3 Columns are grapheme clusters: 👨‍👩‍👧 is one column, é is one column, │
+│                           │││  日 is                                                             │
+│                           │││4 one wide column.                                                  │
+│                           │││5                                                                   │
+│                           │││6 Mixed text: ¡Hola! Привет こんにちは مرحبا                        │
+│                           │││7                                                                   │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit
+--- frame 14 ---
+ Notes                                                                              saved unicode.md
+╭ Notes ────────────────────╮│╭ Document - unicode.md ─────────────────────────────────────────────╮
+│    indexed-editor.md      │││ Edit  Preview                                                      │
+│▸ unicode.md               │││1 # Unicode notes                                                   │
+│    welcome.md             │││2                                                                   │
+│                           │││3 Columns are grapheme clusters: 👨‍👩‍👧 is one column, é is one column, │
+│                           │││  日 is                                                             │
+│                           │││4 one wide column.                                                  │
+│                           │││5                                                                   │
+│                           │││6 Mixed text: ¡Hola! Привет こんにちは مرحبا                        │
+│                           │││7                                                                   │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+│                           │││                                                                    │
+╰───────────────────────────╯│╰────────────────────────────────────────────────────────────────────╯
+ ^S save  ^N new  ^D delete  ^F search  ^P palette  F2 theme  ^Q quit

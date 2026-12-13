@@ -33,6 +33,11 @@ function Input:_set(chars, cursor)
   self:invalidate()
 end
 
+--- Current value (the `value` field is public too; this avoids shadowing).
+function Input:get_value()
+  return self.value
+end
+
 --- Set the value programmatically (cursor moves to the end).
 function Input:set_value(v)
   self.value = v or ""

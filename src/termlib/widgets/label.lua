@@ -17,6 +17,13 @@ function Label:init(opts)
   self.style_explicit = opts.style
 end
 
+--- Update the text (string or any value via tostring) and repaint.
+function Label:set_text(text)
+  self.text = tostring(text or "")
+  self:invalidate()
+  return self
+end
+
 -- Split into logical lines, wrapping to max_w when enabled.
 function Label:lines(max_w)
   local out = {}
