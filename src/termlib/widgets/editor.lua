@@ -455,11 +455,11 @@ function Editor:_move_right_one(extend)
 end
 
 function Editor:move_up(extend)
-  self:_run_multi(function() self:_move(self.cursor.line - 1, self.cursor.col, extend) end)
+  self:_run_multi(function() self:_move_vertical(-1, extend) end)
 end
 
 function Editor:move_down(extend)
-  self:_run_multi(function() self:_move(self.cursor.line + 1, self.cursor.col, extend) end)
+  self:_run_multi(function() self:_move_vertical(1, extend) end)
 end
 
 function Editor:move_home(extend)
@@ -661,6 +661,66 @@ function Editor:on_mouse(event)
   return false
 end
 
+--- Visual chunks of a logical line at the current text width.
+function Editor:_wrap_chunks(line_no, text_w)
+  if not text_w then
+    local gutter = self.show_numbers and (#tostring(#self.lines) + 1) or 0
+    text_w = math.max(1, self.w - gutter)
+  end
+  local clusters = self:_clusters(line_no)
+  local chunks = {}
+  local col = 1
+  repeat
+    local width, stop = 0, col - 1
+    while stop < #clusters do
+      local cell = math.max(1, unicode.strwidth(clusters[stop + 1]))
+      if width + cell > text_w then break end
+      width = width + cell
+      stop = stop + 1
+    end
+    if stop == col - 1 and stop < #clusters then stop = col end -- at least one cluster
+    chunks[#chunks + 1] = { from = col, to = stop + 1 }
+    col = stop + 1
+  until col > #clusters or #chunks > 100000
+  if #chunks == 0 then chunks[1] = { from = 1, to = 2 } end
+  return chunks
+end
+
+function Editor:_move_vertical(delta, extend)
+  if not self.wrap then
+    return self:_move(self.cursor.line + delta, self.cursor.col, extend)
+  end
+  local line, col = self.cursor.line, self.cursor.col
+  local chunks = self:_wrap_chunks(line)
+  local index = 1
+  for i, chunk in ipairs(chunks) do
+    if col >= chunk.from and col < chunk.to then index = i; break end
+    if col >= chunk.from then index = i end
+  end
+  local offset = col - chunks[index].from
+  local target_line, target_chunk
+  if delta > 0 then
+    if index < #chunks then
+      target_line, target_chunk = line, chunks[index + 1]
+    elseif line < #self.lines then
+      target_line = line + 1
+      target_chunk = self:_wrap_chunks(target_line)[1]
+    end
+  else
+    if index > 1 then
+      target_line, target_chunk = line, chunks[index - 1]
+    elseif line > 1 then
+      target_line = line - 1
+      local previous = self:_wrap_chunks(target_line)
+      target_chunk = previous[#previous]
+    end
+  end
+  if not target_line then
+    return self:_move(line, col, extend)
+  end
+  self:_move(target_line, math.min(target_chunk.from + offset, target_chunk.to), extend)
+end
+
 function Editor:draw(screen)
   if self.w <= 0 or self.h <= 0 then return end
   local digits = self.show_numbers and #tostring(#self.lines) or 0
@@ -705,22 +765,10 @@ function Editor:draw(screen)
   if self.wrap then
     local line_no = self.scroll
     while #rows < self.h and self.lines[line_no] do
-      local clusters = self:_clusters(line_no)
-      local count = #clusters
-      local col = 1
-      repeat
-        local width, stop = 0, col - 1
-        while stop < count do
-          local cell = math.max(1, unicode.strwidth(clusters[stop + 1]))
-          if width + cell > text_w then break end
-          width = width + cell
-          stop = stop + 1
-        end
-        if stop == col - 1 and stop < count then stop = col end -- at least one cluster
-        rows[#rows + 1] = { line = line_no, from = col, to = stop + 1 }
-        col = stop + 1
-      until col > count or #rows >= self.h
-      if count == 0 then rows[#rows + 1] = { line = line_no, from = 1, to = 2 } end
+      for _, chunk in ipairs(self:_wrap_chunks(line_no, text_w)) do
+        rows[#rows + 1] = { line = line_no, from = chunk.from, to = chunk.to }
+        if #rows >= self.h then break end
+      end
       line_no = line_no + 1
     end
     -- Keep the cursor line on screen even when earlier lines wrap a lot.
@@ -731,21 +779,10 @@ function Editor:draw(screen)
       rows = {}
       local current = self.cursor.line
       while #rows < self.h and self.lines[current] do
-        local clusters = self:_clusters(current)
-        local col = 1
-        repeat
-          local width, stop = 0, col - 1
-          while stop < #clusters do
-            local cell = math.max(1, unicode.strwidth(clusters[stop + 1]))
-            if width + cell > text_w then break end
-            width = width + cell
-            stop = stop + 1
-          end
-          if stop == col - 1 and stop < #clusters then stop = col end
-          rows[#rows + 1] = { line = current, from = col, to = stop + 1 }
-          col = stop + 1
-        until col > #clusters or #rows >= self.h
-        if #clusters == 0 then rows[#rows + 1] = { line = current, from = 1, to = 2 } end
+        for _, chunk in ipairs(self:_wrap_chunks(current, text_w)) do
+          rows[#rows + 1] = { line = current, from = chunk.from, to = chunk.to }
+          if #rows >= self.h then break end
+        end
         current = current + 1
       end
     end

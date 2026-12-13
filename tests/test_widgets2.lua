@@ -362,6 +362,18 @@ t.describe("editor", function()
     t.contains(text, "01234567")
     t.contains(text, "89ABCDEF")
   end)
+
+  t.it("moves vertically between wrapped chunks", function()
+    local e = tui.editor{ text = "0123456789ABCDEF", wrap = true }
+    e:layout{ x = 1, y = 1, w = 8, h = 6 }
+    e:goto_line(1, 1)
+    e:move_down()
+    t.eq(e.cursor.line, 1)
+    t.eq(e.cursor.col, 9)
+    e:move_up()
+    t.eq(e.cursor.line, 1)
+    t.eq(e.cursor.col, 1)
+  end)
 end)
 
 t.describe("file explorer", function()
