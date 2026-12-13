@@ -98,6 +98,18 @@ t.describe("native builds", function()
     t.contains(file_type or "", "ELF")
   end)
 
+  t.it("exports compile_commands.json with the real commands", function()
+    local project = make_project(root)
+    build_app(root)
+    local data = read(root, "compile_commands.json") or ""
+    t.contains(data, "src/main.c")
+    t.contains(data, "src/mathx.c")
+    t.contains(data, "-Isrc")
+    t.contains(data, "-DNDEBUG")
+    t.contains(data, util.absolute(root))
+    t.not_contains(data, "cd ")
+  end)
+
   t.it("is incremental: a second build runs no tasks", function()
     local project = Project.new(root, "xmake.lua"):load()
     local function mtime(path)

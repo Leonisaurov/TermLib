@@ -12,3 +12,4 @@
 
 # xmake reference cache created while auditing
 /.xmake/
+compile_commands.json

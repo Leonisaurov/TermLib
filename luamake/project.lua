@@ -87,7 +87,16 @@ end
 function Project:option_value(name)
   if self.config[name] ~= nil then return self.config[name] end
   local option = self.option_map[name]
-  if option and option.default ~= nil then return option.default end
+  if option then
+    -- Xmake runs the option checks before reading its value; before_check
+    -- may disable the option (e.g. tbox disables packages when small is on).
+    if not option._checked then
+      option._checked = true
+      if option.before_check then pcall(option.before_check, option) end
+      if option.after_check then pcall(option.after_check, option) end
+    end
+    return option:value()
+  end
   -- built-in Xmake configuration values
   if name == "kind" then return "static" end
   if name == "mode" then return "release" end
@@ -429,6 +438,7 @@ function Project:make_env(script_path)
   function Option:enable(value) self._forced = value ~= false end
   function Option:dep(name) return self.project and self.project.option_map[name] end
   function Option:value()
+    if self._forced ~= nil then return self._forced end
     local value = self.project and self.project.config[self.name]
     if value ~= nil then return value end
     return self.default
@@ -493,15 +503,12 @@ function Project:make_env(script_path)
   end
   env.has_package = function(name)
     local wanted = tostring(name)
+    -- Xmake: true when the package was required (add_requires), not merely
+    -- named in add_packages(); tbox calls add_packages for every optional
+    -- package and then asks has_package.
     for _, req in ipairs(project.requires or {}) do
       local req_name = type(req) == "table" and req.name or tostring(req):match("^([%w_%-%.]+)")
       if req_name == wanted then return true end
-    end
-    for _, target in ipairs(project.targets or {}) do
-      for _, req in ipairs(target.packages or {}) do
-        local req_name = type(req) == "table" and req.name or tostring(req):match("^([%w_%-%.]+)")
-        if req_name == wanted then return true end
-      end
     end
     return false
   end

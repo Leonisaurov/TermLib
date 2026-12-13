@@ -62,8 +62,15 @@ local function build_xmake(dir)
 end
 
 local function build_luamake(dir)
-  local cmd = "cd " .. quote(dir) .. " && timeout 180 "
-    .. quote(LUA) .. " " .. quote(ROOT .. "/bin/luamake") .. " -P . build"
+  -- Optional environment hooks for this corpus host: an Xmake-style package
+  -- repository and a shared package cache (the runner itself never modifies
+  -- the projects).
+  local extra = ""
+  local repo = os.getenv("LUAMAKE_XMAKE_REPO")
+  if repo and repo ~= "" then extra = extra .. " --repo " .. quote(repo) end
+  if os.getenv("LUAMAKE_PREFER_SYSTEM") == "1" then extra = extra .. " --prefer-system" end
+  local cmd = "cd " .. quote(dir) .. " && timeout 300 "
+    .. quote(LUA) .. " " .. quote(ROOT .. "/bin/luamake") .. " -P . build" .. extra
   return run(cmd)
 end
 

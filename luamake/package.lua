@@ -873,7 +873,27 @@ local function candidates_for(project, name, opts)
     if vb then return false end
     return tostring(a.version) > tostring(b.version)
   end)
+  if opts.prefer_system then
+    -- A system package already installed (pkg-config/host runtime) is
+    -- preferred over rebuilding the whole dependency chain from source.
+    local system = system_candidate(name)
+    if system then
+      for index, cand in ipairs(list) do
+        if cand.kind == "system" then table.remove(list, index); break end
+      end
+      table.insert(list, 1, system)
+    end
+  end
   return list
+end
+
+local candidate_errors = {}
+
+local function safe_candidates_for(project, name, opts)
+  local ok, result = pcall(candidates_for, project, name, opts)
+  if ok then return result end
+  candidate_errors[name] = tostring(result)
+  return {}
 end
 
 local function satisfies_all(version, constraints)
@@ -902,6 +922,7 @@ end
 
 --- Backtracking resolver. Returns an ordered list of resolved candidates.
 function M.resolve_graph(project, requirements, lock, opts)
+  candidate_errors = {}
   local constraints = {} -- name -> { list = {constraint...}, configs = {}, optional = bool }
   local resolved = {}
   local order = {}
@@ -931,7 +952,7 @@ function M.resolve_graph(project, requirements, lock, opts)
     local best, best_count
     for name in pairs(constraints) do
       if not resolved[name] then
-        local count = #candidates_for(project, name, opts)
+        local count = #safe_candidates_for(project, name, opts)
         if not best or count < best_count then best, best_count = name, count end
       end
     end
@@ -942,7 +963,7 @@ function M.resolve_graph(project, requirements, lock, opts)
     local name = unresolved_name()
     if not name then return true end
     local entry = constraints[name]
-    local candidates = candidates_for(project, name, opts)
+    local candidates = safe_candidates_for(project, name, opts)
     -- Prefer the locked version when it still satisfies everything.
     if lock and lock[name] then
       for index, cand in ipairs(candidates) do
@@ -1007,8 +1028,16 @@ function M.resolve_graph(project, requirements, lock, opts)
       end
     end
     table.sort(missing)
+    local details = {}
+    for name in pairs(constraints) do
+      if candidate_errors[name] then
+        details[#details + 1] = name .. ": " .. candidate_errors[name]
+      end
+    end
+    table.sort(details)
     return nil, "cannot resolve package "
       .. (#missing > 0 and table.concat(missing, "; ") or "graph")
+      .. (#details > 0 and ("\n  " .. table.concat(details, "\n  ")) or "")
       .. (opts.offline and " in offline mode" or "")
   end
   local list = {}
@@ -1022,18 +1051,26 @@ end
 --- Collect requirements from the project and its targets.
 function M.collect_requirements(project)
   local requirements = {}
+  local required_names = {}
   for _, req in ipairs(project.requires or {}) do
     local normalized = M.normalize_requirement(req)
     if type(normalized) == "table" and normalized.name then
       requirements[#requirements + 1] = normalized
+      required_names[normalized.name] = true
     elseif type(normalized) == "table" then
-      for _, sub in ipairs(normalized) do requirements[#requirements + 1] = sub end
+      for _, sub in ipairs(normalized) do
+        requirements[#requirements + 1] = sub
+        required_names[sub.name] = true
+      end
     end
   end
   for _, target in ipairs(project.targets or {}) do
     for _, req in ipairs(target.packages or {}) do
       local normalized = M.normalize_requirement(req)
-      if type(normalized) == "table" and normalized.name then
+      -- Xmake: add_packages() only has an effect for a package that was
+      -- declared with add_requires(); other names are ignored (tbox calls
+      -- add_packages for every optional package).
+      if type(normalized) == "table" and normalized.name and required_names[normalized.name] then
         requirements[#requirements + 1] = normalized
       end
     end

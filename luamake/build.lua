@@ -213,10 +213,11 @@ local function compile_flags(project, target, lang)
   for _, dir in ipairs(merged(project, target, "includedirs")) do
     flags[#flags + 1] = quote("-I" .. dir)
   end
-  -- public flags from dependency targets
+  -- public flags from dependency targets (Xmake exports only values marked
+  -- {public = true}; private target flags must not leak into dependents)
   for _, dep in ipairs(dependencies_closure(project, target)) do
-    for _, d in ipairs(dep.defines or {}) do flags[#flags + 1] = quote("-D" .. d) end
-    for _, dir in ipairs(dep.includedirs or {}) do flags[#flags + 1] = quote("-I" .. dir) end
+    for _, d in ipairs(dep.public_defines or {}) do flags[#flags + 1] = quote("-D" .. d) end
+    for _, dir in ipairs(dep.public_includedirs or {}) do flags[#flags + 1] = quote("-I" .. dir) end
   end
   return flags
 end
@@ -244,7 +245,7 @@ local function native_output(target)
 end
 M.native_output = native_output
 
-local function object_command(ctx, target, source, obj, lang)
+local function object_argv(ctx, target, source, obj, lang)
   local tc = resolve_toolchain(ctx, target)
   local parts = { lang == "cxx" and tc.cxx or tc.cc, "-c", quote(source), "-o", quote(obj) }
   parts[#parts + 1] = "-MMD"
@@ -254,7 +255,12 @@ local function object_command(ctx, target, source, obj, lang)
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
     parts[#parts + 1] = flag
   end
-  return "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
+  return parts
+end
+
+local function object_command(ctx, target, source, obj, lang)
+  return "cd " .. quote(ctx.project.rootdir) .. " && "
+    .. table.concat(object_argv(ctx, target, source, obj, lang), " ")
 end
 
 local function link_flags(project, target)
@@ -273,6 +279,11 @@ local function link_flags(project, target)
   for _, dep in ipairs(dependencies_closure(project, target)) do dep_names[dep.name] = true end
   for _, link in ipairs(merged(project, target, "links")) do
     if not dep_names[link] then flags[#flags + 1] = quote("-l" .. link) end
+  end
+  -- public link settings exported by dependency targets
+  for _, dep in ipairs(dependencies_closure(project, target)) do
+    for _, dir in ipairs(dep.public_linkdirs or {}) do flags[#flags + 1] = quote("-L" .. dir) end
+    for _, link in ipairs(dep.public_links or {}) do flags[#flags + 1] = quote("-l" .. link) end
   end
   return flags
 end
@@ -630,6 +641,15 @@ local function plan_native(ctx, target, dep_ids)
     local key = "file:" .. target.name .. ":" .. source
     objects[#objects + 1] = obj
     object_sigs[#object_sigs + 1] = content_sig
+    if lang then
+      -- compile_commands.json lists every native source, compiled or not
+      ctx.compile_commands[#ctx.compile_commands + 1] = {
+        directory = util.absolute(project.rootdir),
+        file = util.absolute(project:path(source)),
+        output = obj,
+        command = table.concat(object_argv(ctx, target, source, obj, lang), " "),
+      }
+    end
     if #matching == 0 and not up_to_date(ctx, key, sig, { obj }) then
       compile_ids[#compile_ids + 1] = add_task(ctx, {
         name = "cc " .. target.name .. " " .. source,
@@ -760,6 +780,46 @@ end
 -- public API
 -- ---------------------------------------------------------------------------
 
+--- Minimal JSON encoder for compile_commands.json.
+local function json_escape(value)
+  return '"' .. tostring(value):gsub('[%z\1-\31\\"]', function(char)
+    if char == '"' then return '\\"' end
+    if char == "\\" then return "\\\\" end
+    if char == "\n" then return "\\n" end
+    if char == "\r" then return "\\r" end
+    if char == "\t" then return "\\t" end
+    return string.format("\\u%04x", char:byte())
+  end) .. '"'
+end
+
+--- Write compile_commands.json (every native source with its real command).
+function M.write_compile_commands(project, entries)
+  local seen, unique = {}, {}
+  for _, entry in ipairs(entries) do
+    local key = entry.file .. "\0" .. entry.command
+    if not seen[key] then
+      seen[key] = true
+      unique[#unique + 1] = entry
+    end
+  end
+  table.sort(unique, function(a, b)
+    if a.file ~= b.file then return a.file < b.file end
+    return a.command < b.command
+  end)
+  local lines = { "[" }
+  for index, entry in ipairs(unique) do
+    lines[#lines + 1] = "  {"
+    lines[#lines + 1] = "    \"directory\": " .. json_escape(entry.directory) .. ","
+    lines[#lines + 1] = "    \"file\": " .. json_escape(entry.file) .. ","
+    lines[#lines + 1] = "    \"output\": " .. json_escape(entry.output) .. ","
+    lines[#lines + 1] = "    \"command\": " .. json_escape(entry.command)
+    lines[#lines + 1] = "  }" .. (index < #unique and "," or "")
+  end
+  lines[#lines + 1] = "]"
+  util.write_file_atomic(project:path("compile_commands.json"), table.concat(lines, "\n") .. "\n")
+  return #unique
+end
+
 --- Build the given targets and all their dependencies.
 function M.build(project, targets, opts)
   opts = opts or {}
@@ -773,6 +833,7 @@ function M.build(project, targets, opts)
     signature = {},
     busy = {},
     toolchains = {},
+    compile_commands = {},
   }
 
   for _, target in ipairs(order) do
@@ -789,6 +850,9 @@ function M.build(project, targets, opts)
   local ok = scheduler:run(ctx.tasks)
 
   ctx.cache:save()
+  if not opts.dry_run and not opts.no_compile_commands then
+    M.write_compile_commands(project, ctx.compile_commands)
+  end
 
   if not ok then
     for _, err in ipairs(scheduler.errors) do

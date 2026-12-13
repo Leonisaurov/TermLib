@@ -36,6 +36,7 @@ options:
   -m, --mode NAME     build mode (debug/release/...)
   --key=value         set a project option (e.g. --mode=debug)
   --offline           never touch the network (package resolution)
+  --prefer-system     use an installed system package before building it
   --repo URL          add a package repository for this invocation
   -h, --help          show this help]]
 
@@ -71,6 +72,8 @@ function M.parse_args(argv)
       opts.config[k] = v
     elseif a == "--offline" then
       opts.offline = true
+    elseif a == "--prefer-system" then
+      opts.prefer_system = true
     elseif a == "-k" or a == "--keep-going" then
       opts.keep_going = true
     elseif a == "--repo" then

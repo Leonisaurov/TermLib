@@ -102,6 +102,7 @@ function M.new_proxy(def)
     def.hooks.load = fn
     def.hooks.load_filters = list
   end
+  function proxy:on_check(...) def.hooks.check = last_function(...) end
   function proxy:on_fetch(...) def.hooks.fetch = last_function(...) end
   function proxy:on_install(...) def.hooks.install = last_function(...) end
   function proxy:on_test(...) def.hooks.test = last_function(...) end

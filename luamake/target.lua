@@ -24,12 +24,19 @@ function Target.new(name, project)
     deps = {},
     rules = {},
     includedirs = {},
+    public_includedirs = {},
     defines = {},
+    public_defines = {},
     cflags = {},
+    public_cflags = {},
     cxxflags = {},
+    public_cxxflags = {},
     ldflags = {},
+    public_ldflags = {},
     links = {},
+    public_links = {},
     linkdirs = {},
+    public_linkdirs = {},
     languages = {},
     default = project.default_value == true,
     hooks = {},
@@ -51,6 +58,25 @@ local function append_all(list, ...)
     else
       list[#list + 1] = item
     end
+  end
+end
+
+--- Xmake flag lists take a trailing {public = true} option. Values marked
+-- public are exported to dependent targets; private values stay local.
+local function append_flags(target, list_name, public_name, ...)
+  local args = { ... }
+  local public = false
+  local last = args[#args]
+  if type(last) == "table" and last[1] == nil and last.public ~= nil then
+    public = last.public == true
+    table.remove(args)
+  end
+  local list = target[list_name]
+  local public_list = target[public_name]
+  local count = #list
+  append_all(list, unpack(args))
+  if public then
+    for index = count + 1, #list do public_list[#public_list + 1] = list[index] end
   end
 end
 
@@ -122,7 +148,10 @@ function Target:add_rules(...)
   end
   return self
 end
-function Target:add_includedirs(...) append_all(self.includedirs, ...); return self end
+function Target:add_includedirs(...)
+  append_flags(self, "includedirs", "public_includedirs", ...)
+  return self
+end
 function Target:add_headerfiles(...) append_all(self.headerfiles or {}, ...); return self end
 
 --- xmake-style target:add("objectfiles", path, ...) for custom rules.
@@ -134,13 +163,34 @@ function Target:add(kind, ...)
   end
   error("luamake: target:add('" .. tostring(kind) .. "') is not supported", 2)
 end
-function Target:add_defines(...) append_all(self.defines, ...); return self end
-function Target:add_cflags(...) append_all(self.cflags, ...); return self end
-function Target:add_cxxflags(...) append_all(self.cxxflags, ...); return self end
-function Target:add_ldflags(...) append_all(self.ldflags, ...); return self end
-function Target:add_links(...) append_all(self.links, ...); return self end
-function Target:add_linkdirs(...) append_all(self.linkdirs, ...); return self end
-function Target:add_syslinks(...) append_all(self.links, ...); return self end
+function Target:add_defines(...)
+  append_flags(self, "defines", "public_defines", ...)
+  return self
+end
+function Target:add_cflags(...)
+  append_flags(self, "cflags", "public_cflags", ...)
+  return self
+end
+function Target:add_cxxflags(...)
+  append_flags(self, "cxxflags", "public_cxxflags", ...)
+  return self
+end
+function Target:add_ldflags(...)
+  append_flags(self, "ldflags", "public_ldflags", ...)
+  return self
+end
+function Target:add_links(...)
+  append_flags(self, "links", "public_links", ...)
+  return self
+end
+function Target:add_linkdirs(...)
+  append_flags(self, "linkdirs", "public_linkdirs", ...)
+  return self
+end
+function Target:add_syslinks(...)
+  append_flags(self, "links", "public_links", ...)
+  return self
+end
 function Target:set_languages(...) append_all(self.languages, ...); return self end
 function Target:set_warnings(...)
   self.warnings = self.warnings or {}
@@ -195,16 +245,26 @@ function Target:set_entryfile(file) self.entryfile = file; return self end
 function Target:set_entrymodule(mod) self.entrymodule = mod; return self end
 function Target:set_default(value) self.default = value == nil or value ~= false; return self end
 
-function Target:on_run(fn) self.hooks.run = fn; return self end
-function Target:on_build(fn) self.hooks.build = fn; return self end
-function Target:before_build(fn) self.hooks.before_build = fn; return self end
-function Target:after_build(fn) self.hooks.after_build = fn; return self end
-function Target:before_run(fn) self.hooks.before_run = fn; return self end
-function Target:after_run(fn) self.hooks.after_run = fn; return self end
-function Target:on_config(fn) self.hooks.config = fn; return self end
-function Target:on_link(fn) self.hooks.link = fn; return self end
-function Target:on_install(fn) self.hooks.install = fn; return self end
-function Target:on_clean(fn) self.hooks.clean = fn; return self end
+-- Hooks accept optional platform filters before the function (Xmake style:
+-- on_config("linux", fn)); the function is what matters here.
+local function last_function(...)
+  local list = { ... }
+  for index = #list, 1, -1 do
+    if type(list[index]) == "function" then return list[index] end
+  end
+  return nil
+end
+
+function Target:on_run(...) self.hooks.run = last_function(...); return self end
+function Target:on_build(...) self.hooks.build = last_function(...); return self end
+function Target:before_build(...) self.hooks.before_build = last_function(...); return self end
+function Target:after_build(...) self.hooks.after_build = last_function(...); return self end
+function Target:before_run(...) self.hooks.before_run = last_function(...); return self end
+function Target:after_run(...) self.hooks.after_run = last_function(...); return self end
+function Target:on_config(...) self.hooks.config = last_function(...); return self end
+function Target:on_link(...) self.hooks.link = last_function(...); return self end
+function Target:on_install(...) self.hooks.install = last_function(...); return self end
+function Target:on_clean(...) self.hooks.clean = last_function(...); return self end
 
 function Target:basedir()
   return self._basedir or "."
