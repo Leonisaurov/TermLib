@@ -369,8 +369,14 @@ function M.download(project, url, opts)
   end
   util.mkdir_p(util.dirname(dest))
   log.step("downloading " .. url)
-  local ok = util.exec("curl -fsSL -o " .. quote(dest) .. " " .. quote(url))
+  -- Download to a temporary name and rename: an interrupted transfer never
+  -- leaves a truncated archive that a later run would trust.
+  local tmp = dest .. ".part"
+  os.remove(tmp)
+  local ok = util.exec("curl -fsSL -o " .. quote(tmp) .. " " .. quote(url))
+  if ok then ok = os.rename(tmp, dest) end
   if not ok then
+    os.remove(tmp)
     os.remove(dest)
     error("download failed: " .. url, 0)
   end
@@ -394,7 +400,8 @@ end
 
 --- Extract a tar, tar.gz or zip archive safely (rejects absolute paths,
 -- "..", duplicate entries and symlinks that escape the destination).
-function M.extract(archive, dest)
+function M.extract(archive, dest, opts)
+  opts = opts or {}
   local f = io.open(archive, "rb")
   if not f then error("cannot read archive " .. archive, 0) end
   local magic = f:read(4) or ""
@@ -409,6 +416,41 @@ function M.extract(archive, dest)
   end
   local listing = util.exec_capture(tar_cmd .. quote(archive) .. " 2>/dev/null")
   if not listing then error("cannot list archive " .. archive, 0) end
+
+  -- Entry types and expanded size: no hardlinks, devices or fifos, and a
+  -- configurable cap against decompression bombs.
+  local limit = opts.max_bytes or tonumber(os.getenv("LUAMAKE_MAX_EXTRACT") or "")
+    or (4 * 1024 * 1024 * 1024)
+  local total = 0
+  if zipped then
+    local verbose = util.exec_capture("unzip -l " .. quote(archive) .. " 2>/dev/null") or ""
+    for line in verbose:gmatch("[^\n]+") do
+      local size = line:match("^%s*(%d+)%s+%S+%s+%S+%s+%S+")
+      if size then
+        total = total + tonumber(size)
+        if total > limit then
+          error("archive expands beyond the " .. limit .. "-byte limit: " .. archive, 0)
+        end
+      end
+    end
+  else
+    local verbose_cmd = gzipped and "tar -tvzf " or "tar -tvf "
+    local verbose = util.exec_capture(verbose_cmd .. quote(archive) .. " 2>/dev/null") or ""
+    for line in verbose:gmatch("[^\n]+") do
+      local mode, size = line:match("^(%S+)%s+%S+%s+(%d+)%s+")
+      if mode then
+        local kind = mode:sub(1, 1)
+        if kind ~= "-" and kind ~= "d" and kind ~= "l" then
+          error("unsafe archive entry type '" .. kind .. "' in " .. archive, 0)
+        end
+        total = total + tonumber(size)
+        if total > limit then
+          error("archive expands beyond the " .. limit .. "-byte limit: " .. archive, 0)
+        end
+      end
+    end
+  end
+
   local seen = {}
   for entry in listing:gmatch("[^\n]+") do
     local normalized = entry:gsub("^%./", "")

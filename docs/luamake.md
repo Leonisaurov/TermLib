@@ -215,7 +215,13 @@ add_repositories("file:///srv/repo", "https://example.com/packages")
 - Repositories: local directory (`packages/<name>/<version>/`), `file://`,
   or `http(s)://` with an `index.lua` and archives (downloaded with `curl`).
 - Archives are hash-verified with the pure-Lua SHA-256 before extraction;
-  extraction rejects absolute paths, `..` entries and escaping symlinks.
+  extraction rejects absolute paths, `..` entries, escaping symlinks,
+  hardlinks, devices/fifos and archives that expand beyond the size limit
+  (`LUAMAKE_MAX_EXTRACT`, 4 GiB by default).
+- Git-sourced packages (`add_urls("https://.../x.git")`) are cloned at the
+  version's ref (or the commit pinned by the lockfile) and the resolved commit
+  is recorded in `.luamake-meta` and `luamake.lock`; reusing a locked install
+  checks out the exact commit.
 - A package manifest `luamake.pkg` is a Lua file:
   `{ name, version, deps = {...}, includedirs, linkdirs, links, defines, cflags }`.
 - `luamake pkg list|install|remove|update|clean` manages the cache.
@@ -229,18 +235,34 @@ for isolation.
 
 What luamake does verify:
 
-- downloaded archives must match their SHA-256 before extraction;
-- archive entries cannot escape the extraction directory;
+- downloaded archives must match their SHA-256 before extraction, and a
+  download is renamed into place only when complete (no truncated archive is
+  ever reused);
+- archive entries cannot escape the extraction directory, and hardlinks,
+  devices and fifos are rejected (only files, directories and checked
+  symlinks are extracted);
+- the expanded size is capped against decompression bombs;
+- git sources resolve to a commit that the metadata and lockfile record;
 - the project lock prevents concurrent builds;
 - cache writes are atomic and cache files are only consulted from the project's
-  own `.luamake` directory.
+  own `.luamake` directory; a cached package is reused only when its version,
+  configuration and recorded hash/commit match.
 
 What it cannot guarantee:
 
 - a malicious `xmake.lua` has the same power as any Lua script;
+- package `on_install` recipes run arbitrary code. They run in a separate
+  process with the extracted source as cwd, but **a subprocess is not a
+  sandbox**: it has the same user, filesystem and network access as luamake;
 - packages you choose to install are trusted after hash verification (the hash
   only proves integrity, not that the package is harmless);
-- `curl`/`tar` are ordinary system tools and trust their own environment.
+- a shared package cache is trusted: anyone who can write it can influence
+  later builds, exactly like a shared compiler cache;
+- two repositories offering the same package name are a configuration
+  decision (dependency confusion is possible if an untrusted repository is
+  ahead of a trusted one); the resolved `source` is recorded in the lockfile;
+- `curl`, `tar`, `unzip`, `git` and `xmake` are ordinary system tools and
+  trust their own environment.
 
 ## Differences from xmake
 
