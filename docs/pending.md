@@ -31,8 +31,9 @@ claimed as implemented elsewhere in the docs.
 
 ## luamake
 
-- MSVC/Windows, precompiled headers, response files, code-generation rules
-  and several DSL functions remain unsupported (see the matrix).
+- MSVC/Windows, precompiled headers, code-generation rules and several DSL
+  functions remain unsupported (see the matrix). Response files are
+  supported (`@file` when a command line exceeds the threshold).
 - Process cancellation cannot trap SIGINT in pure Lua; descendants that
   leave the process group are outside the guarantee (documented in
   [process.md](process.md)).

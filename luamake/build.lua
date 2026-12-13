@@ -258,9 +258,24 @@ local function object_argv(ctx, target, source, obj, lang)
   return parts
 end
 
+local function command_line(ctx, parts)
+  local joined = table.concat(parts, " ")
+  local threshold = (ctx.opts and ctx.opts.response_threshold) or 60000
+  if #joined <= threshold then return joined end
+  -- Too long for the shell/ARG_MAX: write a GCC-style response file with the
+  -- arguments only (the program name stays outside). The tokens keep their
+  -- shell quoting; GCC/ar parse quotes in @files.
+  local rel = "build/.resp/" .. cache.hash(joined) .. ".rsp"
+  local path = ctx.project:path(rel)
+  util.mkdir_p(util.dirname(path))
+  util.write_file(path, table.concat(parts, " ", 2))
+  -- The @ path is relative to the project root: commands run after cd there.
+  return parts[1] .. " @" .. quote(rel)
+end
+
 local function object_command(ctx, target, source, obj, lang)
   return "cd " .. quote(ctx.project.rootdir) .. " && "
-    .. table.concat(object_argv(ctx, target, source, obj, lang), " ")
+    .. command_line(ctx, object_argv(ctx, target, source, obj, lang))
 end
 
 local function link_flags(project, target)
@@ -328,7 +343,7 @@ local function link_command(ctx, target, objects, has_cxx)
     for _, flag in ipairs(link_flags(ctx.project, target)) do parts[#parts + 1] = flag end
     if target.strip then parts[#parts + 1] = "-s" end
   end
-  return "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
+  return "cd " .. quote(ctx.project.rootdir) .. " && " .. command_line(ctx, parts)
 end
 
 -- ---------------------------------------------------------------------------
