@@ -170,6 +170,26 @@ target("lib")
     t.contains(files[1], "keep.c")
   end)
 
+  t.it("expands add_files patterns with | exclusions", function()
+    local root = fixture_dir("file-exclusions")
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("app")
+    set_kind("static")
+    add_files("src/*.c|skip.c")
+]])
+    write(root, "src/keep.c", "int keep(void) { return 1; }\n")
+    write(root, "src/skip.c", "int skip(void) { return 2; }\n")
+    write(root, "src/other.c", "int other(void) { return 3; }\n")
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    local files = project.target_map.app.files
+    t.eq(#files, 2)
+    for _, file in ipairs(files) do
+      t.not_ok(file:find("skip.c", 1, true), "excluded file is not added")
+    end
+  end)
+
   t.it("rejects unknown dependency targets", function()
     util.remove_all(root, ROOT)
     write(root, "xmake.lua", 'target("a")\n set_kind("phony")\n add_deps("nope")\n')

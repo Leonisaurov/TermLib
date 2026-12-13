@@ -2,6 +2,9 @@
 
 local M = {}
 
+local util = require("luamake.util")
+local glob = require("luamake.glob")
+
 local unpack = table.unpack or unpack
 
 local KINDS = {
@@ -310,14 +313,37 @@ function Target:objectfile(source)
   return dir .. "/obj/" .. self.name .. "/" .. sanitized .. "-" .. suffix .. ".o"
 end
 
+--- Expand a Xmake file pattern, honouring its "|" exclusions:
+-- "src/*.c|test.c|impl/foo.c".
+local function expand_pattern(project, pattern)
+  local parts = {}
+  for part in tostring(pattern):gmatch("[^|]+") do parts[#parts + 1] = part end
+  if #parts == 0 then return {} end
+  local main = table.remove(parts, 1)
+  local matches = glob.expand(project.rootdir, main)
+  if #parts == 0 then return matches end
+  local kept = {}
+  for _, file in ipairs(matches) do
+    local excluded = false
+    for _, pattern_ex in ipairs(parts) do
+      if glob.match(pattern_ex, file)
+        or (not pattern_ex:find("/") and (util.basename(file) == pattern_ex
+          or glob.match("*/" .. pattern_ex, file))) then
+        excluded = true
+        break
+      end
+    end
+    if not excluded then kept[#kept + 1] = file end
+  end
+  return kept
+end
+
 --- Expand file patterns, apply removals and compute defaults.
 function Target:resolve(project)
-  local glob = require("luamake.glob")
   local seen = {}
   local files = {}
   for _, pattern in ipairs(self.files) do
-    local matches = glob.expand(project.rootdir, pattern)
-    for _, f in ipairs(matches) do
+    for _, f in ipairs(expand_pattern(project, pattern)) do
       if not seen[f] then
         seen[f] = true
         files[#files + 1] = f
