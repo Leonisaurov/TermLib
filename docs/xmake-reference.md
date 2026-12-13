@@ -72,7 +72,12 @@ Classifications (all scenarios stay in the denominator):
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | basic (target: >= 90%) | 41 | **41 (100%)** | 0 | 0 | 0 | 0 |
 | advanced | 6 | 5 (83.3%) | 0 | 0 | 1 | 0 |
-| external projects | 5 | 0 | 0 | 0 | 0 | 5 |
+| legacy external set (G4) | 5 | 0 | 0 | 0 | 0 | 5 |
+
+Generation 5 replaced the legacy external set with 14 authentic pinned
+projects: 13/14 build with luamake (all 14 build with Xmake 3.1.3 here). See
+[external-projects.md](external-projects.md); the old set is kept above as
+history.
 
 The basic subset covers: C/C++/mixed binaries, static and shared libraries,
 executables linking dependencies, include/define propagation, `cflags`/
@@ -112,9 +117,8 @@ Remaining documented differences:
   also register it (`target:add("objectfiles", ...)`) *and* Xmake's linker
   still did not pick it up in this version; luamake links it. This is recorded
   as a divergence, not a success.
-- Xmake's `add_includedirs(..., {public = true})` propagation is emulated by
-  luamake propagating dependency include dirs; the options table itself is
-  ignored.
+- Xmake's `add_includedirs(..., {public = true})` propagation is implemented:
+  only flags marked public are exported to dependent targets.
 - Xmake default warning flags/std versions differ from luamake's minimal flag
   set; equivalence here is functional (same program output), not binary.
 
@@ -139,7 +143,7 @@ instead of dropping them.
 - One Xmake version (3.1.3) on one machine; older projects target older Xmake
   APIs.
 - Corpus outcomes are functional equivalence, not binary identity.
-- The external projects need older toolchains/submodules/packages to build at
-  all; this was not pursued further.
-- Xmake's own package repository was not exercised for luamake's package
-  format (they are incompatible by design and documented as such).
+- The legacy external set needed older toolchains/submodules/packages; the
+  generation-5 corpus replaced it.
+- Xmake's own package repository is now consumed by luamake as a package
+  repository (Xmake-style definitions), with C++ modules still unsupported.
