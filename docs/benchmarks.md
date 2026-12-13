@@ -64,6 +64,39 @@ Most of the time is interpreter startup plus loading and hashing the project;
 the engine is a small fraction. Native C fixture builds run as part of
 `tests/test_native.lua`.
 
+## Competitive benchmark: luamake vs Xmake (sv, Linux x86_64)
+
+`benchmarks/competitive.py` builds the same pinned external project with both
+tools in separate pristine copies, using equivalent release configurations
+and the same system gcc. Each measurement runs in a fresh process so
+wall/user/sys time and peak RSS belong to that build only. Medians of 3 runs;
+the jobs sweep is one run per point. This is one small project, not a general
+claim.
+
+| scenario | tool | wall s | user s | sys s | peak RSS MB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| clean -j4 | xmake | 1.119 | 1.146 | 0.253 | 47.4 |
+| clean -j4 | luamake | 0.438 | 0.117 | 0.118 | 14.1 |
+| no-op -j4 | xmake | 0.305 | 0.258 | 0.030 | 19.5 |
+| no-op -j4 | luamake | 0.132 | 0.076 | 0.058 | 14.0 |
+| edit source -j4 | xmake | 0.293 | 0.242 | 0.041 | 23.1 |
+| edit source -j4 | luamake | 0.355 | 0.093 | 0.081 | 14.0 |
+| edit header -j4 | xmake | 0.311 | 0.312 | 0.087 | 23.0 |
+| edit header -j4 | luamake | 0.452 | 0.129 | 0.119 | 14.0 |
+| clean -j1 | xmake | 1.148 | 0.883 | 0.242 | 47.0 |
+| clean -j1 | luamake | 0.947 | 0.118 | 0.166 | 13.9 |
+| clean -j2 | xmake | 1.002 | 0.883 | 0.234 | 47.2 |
+| clean -j2 | luamake | 0.589 | 0.121 | 0.124 | 14.1 |
+| clean -j4 | xmake | 0.990 | 0.901 | 0.218 | 48.2 |
+| clean -j4 | luamake | 0.471 | 0.115 | 0.129 | 13.9 |
+| clean -j8 | xmake | 1.019 | 1.019 | 0.230 | 47.2 |
+| clean -j8 | luamake | 0.397 | 0.099 | 0.122 | 13.9 |
+
+Reading it honestly: luamake starts faster, uses about a third of the memory
+and is quicker on clean and no-op builds here; Xmake is a bit faster on the
+single-file incremental edits. Both include their own project parsing; the
+Xmake clean figures include its configure step. No result was selected out.
+
 ## Document storage comparison (Lua 5.4, CPU seconds)
 
 Four real backends behind one byte-offset API (`termlib.document`, measured by
