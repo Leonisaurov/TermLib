@@ -442,11 +442,26 @@ function M.parse_depfile(text)
   return out
 end
 
+--- First line of `<compiler> --version`, hashed once per build. The compiler
+-- path alone does not change when the toolchain is upgraded in place, so the
+-- identity goes into every compile signature.
+local function compiler_version(ctx, command)
+  ctx.compiler_versions = ctx.compiler_versions or {}
+  local cached = ctx.compiler_versions[command]
+  if cached then return cached end
+  local output = util.exec_capture(util.shell_quote(command) .. " --version 2>/dev/null") or ""
+  cached = cache.hash(output:match("^[^\n]*") or "")
+  ctx.compiler_versions[command] = cached
+  return cached
+end
+
 local function source_flags(ctx, target, lang)
   local tc = resolve_toolchain(ctx, target)
+  local command = lang == "cxx" and tc.cxx or tc.cc
   local parts = {
     "engine=" .. ENGINE_REV,
-    "cc=" .. (lang == "cxx" and tc.cxx or tc.cc),
+    "cc=" .. command,
+    "ccver=" .. compiler_version(ctx, command),
     "kind=" .. tostring(target.kind),
     "mode=" .. ctx.project:mode(),
   }

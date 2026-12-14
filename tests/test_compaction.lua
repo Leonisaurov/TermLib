@@ -33,7 +33,7 @@ t.describe("indexed document compaction", function()
     local expected = block:sub(1, 1000) .. block:sub(4001)
     t.eq(doc:text(), expected)
     local before = doc:stats()
-    local report = doc:compact_segments{ max_segment_bytes = 1 << 20 }
+    local report = doc:compact_segments{ max_segment_bytes = 1048576 }
     t.eq(doc:text(), expected)
     t.ok(report.reclaimed > 0, "expected reclaimed bytes")
     t.ok(doc:stats().segment_bytes < before.segment_bytes,
@@ -53,7 +53,7 @@ t.describe("indexed document compaction", function()
     doc:insert(0, string.rep("z", 6000))
     reference = string.rep("z", 6000) .. reference
     for _ = 1, 3 do
-      doc:compact{ window_bytes = 512, max_segment_bytes = 1 << 20 }
+      doc:compact{ window_bytes = 512, max_segment_bytes = 1048576 }
     end
     t.eq(doc:text(), reference)
 
@@ -66,7 +66,7 @@ t.describe("indexed document compaction", function()
     t.eq(doc:text(), "start alpha\nbeta\ngamma")
 
     -- The snapshots are still valid after another compaction round.
-    doc:compact{ window_bytes = 512, max_segment_bytes = 1 << 20 }
+    doc:compact{ window_bytes = 512, max_segment_bytes = 1048576 }
     doc:restore(snap1)
     t.eq(doc:text(), "alpha\nbeta\ngamma")
   end)
@@ -74,7 +74,7 @@ t.describe("indexed document compaction", function()
   t.it("undo and redo keep working across compaction", function()
     local doc = indexed("one two")
     doc:insert(3, " inserted")
-    doc:compact{ window_bytes = 512, max_segment_bytes = 1 << 20 }
+    doc:compact{ window_bytes = 512, max_segment_bytes = 1048576 }
     t.ok(doc:undo())
     t.eq(doc:text(), "one two")
     t.ok(doc:redo())
@@ -89,6 +89,50 @@ t.describe("indexed document compaction", function()
     t.eq(doc:text(), "x")
     t.ok(doc:redo())
     t.eq(doc:text(), "")
+  end)
+
+  t.it("disabling the history drops stale redo state", function()
+    local doc = indexed("a")
+    doc:insert(1, "b")
+    t.ok(doc:undo())
+    t.eq(doc:text(), "a")
+    doc:set_undo_limit(0)
+    doc:insert(1, "c")
+    t.not_ok(doc:redo())
+    t.eq(doc:text(), "ac")
+  end)
+
+  t.it("bounded work per compaction call", function()
+    local doc = indexed("")
+    doc:set_undo_limit(0)
+    local reference = ""
+    for i = 1, 40 do
+      local block = string.rep(string.char(97 + i % 26), 2000)
+      doc:insert(0, block)
+      reference = block .. reference
+      doc:delete(500, 1000)
+      reference = reference:sub(1, 500) .. reference:sub(1501)
+    end
+    local report = doc:compact_segments{ max_segment_bytes = 1048576, max_bytes = 8192 }
+    t.ok(report.deferred > 0, "expected segments deferred to the next call")
+    t.ok(report.segments <= 6, "a call did more segments than its byte budget: " .. report.segments)
+    local guard = 0
+    repeat
+      report = doc:compact_segments{ max_segment_bytes = 1048576, max_bytes = 8192 }
+      guard = guard + 1
+    until report.deferred == 0 or guard > 100
+    t.eq(doc:text(), reference)
+  end)
+
+  t.it("a group root is preserved across compaction", function()
+    local doc = indexed("hello")
+    doc:begin_group()
+    doc:insert(5, " world")
+    doc:compact{ window_bytes = 512, max_segment_bytes = 1048576 }
+    doc:end_group()
+    t.eq(doc:text(), "hello world")
+    t.ok(doc:undo())
+    t.eq(doc:text(), "hello")
   end)
 
   t.it("dropped checkpoints stop pinning segments", function()
@@ -154,8 +198,8 @@ t.describe("indexed document compaction", function()
     reference = reference:sub(1, 5) .. "x\ny" .. reference:sub(6)
     doc:delete(2, 3)
     reference = reference:sub(1, 2) .. reference:sub(6)
-    doc:compact{ window_bytes = 512, max_segment_bytes = 1 << 20 }
-    doc:compact{ window_bytes = 512, max_segment_bytes = 1 << 20 }
+    doc:compact{ window_bytes = 512, max_segment_bytes = 1048576 }
+    doc:compact{ window_bytes = 512, max_segment_bytes = 1048576 }
     t.eq(doc:text(), reference)
     local lines = reference_lines(reference)
     t.eq(doc:line_count(), #lines)
@@ -184,7 +228,7 @@ t.describe("indexed document compaction", function()
       text = text:sub(1, middle) .. "Z" .. text:sub(middle + 1)
       doc:delete(middle, 1)
       text = text:sub(1, middle) .. text:sub(middle + 2)
-      doc:compact{ window_bytes = 4096, max_segment_bytes = 1 << 20 }
+      doc:compact{ window_bytes = 4096, max_segment_bytes = 1048576 }
       for _, query in ipairs({ "needle", "a", "\n", "lorem", "missing", "xy" }) do
         for _, init in ipairs({ 0, 1, 4093, 4095, 4096, #text - 1, #text }) do
           local expected = text:find(query, init + 1, true)
@@ -204,7 +248,7 @@ t.describe("indexed document compaction", function()
     t.eq(doc:len(), #reference)
     doc:delete(100, 500000)
     reference = reference:sub(1, 100) .. reference:sub(100 + 500000 + 1)
-    doc:compact{ max_segment_bytes = 1 << 20, window_bytes = 65536 }
+    doc:compact{ max_segment_bytes = 1048576, window_bytes = 65536 }
     local guard = 0
     repeat
       local step = doc:defrag{ window_bytes = 65536 }
@@ -283,7 +327,7 @@ t.describe("editor compaction", function()
   end)
 
   t.it("history byte budget trims the oldest entries", function()
-    local e = editor{ text = "start", max_undo_bytes = 20000, max_undo = 500, auto_compact = false }
+    local e = editor{ text = "start", max_undo_bytes = 60000, max_undo = 500, auto_compact = false }
     for _ = 1, 120 do
       e:goto_line(1, 1)
       e:insert(string.rep("a", 200))
@@ -292,6 +336,7 @@ t.describe("editor compaction", function()
     e:compact()
     t.ok(#e.undo_stack < 120,
       "expected the budget to trim history, kept " .. #e.undo_stack)
+    t.ok(#e.undo_stack > 0, "expected some undo steps to survive")
     local text = e:text()
     e:undo()
     t.ok(e:text() ~= text, "undo must still restore a previous state")
@@ -309,5 +354,28 @@ t.describe("editor compaction", function()
     local stats = e:document():stats()
     t.ok(stats.fragmentation < 50,
       "expected bounded fragmentation, got " .. stats.fragmentation)
+  end)
+
+  t.it("history budget also trims redo-only state", function()
+    local e = editor{ text = "start", max_undo_bytes = 0, auto_compact = false }
+    for _ = 1, 5 do
+      e:goto_line(1, 1)
+      e:insert("x")
+    end
+    for _ = 1, 5 do e:undo() end
+    t.eq(#e.undo_stack, 0)
+    t.ok(#e.redo_stack > 0, "expected redo entries")
+    e:compact()
+    t.eq(#e.redo_stack, 0, "one compaction must reach the budget")
+  end)
+
+  t.it("one compaction reaches a zero budget", function()
+    local e = editor{ text = "start", max_undo_bytes = 0, auto_compact = false }
+    for _ = 1, 5 do
+      e:goto_line(1, 1)
+      e:insert("x")
+    end
+    e:compact()
+    t.eq(#e.undo_stack, 0)
   end)
 end)

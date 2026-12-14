@@ -116,6 +116,42 @@ t.describe("native builds", function()
     t.ok((tonumber((listing or "0"):match("%d+")) or 0) > 0, "response files were written")
   end)
 
+  t.it("recompiles when the compiler identity changes", function()
+    local root = fixture("compiler-identity")
+    util.remove_all(root, ROOT)
+    -- Absolute paths: the wrapper runs with the project root as cwd.
+    local absolute = util.absolute(root)
+    local wrapper = util.join(absolute, "fakecc.sh")
+    local version_file = util.join(absolute, "version.txt")
+    write(root, "version.txt", "1")
+    write(root, "fakecc.sh",
+      "#!/bin/sh\n"
+      .. "if [ \"$1\" = \"--version\" ]; then echo \"fakecc $(cat " .. version_file .. ")\"; exit 0; fi\n"
+      .. "exec cc \"$@\" \"-DFAKE_VERSION=$(cat " .. version_file .. ")\"\n")
+    util.exec("chmod +x " .. util.shell_quote(wrapper))
+    write(root, "xmake.lua", string.format([[
+set_project("identity")
+set_toolchains({ cc = %q, cxx = %q, ar = "ar" })
+target("app")
+    set_kind("binary")
+    add_files("src/main.c")
+]], wrapper, wrapper))
+    write(root, "src/main.c", "int main(void) { return FAKE_VERSION; }\n")
+    require("luamake.glob").invalidate()
+    build_app(root)
+    local function object_hash()
+      local list = util.exec_capture("find " .. util.shell_quote(util.join(root, "build"))
+        .. " -name '*.o' 2>/dev/null | head -1")
+      local path = util.trim(list or "")
+      t.ok(path ~= "", "an object file exists")
+      return cache.hash(util.read_file(path) or "")
+    end
+    local first = object_hash()
+    write(root, "version.txt", "2")
+    build_app(root)
+    t.ok(object_hash() ~= first, "the object was rebuilt for the new compiler identity")
+  end)
+
   t.it("exports compile_commands.json with the real commands", function()
     local project = make_project(root)
     build_app(root)

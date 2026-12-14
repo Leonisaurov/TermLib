@@ -195,10 +195,15 @@ function Document:_snapshot()
 end
 
 --- Cap the internal undo history (0 disables it) and trim the oldest entries.
--- Useful for owners such as the Editor that keep their own checkpoints.
+-- Disabling the history also drops any pending redo state: with no history
+-- there is nothing that redo could validly restore.
 function Document:set_undo_limit(n)
   self._undo_limit = n
   while n and #self._undo > n do table.remove(self._undo, 1) end
+  if n and n <= 0 then
+    self._undo = {}
+    self._redo = {}
+  end
 end
 
 --- Opaque checkpoint of the current tree, for an external undo stack.
@@ -216,6 +221,19 @@ function Document:restore(root)
   if root then self._roots[root] = true end
   self.root = root
   self._version = self._version + 1
+end
+
+--- Forget a checkpoint root the caller no longer holds. It is ignored when
+-- the root is still the current tree, a group root or part of the document's
+-- own undo/redo stacks; the caller is responsible for not releasing a root it
+-- still keeps elsewhere (a released root is simply not preserved by the next
+-- compaction, which never corrupts it: unmarked pieces keep their segment).
+function Document:release(root)
+  if not root or root == EMPTY_ROOT then return end
+  if root == self.root or root == self._group_root then return end
+  for _, entry in ipairs(self._undo) do if entry == root then return end end
+  for _, entry in ipairs(self._redo) do if entry == root then return end end
+  self._roots[root] = nil
 end
 
 function Document:begin_group()
@@ -251,6 +269,7 @@ function Document:undo()
 end
 
 function Document:redo()
+  if self._undo_limit and self._undo_limit <= 0 then return false end
   if #self._redo == 0 then return false end
   local root = stack_pop(self._redo)
   stack_push(self._undo, self.root)
@@ -526,6 +545,9 @@ end
 function Document:_live_roots()
   local roots = {}
   if self.root then roots[#roots + 1] = self.root end
+  if self._group_root and self._group_root ~= EMPTY_ROOT then
+    roots[#roots + 1] = self._group_root
+  end
   for root in pairs(self._roots) do roots[#roots + 1] = root end
   for _, root in ipairs(self._undo) do
     if root ~= EMPTY_ROOT then roots[#roots + 1] = root end
@@ -666,71 +688,79 @@ end
 -- merges the byte ranges each segment still needs, and rewrites the pieces in
 -- place when a segment retains less than it stores. A piece keeps its length,
 -- so every tree aggregate stays valid and every snapshot (including roots
--- that are not the current tree) sees exactly the same text. Segments larger
--- than `opts.max_segment_bytes` are skipped and retried later with a bigger
--- budget, which bounds the work (and the pause) per call.
+-- that are not the current tree) sees exactly the same text. Both the bytes
+-- of one segment (`opts.max_segment_bytes`) and the bytes processed by one
+-- call (`opts.max_bytes`) are bounded; the remaining segments are deferred to
+-- the next call, so an idle handler can spread the work without long pauses.
 function Document:compact_segments(opts)
   opts = opts or {}
   local max_segment_bytes = opts.max_segment_bytes or 1048576
+  local max_bytes = opts.max_bytes or (4 * 1024 * 1024)
   local found = self:_mark(self:_live_roots())
   local result = {
-    segments = 0, compacted = 0, skipped = 0, reclaimed = 0, pieces = 0,
+    segments = 0, compacted = 0, skipped = 0, reclaimed = 0, pieces = 0, deferred = 0,
   }
+  local processed = 0
   for segment, entry in pairs(found.ranges) do
-    result.segments = result.segments + 1
     local total = #segment.data
-    local ranges = entry.ranges
-    table.sort(ranges, function(a, b)
-      if a[1] ~= b[1] then return a[1] < b[1] end
-      return a[2] < b[2]
-    end)
-    local merged = {}
-    for _, range in ipairs(ranges) do
-      local last = merged[#merged]
-      if last and range[1] <= last[2] + 1 then
-        if range[2] > last[2] then last[2] = range[2] end
-      else
-        merged[#merged + 1] = { range[1], range[2] }
+    if processed >= max_bytes then
+      result.deferred = result.deferred + 1
+    else
+      processed = processed + total
+      result.segments = result.segments + 1
+      local ranges = entry.ranges
+      table.sort(ranges, function(a, b)
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[2] < b[2]
+      end)
+      local merged = {}
+      for _, range in ipairs(ranges) do
+        local last = merged[#merged]
+        if last and range[1] <= last[2] + 1 then
+          if range[2] > last[2] then last[2] = range[2] end
+        else
+          merged[#merged + 1] = { range[1], range[2] }
+        end
       end
-    end
-    local live = 0
-    for _, range in ipairs(merged) do live = live + range[2] - range[1] + 1 end
-    if live < total then
-      if total <= max_segment_bytes then
-        local parts, bases = {}, {}
-        local position = 0
-        for index, range in ipairs(merged) do
-          parts[#parts + 1] = segment.data:sub(range[1], range[2])
-          bases[index] = position
-          position = position + range[2] - range[1] + 1
-        end
-        local compacted = { data = table.concat(parts) }
-        local function remap(offset)
-          local lo, hi = 1, #merged
-          while lo <= hi do
-            local mid = math.floor((lo + hi) / 2)
-            local range = merged[mid]
-            if offset < range[1] then hi = mid - 1
-            elseif offset > range[2] then lo = mid + 1
-            else return bases[mid] + (offset - range[1]) + 1 end
+      local live = 0
+      for _, range in ipairs(merged) do live = live + range[2] - range[1] + 1 end
+      if live < total then
+        if total <= max_segment_bytes then
+          local parts, bases = {}, {}
+          local position = 0
+          for index, range in ipairs(merged) do
+            parts[#parts + 1] = segment.data:sub(range[1], range[2])
+            bases[index] = position
+            position = position + range[2] - range[1] + 1
           end
-          return nil
-        end
-        for _, piece in ipairs(entry.pieces) do
-          local size = piece.stop - piece.start
-          local new_start = remap(piece.start)
-          if new_start then
-            piece.buffer = compacted
-            piece.start = new_start
-            piece.stop = new_start + size
-            piece.nl = nil
-            result.pieces = result.pieces + 1
+          local compacted = { data = table.concat(parts) }
+          local function remap(offset)
+            local lo, hi = 1, #merged
+            while lo <= hi do
+              local mid = math.floor((lo + hi) / 2)
+              local range = merged[mid]
+              if offset < range[1] then hi = mid - 1
+              elseif offset > range[2] then lo = mid + 1
+              else return bases[mid] + (offset - range[1]) + 1 end
+            end
+            return nil
           end
+          for _, piece in ipairs(entry.pieces) do
+            local size = piece.stop - piece.start
+            local new_start = remap(piece.start)
+            if new_start then
+              piece.buffer = compacted
+              piece.start = new_start
+              piece.stop = new_start + size
+              piece.nl = nil
+              result.pieces = result.pieces + 1
+            end
+          end
+          result.compacted = result.compacted + 1
+          result.reclaimed = result.reclaimed + (total - position)
+        else
+          result.skipped = result.skipped + 1
         end
-        result.compacted = result.compacted + 1
-        result.reclaimed = result.reclaimed + (total - position)
-      else
-        result.skipped = result.skipped + 1
       end
     end
   end

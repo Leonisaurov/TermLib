@@ -90,8 +90,11 @@ function Editor:set_text(text, silent)
   self.cursor = { line = 1, col = 1 }
   self.secondary = {}
   self.anchor = nil
+  local old_undo, old_redo = self.undo_stack, self.redo_stack
   self.undo_stack = {}
   self.redo_stack = {}
+  for _, state in ipairs(old_undo) do self:_release_root(state.root) end
+  for _, state in ipairs(old_redo) do self:_release_root(state.root) end
   self._cache = {}
   self._edits_since_compact = 0
   self._saved_text = text
@@ -293,29 +296,14 @@ function Editor:_dedupe_cursors()
 end
 
 --- One bounded compaction unit, safe to call from an idle handler.
--- It (1) trims the undo/redo history to `max_undo_bytes`, oldest entries
--- first, (2) reclaims dead bytes of the live segments, and (3) coalesces one
--- window of the current tree when it is fragmented. Every part is bounded:
+-- It (1) reclaims dead bytes of the live segments, (2) coalesces one window
+-- of the current tree when it is fragmented, and (3) trims the undo/redo
+-- history to `max_undo_bytes`, oldest entries first. Every part is bounded:
 -- the call never blocks for the whole document. Returns a report.
 function Editor:compact(opts)
   opts = opts or {}
   local doc = self.doc
   local report = {}
-  if self.max_undo_bytes and #self.undo_stack > 0 then
-    local measure = doc:measure()
-    if measure.history.bytes > self.max_undo_bytes then
-      -- Policy: discard the oldest half of the undo history (never the
-      -- current text), then the oldest redo entries if still over budget.
-      local drop = math.max(1, math.floor(#self.undo_stack / 2))
-      for _ = 1, drop do table.remove(self.undo_stack, 1) end
-      measure = doc:measure()
-    end
-    while #self.redo_stack > 0 and measure.history.bytes > self.max_undo_bytes do
-      table.remove(self.redo_stack, 1)
-      measure = doc:measure()
-    end
-    report.history_bytes = measure.history.bytes
-  end
   report.segments = doc:compact_segments{
     max_segment_bytes = opts.max_segment_bytes or self.max_segment_bytes,
   }
@@ -324,6 +312,31 @@ function Editor:compact(opts)
   report.stats = stats
   if opts.force_defrag or stats.nodes > 2 * canonical then
     report.defrag = doc:defrag{ window_bytes = opts.window_bytes or self.defrag_window }
+  end
+  -- The budget is checked last: defrag moves the pieces it replaced from the
+  -- current tree into the history-only set, so only a measurement taken after
+  -- it attributes the retained bytes correctly.
+  if self.max_undo_bytes then
+    local measure = doc:measure()
+    local guard = 0
+    local keep_one = self.max_undo_bytes > 0
+    -- Policy: discard the oldest half of the undo history first (never the
+    -- current text), then the oldest redo entries; repeat until the budget is
+    -- met or no history is left. A non-zero budget keeps at least one undo
+    -- step: a single checkpoint can exceed it and that is reported, not
+    -- silently emptied.
+    while measure.history.bytes > self.max_undo_bytes and guard < 64 do
+      guard = guard + 1
+      if #self.undo_stack > (keep_one and 1 or 0) then
+        self:_drop_undo(math.max(1, math.floor(#self.undo_stack / 2)))
+      elseif #self.redo_stack > 0 then
+        self:_drop_redo(math.max(1, math.floor(#self.redo_stack / 2)))
+      else
+        break
+      end
+      measure = doc:measure()
+    end
+    report.history_bytes = measure.history.bytes
   end
   return report
 end
@@ -335,6 +348,31 @@ function Editor:_maybe_compact()
   self:compact()
 end
 
+--- Drop a root from the document registry once no stack keeps it.
+function Editor:_release_root(root)
+  if not root then return end
+  for _, stack in ipairs({ self.undo_stack, self.redo_stack }) do
+    for _, state in ipairs(stack) do
+      if state.root == root then return end
+    end
+  end
+  self.doc:release(root)
+end
+
+function Editor:_drop_undo(count)
+  for _ = 1, count do
+    local state = table.remove(self.undo_stack, 1)
+    if state then self:_release_root(state.root) end
+  end
+end
+
+function Editor:_drop_redo(count)
+  for _ = 1, count do
+    local state = table.remove(self.redo_stack, 1)
+    if state then self:_release_root(state.root) end
+  end
+end
+
 function Editor:_snapshot()
   if self._suppress_snapshot then return end
   local state = {
@@ -344,8 +382,10 @@ function Editor:_snapshot()
     secondary = copy_secondaries(self.secondary),
   }
   self.undo_stack[#self.undo_stack + 1] = state
-  if #self.undo_stack > self.max_undo then table.remove(self.undo_stack, 1) end
+  if #self.undo_stack > self.max_undo then self:_drop_undo(1) end
+  local old_redo = self.redo_stack
   self.redo_stack = {}
+  for _, dropped in ipairs(old_redo) do self:_release_root(dropped.root) end
   self._edits_since_compact = self._edits_since_compact + 1
 end
 
