@@ -39,6 +39,13 @@ It writes `build/corpus/g5/results.lua` with the per-project outcome.
 
 ## Current results (generation 5, last full run)
 
+Re-run in generation 7 (2026-12-14) at the G7 tree with the environment
+above: **14/14 build with Xmake, 13/14 with luamake, 13 equivalent-build**.
+The two projects that failed without the environment hooks (`c-tour`:
+cunit, `pybind11_xmake`: pybind11) build again once `LUAMAKE_XMAKE_REPO` and
+`LUAMAKE_PREFER_SYSTEM=1` are set; `xmake-template` remains the only
+incompatibility. No project was dropped from the denominator.
+
 | Project | Xmake | luamake | Class | Notes |
 | --- | --- | --- | --- | --- |
 | tbox | ok | ok | equivalent-build | real configure checks via its own `check_interfaces` module |

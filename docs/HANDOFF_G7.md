@@ -32,18 +32,18 @@ may be older than this file.
 | ID | Milestone | State |
 | --- | --- | --- |
 | G7-A | Recovery: checkpoint, diff `81a9fda..fb4799c`, 390 tests, docs | done |
-| G7-L | Content-addressed object cache for luamake | local cache done; portable key and remote protocol pending |
-| G7-SDK | External extension APIs (TermLib and luamake) | registry + manifests done; packaged-install independence test pending |
+| G7-L | Content-addressed object cache for luamake | local cache audited (3 rounds); portable preprocessed key and remote protocol pending |
+| G7-SDK | External extension APIs (TermLib and luamake) | TermLib registry + luamake manifests done, examples verified against an installed rock; full packaged-install matrix pending |
 | G7-B | Clang C++ modules backend and build rules | pending |
-| G7-X | Xmake corpus recovery and extension | pending |
-| G7-P | Package SDK and local demo repository | pending |
-| G7-T | TermLib framework SDK | pending |
-| G7-D | Document engine | pending |
+| G7-X | Xmake corpus recovery and extension | corpus recovered (13/14); 30-project expansion pending |
+| G7-P | Package SDK and local demo repository | demo repository + consumer done; SDK surface and security matrix partial |
+| G7-T | TermLib framework SDK | lifecycle ownership + transactions done; components pending |
+| G7-D | Document engine | transactions done; multi-cursor atomicity/folds/markers pending |
 | G7-R | Rendering, terminal protocols, accessibility | pending |
-| G7-I | Studio extensibility and LSP assertions | pending |
+| G7-I | Studio extensibility and LSP assertions | LSP definition assertion done; panels/session restore pending |
 | G7-Apps | Two new independent applications | pending |
-| G7-Q | Soak, benchmarks, audit | pending |
-| G7-Dist | Distribution candidates | pending |
+| G7-Q | Soak, benchmarks, audit | continuous; object-cache soak and benchmarks recorded |
+| G7-Dist | Distribution candidates | rockspec regenerated; release candidates pending |
 
 ## Decisions
 
@@ -53,7 +53,9 @@ may be older than this file.
   until its adversarial suite is complete; a cache that cannot prove a key
   never reuses an artifact.
 - Fast hashes (32-bit rolling) are only for path selection and change
-  detection; SHA-256 guards entry identity and artifact integrity.
+  detection; a 128-bit four-lane digest summarizes identity inputs by
+  default, and SHA-256 (the cryptographic mode) guards entry identity and
+  artifact integrity.
 
 ## Progress log
 
@@ -75,18 +77,27 @@ may be older than this file.
 - G7-L2: object-cache scenarios in the build soak (warm reuse after a wiped
   tree, corrupt entry recovery, concurrent builds sharing one cache) and a
   warm/cold benchmark row; recorded in docs/benchmarks.md.
+- G7-X1: external corpus re-run at the G7 tree (with the documented
+  `LUAMAKE_XMAKE_REPO` and `LUAMAKE_PREFER_SYSTEM=1` environment): Xmake
+  14/14, luamake 13/14, 13 equivalent-build; `xmake-template` stays
+  incompatible (C++ modules + git package built by Xmake). Two projects that
+  failed without the environment hooks were not regressions.
 - G7-L3: adversarial audit of the cache (critico, mode B) returned RECHAZAR
   with C1-C9. Fixed: identity inputs now use a 128-bit digest by default
   (SHA-256 in verify mode); depfile make-escaping (spaces, `$$`); every reuse
   recomputes the real closure with the compiler (`-M`) before restoring, so
   stale depfiles, shadowing headers and system-header changes cannot hit;
   debug builds include the project root and preprocessing environment
-  variables are part of the identity; corrupt entries are quarantined so a
-  later store can replace them; sha256 mode requires an integrity digest;
-  temporary entry names are unique per process; memoized digests are dropped
-  after a generator runs. Residual, documented: integrity is not
+  variables are part of the identity; sha256 mode requires an integrity
+  digest; temporary entry names are unique per process; memoized digests are
+  dropped after a generator runs. Residual, documented: integrity is not
   authenticity (a writer able to rewrite data and metadata can forge an
   entry), and the 128-bit digest is not cryptographic.
+- G7-L4: audit rounds 2 and 3: generated-header guard (`generator_pending`),
+  store-side replacement of invalid entries (readers never delete), dry-run
+  never scans, and the missing-depfile entry can now be replaced. The
+  remaining findings of round 3 are closed; one low-severity finding was
+  fixed with a regression.
 - G7-SDK1: `termlib.plugin` (dependency-ordered registry with version
   constraints, lifecycle, dependent protection, dispose) and
   `luamake.extension` manifests (validated at project load, providers and

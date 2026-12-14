@@ -3,6 +3,32 @@
 Precise list of what is not done, partial, or unverified. Nothing here is
 claimed as implemented elsewhere in the docs.
 
+## Generation 7 (open at this handoff)
+
+- Object cache: the local content-addressed cache is implemented and audited
+  (`luamake/objcache.lua`, opt-in with `--objcache`). Not done: a portable
+  preprocessed key for cross-project reuse with different absolute paths, and
+  the optional remote cache protocol (design only).
+- C++ modules: only the GCC `-fmodules-ts` subset exists. The Clang backend
+  (scanner, interface units, partitions, PCM/BMI artifacts) is not
+  implemented; a Clang target reports "backend not implemented".
+- External corpus: 13/14 at G7 (the same single incompatibility as G6). The
+  expansion to at least 30 authentic projects is not done.
+- Package SDK: the demo repository (`examples/repository/`) and a TermLib
+  consumer exist; the documented recipe SDK, the security matrix and the
+  full reproducibility checks are partial.
+- TermLib framework: widget-owned resources and document transactions exist.
+  Pending: more professional components (data grid/tree virtualization,
+  forms with validation, command palette widget, diff and log viewers),
+  advanced layout checks on tiny terminals, and the accessibility matrix.
+- Studio: LSP definition navigation is asserted; project panels, session
+  restore, multi-project workspaces and configurable keybindings are pending.
+- New independent applications (beyond Studio, Notes, Files, Monitor): not
+  developed yet.
+- Distribution: no G7 release candidate or changelog yet; no rock published.
+- Termux at this candidate: the device is reachable but had no Lua
+  interpreter; see [portability.md](portability.md) for the exact state.
+
 ## Xmake interoperability
 
 - External projects: **13/14** build with luamake without modifying their
