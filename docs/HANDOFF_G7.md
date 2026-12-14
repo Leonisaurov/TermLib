@@ -106,11 +106,15 @@ may be older than this file.
 
 ## Blocks
 
-- Termux: device reachable but no Lua interpreter; `pkg install lua54`
-  timed out (inherited from G6, see `docs/pending.md`).
+- Termux: device reachable through `tx`, but no Lua interpreter is installed
+  and `pkg install` is blocked by a stale/concurrent termux-nix lock held by an
+  earlier session's `pkg install nano`. Left alone (killing it could corrupt
+  the device's Nix environment). See `docs/portability.md`.
 - Cross-architecture matrix: prepared in `.github/workflows/matrix.yml`,
   not executed; QEMU is never run on this host.
-- External corpus: full run not repeated yet in G7.
+- Clang C++ modules backend, the 30-project corpus expansion, new
+  applications and the remote object cache remain open (see
+  `docs/pending.md`).
 
 ## Next concrete action
 
