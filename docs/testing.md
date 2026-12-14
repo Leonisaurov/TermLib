@@ -47,10 +47,10 @@ device; see [pending.md](pending.md)).
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 267);
-the executed total is 328 because the render differential registers 40
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 333);
+the executed total is 390 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
-inside two blocks:
+inside two blocks (older 267/328 figures belong to earlier generations):
 
 | Suite | Blocks | Covers |
 | --- | ---: | --- |
@@ -127,7 +127,10 @@ table in [external-projects.md](external-projects.md).
 - Remote HTTP packages were verified against a local
   `python3 -m http.server`, not real internet repositories.
 - No differential test beyond the corpus above.
-- No long soak/leak test beyond benchmark peak RSS and pty sessions.
-- The editor still stores whole lines; the measured comparison of line array,
-  gap buffer and piece table is in [benchmarks.md](benchmarks.md), and the
-  indexed hybrid remains pending.
+- The long campaigns are bounded soaks, not hours-long ones:
+  `tests/soak.lua` (editor memory/latency) and `tests/soak_luamake.lua`
+  (build engine) run for a given number of seconds, and the editor memory
+  growth attribution is documented in [pending.md](pending.md).
+- The editor stores its text in `document.indexed()` (persistent treap with
+  4 KiB pieces and a lazy line index); the measured comparison of line array,
+  gap buffer and piece table is in [benchmarks.md](benchmarks.md).

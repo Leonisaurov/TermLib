@@ -96,6 +96,9 @@ The suite is now **352 tests** and passes on the interpreters available on
 this host (5.4, 5.5, LuaJIT); the 5.1/5.2/5.3 builds must be recreated for the
 final matrix.
 
+*(Historical totals in this file are from earlier G6 relays; the final G6
+candidate is 390 tests. The G7 baseline is recorded in HANDOFF_G7.md.)*
+
 ## G6-E (indexed editor) - done
 
 - `Editor` stores its text in `document.indexed()`; cursors stay in

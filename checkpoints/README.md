@@ -1,9 +1,17 @@
 # Checkpoints
 
-Recoverable snapshots of each generation, source only: no build outputs, no
-caches, no `.git` and no nested checkpoints. Every archive is verified by
-SHA-256, and gen3/gen4 were restored into an isolated directory and had their
-test suite executed there before being accepted.
+Recoverable snapshots of each generation: no `.git` and no nested
+checkpoints. Every archive is verified by SHA-256, and gen3/gen4/gen6-relay3/
+gen6-final were restored into an isolated directory and had their test suite
+executed there before being accepted.
+
+The gen1-gen5 and gen6-partial/relay2/relay3 archives are source only (no
+build outputs, no caches). The `termlib-gen6-final.tar.gz` archive was frozen
+from the working tree without the build-output exclusion: it contains 34
+`build/` entries with 28 compiled artifacts (for example
+`apps/notes/build/bin/notes` and `tests/__pycache__/*.pyc`). Its member hashes
+match `termlib-gen6-final.manifest` and the restored suite passes (390), so it
+is kept as the accepted G6 checkpoint; the extra files are inert on restore.
 
 | Checkpoint | Files | Tests on restore | SHA-256 |
 | --- | ---: | ---: | --- |

@@ -1,0 +1,70 @@
+# Handoff G7
+
+Persistent state for generation 7. Updated after every verifiable unit of
+work. This file is the source of truth for the relay; a continuation prompt
+may be older than this file.
+
+## Current state
+
+- Start: `fb4799c` (G6 final checkpoint re-frozen over the audited candidate
+  `81a9fda`), clean tree, branch `main`.
+- Baseline reproduced at the start of G7: **390 passed, 0 failed, 0 skipped**
+  on Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 and LuaJIT (the 5.1/5.2/5.3
+  interpreters are built locally under `build/interpreters/`).
+- Checkpoint inherited: `checkpoints/termlib-gen6-final.tar.gz`, SHA-256
+  `0faf87454eb13b2897473e9d14e93b43b5259afad5b6c63b5d134f097f5094f9`,
+  manifest `termlib-gen6-final.manifest`; the archive hash, the manifest
+  count (253 files) and the member hashes were re-verified at the start of G7.
+- Active milestone: G7-A (recovery) closed; G7-L (object cache) in progress.
+- Working tree: clean.
+
+## Inherited findings from the G6 audit (closed in G7)
+
+- The final checkpoint archive contains build outputs although the handoff
+  and `checkpoints/README.md` said "source only": corrected in the docs.
+- `docs/testing.md` still described the editor as line-based and claimed
+  there was no soak test: corrected (G6-E is done, the soaks exist).
+- Test totals in `docs/testing.md` and `docs/HANDOFF_G6.md` were a mix of
+  generations: the current total is 390 and historical rows are labelled.
+
+## G7 milestones
+
+| ID | Milestone | State |
+| --- | --- | --- |
+| G7-A | Recovery: checkpoint, diff `81a9fda..fb4799c`, 390 tests, docs | done |
+| G7-L | Content-addressed object cache for luamake | in progress |
+| G7-SDK | External extension APIs (TermLib and luamake) | pending |
+| G7-B | Clang C++ modules backend and build rules | pending |
+| G7-X | Xmake corpus recovery and extension | pending |
+| G7-P | Package SDK and local demo repository | pending |
+| G7-T | TermLib framework SDK | pending |
+| G7-D | Document engine | pending |
+| G7-R | Rendering, terminal protocols, accessibility | pending |
+| G7-I | Studio extensibility and LSP assertions | pending |
+| G7-Apps | Two new independent applications | pending |
+| G7-Q | Soak, benchmarks, audit | pending |
+| G7-Dist | Distribution candidates | pending |
+
+## Decisions
+
+- Keep G6 (`fb4799c`) as the baseline; every G7 change is a small commit on
+  top with the suite passing on the three host interpreters before commit.
+- The object cache is opt-in per project (`objcache = true` or `--objcache`)
+  until its adversarial suite is complete; a cache that cannot prove a key
+  never reuses an artifact.
+- Fast hashes (32-bit rolling) are only for path selection and change
+  detection; SHA-256 guards entry identity and artifact integrity.
+
+## Blocks
+
+- Termux: device reachable but no Lua interpreter; `pkg install lua54`
+  timed out (inherited from G6, see `docs/pending.md`).
+- Cross-architecture matrix: prepared in `.github/workflows/matrix.yml`,
+  not executed; QEMU is never run on this host.
+- External corpus: full run not repeated yet in G7.
+
+## Next concrete action
+
+1. Finish and audit the object-cache milestone (G7-L), including its
+   adversarial tests and `luamake cache` inspection commands.
+2. Then the external extension API milestone (G7-SDK).
