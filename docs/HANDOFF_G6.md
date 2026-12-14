@@ -98,8 +98,9 @@ final matrix.
 - Undo is one treap-root checkpoint per step (`checkpoint`/`restore`), so a
   snapshot never copies the text; multi-cursor edits are one step.
 - `document_indexed` pieces are capped at 4 KiB, each with a lazy newline
-  index; inserted text lives in append-only segments instead of one growing
-  string. This fixed real O(n) line lookups.
+  index; inserted text lives in segment tables instead of one growing
+  string, and the relay-3 compaction reclaims the dead bytes and drops
+  unreferenced segments (see below). This fixed real O(n) line lookups.
 - `tests/fuzz_editor.lua`: reproducible seeds over edits, moves, selections,
   multi-cursor inserts, undo/redo and Unicode, compared with a plain-string
   model; failures preserved under `build/fuzz-editor-failures/`.
