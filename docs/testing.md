@@ -32,7 +32,7 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**450 tests, 0 failed, 0 skipped** on each of: PUC Lua 5.1.5, 5.2.4, 5.3.6,
+**455 tests, 0 failed, 0 skipped** on each of: PUC Lua 5.1.5, 5.2.4, 5.3.6,
 5.4.9 and 5.5.1 (built locally under `build/interpreters/`) plus system
 5.4/5.5 and LuaJIT (Linux x86_64). The Studio PTY end-to-end flow passes all
 its checks (`tests/studio_e2e.py`) and the four real-pty scenarios pass
@@ -47,8 +47,8 @@ device; see [pending.md](pending.md)).
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 393);
-the executed total is 450 because the render differential registers 40
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 398);
+the executed total is 455 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks (older 267/328 figures belong to earlier generations):
 

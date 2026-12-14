@@ -34,7 +34,7 @@ b08191401dc125f4e84ef262a95754faae6b737c79538e17ea9664a63434e94e  ./data/ucd/15.
 d7aef489c8fe4c14f09ea5695200277c6b93ac82ac60845cdd2161b0d6835cc1  ./data/ucd/15.1.0/emoji-data.txt
 a7e52eee647e52dc210b8719b4d7037276f4b353810293d69377fc46374cec3f  ./data/ucd/15.1.0/GraphemeBreakProperty.txt
 ed9c5e92fd0911ccbeeb63c97cb19c519ea272ff1112ce843abd991582dd848f  ./data/ucd/15.1.0/GraphemeBreakTest.txt
-62c9575a67db3ace1d15b66056cf0a80ae2ce9cb36784c54a46d1d66ead3a38e  ./docs/api.md
+a449213b611770f3871745e4bc3fb19dd06c070678204a5bba43ad96aafc5536  ./docs/api.md
 1ef6865681d015d39e9894561c8243a456efcf349924187058fa838e1ab3bb9d  ./docs/architecture.md
 c40e7c4a1b1eecc98dc919c7ce0804cdd2c168512ea11c6a5034415abd4af4b9  ./docs/benchmarks.md
 40c0293c13e7d79ff54da43174c978b2b34bc52d67c5d597a8ae0f83caefe991  ./docs/benchmarks.svg
@@ -82,7 +82,7 @@ b4499c8288c373059e96cc2a3f7c56738080114ae2f566a681485fdd0ebec70a  ./docs/capture
 6aa779ca3d2fb6c1f4f521c0667aed4e53a519de0fe299b53c891fcf83198615  ./docs/external-projects.md
 95e3fcd11ccbfbc9f27f3d0ced68f14f77ed6b25ea571ae78eb63f9317ef2772  ./docs/HANDOFF_G5.md
 5ba8d163c44d26b6af8b199a4d00fe75f3020aee2f84ba3691e362b5aabdee45  ./docs/HANDOFF_G6.md
-5ea95fbfd24887290afaada9aabddc72e7e912d1233361a736a6fb80c8a92127  ./docs/HANDOFF_G7.md
+25a2734440f188a261fe819d785c08d15b1dadc25ae3e860f7771c1afff8a270  ./docs/HANDOFF_G7.md
 f6c0b159753e1ec6bd1d24a711611d8296837164d7f50d9e757e793cd6d7bb0f  ./docs/luamake.md
 5f30fe882452fc5947073df4b12143b637e1a27412d58b0d7df5e15a090ce636  ./docs/pending.md
 71f95b7c2d8448f91015f8c0ddd73ca5f3c686c284c861abef12d8cbb65c3836  ./docs/portability.md
@@ -154,7 +154,7 @@ b937888f53cd13bb3840d2a5d849c44b0ef15ada038c25e7363fb9d5e77078e4  ./src/termlib/
 4aa69ad9cfc56bfe055383033adbb06f3b0f3d96bda810f1efab1bf88cb082b4  ./src/termlib/document_indexed.lua
 a31735c93933965554d6a67de6bed218e2256947ad014e728f350d4b9ac48cca  ./src/termlib/document.lua
 1e96dcd7f4416ac6139e7a1c93400d4f29d7ed26d0501966c69d3d46d66b5a02  ./src/termlib/event.lua
-d31808361db590e88035f20feecea59280d199a7c14986b3746300086dacbb0c  ./src/termlib/init.lua
+5ecc5304b46df4de1a414675099b9e0bf532270c8e7bb3494f58a674a7c54f25  ./src/termlib/init.lua
 e9ff2f0bf83bfee62a83723ea6e1e2fbaa2ef38d8b903f15729d2a9bef9ab1a8  ./src/termlib/input.lua
 81eb321ca9562603d01f25105c015f7f671a50d5326fafc1ab83c6ea5dcf1279  ./src/termlib/inspect.lua
 acb6c91678a54da411e1230576bce1a296fbc9f7c96b577c3cc74c2256cae14a  ./src/termlib/json.lua
@@ -175,6 +175,7 @@ e13d63943b26e8d35ec6ba05765fbc77223bb01ba5244cbdb22bf4315b2a5c63  ./src/termlib/
 8c2d5036983b0e3b33f58aa39841285fcc820959dd3492acf52ca0ac2381c5ae  ./src/termlib/widgets/box.lua
 b9279a4db3bc134edce8b8f6b658cd80c6db9764ef7da2f7d4420a5beb0fecf4  ./src/termlib/widgets/button.lua
 033df8bb0e9ec0f265f4973c9f248accc73b4d08e3bf81c703da1b4d8cd4531c  ./src/termlib/widgets/checkbox.lua
+aa5e0ede4e5b1639a21747b8407139996e91c7781ebd40144a50edd4533e548e  ./src/termlib/widgets/commandpalette.lua
 358856e87994572cf8187e727467834cc78b7c01030b5d6c8fae14f1fb58aefa  ./src/termlib/widgets/dialog.lua
 c5cab2bdf7bd9914cb7c41c4b3fb6cddc27d2a57008dacb7314dbb18cb3af7b5  ./src/termlib/widgets/editor.lua
 6ff61066a2aadd983ec5875c19916415235e126ec8947882a0d212ffd2bc607d  ./src/termlib/widgets/fileexplorer.lua
@@ -202,7 +203,7 @@ b7971235dad7f76bf7f236e4b290d1a514a077b8517e33f7d46ae55d0e052e72  ./studio/app.l
 ac34cb415a5eee7b93173b68320f412b472b5c7287aa6fac1ba614485a01fdf7  ./studio/git.lua
 2b64fdfab67b4ec81e6ca6af09ba6f9dfa4a7cc1884d9f014eb89b06c5070dbf  ./studio/highlighter.lua
 77cba8ac8b6931c2b8ae37dc9b4c18a1c2bc0f7c30b7eefeba20e779f5098dcb  ./studio/main.lua
-959448731fabd4082ab49d1a92e8a4b160fc23e7172f497975901803b1958edc  ./termlib-0.3.0-1.rockspec
+03d7b7320e39b44e1617781358d876f8361386ccdbabd1648cec7b9dc09138f3  ./termlib-0.3.0-1.rockspec
 59531b1cd8cc1c3214219371d9eed2a291736f7b211ec562120dd36c21b47254  ./tests/cross/arm64/src/hello.c
 1a3c2f06e6192ebd337eb8ff2e227d2200a405851f0ceb2fc705ff25b47c48b4  ./tests/cross/arm64/src/helper.cpp
 8922a54018eff9fe12f00913999c3ee99a0e528761aafc83cc7f3d58b312788c  ./tests/cross/arm64/src/main.c
@@ -235,7 +236,7 @@ da96296b70980cbd2986f175c4ed23edfd31dde22505e5ba070de191e2c2f204  ./tests/test_p
 569499e2692adcbbabe5dd221f9fdd9167b0a811183effb0da95449db0fcac0b  ./tests/test_reactive.lua
 0f555bd47186cb20df78f19ded37e308a1c29141da42f4b0fffb9e3b7b867297  ./tests/test_render_regions.lua
 73ae9110743f7d241b3023ae3ce98a4c715d48771574f65588b4705dac2a98f0  ./tests/test_screen.lua
-241968d0ec914ea541f4e53ce94108b20495d7572e80d02c25ac896a00a31e41  ./tests/test_sdk.lua
+71edb69b267e89b0993e872473015f2682812988720026be307f0545b746698a  ./tests/test_sdk.lua
 3e45d2cfa75496ee34a45fd95ce49be3eac5b1479da034ee32745ff8214e9f13  ./tests/test_studio.lua
 26dd61e9ef2edcef8f6f8a6578d6ddbc9016ccb844ae6f81210499aee2a0f916  ./tests/test_style.lua
 02ed6dfe88dde9d7169f5773de4dfef7a4e7f85f0071938778d9967cc9be928b  ./tests/test_text_concepts.lua
