@@ -24,6 +24,10 @@ package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.pa
 
 local tui = require("termlib")
 
+-- Memory campaign, not a speed one: LuaJIT's compiled traces are retained
+-- code, not document objects, and would be counted as growth.
+if jit then jit.off() end
+
 local seconds = tonumber(arg and arg[1]) or 60
 local seed = tonumber(arg and arg[2]) or 1234
 local line_count = tonumber(arg and arg[3]) or 2000

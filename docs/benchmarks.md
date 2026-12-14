@@ -243,7 +243,11 @@ Editor soak with compaction (Lua 5.4, 2000 lines, seed 1234): heap
 1.27 -> 2.02 MB after 60 s (34 600 operations), last-quarter median
 1.95 MB; compaction 22 calls, p50 4.03 ms, p99 = max 11.12 ms. Without
 compaction the same 20 s campaign ends at 3.99 MB and fails the leak
-threshold. Trend chart: `docs/captures/soak-memory.svg`.
+threshold. Under LuaJIT (JIT disabled for the memory measurement, since
+compiled traces are retained code, not document objects) the same 20 s
+campaign runs 1 342 800 operations: heap 1.23 -> 3.18 MB, last-quarter
+median 3.01 MB, 43 current nodes, history 623 KB - the same plateau at a
+much higher operation rate. Trend chart: `docs/captures/soak-memory.svg`.
 
 Build-engine soak (`tests/soak_luamake.lua 60 1234`): 279 operations, all 8
 scenarios pass (incremental, flag change, failed compile + recovery,
