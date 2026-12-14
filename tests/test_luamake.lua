@@ -684,3 +684,52 @@ ext.declare{ name = "acme.b", version = "1.0.0", requires = { "acme.a" } }
     t.error_matches(function() project:load() end, "extension dependency cycle")
   end)
 end)
+
+t.describe("luamake lock", function()
+  local lock = require("luamake.lock")
+
+  t.it("is exclusive within a process and released", function()
+    local path = fixture_dir("lock/basic") .. ".lock"
+    util.remove_all(path, ROOT)
+    local release = lock.acquire_path(path)
+    t.ok(util.is_dir(path), "the lock directory exists while held")
+    t.error_matches(function() lock.acquire_path(path) end, "held by another")
+    release()
+    t.not_ok(util.exists(path), "released")
+    release() -- idempotent
+  end)
+
+  t.it("reclaims a stale lock", function()
+    local path = fixture_dir("lock/stale") .. ".lock"
+    util.remove_all(path, ROOT)
+    util.mkdir_p(path)
+    util.write_file(util.join(path, "pid"), "999999\n") -- no such process
+    local release = lock.acquire_path(path)
+    t.ok(util.is_dir(path))
+    release()
+    t.not_ok(util.exists(path))
+  end)
+
+  t.it("waits for a live holder that exits", function()
+    local path = fixture_dir("lock/wait") .. ".lock"
+    util.remove_all(path, ROOT)
+    util.mkdir_p(path)
+    local pidfile = fixture_dir("lock/wait.pid")
+    os.remove(pidfile)
+    -- a real process that stays alive ~0.3 s, without inheriting a pipe
+    os.execute("sh -c 'sleep 0.3 & echo $! > " .. util.shell_quote(pidfile) .. "'")
+    local pid
+    for _ = 1, 100 do
+      pid = (util.read_file(pidfile) or ""):gsub("%s", "")
+      if pid ~= "" then break end
+      os.execute("sleep 0.01")
+    end
+    t.ok(pid ~= "", "the helper process did not start")
+    util.write_file(util.join(path, "pid"), pid .. "\n")
+    local release = lock.acquire_path(path, { timeout = 5 })
+    -- the holder is gone: the acquisition waited for it instead of failing
+    -- or racing it (os.clock would not advance while waiting on a child)
+    t.not_ok(util.exec("kill -0 " .. pid .. " 2>/dev/null"), "acquired while the holder was alive")
+    release()
+  end)
+end)

@@ -48,8 +48,11 @@ Options:
 | `--repo URL` | add a package repository for this invocation |
 | `-h, --help` | usage |
 
-Builds take an advisory lock (`.luamake/lock`) so two luamake processes cannot
-write the same project at once; stale locks (dead pid) are reclaimed.
+Builds take an advisory lock (the `.luamake/lock` directory, created with an
+atomic `mkdir`) so two luamake processes cannot write the same project at
+once; stale locks (dead pid) are reclaimed. Package downloads and installs take
+their own locks under `<cache>/locks/`, so projects sharing a package cache
+(`LUAMAKE_PACKAGE_CACHE`) are serialized too.
 
 ## The xmake.lua DSL
 

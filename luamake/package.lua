@@ -355,8 +355,17 @@ local function write_meta(dir, pkg, hash)
     config_key(pkg.configs), table.concat(pkg.engines or {}, ",")))
 end
 
+-- Serialize writers of one cache entry across projects sharing a cache.
+-- The lock lives outside packages/ so listings never see it.
+local function cache_lock(project, key, timeout)
+  local dir = M.cache_root(project) .. "/locks"
+  local name = sha256.sha256(key):sub(1, 16) .. ".lock"
+  return require("luamake.lock").acquire_path(dir .. "/" .. name, { timeout = timeout or 300 })
+end
+
 --- Download an archive into the package cache.
 function M.download(project, url, opts)
+  opts = opts or {}
   local base = util.basename(url:gsub("%?.*$", ""))
   local cache = M.cache_root(project)
   local dest = cache .. "/downloads/" .. sha256.sha256(url):sub(1, 12) .. "-" .. base
@@ -367,19 +376,25 @@ function M.download(project, url, opts)
     end
     return dest
   end
-  util.mkdir_p(util.dirname(dest))
-  log.step("downloading " .. url)
-  -- Download to a temporary name and rename: an interrupted transfer never
-  -- leaves a truncated archive that a later run would trust.
-  local tmp = dest .. ".part"
-  os.remove(tmp)
-  local ok = util.exec("curl -fsSL -o " .. quote(tmp) .. " " .. quote(url))
-  if ok then ok = os.rename(tmp, dest) end
-  if not ok then
+  local release = cache_lock(project, "download:" .. url, 120)
+  local ok, err = pcall(function()
+    if util.exists(dest) then return end -- a peer downloaded it while we waited
+    util.mkdir_p(util.dirname(dest))
+    log.step("downloading " .. url)
+    -- Download to a temporary name and rename: an interrupted transfer never
+    -- leaves a truncated archive that a later run would trust.
+    local tmp = dest .. ".part"
     os.remove(tmp)
-    os.remove(dest)
-    error("download failed: " .. url, 0)
-  end
+    local downloaded = util.exec("curl -fsSL -o " .. quote(tmp) .. " " .. quote(url))
+    if downloaded then downloaded = os.rename(tmp, dest) end
+    if not downloaded then
+      os.remove(tmp)
+      os.remove(dest)
+      error("download failed: " .. url, 0)
+    end
+  end)
+  release()
+  if not ok then error(err, 0) end
   return dest
 end
 
@@ -781,25 +796,38 @@ function M.install(project, pkg, opts)
     return pkg
   end
   local dest = M.package_dir(project, pkg)
-  local meta = read_meta(dest)
-  if meta and meta.version == pkg.version
-     and (not pkg.sha256 or pkg.sha256 == "" or meta.sha256 == pkg.sha256)
-     and (not pkg.git_commit or pkg.git_commit == "" or meta.git_commit == pkg.git_commit) then
+  local function satisfied()
+    local meta = read_meta(dest)
+    return meta and meta.version == pkg.version
+      and (not pkg.sha256 or pkg.sha256 == "" or meta.sha256 == pkg.sha256)
+      and (not pkg.git_commit or pkg.git_commit == "" or meta.git_commit == pkg.git_commit)
+  end
+  local function adopt()
+    local meta = read_meta(dest)
     pkg.dir = dest
-    pkg.sha256 = meta.sha256
-    pkg.git_commit = meta.git_commit
+    pkg.sha256 = meta and meta.sha256 or pkg.sha256
+    pkg.git_commit = meta and meta.git_commit or pkg.git_commit
     return pkg
   end
-  log.step("installing " .. pkg.name .. " " .. pkg.version)
-  if pkg.kind == "dir" then
-    install_dir_package(project, pkg, dest)
-  elseif pkg.kind == "source" then
-    install_source_package(project, pkg, dest, opts)
-  else
-    install_archive_package(project, pkg, dest, opts)
-  end
-  log.ok("installed " .. pkg.name .. " " .. pkg.version)
-  return pkg
+  if satisfied() then return adopt() end
+  -- Two projects can share a cache (LUAMAKE_PACKAGE_CACHE): serialize the
+  -- writers so one never observes another's half-extracted package.
+  local release = cache_lock(project, "install:" .. dest)
+  local ok, err = pcall(function()
+    if satisfied() then return end -- a peer installed it while we waited
+    log.step("installing " .. pkg.name .. " " .. pkg.version)
+    if pkg.kind == "dir" then
+      install_dir_package(project, pkg, dest)
+    elseif pkg.kind == "source" then
+      install_source_package(project, pkg, dest, opts)
+    else
+      install_archive_package(project, pkg, dest, opts)
+    end
+    log.ok("installed " .. pkg.name .. " " .. pkg.version)
+  end)
+  release()
+  if not ok then error(err, 0) end
+  return adopt()
 end
 
 -- ---------------------------------------------------------------------------
