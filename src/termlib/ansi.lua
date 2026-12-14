@@ -63,6 +63,53 @@ function M.autowrap(on)
   return ESC .. (on and "[?7h" or "[?7l")
 end
 
+-- Kitty keyboard protocol: push flag 1 (disambiguate escape codes) and pop.
+-- Higher flags (event types, all keys as escapes) are deliberately not
+-- requested: the parser only understands the disambiguated subset.
+function M.kitty_keyboard(on)
+  return on and (ESC .. "[>1u") or (ESC .. "[<u")
+end
+
+-- Focus in/out reporting (xterm mode 1004).
+function M.focus_events(on)
+  return ESC .. (on and "[?1004h" or "[?1004l")
+end
+
+--- OSC 8 hyperlink: the text is shown, the terminal may open `url`.
+-- An optional id groups several cells into one link.
+function M.osc8(url, text, id)
+  local open = ESC .. "]8;" .. (id or "") .. ";" .. tostring(url) .. ESC .. "\\"
+  local close = ESC .. "]8;;" .. ESC .. "\\"
+  return open .. tostring(text) .. close
+end
+
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+--- Base64 (RFC 4648) for OSC 52 payloads.
+function M.base64(data)
+  local out = {}
+  local index = 1
+  while index <= #data do
+    local a, b, c = data:byte(index, index + 2)
+    local n = a * 65536 + (b or 0) * 256 + (c or 0)
+    local c1 = math.floor(n / 262144) % 64
+    local c2 = math.floor(n / 4096) % 64
+    local c3 = math.floor(n / 64) % 64
+    local c4 = n % 64
+    out[#out + 1] = B64:sub(c1 + 1, c1 + 1) .. B64:sub(c2 + 1, c2 + 1)
+      .. (b and B64:sub(c3 + 1, c3 + 1) or "=")
+      .. (c and B64:sub(c4 + 1, c4 + 1) or "=")
+    index = index + 3
+  end
+  return table.concat(out)
+end
+
+--- OSC 52 clipboard write (selection `c`). The terminal may ignore or ask;
+-- the caller decides whether the policy allows it (see termlib.caps).
+function M.osc52(text)
+  return ESC .. "]52;c;" .. M.base64(tostring(text)) .. "\7"
+end
+
 function M.cursor_shape(shape)
   -- shape: "block" | "underline" | "bar" | "blink_block" | ...
   local map = {

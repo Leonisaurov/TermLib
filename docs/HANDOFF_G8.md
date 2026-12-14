@@ -32,7 +32,7 @@ may be older than this file.
 | G8-P | Package SDK and local demo repository | pending |
 | G8-T | TermLib framework and components | pending |
 | G8-D | Document engine extensions | pending |
-| G8-R | Terminal matrix, protocols, accessibility | pending |
+| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
 | G8-I | Studio workspace and LSP hardening | pending |
 | G8-Apps | Two independent applications | pending |
 | G8-SDK | External extension examples | pending |
@@ -73,6 +73,13 @@ may be older than this file.
   removes, widget and theme extensions load and dispose; luamake archive
   installs (26 files), builds and runs a C project from an unrelated
   directory, and uninstalls to an empty prefix. Nothing published.
+- G8-R1: `termlib.caps` (capability detection + protocol policy), ansi
+  helpers for kitty keyboard/focus events/OSC 8/OSC 52, focus events and
+  kitty `CSI u` parsing in the input parser, and App wiring (enable/disable,
+  focus dispatch, policy-checked `copy`). 17 new tests (`tests/test_caps.lua`);
+  suite 478 passed on six interpreter families. Real tmux 3.8 run of
+  `examples/hello.lua` verified; kitty/foot are installed but cannot run
+  without a display (recorded as untested, not claimed).
 
 ## Blocks
 

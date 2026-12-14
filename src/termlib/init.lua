@@ -13,6 +13,7 @@
 local M = { version = "0.4.0" }
 
 M.ansi = require("termlib.ansi")
+M.caps = require("termlib.caps")
 M.utf8 = require("termlib.utf8")
 M.unicode = require("termlib.unicode")
 M.wcwidth = require("termlib.wcwidth")

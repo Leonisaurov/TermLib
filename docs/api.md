@@ -387,7 +387,11 @@ bytes. `tui.keys.encode(token)` turns `"up"`, `"ctrl+c"`, `"alt+x"`,
   [unicode.md](unicode.md)).
 - `tui.utf8` – `decode`, `encode`, `chars`, `len`, `sub`, `truncate`.
 - `tui.wcwidth` – `charwidth`, `strwidth`, `truncate`, `fit`, `slice`.
-- `tui.ansi` – escape sequence builders.
+- `tui.ansi` – escape sequence builders (including kitty keyboard, focus
+  events, OSC 8 hyperlinks and OSC 52 clipboard).
+- `tui.caps.detect(env, overrides)` – terminal capability matrix and protocol
+  policy (`osc52` is `"deny"` by default); `tui.caps.summary(caps)`.
+- `tui.app().copy(text)` – OSC 52 write, refused unless the policy allows it.
 - `tui.event.timers()` – the timer wheel (`after`, `every`, `cancel`,
   `advance(ms)`, `run()`, `next_delay(cap)`).
 - `tui.util` – `shell_quote`, `exec_capture`, `join`, `dirname`, `basename`,

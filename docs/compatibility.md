@@ -44,14 +44,27 @@ and fixed across generations:
 
 ## Terminal capabilities
 
-- ANSI/VT sequences (SGR, cursor movement, alternate screen, bracketed paste,
-  SGR mouse).
-- 16/256/true-color styles, subject to the terminal.
-- Width policy configurable for terminals that disagree on emoji/ambiguous
-  widths.
-- Unicode 15.1.0 grapheme segmentation (official conformance test: 1187
-  cases, 0 failed).
-- No image protocols, terminal focus events or OSC clipboard.
+Implemented: ANSI/VT sequences (SGR, cursor movement, alternate screen,
+bracketed paste, SGR mouse), 16/256/true-color styles, configurable width
+policy, Unicode 15.1.0 grapheme segmentation (official conformance test: 1187
+cases, 0 failed), focus in/out events, the kitty keyboard protocol
+(disambiguate flag), OSC 8 hyperlinks and an OSC 52 clipboard write that is
+denied by default (`termlib.caps`).
+
+| Environment | Status | Evidence |
+| --- | --- | --- |
+| tmux 3.8, Linux x86_64 | ✅ verified | `examples/hello.lua` run inside a real tmux pane: alternate screen, diff rendering, Tab/Enter input, clean quit |
+| Real PTY (terminal model) | ✅ verified | `tests/pty_test.py`: 4 scenarios |
+| xterm-compatible / GNOME Terminal | ⬜ not run | no graphical display on this host |
+| kitty 0.51.1 / foot 1.28.0 | ⬜ not run | installed, but both need a graphical display; the binaries alone prove nothing |
+| Termux | ⬜ not run | no Lua interpreter on the device (see portability) |
+| Dumb/plain fallback | ✅ verified | unit tests (`plain`, no protocols) |
+| 16-color / no truecolor | ✅ verified | unit tests of the capability matrix and style fallback |
+| truecolor | 🟡 environment-dependent | detected from `COLORTERM`; not visually captured here |
+| kitty keyboard / focus / OSC 8 / OSC 52 | 🟡 sequences unit-tested | real-terminal support not verified; OSC 52 is deny-by-default |
+
+No image protocols are implemented. A capability is never claimed as tested
+just because the terminal binary is installed.
 
 ## API compatibility
 

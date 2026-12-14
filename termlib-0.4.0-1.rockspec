@@ -16,6 +16,7 @@ build = {
     ["termlib"] = "./src/termlib/init.lua",
     ["termlib.ansi"] = "./src/termlib/ansi.lua",
     ["termlib.app"] = "./src/termlib/app.lua",
+    ["termlib.caps"] = "./src/termlib/caps.lua",
     ["termlib.commands"] = "./src/termlib/commands.lua",
     ["termlib.document"] = "./src/termlib/document.lua",
     ["termlib.document_indexed"] = "./src/termlib/document_indexed.lua",

@@ -39,6 +39,7 @@ local test_files = {
   "test_package",
   "test_sdk",
   "test_plugin",
+  "test_caps",
   "test_studio",
 }
 

@@ -3,6 +3,7 @@
 -- (z-order), dirty regions, mouse capture, the event loop and timers.
 
 local ansi = require("termlib.ansi")
+local caps = require("termlib.caps")
 local Screen = require("termlib.screen")
 local Terminal = require("termlib.terminal")
 local Parser = require("termlib.input").Parser
@@ -30,8 +31,11 @@ function App.new(opts)
   self.parser = Parser.new()
   self.quit_on_ctrl_c = opts.quit_on_ctrl_c ~= false
   self.mouse = opts.mouse or false
+  self.caps = opts.caps or caps.detect()
+  self.focused = true
   self.on_quit = opts.on_quit
   self.on_key = opts.on_key
+  self.on_focus = opts.on_focus
   self.on_resize = opts.on_resize
   self.screen = nil
   self.front = nil
@@ -270,6 +274,17 @@ function App:quit()
   self.running = false
 end
 
+--- Copy text to the terminal clipboard with OSC 52. Only writes when the
+-- policy allows it (termlib.caps osc52 == "allow"); returns true when sent.
+-- The terminal may still ignore the request or ask the user.
+function App:copy(text)
+  if not self.caps or self.caps.osc52 ~= "allow" then return false end
+  if self.terminal.plain then return false end
+  self.terminal:write(ansi.osc52(text))
+  self.terminal:flush()
+  return true
+end
+
 -- ---------------------------------------------------------------------------
 -- drawing
 -- ---------------------------------------------------------------------------
@@ -399,6 +414,9 @@ function App:dispatch(event)
   elseif event.type == "paste" then
     local focused = self:get_focused()
     if focused then self:dispatch_to(focused, event) end
+  elseif event.type == "focus" then
+    self.focused = event.focused
+    if self.on_focus then self.on_focus(event.focused) end
   end
 
   -- Safety net: keep the previous "repaint after every event" guarantee for
@@ -451,6 +469,10 @@ function App:cleanup()
     if self.mouse then
       self.terminal:write(ansi.mouse(false) .. ansi.mouse_sgr(false))
     end
+    if self.caps then
+      if self.caps.focus_events then self.terminal:write(ansi.focus_events(false)) end
+      if self.caps.kitty_keyboard then self.terminal:write(ansi.kitty_keyboard(false)) end
+    end
     self.terminal:write(ansi.bracketed_paste(false) .. ansi.autowrap(true) .. ansi.show_cursor())
   end
   self.terminal:alt_screen(false)
@@ -468,6 +490,10 @@ function App:run()
   self.terminal:alt_screen(true)
   if not self.terminal.plain then
     self.terminal:write(ansi.hide_cursor() .. ansi.bracketed_paste(true) .. ansi.autowrap(false))
+    if self.caps then
+      if self.caps.focus_events then self.terminal:write(ansi.focus_events(true)) end
+      if self.caps.kitty_keyboard then self.terminal:write(ansi.kitty_keyboard(true)) end
+    end
     if self.mouse then
       self.terminal:write(ansi.mouse(true) .. ansi.mouse_sgr(true))
     end

@@ -52,6 +52,51 @@ local function key(name, extra)
   return ev
 end
 
+--- UTF-8 encode one codepoint (the parser only needs it for kitty key codes).
+local function utf8_encode(cp)
+  if cp < 0x80 then return string.char(cp) end
+  if cp < 0x800 then
+    return string.char(0xC0 + math.floor(cp / 64), 0x80 + cp % 64)
+  end
+  if cp < 0x10000 then
+    return string.char(0xE0 + math.floor(cp / 4096),
+      0x80 + math.floor(cp / 64) % 64, 0x80 + cp % 64)
+  end
+  if cp < 0x110000 then
+    return string.char(0xF0 + math.floor(cp / 262144),
+      0x80 + math.floor(cp / 4096) % 64,
+      0x80 + math.floor(cp / 64) % 64, 0x80 + cp % 64)
+  end
+  return nil
+end
+
+local KITTY_KEYS = {
+  [9] = "tab", [13] = "enter", [27] = "escape", [127] = "backspace", [32] = "space",
+}
+
+--- CSI ... u from the kitty keyboard protocol (disambiguate flag):
+-- `code[:shifted[:base]] ; modifiers[:event-type] ; text`.
+-- Release events are dropped; modifiers use the xterm bit mask.
+function Parser:kitty_key(params)
+  local code_field, rest = params:match("^([^;]*);?(.*)$")
+  local code = tonumber((code_field or ""):match("^(%d+)"))
+  if not code then return nil end
+  local mods = tonumber((rest or ""):match("^(%d+)")) or 1
+  local event_type = tonumber((rest or ""):match("^%d+:(%d+)")) or 1
+  if event_type == 3 then return nil end
+  local ev
+  local name = KITTY_KEYS[code]
+  if name then
+    ev = key(name, code == 32 and { text = " " } or nil)
+  else
+    local ch = utf8_encode(code)
+    if not ch then return nil end
+    ev = self:char_event(ch)
+  end
+  if not ev then return nil end
+  return apply_modifier(ev, mods)
+end
+
 function Parser:char_event(ch, mods)
   local cp = utf8.codepoint(ch, 1) or 0
   local ev
@@ -69,6 +114,9 @@ function Parser:char_event(ch, mods)
 end
 
 function Parser:csi(params, final)
+  if final == "I" and params == "" then return { type = "focus", focused = true } end
+  if final == "O" and params == "" then return { type = "focus", focused = false } end
+  if final == "u" then return self:kitty_key(params) end
   if params:sub(1, 1) == "<" and (final == "M" or final == "m") then
     local b, x, y = params:match("^<(%d+);(%d+);(%d+)$")
     if not b then return nil end
