@@ -30,11 +30,11 @@ may be older than this file.
 | G8-B | Clang C++ modules backend | pending |
 | G8-X | External corpus expansion to 30 projects | pending |
 | G8-P | Package SDK and local demo repository | pending |
-| G8-T | TermLib framework and components | pending |
+| G8-T | TermLib framework and components | async, DataGrid, VirtualList, lazy TreeView, Form, Dock, ContextMenu, Notifications, FilePicker, DiffView done; more as the apps need them |
 | G8-D | Document engine extensions | pending |
 | G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
 | G8-I | Studio workspace and LSP hardening | pending |
-| G8-Apps | Two independent applications | pending |
+| G8-Apps | Two independent applications | DB Explorer done (independent run verified); Log Viewer pending |
 | G8-SDK | External extension examples | pending |
 | G8-Port | Termux recovery and CI | pending |
 | G8-Bench | Benchmarks | pending |
@@ -113,6 +113,19 @@ may be older than this file.
   wiring it (`Jobs:poll` dropped jobs started from completion callbacks).
   Tests: `tests/test_dbexplorer.lua` (18) and `tests/test_dbexplorer_app.lua`
   (14, headless UI). Commit `1629736`.
+- G8-L2: bundle and force fixes found while running the app against an
+  installed prefix: (1) a bundled TermLib did not answer
+  `require("termlib.<name>")` for submodules, so an independent app failed on
+  `require("termlib.util")`; the bundle now registers every module in
+  `package.preload` after the entry loads; (2) `-F/--force` was parsed but
+  ignored by the build planner; `up_to_date` now honors it. Both with
+  regressions in `tests/test_luamake.lua`. Commit `8324012`.
+- G8-Apps1-independence: TermLib installed into an isolated prefix
+  (`luamake install PREFIX termlib`), the DB Explorer copied outside the
+  repository (no build outputs) and run in a real PTY with only
+  `LUA_PATH=PREFIX/lib`: it opened a database outside the tree, browsed a
+  table and quit. The development checkout was not reachable from that
+  directory.
 
 ## Blocks
 
