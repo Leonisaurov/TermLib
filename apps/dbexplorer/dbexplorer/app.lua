@@ -44,7 +44,7 @@ function M.new(opts)
   self.generation = 0
   self.current = nil
   self.db_path = nil
-  self.jobs = tui.async.new{ app = self.app, max_jobs = 4, max_output_bytes = 16 * 1024 * 1024 }
+  self.jobs = tui.async.new{ app = self.app, max_jobs = 16, max_output_bytes = 16 * 1024 * 1024 }
   self.jobs_owned = true
   self:_build_ui()
   self:_bind_commands()
@@ -132,6 +132,7 @@ function App:_build_ui()
   self.root:add(self.notifications)
   self.root:add(self.status)
   self.app:set_root(self.root)
+  self.app:focus_widget(self.objects_tree)
 end
 
 function App:messages_list()
@@ -152,9 +153,16 @@ function App:_bind_commands()
   bind("cancel", { "ctrl+x" }, "Cancel the running query", function() self:cancel() end)
   bind("readonly", { "ctrl+r" }, "Toggle read-only mode", function() self:toggle_readonly() end)
   bind("export", { "ctrl+e" }, "Export the current result", function() self:export_dialog() end)
-  bind("history", { "ctrl+h" }, "Show the query history", function() self:show_tab(5) end)
+  bind("history", { "ctrl+h" }, "Show the query history", function()
+    self:show_tab(5)
+    self.app:focus_widget(self.history_list)
+  end)
   bind("schema", { "f2" }, "Show the schema of the selected object", function()
-    if self.current and self.current.name then self:show_schema(self.current.name) end
+    if self.current and self.current.name then
+      self:show_schema(self.current.name)
+      self:show_tab(4)
+      self.app:focus_widget(self.schema_view)
+    end
   end)
   bind("reload", { "f5" }, "Reload the current view", function() self:refresh() end)
   self.commands = commands
@@ -393,6 +401,7 @@ function App:load_table(name, kind)
   }
   self.sort_label:set_text("")
   self:show_tab(1)
+  if self.app then self.app:focus_widget(self.grid) end
   self:load_page(0)
   self:load_columns(name)
   self:show_schema(name)
@@ -499,6 +508,7 @@ function App:show_schema(name)
       self:error("schema: " .. err)
       return
     end
+    if self.current and self.current.name ~= name then return end -- stale
     local lines = { schema.sql or ("-- no schema for " .. name), "" }
     if #schema.indexes > 0 then
       lines[#lines + 1] = "-- indexes:"

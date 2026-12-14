@@ -6,8 +6,10 @@
 -- LUA_PATH at an installed TermLib (see README.md).
 
 local here = ((arg and arg[0]) or ""):match("^(.*)[/\\][^/\\]*$") or "."
-local root = here:match("^(.-)[/\\]apps[/\\]dbexplorer$")
-if root and root ~= "" then
+local prefix = here:match("^(.-)apps[/\\]dbexplorer$")
+if prefix ~= nil then
+  local root = prefix:gsub("[/\\]$", "")
+  if root == "" then root = "." end
   package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
 end
 package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. package.path

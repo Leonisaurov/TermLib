@@ -90,6 +90,29 @@ may be older than this file.
   checks: fragments on different rows are rejected; a word written cell by
   cell with cursor moves is accepted. All four PTY scenarios pass
   (`python3 tests/pty_test.py`). Commit `c39a1ae`.
+- G8-Ckpt1: relay checkpoint `termlib-gen8-relay.tar.gz` (265 files, SHA-256
+  `614974581f38cf40c1ffe207cf1686e22755ad0f7aa0c530ef2fdd6784a7513a`),
+  restored into `~/Develop/.tmp/g8-restore-relay` and executed there:
+  478 passed. The checkpoint archive itself is local-only (untracked).
+- G8-T1: reusable components: `termlib.async` (background jobs with
+  streaming output, bounded capture, process-group cancellation, timeouts,
+  pool slots, timer-driven polling, dispose), DataGrid and VirtualList
+  (source-backed virtualization: only visible rows/cells are requested),
+  lazy TreeView children, Form (validation with visible error markers),
+  Dock (four areas, show/hide/resize/focus without destroying pages),
+  ContextMenu, Notifications, FilePicker (explorer filtering) and DiffView
+  (bounded LCS, hunk navigation). Tabs gained `remove_tab(index, {keep=true})`.
+  Tests: `test_async` (13) and `test_components` (29). Commit `b220899`.
+- G8-Apps1: DB Explorer (`apps/dbexplorer`), an independent app using only
+  `require("termlib")`: SQLite through the `sqlite3` CLI with exact value
+  fidelity (quoted wire format), read-only enforced by SQLite itself,
+  asynchronous jobs with generation cancellation, virtualized grid over the
+  whole table with on-demand pages, filter/sort/pagination, SQL editor with
+  confirmation for destructive statements, results/history/schema tabs, row
+  inspector, exports and error reporting. Fixed a real pool bug found while
+  wiring it (`Jobs:poll` dropped jobs started from completion callbacks).
+  Tests: `tests/test_dbexplorer.lua` (18) and `tests/test_dbexplorer_app.lua`
+  (14, headless UI). Commit `1629736`.
 
 ## Blocks
 

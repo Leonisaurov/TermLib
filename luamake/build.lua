@@ -78,6 +78,7 @@ local function concat_lists(...)
 end
 
 local function up_to_date(ctx, key, sig, outputs)
+  if ctx.opts and ctx.opts.force then return false end
   local entry = ctx.cache:get(key)
   if not entry or entry.sig ~= sig then return false end
   local files = entry.outputs or outputs or {}
@@ -869,6 +870,14 @@ function builders.bundle(project, target)
     out[#out + 1] = content
     out[#out + 1] = "end"
   end
+  -- The bundle is a drop-in replacement for the module directory: every
+  -- bundled module must also answer require("termlib.<name>"), not just the
+  -- internal __require of the entry module.
+  out[#out + 1] = "for __name in pairs(__modules) do"
+  out[#out + 1] = "  if package.preload[__name] == nil then"
+  out[#out + 1] = "    package.preload[__name] = function() return __require(__name) end"
+  out[#out + 1] = "  end"
+  out[#out + 1] = "end"
   out[#out + 1] = "return __require(" .. string.format("%q", entry_module) .. ")"
   local outfile = target:output_file()
   util.write_file(project:path(outfile), table.concat(out, "\n") .. "\n")

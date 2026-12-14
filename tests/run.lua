@@ -46,7 +46,7 @@ local test_files = {
   "test_plugin",
   "test_caps",
   "test_studio",
-  "dbexplorer.test_db",
+  "test_dbexplorer",
   "test_dbexplorer_app",
 }
 

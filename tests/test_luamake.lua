@@ -376,6 +376,14 @@ print(mathx.double(50))
     t.ok(sig3 ~= sig1, "signature changed after edit")
     out = util.exec_capture(util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(launcher))
     t.eq(util.trim(out or ""), "100")
+
+    -- the bundle answers submodule requires after the entry module loads,
+    -- like the source directory: require("mathx.double") must not fail
+    local snippet = "package.path = " .. string.format("%q", util.join(root, "build/lib") .. "/?.lua")
+      .. " .. ';' .. package.path; local m = require('mathx'); "
+      .. "print(require('mathx.double')(21), m.double == require('mathx.double'))"
+    local sub = util.exec_capture(util.shell_quote(util.interpreter()) .. " -e " .. util.shell_quote(snippet))
+    t.eq(util.trim(sub or ""), "42\ttrue")
   end)
 
   t.it("runs phony target hooks", function()
@@ -425,6 +433,25 @@ target("lib")
     local rule_log = util.read_file(util.join(root, "rule.log")) or ""
     t.contains(rule_log, "src/m.lua")
     t.contains(rule_log, "src/other.lua")
+
+    -- --force is honored: a no-op build is silent, a forced one rebuilds
+    local log_path = util.join(root, "build.log")
+    local function capture_build(opts)
+      local file = assert(io.open(log_path, "w"))
+      local saved_print = print
+      print = function(...)
+        local parts = {}
+        for index = 1, select("#", ...) do parts[index] = tostring(select(index, ...)) end
+        file:write(table.concat(parts, "\t"), "\n")
+      end
+      local ok, err = pcall(require("luamake.build").build, project, { project:get("lib") }, opts)
+      print = saved_print
+      file:close()
+      if not ok then error(err, 0) end
+      return util.read_file(log_path) or ""
+    end
+    t.not_contains(capture_build({}), "built lib (bundle)")
+    t.contains(capture_build({ force = true }), "built lib (bundle)")
   end)
 
   t.it("evaluates options, modes and per-OS conditionals", function()
