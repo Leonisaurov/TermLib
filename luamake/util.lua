@@ -222,6 +222,7 @@ end
 -- An explicit LUA environment variable wins: it lets a test harness point
 -- child processes at a wrapper (e.g. a cross interpreter under qemu) even
 -- when argv[-1] is not directly executable by the host shell.
+local interpreter_cache
 function M.interpreter()
   local env = os.getenv("LUA")
   if env and env ~= "" then return env end
@@ -233,6 +234,15 @@ function M.interpreter()
       path = M.absolute(path)
     end
     return path
+  end
+  if interpreter_cache then return interpreter_cache end
+  -- Embedded Lua or `lua -e`: argv has no interpreter. Termux installs
+  -- "lua5.4" without a "lua" alias, so probe the usual names.
+  for _, name in ipairs({ "lua", "lua5.5", "lua5.4", "lua5.3", "lua5.2", "lua5.1", "luajit" }) do
+    if M.trim(M.exec_capture("command -v " .. name .. " 2>/dev/null") or "") ~= "" then
+      interpreter_cache = name
+      return name
+    end
   end
   return "lua"
 end

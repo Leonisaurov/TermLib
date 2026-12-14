@@ -71,6 +71,20 @@ t.describe("luamake util", function()
     t.ok(seen, "an unreadable directory still exists")
   end)
 
+  t.it("resolves an interpreter even without argv[-1]", function()
+    -- `lua -e` (and embedded Lua) has no interpreter in argv; the result
+    -- must still be an executable command (Termux has no "lua" alias).
+    local repo = util.absolute(ROOT)
+    local out = util.exec_capture(util.shell_quote(util.interpreter()) .. " -e "
+      .. util.shell_quote(string.format(
+        "package.path = %q .. ';' .. package.path; print(require('luamake.util').interpreter())",
+        repo .. "/?.lua;" .. repo .. "/?/init.lua")))
+    local resolved = util.trim(out or "")
+    t.ok(resolved ~= "", "an interpreter name is returned")
+    t.ok(util.exec("command -v " .. util.shell_quote(resolved) .. " >/dev/null 2>&1"),
+      "the returned interpreter exists: " .. resolved)
+  end)
+
   t.it("resolves relative paths against the process directory", function()
     local root = fixture_dir("cwd")
     util.mkdir_p(root)

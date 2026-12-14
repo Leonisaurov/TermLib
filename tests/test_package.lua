@@ -5,6 +5,7 @@ local sha256 = require("luamake.sha256")
 local semver = require("luamake.semver")
 local package = require("luamake.package")
 local Project = require("luamake.project")
+local build = require("luamake.build")
 
 local ROOT = t.root or "."
 -- Unique per process so parallel interpreter runs never share fixtures.
@@ -524,6 +525,149 @@ target("app")
     package.prepare(project, {})
     t.ok(util.exists(util.join(cache, "packages/foo-1.0.0/src/foo.lua")),
       "package installed in the shared cache")
+  end)
+
+  local function run_app(dir, rel)
+    return util.trim(util.exec_capture(
+      "cd " .. util.shell_quote(dir) .. " && ./" .. rel .. " 2>&1") or "")
+  end
+
+  -- The running interpreter may be called lua5.4 (Termux) or be a wrapper:
+  -- resolve it to an executable path before embedding it in a package recipe.
+  local function resolve_interpreter()
+    local current = util.interpreter()
+    local found = util.trim(util.exec_capture("command -v " .. util.shell_quote(current)) or "")
+    if found ~= "" then return found end
+    for _, name in ipairs({ "lua5.4", "lua5.5", "lua5.3", "lua5.2", "lua5.1", "lua", "luajit" }) do
+      found = util.trim(util.exec_capture("command -v " .. name) or "")
+      if found ~= "" then return found end
+    end
+    return current
+  end
+
+  t.it("end-to-end: a Lua package is pinned, installed, consumed, rerun offline and removed", function()
+    local root = fixture("flow-lua")
+    util.remove_all(root, ROOT)
+    local src = util.join(root, "luaq-src")
+    util.write_file(util.join(src, "luaq.lua"),
+      "local M = {}\nfunction M.greet(name) return 'hello ' .. name end\nreturn M\n")
+    local archive = util.join(root, "luaq-1.0.0.tar.gz")
+    t.ok(util.exec("tar -czf " .. util.shell_quote(archive) .. " -C "
+      .. util.shell_quote(src) .. " ."), "archive created")
+    local hash = sha256.sha256_file(archive)
+    local project_dir = util.join(root, "project")
+    util.write_file(util.join(project_dir, "xmake.lua"), string.format([[
+package("luaq")
+    set_urls("file://%s")
+    add_versions("1.0.0", "%s")
+    add_includedirs(".")
+    on_install(function (package)
+        os.cp("luaq.lua", package:installdir())
+    end)
+package_end()
+
+add_requires("luaq 1.0.0")
+target("app")
+    set_kind("binary")
+    add_files("main.lua")
+    add_packages("luaq")
+]], archive, hash))
+    util.write_file(util.join(project_dir, "main.lua"),
+      "local q = require('luaq')\nprint(q.greet('termux'))\n")
+    require("luamake.glob").invalidate()
+
+    local project = Project.new(project_dir, "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(#packages, 1)
+    local installed = util.join(project_dir, ".luamake/packages/luaq-1.0.0/luaq.lua")
+    t.ok(util.exists(installed), "package installed")
+    t.ok(util.exists(util.join(project_dir, "luamake.lock")), "lockfile written")
+    local first_hash = sha256.sha256_file(installed)
+
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_app(project_dir, "build/bin/app"), "hello termux", "consumer runs the package")
+
+    -- Two clean installs from the same lockfile are identical in content.
+    util.remove_all(util.join(project_dir, ".luamake/packages"), ROOT)
+    local offline_project = Project.new(project_dir, "xmake.lua"):load()
+    local offline = package.prepare(offline_project, { offline = true })
+    t.eq(#offline, 1)
+    t.eq(sha256.sha256_file(installed), first_hash, "second install is identical")
+    build.build(offline_project, { offline_project:get("app") }, { jobs = 2 })
+    t.eq(run_app(project_dir, "build/bin/app"), "hello termux", "offline reinstall still runs")
+
+    t.eq(package.remove(Project.new(project_dir, "xmake.lua"):load(), "luaq"), 1)
+    t.not_ok(util.exists(util.join(project_dir, ".luamake/packages/luaq-1.0.0")),
+      "package removed")
+  end)
+
+  t.it("end-to-end: a native package built by luamake is consumed and linked", function()
+    local root = fixture("flow-native")
+    util.remove_all(root, ROOT)
+    local src = util.join(root, "mathx-src")
+    util.write_file(util.join(src, "src/mathx.h"), "int mathx_add(int a, int b);\n")
+    util.write_file(util.join(src, "src/mathx.c"),
+      "int mathx_add(int a, int b) { return a + b; }\n")
+    util.write_file(util.join(src, "xmake.lua"), [[
+target("mathx")
+    set_kind("static")
+    add_files("src/mathx.c")
+    set_outputdir("build/lib")
+]])
+    local archive = util.join(root, "mathx-1.0.0.tar.gz")
+    t.ok(util.exec("tar -czf " .. util.shell_quote(archive) .. " -C "
+      .. util.shell_quote(src) .. " ."), "archive created")
+    local hash = sha256.sha256_file(archive)
+    local project_dir = util.join(root, "project")
+    util.write_file(util.join(project_dir, "xmake.lua"), string.format([[
+package("mathx")
+    set_urls("file://%s")
+    add_versions("1.0.0", "%s")
+    add_includedirs("include")
+    add_linkdirs("lib")
+    add_links("mathx")
+    on_install(function (package)
+        os.execv(%q, { %q, "-P", ".", "build", "-j", "2" })
+        os.cp("src/mathx.h", package:installdir("include"))
+        os.cp("build/lib/libmathx.a", package:installdir("lib"))
+    end)
+package_end()
+
+add_requires("mathx 1.0.0")
+target("app")
+    set_kind("binary")
+    add_files("main.c")
+    add_packages("mathx")
+]], archive, hash, resolve_interpreter(), util.absolute(util.join(ROOT, "bin/luamake"))))
+    util.write_file(util.join(project_dir, "main.c"), [[
+#include <stdio.h>
+#include "mathx.h"
+int main(void) { printf("%d\n", mathx_add(20, 22)); return 0; }
+]])
+    require("luamake.glob").invalidate()
+
+    local project = Project.new(project_dir, "xmake.lua"):load()
+    local packages = package.prepare(project, {})
+    t.eq(#packages, 1)
+    local installed_lib = util.join(project_dir, ".luamake/packages/mathx-1.0.0/lib/libmathx.a")
+    t.ok(util.exists(installed_lib), "native library built and installed by luamake")
+    t.ok(util.exists(util.join(project_dir, ".luamake/packages/mathx-1.0.0/include/mathx.h")),
+      "header installed")
+    local first_hash = sha256.sha256_file(installed_lib)
+
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_app(project_dir, "build/bin/app"), "42", "consumer links and runs")
+
+    util.remove_all(util.join(project_dir, ".luamake/packages"), ROOT)
+    local offline_project = Project.new(project_dir, "xmake.lua"):load()
+    local offline = package.prepare(offline_project, { offline = true })
+    t.eq(#offline, 1)
+    t.eq(sha256.sha256_file(installed_lib), first_hash, "second native install is identical")
+    build.build(offline_project, { offline_project:get("app") }, { jobs = 2 })
+    t.eq(run_app(project_dir, "build/bin/app"), "42", "offline native reinstall runs")
+
+    t.eq(package.remove(Project.new(project_dir, "xmake.lua"):load(), "mathx"), 1)
+    t.not_ok(util.exists(util.join(project_dir, ".luamake/packages/mathx-1.0.0")))
   end)
 
   util.remove_all(fixture(""), ROOT)
