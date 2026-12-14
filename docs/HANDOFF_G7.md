@@ -33,7 +33,7 @@ may be older than this file.
 | --- | --- | --- |
 | G7-A | Recovery: checkpoint, diff `81a9fda..fb4799c`, 390 tests, docs | done |
 | G7-L | Content-addressed object cache for luamake | local cache done; portable key and remote protocol pending |
-| G7-SDK | External extension APIs (TermLib and luamake) | pending |
+| G7-SDK | External extension APIs (TermLib and luamake) | registry + manifests done; packaged-install independence test pending |
 | G7-B | Clang C++ modules backend and build rules | pending |
 | G7-X | Xmake corpus recovery and extension | pending |
 | G7-P | Package SDK and local demo repository | pending |
@@ -66,6 +66,14 @@ may be older than this file.
   concurrency, budget, header/flag invalidation, clean-tree reuse). Fixed
   `Project:path()` for absolute paths (system headers were hashed as
   `<missing>`). Suite: 410 passed, 0 failed on Lua 5.1/5.2/5.3/5.4/5.5/LuaJIT.
+- G7-L2: object-cache scenarios in the build soak (warm reuse after a wiped
+  tree, corrupt entry recovery, concurrent builds sharing one cache) and a
+  warm/cold benchmark row; recorded in docs/benchmarks.md.
+- G7-SDK1: `termlib.plugin` (dependency-ordered registry with version
+  constraints, lifecycle, dependent protection, dispose) and
+  `luamake.extension` manifests (validated at project load, providers and
+  cycles included), with external examples under `examples/extensions/`.
+  Suite: 435 passed, 0 failed.
 
 ## Blocks
 

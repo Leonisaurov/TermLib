@@ -529,3 +529,91 @@ task("hello")
 
   util.remove_all(FIXTURES, ROOT)
 end)
+
+t.describe("luamake extension manifests", function()
+  local function project_with(name, files)
+    local root = fixture_dir("ext-" .. name)
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", 'includes("ext")\ntarget("app")\n set_kind("phony")\n')
+    for rel, content in pairs(files or {}) do write(root, rel, content) end
+    glob.invalidate()
+    return Project.new(root, "xmake.lua")
+  end
+
+  t.it("collects declarations from included extensions", function()
+    local project = project_with("ok", {
+      ["ext/xmake.lua"] = [[
+local ext = require("luamake.extension")
+ext.declare{ name = "acme.core", version = "1.2.0",
+  provides = { modules = { "acme.tools" } } }
+]],
+    }):load()
+    t.ok(project.extensions, "a registry is attached")
+    t.eq(#project.extensions:list(), 1)
+    local entry = project.extensions:get("acme.core")
+    t.eq(entry.version, "1.2.0")
+    t.eq(entry.provides.modules[1], "acme.tools")
+  end)
+
+  t.it("checks requirements against declared extensions and luamake", function()
+    local project = project_with("requires", {
+      ["ext/xmake.lua"] = [[
+local ext = require("luamake.extension")
+ext.declare{ name = "acme.base", version = "1.0.0" }
+ext.declare{ name = "acme.extra", version = "1.0.0",
+  requires = { "acme.base>=1.0", "luamake>=0.1" } }
+]],
+    }):load()
+    t.eq(#project.extensions:list(), 2)
+  end)
+
+  t.it("reports a missing requirement", function()
+    local project = project_with("missing", {
+      ["ext/xmake.lua"] = [[
+require("luamake.extension").declare{ name = "acme.extra", version = "1.0.0",
+  requires = { "acme.ghost" } }
+]],
+    })
+    t.error_matches(function() project:load() end, "requires missing extension 'acme.ghost'")
+  end)
+
+  t.it("reports an incompatible luamake version", function()
+    local project = project_with("version", {
+      ["ext/xmake.lua"] = [[
+require("luamake.extension").declare{ name = "acme.future", version = "1.0.0",
+  requires = { "luamake>=99.0" } }
+]],
+    })
+    t.error_matches(function() project:load() end, "is not satisfied by luamake")
+  end)
+
+  t.it("reports duplicate extension names and providers", function()
+    local dup = project_with("dup", {
+      ["ext/xmake.lua"] = [[
+local ext = require("luamake.extension")
+ext.declare{ name = "acme.same", version = "1.0.0" }
+ext.declare{ name = "acme.same", version = "2.0.0" }
+]],
+    })
+    t.error_matches(function() dup:load() end, "duplicate extension 'acme.same'")
+    local provider = project_with("provider", {
+      ["ext/xmake.lua"] = [[
+local ext = require("luamake.extension")
+ext.declare{ name = "acme.one", version = "1.0.0", provides = { rules = { "rust.lib" } } }
+ext.declare{ name = "acme.two", version = "1.0.0", provides = { rules = { "rust.lib" } } }
+]],
+    })
+    t.error_matches(function() provider:load() end, "provided by both")
+  end)
+
+  t.it("detects dependency cycles", function()
+    local project = project_with("cycle", {
+      ["ext/xmake.lua"] = [[
+local ext = require("luamake.extension")
+ext.declare{ name = "acme.a", version = "1.0.0", requires = { "acme.b" } }
+ext.declare{ name = "acme.b", version = "1.0.0", requires = { "acme.a" } }
+]],
+    })
+    t.error_matches(function() project:load() end, "extension dependency cycle")
+  end)
+end)

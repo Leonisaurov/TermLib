@@ -1,0 +1,2 @@
+/* compiled by the acme.hello rule, not by the default C rule */
+int hello_value(void) { return 7; }

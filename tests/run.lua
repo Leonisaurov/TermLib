@@ -38,6 +38,7 @@ local test_files = {
   "test_objcache",
   "test_package",
   "test_sdk",
+  "test_plugin",
   "test_studio",
 }
 

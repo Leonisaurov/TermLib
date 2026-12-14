@@ -111,6 +111,29 @@ A recipe that needs a foreign build system can call it through
 autoconf, meson and xmake, and every use is recorded in the install metadata
 as interoperability.
 
+## Manifests
+
+An extension can declare itself so versions, requirements and provided names
+are validated when the project loads:
+
+```lua
+-- ext/hello.lua, included from xmake.lua
+local ext = require("luamake.extension")
+ext.declare{
+  name = "acme.hello",
+  version = "1.0.0",
+  requires = { "luamake>=0.3" },
+  provides = { rules = { "acme.hello" }, modules = { "acme.tools" } },
+}
+```
+
+After `Project:load()`, the declarations are validated (duplicate extension
+names, two extensions providing the same rule/module/task, missing or
+incompatible requirements, dependency cycles) and attached as
+`project.extensions` for introspection. The manifest is metadata and
+diagnostics, not a sandbox. A complete external example is
+`examples/extensions/luamake-extension/`.
+
 ## Limits
 
 - Extensions are trusted Lua: there is no sandbox between an extension and

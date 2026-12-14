@@ -110,6 +110,37 @@ shortcuts.
 
 Everything is opt-in: normal rendering does no inspection work.
 
+### Extension registry (`tui.plugin`, experimental)
+
+```lua
+local registry = tui.plugin.new{ ctx = { app = app } }
+registry:register_module("acme.gauge")   -- an installed module returning a descriptor
+registry:load("acme.theme")              -- loads its requirements first
+registry:get("acme.gauge").value         -- what the extension provides
+registry:dispose()                      -- teardown in reverse load order
+```
+
+A descriptor is `{ name, version = "MAJOR.MINOR.PATCH", kind, requires, setup,
+teardown, value }`, where `kind` is one of `widget`, `theme`, `command`,
+`service`, `plugin` or `adapter`. Requirements are `"name"` or
+`"name>=1.0"` (`>`, `<`, `<=`, `=`, `~`, `^` are supported); a requirement on
+`termlib` is checked against the running version. `setup(ctx)` may return a
+handle passed to `teardown(ctx, handle)`.
+
+| Method | Description |
+| --- | --- |
+| `plugin.new(opts)` | independent registry; `opts.ctx` is shared with setups, `opts.version`/`opts.product` override the product entry |
+| `register(descriptor)` / `register_module(module, overrides?)` | add an extension |
+| `resolve(name)` | dependency-ordered descriptors (raises on missing, mismatch or cycle) |
+| `load(name)` / `load_all()` | run setups once |
+| `unload(name)` | teardown; refused while a loaded extension depends on it |
+| `dispose()` | unload everything in reverse order |
+| `get(name)` / `list(kind?)` / `is_loaded(name)` / `loaded_names()` | introspection |
+
+Registries are per instance: several applications in one process never share
+extensions. The registry is a lifecycle and dependency mechanism, not a
+sandbox: an extension is trusted Lua installed on `package.path`.
+
 ## Widget base
 
 `tui.widget` is the base class. Every widget accepts these options:

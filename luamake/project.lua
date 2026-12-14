@@ -135,7 +135,9 @@ function Project:load()
   if not util.exists(path) then
     error("no " .. self.script .. " found in " .. self.rootdir, 0)
   end
+  require("luamake.extension").begin(self)
   self:load_file(path)
+  require("luamake.extension").finish()
   self:validate()
   return self
 end

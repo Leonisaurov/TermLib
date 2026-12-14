@@ -31,6 +31,7 @@ M.commands = require("termlib.commands")
 M.inspect = require("termlib.inspect")
 M.json = require("termlib.json")
 M.lsp = require("termlib.lsp")
+M.plugin = require("termlib.plugin")
 
 local App = require("termlib.app")
 M.App = App

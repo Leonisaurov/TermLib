@@ -479,6 +479,38 @@ target("app")
     build.build(project, { project:get("app") }, { jobs = 2 })
     t.eq(run_bin(project_dir, "build/bin/app"), "42")
   end)
+
+  t.it("builds an external extension that declares a manifest", function()
+    local base = fixture("extension-manifest")
+    util.remove_all(base, ROOT)
+    local shared = util.join(base, "shared")
+    local project_dir = util.join(base, "project")
+    util.mkdir_p(shared)
+    util.mkdir_p(util.join(project_dir, "src"))
+    t.ok(util.exec("cp -R "
+      .. util.shell_quote(util.join(ROOT, "examples/extensions/luamake-extension/ext/hello.lua"))
+      .. " " .. util.shell_quote(shared .. "/")), "extension copied outside the project")
+    util.write_file(util.join(project_dir, "xmake.lua"), string.format([[
+set_project("manifest")
+includes(%q)
+target("app")
+    set_kind("binary")
+    add_rules("acme.hello")
+    add_files("src/main.c", "src/greeting.hello")
+    set_outputdir("build/bin")
+]], util.absolute(shared) .. "/hello.lua"))
+    util.write_file(util.join(project_dir, "src/main.c"),
+      "#include <stdio.h>\nint hello_value(void);\n"
+      .. "int main(void) { printf(\"%d\\n\", hello_value()); return 0; }\n")
+    util.write_file(util.join(project_dir, "src/greeting.hello"),
+      "int hello_value(void) { return 7; }\n")
+    require("luamake.glob").invalidate()
+    local project = Project.new(project_dir, "xmake.lua"):load()
+    t.ok(project.extensions, "manifest registry attached")
+    t.eq(project.extensions:get("acme.hello").version, "1.0.0")
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(project_dir, "build/bin/app"), "7")
+  end)
 end)
 
 t.describe("parallel scheduler", function()
