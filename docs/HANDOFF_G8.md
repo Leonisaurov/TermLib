@@ -39,7 +39,7 @@ may be older than this file.
 | G8-Port | Termux recovery and CI | pending |
 | G8-Bench | Benchmarks | pending |
 | G8-Q | Soak and adversarial audits | continuous |
-| G8-Dist | Independent distribution candidates | pending |
+| G8-Dist | Independent distribution candidates | candidates built and verified; publishing and apps pending |
 
 ## Decisions
 
@@ -65,6 +65,14 @@ may be older than this file.
   wrapper-vs-compiler separation. CLI demonstration: second checkout reused
   the object (1 hit, 0 stores); a flag change and a header change produced
   0 hits. Suite: 461 passed on the six interpreter families.
+- G8-Dist1: version 0.4.0 (TermLib and luamake), regenerated 51-module
+  rockspec, `CHANGELOG.md`, `docs/tutorial.md`, `docs/stability.md`, and
+  `tools/dist.lua` (reproducible source candidates, per-file SHA-256
+  manifests, luamake prefix install/uninstall, tree verification). In
+  isolated directories: TermLib archive 461 tests pass, rock installs/loads/
+  removes, widget and theme extensions load and dispose; luamake archive
+  installs (26 files), builds and runs a C project from an unrelated
+  directory, and uninstalls to an empty prefix. Nothing published.
 
 ## Blocks
 

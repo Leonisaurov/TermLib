@@ -2,7 +2,7 @@
 -- The syntax is an xmake.lua subset, extended for pure-Lua targets.
 
 set_project("termlib")
-set_version("0.3.0")
+set_version("0.4.0")
 set_languages("lua5.1", "lua5.2", "lua5.3", "lua5.4", "lua5.5")
 
 option("mode")

@@ -178,3 +178,7 @@ chart for the 60 s campaign is generated from the CSV samples with
 
 - No rock was published; the `luamake` name still conflicts with an existing
   project (rename alternatives are listed in distribution.md).
+- G8 built and verified **internal** distribution candidates
+  (`tools/dist.lua`, `build/dist/*.tar.gz` with SHA-256 manifests); nothing is
+  published. The independent applications and the local package repository
+  are still pending, so the candidates do not yet include them.

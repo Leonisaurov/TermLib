@@ -1,5 +1,5 @@
 package = "termlib"
-version = "0.3.0-1"
+version = "0.4.0-1"
 
 -- local build only: luarocks make ignores the source for a rockspec in
 -- the current directory

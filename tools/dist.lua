@@ -1,0 +1,213 @@
+-- Distribution builder for TermLib and luamake (source candidates).
+--
+--   lua tools/dist.lua package              build both source tarballs
+--   lua tools/dist.lua install PREFIX       install luamake under PREFIX
+--   lua tools/dist.lua uninstall PREFIX     remove exactly what was installed
+--   lua tools/dist.lua verify DIR          check a tree against its MANIFEST
+--
+-- Archives are reproducible (sorted members, zero mtime/owner) and every
+-- distribution ships a MANIFEST of per-file SHA-256 plus a SHA256SUMS file.
+-- Nothing is published: the output stays under build/dist.
+
+local script = arg[0] or ""
+local root = script:match("^(.*)[/\\]tools[/\\][^/\\]*$") or "."
+if root == "" then root = "." end
+package.path = root .. "/?.lua;" .. root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+
+local util = require("luamake.util")
+local sha256 = require("luamake.sha256")
+
+local OUT = root .. "/build/dist"
+
+local TERMLIB_MEMBERS = {
+  "LICENSE", "README.md", "CHANGELOG.md", "xmake.lua", "termlib-0.4.0-1.rockspec",
+  "src", "luamake", "bin", "shared", "studio", "apps", "data",
+  "docs", "examples", "tests", "tools", "benchmarks",
+}
+
+local LUAMAKE_MEMBERS = {
+  "LICENSE", "README.md", "CHANGELOG.md",
+  "luamake", "bin/luamake", "shared",
+  "tools/dist.lua",
+  "docs/luamake.md", "docs/xmake-compatibility.md", "docs/xmake-reference.md",
+  "docs/extensions.md", "docs/distribution.md", "docs/stability.md",
+  "examples/extensions/luamake-extension", "examples/repository",
+}
+
+local function termlib_version()
+  return (util.read_file(root .. "/xmake.lua") or ""):match('set_version%("([^"]+)"') or "0.0.0"
+end
+
+local function luamake_version()
+  return (util.read_file(root .. "/luamake/init.lua") or ""):match('version = "([^"]+)"') or "0.0.0"
+end
+
+local function exists(rel)
+  return util.exists(util.join(root, rel))
+end
+
+--- Copy every file of `rel` (a file or a directory) into `stage`, keeping the
+-- relative layout. Returns the copied relative paths.
+local function copy_member(stage, rel)
+  local source = util.join(root, rel)
+  local copied = {}
+  if util.is_dir(source) then
+    for _, file in ipairs(util.list_files(source)) do
+      local member = util.relative(root, file)
+      local target = util.join(stage, member)
+      util.copy_file(file, target)
+      copied[#copied + 1] = member
+    end
+  else
+    util.copy_file(source, util.join(stage, rel))
+    copied[#copied + 1] = rel
+  end
+  return copied
+end
+
+local function file_sha(path)
+  local data = util.read_file(path)
+  if not data then error("cannot read " .. path, 0) end
+  return sha256.sha256(data)
+end
+
+local function write_manifest(stage)
+  local lines = {}
+  for _, file in ipairs(util.list_files(stage)) do
+    lines[#lines + 1] = file_sha(file) .. "  " .. util.relative(stage, file)
+  end
+  table.sort(lines)
+  util.write_file(util.join(stage, "MANIFEST.sha256"), table.concat(lines, "\n") .. "\n")
+  return #lines
+end
+
+local function package_one(name, members, extra)
+  local stage = util.join(OUT, "stage", name)
+  util.remove_all(stage, root)
+  util.mkdir_p(stage)
+  local copied = 0
+  for _, rel in ipairs(members) do
+    if exists(rel) then copied = copied + #copy_member(stage, rel) end
+  end
+  if extra then extra(stage) end
+  -- the launcher must stay executable inside the archive
+  if util.exists(util.join(stage, "bin/luamake")) then
+    util.chmod_x(util.join(stage, "bin/luamake"))
+  end
+  local count = write_manifest(stage)
+  local archive = util.join(OUT, name .. ".tar.gz")
+  os.remove(archive)
+  local ok = util.exec("tar -czf " .. util.shell_quote(archive)
+    .. " --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner"
+    .. " -C " .. util.shell_quote(util.join(OUT, "stage")) .. " " .. util.shell_quote(name))
+  if not ok then error("tar failed for " .. name, 0) end
+  local digest = file_sha(archive)
+  util.write_file(archive .. ".sha256", digest .. "  " .. name .. ".tar.gz\n")
+  print(string.format("%s.tar.gz  %d files  sha256 %s", name, count, digest))
+  return digest
+end
+
+local function cmd_package()
+  util.mkdir_p(OUT)
+  local termlib = package_one("termlib-" .. termlib_version(), TERMLIB_MEMBERS)
+  local luamake = package_one("luamake-" .. luamake_version(), LUAMAKE_MEMBERS)
+  util.write_file(util.join(OUT, "SHA256SUMS"),
+    termlib .. "  termlib-" .. termlib_version() .. ".tar.gz\n"
+    .. luamake .. "  luamake-" .. luamake_version() .. ".tar.gz\n")
+  print("wrote " .. util.join(OUT, "SHA256SUMS"))
+end
+
+-- ---------------------------------------------------------------------------
+-- luamake install / uninstall
+-- ---------------------------------------------------------------------------
+-- The launcher resolves its root as bin/.., so installing bin/luamake and the
+-- luamake/ tree under the same prefix is enough for the tool to run from it.
+
+local MANIFEST_REL = "share/luamake/installed.manifest"
+
+local function installed_files(prefix)
+  return {
+    "bin/luamake",
+  }
+end
+
+local function cmd_install(prefix)
+  prefix = util.normalize(prefix or "")
+  if not prefix or prefix == "" then error("install needs a prefix", 0) end
+  util.mkdir_p(util.join(prefix, "bin"))
+  util.copy_file(util.join(root, "bin/luamake"), util.join(prefix, "bin/luamake"))
+  util.chmod_x(util.join(prefix, "bin/luamake"))
+  local manifest = {}
+  for _, tree in ipairs({ "luamake", "shared" }) do
+    for _, rel in ipairs(util.list_files(util.join(root, tree))) do
+      local member = util.relative(root, rel)
+      util.copy_file(rel, util.join(prefix, member))
+      manifest[#manifest + 1] = member
+    end
+  end
+  for _, rel in ipairs(installed_files(prefix)) do manifest[#manifest + 1] = rel end
+  table.sort(manifest)
+  util.write_file(util.join(prefix, MANIFEST_REL), table.concat(manifest, "\n") .. "\n")
+  print(string.format("installed luamake %s under %s (%d files)",
+    luamake_version(), prefix, #manifest))
+end
+
+local function cmd_uninstall(prefix)
+  prefix = util.normalize(prefix or "")
+  if not prefix or prefix == "" then error("uninstall needs a prefix", 0) end
+  local text = util.read_file(util.join(prefix, MANIFEST_REL))
+  if not text then error("no luamake installation under " .. prefix, 0) end
+  local removed, dirs = 0, {}
+  for rel in text:gmatch("[^\n]+") do
+    local path = util.join(prefix, rel)
+    if util.exists(path) then
+      os.remove(path)
+      removed = removed + 1
+    end
+    local dir = util.dirname(path)
+    while dir ~= "." and dir ~= prefix do
+      dirs[dir] = true
+      dir = util.dirname(dir)
+    end
+  end
+  os.remove(util.join(prefix, MANIFEST_REL))
+  local manifest_dir = util.dirname(util.join(prefix, MANIFEST_REL))
+  while manifest_dir ~= "." and manifest_dir ~= prefix do
+    dirs[manifest_dir] = true
+    manifest_dir = util.dirname(manifest_dir)
+  end
+  local sorted = {}
+  for dir in pairs(dirs) do sorted[#sorted + 1] = dir end
+  table.sort(sorted, function(a, b) return #a > #b end)
+  for _, dir in ipairs(sorted) do util.exec("rmdir " .. util.shell_quote(dir) .. " 2>/dev/null") end
+  print(string.format("removed %d files from %s", removed, prefix))
+end
+
+local function cmd_verify(dir)
+  local text = util.read_file(util.join(dir, "MANIFEST.sha256"))
+  if not text then error("no MANIFEST.sha256 in " .. dir, 0) end
+  local checked, bad = 0, {}
+  for line in text:gmatch("[^\n]+") do
+    local want, rel = line:match("^(%x+)  (.+)$")
+    if want then
+      local got = file_sha(util.join(dir, rel))
+      checked = checked + 1
+      if got ~= want then bad[#bad + 1] = rel end
+    end
+  end
+  if #bad > 0 then
+    for _, rel in ipairs(bad) do io.stderr:write("MISMATCH " .. rel .. "\n") end
+    error(string.format("%d of %d files do not match", #bad, checked), 0)
+  end
+  print(string.format("ok: %d files verified", checked))
+end
+
+local command = arg[1] or "package"
+if command == "package" then cmd_package()
+elseif command == "install" then cmd_install(arg[2])
+elseif command == "uninstall" then cmd_uninstall(arg[2])
+elseif command == "verify" then cmd_verify(arg[2])
+else
+  io.stderr:write("usage: lua tools/dist.lua package|install PREFIX|uninstall PREFIX|verify DIR\n")
+  os.exit(2)
+end

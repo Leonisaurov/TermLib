@@ -104,6 +104,9 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Xmake reference + corpus](docs/xmake-reference.md) | how Xmake was obtained, corpus scenarios and results |
 | [Compatibility](docs/compatibility.md) | Lua interpreters and platforms |
 | [Distribution](docs/distribution.md) | install/uninstall/package, CLI manual, LuaRocks, name conflict |
+| [Tutorial](docs/tutorial.md) | first TermLib application, reactivity, headless tests, extensions |
+| [Stability and security](docs/stability.md) | API stability levels, versioning, trust model |
+| [Changelog](CHANGELOG.md) | per-generation changes |
 | [Pending](docs/pending.md) | precise list of unfinished or unverified work |
 | [Dependencies](docs/dependencies.md) | external system tools and why |
 | [Benchmarks](docs/benchmarks.md) | before/after numbers, memory, chart |

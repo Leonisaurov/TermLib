@@ -2,7 +2,7 @@
 -- Usage: lua tools/gen_rockspec.lua [version]
 -- The rockspec is a distribution artifact; nothing is published.
 
-local version = arg[1] or "0.3.0"
+local version = arg[1] or "0.4.0"
 local script = arg[0] or ""
 local root = script:match("^(.*)[/\\]tools[/\\][^/\\]*$") or "."
 if root == "" then root = "." end
