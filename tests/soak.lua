@@ -2,8 +2,8 @@
 --
 -- Repeats real widget operations for a fixed duration and samples the Lua
 -- heap (after a full collection) and the process RSS, so a leak shows up as
--- a trend instead of a single number. The duration is real wall time and is
--- reported exactly: a short campaign is a short campaign, not hours.
+-- a trend instead of a single number. The duration is CPU time (os.clock)
+-- and is reported exactly: a short campaign is a short campaign, not hours.
 --
 --   lua tests/soak.lua [seconds] [seed] [lines] [off] [csv-path]
 --

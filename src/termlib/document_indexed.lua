@@ -689,9 +689,10 @@ end
 -- place when a segment retains less than it stores. A piece keeps its length,
 -- so every tree aggregate stays valid and every snapshot (including roots
 -- that are not the current tree) sees exactly the same text. Both the bytes
--- of one segment (`opts.max_segment_bytes`) and the bytes processed by one
--- call (`opts.max_bytes`) are bounded; the remaining segments are deferred to
--- the next call, so an idle handler can spread the work without long pauses.
+-- of one segment (`opts.max_segment_bytes`) and the bytes copied by one call
+-- (`opts.max_bytes`) are bounded. A rebuilt segment keeps exactly its live
+-- bytes, so it needs no work in the next call: the segments after the budget
+-- are reached on later calls and the pass always makes progress.
 function Document:compact_segments(opts)
   opts = opts or {}
   local max_segment_bytes = opts.max_segment_bytes or 1048576
@@ -706,7 +707,6 @@ function Document:compact_segments(opts)
     if processed >= max_bytes then
       result.deferred = result.deferred + 1
     else
-      processed = processed + total
       result.segments = result.segments + 1
       local ranges = entry.ranges
       table.sort(ranges, function(a, b)
@@ -758,6 +758,7 @@ function Document:compact_segments(opts)
           end
           result.compacted = result.compacted + 1
           result.reclaimed = result.reclaimed + (total - position)
+          processed = processed + total
         else
           result.skipped = result.skipped + 1
         end

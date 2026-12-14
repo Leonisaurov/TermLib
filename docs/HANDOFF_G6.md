@@ -81,8 +81,8 @@ implemented" from "toolchain without effective support".
 | Check | Result |
 | --- | --- |
 | Six interpreter families (5.1.5, 5.2.4, 5.3.6 built; 5.4.9, 5.5.1 system; LuaJIT) | 328 passed, 0 failed each (G5 suite) |
-| ARM64 Linux glibc under QEMU (Lua 5.3.6) | 328 passed, 0 failed |
-| Android ARM64 Bionic under QEMU (NDK Lua 5.4.9) | 328 passed, 0 failed |
+| ARM64 Linux glibc under QEMU (Lua 5.3.6) - recorded in an earlier relay, not run on this host | 328 passed, 0 failed |
+| Android ARM64 Bionic under QEMU (NDK Lua 5.4.9) - recorded in an earlier relay, not run on this host | 328 passed, 0 failed |
 | Real PTY scenarios | 4 passed |
 | Differential corpus (self-authored) | basic 41/41, advanced 5/6, legacy external 0/5 |
 | External corpus (14 authentic projects) | Xmake 14/14, luamake 13/14, equivalent 13/14 |
@@ -187,6 +187,17 @@ unexplained; both are open investigations, not accepted costs.
 - Incidental defect found by the extended document fuzz and fixed: an undo
   that reached an empty document lost its redo entry because `nil` cannot
   live in a Lua array (empty-root sentinel added).
+
+- Final adversarial review of the candidate (`critico`, mode B, at
+  `6d9eb2e`): approve with conditions. The conditions were fixed afterwards:
+  `soak_luamake` now fails when a scenario never ran or the Lua heap grows
+  beyond max(2 MB, 50 %); `compact_segments` charges its byte budget only for
+  segments it actually rebuilds, so a small budget always makes progress and
+  the test asserts `deferred == 0`; `tests/studio_e2e.py` now asserts the
+  global search output, that completion really inserted text, and that only
+  one run finished with exit 0 (the other was cancelled). The soak duration
+  is documented as CPU time, and the QEMU rows in the G6-A table are labelled
+  as recorded evidence from an earlier relay.
 
 ## Decisions
 

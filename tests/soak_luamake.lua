@@ -9,7 +9,9 @@
 -- interrupted builds leave no process or temporary file behind, and special
 -- paths work. Reports operations, Lua heap and process RSS.
 --
--- Exit status is 1 when any scenario failed.
+-- Exit status is 1 when any scenario failed, a scenario never ran, or the Lua
+-- heap grew beyond max(2 MB, 50 %). RSS is reported for information only
+-- (allocator retention is not a live-object signal).
 --
 -- Scope note: install/uninstall of packages is exercised by
 -- tests/test_package.lua and the package flows; this campaign focuses on
@@ -295,18 +297,30 @@ local heap_end = heap_kb()
 local rss_end = rss_kb() or 0
 
 print(string.format("luamake soak: %.1f s, %d operations, seed %d", seconds, operations, seed))
+local never_ran = 0
 for _, entry in ipairs(scenarios) do
-  local status = #entry.failures == 0 and "PASS" or "FAIL"
+  if entry.passes == 0 then never_ran = never_ran + 1 end
+  local status = (#entry.failures == 0 and entry.passes > 0) and "PASS" or "FAIL"
   print(string.format("  %s %-45s %d passes", status, entry.name, entry.passes))
   for _, failure in ipairs(entry.failures) do
     print("       " .. failure)
   end
 end
-print(string.format("heap KB: first %.0f last %.0f | RSS KB: first %d last %d",
+print(string.format("heap KB: first %.0f last %.0f | RSS KB: first %d last %d (RSS is reported, not a pass criterion)",
   heap_start, heap_end, rss_start, rss_end))
 util.remove_all(BASE, BASE)
+local heap_growth = heap_end - heap_start
+local heap_limit = math.max(2048, heap_start * 0.5)
 if failures > 0 then
   print(string.format("FAIL: %d failed operations", failures))
   os.exit(1)
 end
-print("OK: every scenario passed at least once and no operation failed")
+if never_ran > 0 then
+  print(string.format("FAIL: %d scenario(s) never ran (campaign too short?)", never_ran))
+  os.exit(1)
+end
+if heap_growth > heap_limit then
+  print(string.format("FAIL: heap grew %.0f KB (limit %.0f KB)", heap_growth, heap_limit))
+  os.exit(1)
+end
+print(string.format("OK: every scenario passed at least once, no operation failed, heap growth %.0f KB", heap_growth))

@@ -237,7 +237,9 @@ def main():
             (9.9, "type_m", b"M."),
             (10.2, "completion", CTRL_SPACE),
             (12.2, "accept_completion", ENTER),
-            (12.5, "close_completion", ESC),
+            (12.4, "save_completion", CTRL_S),
+            (12.6, "snap_completion", snapshot("completion", "src/module.lua")),
+            (12.8, "close_completion", ESC),
             # Targets and dependency graph.
             (13.0, "targets", CTRL_T),
             (13.8, "close_targets", ESC),
@@ -296,6 +298,9 @@ def main():
             ("undoing both typed characters restored the file",
              saved.get("multi_undone") == MODULE_LUA),
             ("completion dialog opened", "Completion (" in plain),
+            ("completion inserted text into the buffer",
+             len(saved.get("completion", "")) > len(MODULE_LUA) + 3),
+            ("global search ran", "matchesfor" in flat),
             ("targets dialog opened", "Targets (" in plain),
             ("dependency graph opened", "Dependency graph" in plain),
             ("broken source really contained the error",
@@ -311,7 +316,8 @@ def main():
              "DURING" in saved.get("during_run", "")),
             ("run printed its result and finished",
              "hellofrome2e42" in flat and "luamakerunhellofinishedwithexitcode0" in flat),
-            ("second run was cancelled", "cancelling" in flat),
+            ("second run was cancelled", "cancelling" in flat
+             and flat.count("luamakerunhellofinishedwithexitcode0") == 1),
         ]
         ok = True
         for label, passed in checks:

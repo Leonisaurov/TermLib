@@ -121,7 +121,11 @@ t.describe("indexed document compaction", function()
       report = doc:compact_segments{ max_segment_bytes = 1048576, max_bytes = 8192 }
       guard = guard + 1
     until report.deferred == 0 or guard > 100
+    t.eq(report.deferred, 0, "the bounded pass must converge in a few calls")
     t.eq(doc:text(), reference)
+    -- Everything left is fully live: one more pass rebuilds nothing.
+    report = doc:compact_segments{ max_segment_bytes = 1048576, max_bytes = 8192 }
+    t.eq(report.compacted, 0)
   end)
 
   t.it("a group root is preserved across compaction", function()
