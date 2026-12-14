@@ -40,7 +40,17 @@ else
 fi
 mkdir -p "$EVIDENCE"
 
-LUA=${LUA:-lua}
+# Interpreter: an explicit LUA wins, then the usual names. Termux installs
+# "lua5.4" without a "lua" alias, so the name is never assumed.
+if [ -z "${LUA:-}" ]; then
+  for candidate in lua lua5.5 lua5.4 lua5.3 lua5.2 lua5.1 luajit; do
+    if command -v "$candidate" >/dev/null 2>&1; then LUA=$candidate; break; fi
+  done
+fi
+if [ -z "${LUA:-}" ]; then
+  echo "No Lua interpreter found (install Lua or set LUA)." >&2
+  exit 127
+fi
 
 run() {
   name=$1

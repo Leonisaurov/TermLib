@@ -1,4 +1,15 @@
-#!/usr/bin/env lua
+#!/bin/sh
+_=[[
+# POSIX sh / Lua polyglot. Termux installs "lua5.4" without a "lua" alias, so
+# the shebang alone cannot be trusted. An explicit LUA wins, then the usual
+# names. In Lua this block is just a long string assigned to _.
+if [ -n "${LUA:-}" ]; then exec "$LUA" "$0" "$@"; fi
+for candidate in lua lua5.5 lua5.4 lua5.3 lua5.2 lua5.1 luajit; do
+  if command -v "$candidate" >/dev/null 2>&1; then exec "$candidate" "$0" "$@"; fi
+done
+echo "luamake: no Lua interpreter found (install Lua or set LUA)" >&2
+exit 127
+]]
 -- luamake launcher: runs xmake.lua from a pure-Lua toolchain.
 
 local script = arg[0] or "bin/luamake"

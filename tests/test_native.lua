@@ -83,6 +83,15 @@ local function run_bin(root, rel)
   return util.trim(out or "")
 end
 
+-- First bytes of a file. No external "file" command: Termux does not ship one.
+local function file_magic(path, size)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local data = f:read(size or 8)
+  f:close()
+  return data
+end
+
 t.describe("native builds", function()
   local root = fixture("cproject")
 
@@ -92,10 +101,10 @@ t.describe("native builds", function()
     t.ok(util.exists(util.join(root, "build/lib/libmathx.a")), "static library exists")
     t.ok(util.exists(util.join(root, "build/bin/app")), "executable exists")
     t.eq(run_bin(root, "build/bin/app"), "42")
-    local file_type = util.exec_capture("file " .. util.shell_quote(util.join(root, "build/lib/libmathx.a")))
-    t.contains(file_type or "", "archive")
-    file_type = util.exec_capture("file " .. util.shell_quote(util.join(root, "build/bin/app")))
-    t.contains(file_type or "", "ELF")
+    local file_type = file_magic(util.join(root, "build/lib/libmathx.a"), 8)
+    t.eq(file_type, "!<arch>\n", "ar archive magic")
+    file_type = file_magic(util.join(root, "build/bin/app"), 4)
+    t.eq(file_type, "\127ELF", "ELF magic")
   end)
 
   t.it("builds through response files when the command line is long", function()
@@ -182,8 +191,8 @@ const char *greet(void) { return "hello from .so"; }
     build.build(project, { project:get("greet") }, { jobs = 1 })
     local so = util.join(shared_root, "build/lib/libgreet.so")
     t.ok(util.exists(so), "shared object exists")
-    local file_type = util.exec_capture("file " .. util.shell_quote(so))
-    t.contains(file_type or "", "shared object")
+    local file_type = file_magic(so, 4)
+    t.eq(file_type, "\127ELF", "shared object is ELF")
     -- link a host program against it and run it
     write(shared_root, "main.c", [[
 #include <stdio.h>
@@ -196,6 +205,28 @@ int main(void) { printf("%s\n", greet()); return 0; }
     local out = util.exec_capture("cd " .. util.shell_quote(shared_root)
       .. " && LD_LIBRARY_PATH=build/lib ./app")
     t.eq(util.trim(out or ""), "hello from .so")
+  end)
+
+  t.it("builds a mixed C and C++ project", function()
+    local mixed_root = fixture("mixed")
+    util.remove_all(mixed_root, ROOT)
+    write(mixed_root, "xmake.lua", [[
+target("app")
+    set_kind("binary")
+    set_languages("c++17")
+    add_files("src/main.cpp", "src/value.c")
+    set_outputdir("build/bin")
+]])
+    write(mixed_root, "src/value.c", "int value(void) { return 42; }\n")
+    write(mixed_root, "src/main.cpp", [[
+#include <cstdio>
+extern "C" int value(void);
+int main() { std::printf("%d\n", value()); return 0; }
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(mixed_root, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(mixed_root, "build/bin/app"), "42")
   end)
 
   t.it("supports paths with spaces", function()

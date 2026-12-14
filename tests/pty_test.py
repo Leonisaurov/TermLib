@@ -11,6 +11,7 @@ import fcntl
 import os
 import pty
 import select
+import shutil
 import struct
 import subprocess
 import sys
@@ -18,8 +19,23 @@ import termios
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HELLO = [sys.executable and "lua", os.path.join(ROOT, "build", "bin", "hello")]
-STUDIO = ["lua", os.path.join(ROOT, "studio", "main.lua")]
+
+
+def lua_interpreter():
+    """An explicit LUA wins, then the usual names (Termux has lua5.4 only)."""
+    explicit = os.environ.get("LUA")
+    if explicit:
+        return explicit
+    for candidate in ("lua", "lua5.5", "lua5.4", "lua5.3", "lua5.2", "lua5.1", "luajit"):
+        path = shutil.which(candidate)
+        if path:
+            return path
+    sys.exit("no Lua interpreter found (install Lua or set LUA)")
+
+
+LUA = lua_interpreter()
+HELLO = [LUA, os.path.join(ROOT, "build", "bin", "hello")]
+STUDIO = [LUA, os.path.join(ROOT, "studio", "main.lua")]
 
 
 def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):

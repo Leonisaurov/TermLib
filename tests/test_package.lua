@@ -89,8 +89,9 @@ t.describe("semver", function()
   end)
 end)
 
--- Minimal ustar writer used to build a malicious archive.
-local function tar_header(name, size)
+-- Minimal ustar writer used to build malicious archives. typeflag: "0" file,
+-- "1" hardlink, "2" symlink, "6" fifo. linkname only matters for links.
+local function tar_header(name, size, typeflag, linkname)
   local function field(value, len)
     value = tostring(value)
     return value .. string.rep("\0", len - #value)
@@ -98,7 +99,7 @@ local function tar_header(name, size)
   local header = table.concat({
     field(name, 100), field("0000644", 8), field("0000000", 8), field("0000000", 8),
     field(string.format("%011o", size), 12), field(string.format("%011o", 0), 12),
-    "        ", "0", "ustar\0" .. "00",
+    "        ", typeflag or "0", field(linkname or "", 100), "ustar\0" .. "00",
   })
   header = header .. string.rep("\0", 512 - #header)
   local sum = 0
@@ -106,10 +107,19 @@ local function tar_header(name, size)
   return header:sub(1, 148) .. string.format("%06o", sum) .. "\0 " .. header:sub(157)
 end
 
+local function tar_pad(content)
+  content = content or ""
+  local rem = #content % 512
+  if rem == 0 then return content end
+  return content .. string.rep("\0", 512 - rem)
+end
+
 local function make_tar(name, content)
-  local data = tar_header(name, #content) .. content
-  data = data .. string.rep("\0", 512 - #content % 512)
-  return data .. string.rep("\0", 1024)
+  return tar_header(name, #content) .. tar_pad(content) .. string.rep("\0", 1024)
+end
+
+local function make_entry_tar(name, typeflag, linkname)
+  return tar_header(name, 0, typeflag, linkname) .. string.rep("\0", 1024)
 end
 
 t.describe("package manager", function()
@@ -232,11 +242,18 @@ target("app")
     local root = fixture("unsafe-types")
     util.remove_all(root, ROOT)
     util.mkdir_p(root)
-    util.write_file(util.join(root, "a.txt"), "hi")
-    t.ok(util.exec("cd " .. util.shell_quote(root)
-      .. " && ln -f a.txt hard.txt && mkfifo pipe && tar -cf evil.tar a.txt hard.txt pipe"))
+    -- The archive is built byte by byte: Android denies creating real
+    -- hardlinks (and may deny FIFOs) in app data, but the extractor must
+    -- reject the TAR entry types regardless of the host filesystem.
+    local hardlink = util.join(root, "hardlink.tar")
+    util.write_file(hardlink, make_entry_tar("hard.txt", "1", "a.txt"))
     t.error_matches(function()
-      package.extract(util.join(root, "evil.tar"), util.join(root, "out"))
+      package.extract(hardlink, util.join(root, "out-hardlink"))
+    end, "unsafe archive entry type")
+    local fifo = util.join(root, "fifo.tar")
+    util.write_file(fifo, make_entry_tar("pipe", "6"))
+    t.error_matches(function()
+      package.extract(fifo, util.join(root, "out-fifo"))
     end, "unsafe archive entry type")
   end)
 

@@ -40,6 +40,26 @@ local function command(name)
   if p then p:close() end
   return path
 end
+
+-- Termux installs "lua5.4" (or another versioned name) without a "lua" alias.
+-- An explicit LUA wins; otherwise try the usual names, newest first.
+local LUA_CANDIDATES = { "lua", "lua5.5", "lua5.4", "lua5.3", "lua5.2", "lua5.1", "luajit" }
+
+local function lua_interpreter()
+  local explicit = env("LUA")
+  if explicit then return explicit end
+  for _, name in ipairs(LUA_CANDIDATES) do
+    if command(name) then return name end
+  end
+  return nil
+end
+
+local function interpreter_version(interp)
+  local p = io.popen(interp .. " -v 2>&1")
+  local out = p and p:read("*a")
+  if p then p:close() end
+  return (out or ""):gsub("%s+$", "")
+end
 local termux = env("PREFIX") and env("PREFIX"):match("com%.termux") ~= nil
 local android = termux or env("ANDROID_DATA") ~= nil or env("ANDROID_ROOT") ~= nil
 print("Termux detected: " .. tostring(termux) .. (termux and "" or " (diagnostic still useful on any POSIX host)"))
@@ -60,10 +80,12 @@ check("uname", function()
   return out or "unavailable"
 end)
 check("interpreter", function()
-  local p = io.popen("lua -v 2>&1")
-  local out = p and p:read("*l")
-  if p then p:close() end
-  return out or "lua not in PATH"
+  local interp = lua_interpreter()
+  if not interp then
+    return "no Lua interpreter found (" .. table.concat(LUA_CANDIDATES, ", ") .. ")"
+  end
+  local version = interpreter_version(interp)
+  return interp .. ": " .. (version ~= "" and version or "no version output")
 end)
 
 for _, tool in ipairs({
@@ -125,7 +147,8 @@ check("TermLib headless render", function()
 end)
 
 check("luamake runs", function()
-  local lua = command("lua") or "lua"
+  local lua = lua_interpreter()
+  if not lua then error("no Lua interpreter found") end
   local launcher = root .. "/bin/luamake"
   local p = io.popen(lua .. " " .. launcher .. " --version 2>&1")
   local out = p and p:read("*a")

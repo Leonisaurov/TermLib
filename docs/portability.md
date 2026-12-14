@@ -11,7 +11,7 @@ validation unless it says so.
 | Linux x86_64 (glibc) | verified | 328 tests on six interpreter families, 4 pty scenarios, native gcc/clang builds, packages, parallel builds |
 | Linux ARM64 (glibc) under QEMU | verified (emulation) | cross-built C/C++/static/shared/mixed project, ELF AArch64 checked, executed under `qemu-aarch64`; 328 tests with the ARM64 Lua 5.3.6 interpreter |
 | Android ARM64 (Bionic) | verified under QEMU | NDK-built statically linked Lua 5.4.9, 328 tests passed; Bionic libc, not the Termux app |
-| Termux (Android app) | not validated | `tools/termux-check.lua` prepared; no authentic Termux environment available here |
+| Termux (Android app, real device) | **verified** | Samsung SM-G781U, Android 13 (SDK 33), arm64-v8a, Termux 0.119.0-beta.3, Lua 5.4.9, Clang 21.1.8: 349 passed, 0 failed, 4 documented skips; 4 pty scenarios; prefix install/uninstall; Notes built and run outside the tree |
 | macOS / Windows / BSD | untested | POSIX backend expected to work on macOS/BSD; Windows is a plain-text fallback for TermLib and unsupported for luamake |
 
 ## ARM64 (Linux, glibc)
@@ -81,34 +81,60 @@ This validates TermLib and luamake on Android's libc (Bionic), headers and
 ARM64 code generation. It does not validate the Termux app, the Android
 runtime sandbox, SELinux, permissions or a real device.
 
-### Termux - not validated
+### Termux - verified on a real device
 
-What exists in this environment:
+Device: Samsung `SM-G781U`, Android 13 (SDK 33), `arm64-v8a`, Termux
+`0.119.0-beta.3`. Toolchain in Termux: Lua 5.4.9 (installed as `lua5.4`, with
+no `lua` alias), Clang 21.1.8 (also behind the `gcc`/`g++` names), GNU Make
+4.4.1, git 2.56.1, Python 3.14.10. The repository was copied into the Termux
+home and driven through the Termux app itself (no proot, no glibc userland).
 
-- Android SDK with platform-tools (`adb`), NDK `29.0.14206865`, emulator and
-  an `Android14` AVD (x86_64, KVM present). Booting the AVD was not attempted:
-  the host had less than 1 GB of available RAM (measured with `free`), which
-  is not enough for an Android system image and could trigger the host OOM
-  killer. This is an environmental limitation, not a project result.
-- No Termux app, no rooted device, no Bionic userland accessible as an OS.
+Results (source at the G6 recovery commit plus the Termux fixes):
 
-Why GNU/Linux under proot is not Termux validation: proot runs a glibc
-userland on top of the host kernel; Termux is Android/Bionic with its own
-`PREFIX`, linker, `/proc` restrictions, SELinux and app sandbox.
+| Check | Result |
+| --- | --- |
+| `lua5.4 tools/termux-check.lua` | 5 ok, 0 failures, 28 notes |
+| `lua5.4 tests/run.lua` | **349 passed, 0 failed, 4 skipped** |
+| `python3 tests/pty_test.py` | 4 passed (keyboard/Ctrl-C, mouse, resize, Studio search) |
+| `lua5.4 bin/luamake build hello` | built |
+| `lua5.4 bin/luamake install <prefix>`, load from it, `uninstall` | TermLib 0.3.0 loads from the isolated prefix; 4 artifacts removed |
+| `lua5.4 bin/luamake -P <repo> build hello` from `$HOME` | works from another directory |
+| Notes outside the tree (`TERMLIB_SRC` = separate TermLib copy) | built, ran in a real pty (`docs/captures/notes-termux.png`), quit with Ctrl-Q |
+
+The 4 skips are explicit and printed by the harness:
+
+- 3 x C++ modules: `g++` is Clang 21.1.8; Clang accepts module interfaces
+  natively but luamake only implements the GCC `-fmodules-ts` pipeline, so
+  the backend is reported as not implemented (not as "the toolchain has no
+  modules").
+- 1 x Rust extension: `rustc` is not installed.
+
+Android facts that the tests now handle portably instead of assuming:
+
+- Hardlinks cannot be created in app data (SELinux), so the malicious-archive
+  test builds the TAR bytes directly (a hardlink entry and a FIFO entry) and
+  checks that the extractor rejects them; the host filesystem is irrelevant.
+- `file` is not shipped; tests inspect the archive/ELF magic in Lua.
+- `lua` may not exist; the launcher (`bin/luamake`), the generated app
+  launcher, `termux-check`, `termux-validate.sh` and the pty tests all detect
+  `LUA`, then `lua`, `lua5.5`...`lua5.1`, `luajit`.
+
+The earlier AVD note is superseded for this front: the AVD was not booted
+because the host had less than 1 GB of available RAM, but a real device was
+available and is stronger evidence. GNU/Linux under proot is still not
+accepted as Termux evidence.
 
 `tools/termux-check.lua` inspects `PREFIX`, `HOME`, `TMPDIR`, required POSIX
-tools, `/proc` readability, `io.popen`, a real headless TermLib render and
-the luamake launcher. On a non-Termux host it says so explicitly:
+tools, `/proc` readability, `io.popen`, a real headless TermLib render and the
+luamake launcher. On a non-Termux host it says so explicitly:
 
 ```sh
 lua tools/termux-check.lua
 # Termux detected: nil (diagnostic still useful on any POSIX host)
-# summary: 5 ok, 0 failures, 24 notes
 ```
 
-To validate for real on a device: install Termux, copy the repository, run
-`lua tools/termux-check.lua`, then `lua tests/run.lua`. Keep the output as
-evidence; do not record it as passed until it runs there.
+`tools/termux-validate.sh` runs the whole package (probe, suite, pty, fuzz,
+stress) and stores logs plus SHA-256 sums under `build/termux-evidence/`.
 
 ## Paths and environment assumptions
 
