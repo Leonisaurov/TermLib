@@ -194,11 +194,11 @@ end
 --- Replace an invalid entry at `dir` with nothing, safely: the directory is
 -- renamed aside first, then validated again. If a concurrent writer published
 -- a good entry in between, it is renamed back and never deleted.
-function ObjCache:_discard_invalid(dir, identity)
+function ObjCache:_discard_invalid(dir, identity, want_dep)
   local victim = dir .. ".bad." .. tostring({}):match("0x(%x+)")
     .. "." .. tostring(math.random(1000000))
   if not os.rename(dir, victim) then return false end
-  local meta = valid_entry(self, victim, identity, nil)
+  local meta = valid_entry(self, victim, identity, want_dep and "dep" or nil)
   if meta then
     if not os.rename(victim, dir) then
       -- could not restore the path: never delete a good entry, keep it aside
@@ -270,7 +270,7 @@ function ObjCache:store(identity, obj_path, dep_path, info)
       return false
     end
     -- a corrupt or incomplete entry: replace it, never delete a good one
-    if not self:_discard_invalid(final, identity) then return false end
+    if not self:_discard_invalid(final, identity, dep ~= nil) then return false end
   end
   local tmp = util.join(self.root, FORMAT .. "/tmp",
     tostring(os.time()) .. "-" .. tostring({}):match("0x(%x+)")
