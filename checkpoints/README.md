@@ -5,6 +5,9 @@ checkpoints. Every archive is verified by SHA-256, and gen3/gen4/gen6-relay3/
 gen6-final were restored into an isolated directory and had their test suite
 executed there before being accepted.
 
+New checkpoints are produced reproducibly with `tools/checkpoint.sh <name>`
+(source-only archive, per-file manifest and archive checksum).
+
 The gen1-gen5 and gen6-partial/relay2/relay3 archives are source only (no
 build outputs, no caches). The `termlib-gen6-final.tar.gz` archive was frozen
 from the working tree without the build-output exclusion: it contains 34
