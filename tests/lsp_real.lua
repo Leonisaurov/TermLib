@@ -89,8 +89,17 @@ local definition
 client:definition(file, line, character, function(err, result)
   definition = { err = err, result = result }
 end)
-check("definition result", client:wait_for(function() return definition end, 30)
-  and definition.result ~= nil, definition and definition.err and definition.err.message)
+local answered = client:wait_for(function() return definition end, 30)
+check("definition request answered", answered and not definition.err,
+  definition and definition.err and definition.err.message)
+-- Navigation must point at the declaration of `add`, not merely return
+-- something: same document, line 1 (0-based 0), on the `add` name.
+local location = definition and definition.result
+if type(location) == "table" and location[1] then location = location[1] end
+local target_line = location and location.range and location.range.start and location.range.start.line
+check("definition navigates to the declaration",
+  location ~= nil and location.uri == uri and target_line == 0,
+  location and (tostring(location.uri) .. " line " .. tostring(target_line)) or "no location")
 
 -- Cancellation: a request cancelled before the answer must not run its callback.
 local cancelled_ran = false
