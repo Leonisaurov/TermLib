@@ -32,7 +32,7 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**390 tests, 0 failed, 0 skipped** on each of: PUC Lua 5.1.5, 5.2.4, 5.3.6,
+**450 tests, 0 failed, 0 skipped** on each of: PUC Lua 5.1.5, 5.2.4, 5.3.6,
 5.4.9 and 5.5.1 (built locally under `build/interpreters/`) plus system
 5.4/5.5 and LuaJIT (Linux x86_64). The Studio PTY end-to-end flow passes all
 its checks (`tests/studio_e2e.py`) and the four real-pty scenarios pass
@@ -47,8 +47,8 @@ device; see [pending.md](pending.md)).
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 333);
-the executed total is 390 because the render differential registers 40
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 393);
+the executed total is 450 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks (older 267/328 figures belong to earlier generations):
 
@@ -65,13 +65,15 @@ inside two blocks (older 267/328 figures belong to earlier generations):
 | `test_input` | 17 | keys, modifiers, navigation, alt, split sequences, mouse, wheel, paste |
 | `test_widgets` | 19 | box layout, focus, button, input, list, menu, checkbox, table, progress |
 | `test_widgets2` | 29 | tabs, tree, radio, slider, sparkline, select, dialog, tooltip, markdown, editor, explorer |
-| `test_document` | 15 | lines/gap/piece backends, editor save/EOL/external change/search/replace |
+| `test_document` | 22 | lines/gap/piece backends, editor save/EOL/external change/search/replace, indexed transactions |
 | `test_engine` | 21 | constraints, grid, clipping, scroll view, split pane, layers, mouse capture, regions, capture phase |
-| `test_reactive` | 13 | signals, computed, effects, batching, stores, widget bind/dispose |
+| `test_reactive` | 19 | signals, computed, effects, batching, stores, widget bind/dispose, owned resources |
 | `test_process` | 12 | exit codes, output capture and bounds, polling, timeouts, group cancellation, partial status, pid identity, cwd, job manager |
 | `test_app` | 10 | headless runs, focus, typing, mouse, Ctrl-C, timers, resize, paste |
-| `test_luamake` | 22 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean, remove_files scoping |
-| `test_native` | 12 | real C builds, static/shared artifacts, depfiles, flags, spaces, errors, parallel scheduler |
+| `test_luamake` | 36 | DSL, deps/cycles, rules, options/modes/OS conditionals, diagnostics, incremental, hooks, clean, remove_files scoping, extension manifests |
+| `test_native` | 25 | real C builds, static/shared artifacts, depfiles, flags, spaces, errors, parallel scheduler, external extensions |
+| `test_objcache` | 28 | object cache identity, roundtrip, corruption, forged hashes, concurrency, budget, build integration |
+| `test_plugin` | 16 | extension registry: versions, dependencies, lifecycle, dispose |
 | `test_package` | 22 | SHA-256 both primitive paths, semver, lockfile, offline, archive integrity, unsafe tar |
 
 ## Stress campaign (paths and concurrency)
