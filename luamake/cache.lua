@@ -13,8 +13,15 @@ end
 function M.hash(s)
   local h = 2166136261
   s = tostring(s)
-  for i = 1, #s do
-    h = (mul32(h, 16777619) + s:byte(i)) % 4294967296
+  if math.type then
+    -- Lua 5.3+: native 64-bit integers, same 32-bit result with fewer ops.
+    for i = 1, #s do
+      h = (h * 16777619 + s:byte(i)) & 0xffffffff
+    end
+  else
+    for i = 1, #s do
+      h = (mul32(h, 16777619) + s:byte(i)) % 4294967296
+    end
   end
   return string.format("%08x", h)
 end

@@ -43,6 +43,96 @@ t.describe("luamake util", function()
     t.eq(util.extension("a/b/c.lua"), "lua")
     t.eq(util.dirname("c.lua"), ".")
   end)
+
+  t.it("tells files, directories, symlinks and missing paths apart", function()
+    local root = fixture_dir("dirprobe")
+    util.remove_all(root, ROOT)
+    util.mkdir_p(util.join(root, "sub"))
+    util.write_file(util.join(root, "file.txt"), "x")
+    util.exec("ln -s sub " .. util.shell_quote(util.join(root, "link")))
+    util.exec("ln -s nowhere " .. util.shell_quote(util.join(root, "broken")))
+    t.ok(util.is_dir(util.join(root, "sub")), "directory")
+    t.not_ok(util.is_dir(util.join(root, "file.txt")), "regular file")
+    t.ok(util.is_dir(util.join(root, "link")), "symlink to a directory")
+    t.not_ok(util.is_dir(util.join(root, "broken")), "broken symlink")
+    t.not_ok(util.is_dir(util.join(root, "missing")), "missing path")
+    t.not_ok(util.is_dir(""), "empty path")
+    t.ok(util.exists(util.join(root, "sub")), "exists: directory")
+    t.ok(util.exists(util.join(root, "file.txt")), "exists: file")
+    t.not_ok(util.exists(util.join(root, "missing")), "exists: missing")
+  end)
+
+  t.it("still sees a directory it cannot read", function()
+    local dir = fixture_dir("dirprobe/locked")
+    util.mkdir_p(dir)
+    t.ok(util.exec("chmod 000 " .. util.shell_quote(dir)), "chmod")
+    local seen = util.is_dir(dir)
+    util.exec("chmod 755 " .. util.shell_quote(dir))
+    t.ok(seen, "an unreadable directory still exists")
+  end)
+
+  t.it("resolves relative paths against the process directory", function()
+    local root = fixture_dir("cwd")
+    util.mkdir_p(root)
+    local repo = util.absolute(ROOT)
+    local script = util.join(root, "abs.lua")
+    util.write_file(script, string.format(
+      "package.path = %q .. ';' .. package.path\n"
+        .. "local u = require('luamake.util')\nprint(u.absolute('a/b'))\n",
+      repo .. "/?.lua;" .. repo .. "/?/init.lua"))
+    local out = util.exec_capture("cd " .. util.shell_quote(root) .. " && "
+      .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(util.absolute(script)))
+    t.eq(util.trim(out or ""), util.absolute(root) .. "/a/b")
+  end)
+end)
+
+t.describe("luamake cache hash", function()
+  local cache = require("luamake.cache")
+
+  -- The original algorithm, kept here as the reference: the optimized
+  -- implementation must agree with it on every interpreter.
+  local function mul32(a, b)
+    local a_hi = math.floor(a / 65536)
+    local a_lo = a % 65536
+    return (a_hi * b % 65536 * 65536 + a_lo * b) % 4294967296
+  end
+  local function reference(s)
+    local h = 2166136261
+    for i = 1, #s do
+      h = (mul32(h, 16777619) + s:byte(i)) % 4294967296
+    end
+    return string.format("%08x", h)
+  end
+
+  local binary = {}
+  for i = 0, 255 do binary[#binary + 1] = string.char(i) end
+  binary = table.concat(binary)
+  local samples = {
+    "", "a", "abc", string.rep("x", 1000), binary, string.rep(binary, 40),
+    string.rep("\0", 513), "utf8 bytes: " .. string.char(0xc3, 0xa1, 0xe4, 0xbd, 0xa0),
+  }
+
+  t.it("matches the reference algorithm on text, binary and empty input", function()
+    for _, sample in ipairs(samples) do
+      t.eq(cache.hash(sample), reference(sample), "length " .. #sample)
+    end
+  end)
+
+  t.it("has stable values across interpreters", function()
+    -- Pinned from the reference algorithm; a per-interpreter difference
+    -- (float vs integer arithmetic, sign, serialization) fails here.
+    t.eq(cache.hash(""), "811c9dc5")
+    t.eq(cache.hash("abc"), "13a1f429")
+    t.eq(cache.hash(binary), "7d39ae45")
+    t.eq(cache.hash(string.rep("\0", 513)), "b75e151f")
+    t.eq(cache.hash(string.rep("x", 1000)), "f1a3bc65")
+  end)
+
+  t.it("is always eight lowercase hex digits", function()
+    for _, sample in ipairs(samples) do
+      t.ok(cache.hash(sample):match("^%x%x%x%x%x%x%x%x$"), "length " .. #sample)
+    end
+  end)
 end)
 
 t.describe("luamake glob", function()

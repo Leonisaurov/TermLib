@@ -104,11 +104,16 @@ function M.is_absolute(path)
 end
 
 --- Turn a path into an absolute one (POSIX, resolved against the cwd).
+-- The cwd is cached: luamake never changes its own working directory.
+local cwd_cache
 function M.absolute(path)
   path = M.normalize(path)
   if M.is_absolute(path) then return path end
-  local pwd = M.exec_capture("pwd") or "."
-  return M.normalize(M.trim(pwd) .. "/" .. path)
+  if not cwd_cache then
+    cwd_cache = M.trim(M.exec_capture("pwd") or ".")
+    if cwd_cache == "" then cwd_cache = "." end
+  end
+  return M.normalize(cwd_cache .. "/" .. path)
 end
 
 function M.dirname(path)
@@ -150,21 +155,42 @@ function M.relative(from, to)
   return table.concat(out, "/")
 end
 
+--- True when path is a directory.
+-- On POSIX, fopen() succeeds on a directory, so "path/." discriminates a
+-- directory from a file without spawning a shell (a hot path in builds).
+-- An existing but unreadable directory cannot be opened, so only then is a
+-- real stat paid for: `os.rename(path, path)` tells existence without
+-- touching the directory contents.
 function M.is_dir(path)
-  local out = M.exec_capture("test -d " .. M.shell_quote(path) .. " && echo yes")
-  return out ~= nil and out:find("yes", 1, true) ~= nil
-end
-
-function M.exists(path)
-  if M.is_dir(path) then return true end
-  local f = io.open(path, "rb")
+  if tostring(path) == "" then return false end
+  path = M.normalize(path)
+  if IS_WINDOWS then
+    local out = M.exec_capture("test -d " .. M.shell_quote(path) .. " && echo yes")
+    return out ~= nil and out:find("yes", 1, true) ~= nil
+  end
+  local f = io.open(path .. "/.", "r")
   if f then f:close(); return true end
+  if os.rename(path, path) then
+    local out = M.exec_capture("test -d " .. M.shell_quote(path) .. " && echo yes")
+    return out ~= nil and out:find("yes", 1, true) ~= nil
+  end
   return false
 end
 
+function M.exists(path)
+  local f = io.open(path, "rb")
+  if f then f:close(); return true end
+  return M.is_dir(path)
+end
+
+--- Create a directory tree. The existence check is a syscall, not a shell,
+-- and mkdir only runs when the directory is really missing.
 function M.mkdir_p(path)
+  path = M.normalize(path)
   if path == "." or path == "" then return end
-  M.exec("mkdir -p " .. M.shell_quote(path))
+  if not M.is_dir(path) then
+    M.exec("mkdir -p " .. M.shell_quote(path))
+  end
 end
 
 --- Guarded recursive removal: refuses paths outside root.
