@@ -17,6 +17,7 @@ import subprocess
 import sys
 import termios
 import time
+import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -87,12 +88,193 @@ def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
     return output, code
 
 
-def check(name, output, code, expected):
+CSI_PARAMS = "0123456789;:?<=>!\"#$%&'()*+,-./ "
+
+
+def cell_width(ch):
+    """Columns a codepoint occupies (same policy as termlib's default)."""
+    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+        return 0
+    if unicodedata.east_asian_width(ch) in ("W", "F"):
+        return 2
+    return 1
+
+
+class Screen:
+    """Minimal terminal model: applies the escape sequences the renderer emits.
+
+    The renderer is differential: it writes each changed cell after a cursor
+    move, interleaved with updates from other rows. A needle must therefore be
+    checked against the reconstructed grid, never against the byte stream with
+    the escape sequences removed (stripping accepts fragments that were never
+    on screen together, old text that was overwritten, or cells from different
+    rows glued together).
+    """
+
+    def __init__(self, cols, rows):
+        self.cols = cols
+        self.rows = rows
+        self.grid = [[" "] * cols for _ in range(rows)]
+        self.x = 0
+        self.y = 0
+        self.seen = set()
+
+    def row_text(self, y):
+        return "".join(self.grid[y])
+
+    def _scroll(self):
+        self.grid.pop(0)
+        self.grid.append([" "] * self.cols)
+
+    def _newline(self):
+        self.y += 1
+        if self.y >= self.rows:
+            self.y = self.rows - 1
+            self._scroll()
+
+    def _erase(self, y, x1, x2):
+        for x in range(max(0, x1), min(self.cols, x2)):
+            self.grid[y][x] = " "
+
+    def _put(self, ch, width, watch):
+        if width == 0:
+            # combining mark: attach it to the preceding cell
+            px, py = self.x - 1, self.y
+            if px < 0 and py > 0:
+                px, py = self.cols - 1, py - 1
+            if px >= 0:
+                self.grid[py][px] += ch
+            return
+        if width == 2 and self.x >= self.cols - 1:
+            self.x = 0
+            self._newline()
+        self.grid[self.y][self.x] = ch
+        if width == 2 and self.x + 1 < self.cols:
+            self.grid[self.y][self.x + 1] = ""
+        self.x += width
+        if self.x >= self.cols:
+            self.x = 0
+            self._newline()
+        pending = [n for n in watch if n not in self.seen]
+        if any(ch in n for n in pending):
+            row = self.row_text(self.y)
+            for needle in pending:
+                if needle in row:
+                    self.seen.add(needle)
+
+    def _csi(self, params, final, watch):
+        private = params[:1] in "?<=>"
+        nums = []
+        for part in params.lstrip("?<=>").split(";"):
+            try:
+                nums.append(int(part) if part else None)
+            except ValueError:
+                nums.append(None)
+        first = nums[0] if nums else None
+        n = first or 1
+        if private:
+            return  # modes (alternate screen, cursor visibility, ...): no grid effect
+        if final in "Hf":
+            row = nums[0] if len(nums) > 0 and nums[0] else 1
+            col = nums[1] if len(nums) > 1 and nums[1] else 1
+            self.y = min(self.rows - 1, max(0, row - 1))
+            self.x = min(self.cols - 1, max(0, col - 1))
+        elif final == "A":
+            self.y = max(0, self.y - n)
+        elif final == "B":
+            self.y = min(self.rows - 1, self.y + n)
+        elif final == "C":
+            self.x = min(self.cols - 1, self.x + n)
+        elif final == "D":
+            self.x = max(0, self.x - n)
+        elif final == "E":
+            self.y = min(self.rows - 1, self.y + n)
+            self.x = 0
+        elif final == "F":
+            self.y = max(0, self.y - n)
+            self.x = 0
+        elif final == "G":
+            self.x = min(self.cols - 1, max(0, n - 1))
+        elif final == "d":
+            self.y = min(self.rows - 1, max(0, n - 1))
+        elif final == "J":
+            if first == 2:
+                self.grid = [[" "] * self.cols for _ in range(self.rows)]
+            elif first == 1:
+                for yy in range(self.y):
+                    self._erase(yy, 0, self.cols)
+                self._erase(self.y, 0, self.x + 1)
+            else:
+                self._erase(self.y, self.x, self.cols)
+                for yy in range(self.y + 1, self.rows):
+                    self._erase(yy, 0, self.cols)
+        elif final == "K":
+            if first == 2:
+                self._erase(self.y, 0, self.cols)
+            elif first == 1:
+                self._erase(self.y, 0, self.x + 1)
+            else:
+                self._erase(self.y, self.x, self.cols)
+
+    def feed(self, data, watch=()):
+        watch = tuple(watch)
+        i = 0
+        while i < len(data):
+            ch = data[i]
+            if ch == "\x1b":
+                nxt = data[i + 1:i + 2]
+                if nxt == "[":
+                    j = i + 2
+                    while j < len(data) and data[j] in CSI_PARAMS:
+                        j += 1
+                    if j >= len(data):
+                        return
+                    self._csi(data[i + 2:j], data[j], watch)
+                    i = j + 1
+                elif nxt == "]":
+                    j = i + 2
+                    while j < len(data):
+                        if data[j] == "\x07":
+                            j += 1
+                            break
+                        if data[j] == "\x1b" and data[j + 1:j + 2] == "\\":
+                            j += 2
+                            break
+                        j += 1
+                    i = j
+                else:
+                    i += 2
+            elif ch == "\r":
+                self.x = 0
+                i += 1
+            elif ch == "\n":
+                self._newline()
+                i += 1
+            elif ch == "\b":
+                self.x = max(0, self.x - 1)
+                i += 1
+            elif ch == "\t":
+                self.x = min(self.cols - 1, (self.x // 8 + 1) * 8)
+                i += 1
+            elif ch < " " or ch == "\x7f":
+                i += 1
+            else:
+                self._put(ch, cell_width(ch), watch)
+                i += 1
+
+
+def screen_missing(output, needles, cols=60, rows=12):
+    """Needles never visible as contiguous text on one screen row."""
+    screen = Screen(cols, rows)
+    screen.feed(output.decode("utf-8", "replace"), needles)
+    return [n for n in needles if n not in screen.seen]
+
+
+def check(name, output, code, expected, cols=60, rows=12):
     text = output.decode("utf-8", "replace")
     problems = []
-    for needle in expected:
-        if needle not in text:
-            problems.append("missing %r" % needle)
+    for needle in screen_missing(output, expected, cols, rows):
+        problems.append("missing %r on screen" % needle)
     if code not in (0, None):
         problems.append("exit code %r" % (code,))
     if "\x1b[?1049h" not in text:
