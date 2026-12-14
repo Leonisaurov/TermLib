@@ -24,6 +24,7 @@ build = {
     ["termlib.inspect"] = "./src/termlib/inspect.lua",
     ["termlib.json"] = "./src/termlib/json.lua",
     ["termlib.lsp"] = "./src/termlib/lsp.lua",
+    ["termlib.plugin"] = "./src/termlib/plugin.lua",
     ["termlib.reactive"] = "./src/termlib/reactive.lua",
     ["termlib.screen"] = "./src/termlib/screen.lua",
     ["termlib.size"] = "./src/termlib/size.lua",
