@@ -76,6 +76,15 @@ local default = {
   notification_warning = style.new("yellow"),
   notification_error = style.new("bold red"),
 
+  log_trace = style.new("bright_black"),
+  log_debug = style.new("cyan"),
+  log_info = style.new(""),
+  log_warn = style.new("yellow"),
+  log_error = style.new("red"),
+  log_fatal = style.new("bold red"),
+  bookmark = style.new("bold yellow"),
+  search_match = style.new("reverse"),
+
   radio = style.new(""),
   radio_selected = style.new("bold cyan"),
 

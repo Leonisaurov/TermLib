@@ -1,0 +1,18 @@
+-- Log Viewer entry point.
+--
+--   lua main.lua [file.log]
+--
+-- From a source checkout TermLib is found next to the app; outside it, point
+-- LUA_PATH at an installed TermLib (see README.md).
+
+local here = ((arg and arg[0]) or ""):match("^(.*)[/\\][^/\\]*$") or "."
+local prefix = here:match("^(.-)apps[/\\]logviewer$")
+if prefix ~= nil then
+  local root = prefix:gsub("[/\\]$", "")
+  if root == "" then root = "." end
+  package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+end
+package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. package.path
+
+local viewer = require("logviewer.app")
+viewer.new{ file = arg and arg[1] or nil }:run()

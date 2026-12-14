@@ -319,4 +319,14 @@ M.ext_pict = tables.extpict
 M.ambiguous = tables.eaw_ambiguous
 M.wide = tables.eaw_wide
 
+--- Make terminal control characters visible instead of emitting them.
+-- Text widgets render untrusted content (log lines, file names, cells) and
+-- must never forward escapes to the terminal; newlines and tabs become
+-- visible markers because a widget line is one physical row.
+function M.sanitize(text)
+  text = tostring(text)
+  text = text:gsub("\r\n", "␤"):gsub("[\r\n]", "␤"):gsub("\t", "→")
+  return (text:gsub("[%z\1-\8\11\12\14-\31\127]", "·"))
+end
+
 return M

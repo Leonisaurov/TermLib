@@ -48,6 +48,8 @@ local test_files = {
   "test_studio",
   "test_dbexplorer",
   "test_dbexplorer_app",
+  "test_logviewer",
+  "test_logviewer_app",
 }
 
 for _, name in ipairs(test_files) do

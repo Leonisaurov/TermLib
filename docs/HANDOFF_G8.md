@@ -34,7 +34,7 @@ may be older than this file.
 | G8-D | Document engine extensions | pending |
 | G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
 | G8-I | Studio workspace and LSP hardening | pending |
-| G8-Apps | Two independent applications | DB Explorer done (independent run verified); Log Viewer pending |
+| G8-Apps | Two independent applications | DB Explorer done (independent run verified); Log Viewer core done (data+UI tests), docs/packaging/independent run/PTY pending |
 | G8-SDK | External extension examples | pending |
 | G8-Port | Termux recovery and CI | pending |
 | G8-Bench | Benchmarks | pending |
@@ -120,6 +120,32 @@ may be older than this file.
   `package.preload` after the entry loads; (2) `-F/--force` was parsed but
   ignored by the build planner; `up_to_date` now honors it. Both with
   regressions in `tests/test_luamake.lua`. Commit `8324012`.
+- G8-Apps2 (Log Viewer, recovered from the relay): the uncommitted viewer
+  was preserved (backup in `~/Develop/.tmp`) and completed. Real defects
+  found and fixed, not just test expectations:
+  (1) `M.new` called `self._build_ui()`/`self._bind_commands()` with a dot, so
+  the app could not even be constructed; (2) `scanner.truncated` was a boolean
+  field called as a method by both the app and the test (now
+  `truncated_flag` + `Scanner:truncated()`); (3) `_consume` concatenated the
+  carried partial line on every chunk (quadratic on a giant line) - rewritten
+  to concatenate once per chunk, cap the retained partial at `MAX_LINE` while
+  tracking `partial_len`, and keep checkpoints exact; (4) `line()` read whole
+  lines with `read("*l")` - replaced by a bounded reader with pushback so a
+  line of any length costs bounded memory and never desynchronizes the
+  handle; (5) the line cache was bounded by entries only - now also by bytes
+  (`CACHE_BYTES`); (6) a paused viewer never detected rotation/truncation -
+  `tick` now always detects (budget 0 reads nothing) and a reset indexes one
+  bounded chunk; (7) export mixed views if the filter changed mid-run - the
+  scanner, file generation and total are captured and a reset cancels it;
+  (8) `find_next` without an open file; (9) the styled-span path of
+  `VirtualList` bypassed control-character sanitization. `sanitize` was
+  consolidated into `unicode.sanitize` (public, stable API) and is used by
+  VirtualList, DataGrid and the viewer (paths, messages, status). Tests:
+  `tests/test_logviewer.lua` (15, data layer incl. giant lines, partial cap,
+  cache budgets) and `tests/test_logviewer_app.lua` (14, headless UI:
+  filter+level, highlight, match navigation, bookmarks, export consistency,
+  follow/pause, rotation while paused, JSON Lines, control sequences, tiny
+  terminal, dispose during export). Suite: 581 passed on Lua 5.4 and 5.5.
 - G8-Apps1-independence: TermLib installed into an isolated prefix
   (`luamake install PREFIX termlib`), the DB Explorer copied outside the
   repository (no build outputs) and run in a real PTY with only
@@ -136,8 +162,7 @@ may be older than this file.
 
 ## Next concrete action
 
-P0 functional work: the two independent applications (SQLite database
-explorer and log viewer) on an isolated TermLib install, developing only the
-reusable framework components they actually need. PTY consolidation is done
-(`c39a1ae`); portable cache keys, initial 0.4.0 candidates and terminal
-protocols are already in G8.
+Finish Log Viewer distribution: package it with luamake, install TermLib in an
+independent prefix, copy the app outside the repository and run it with only
+installed modules, then a real PTY run, docs and captures. After that: DB
+Explorer documentation/benchmarks/stress, then the local package repository.

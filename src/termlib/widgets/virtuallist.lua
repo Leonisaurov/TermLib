@@ -21,11 +21,7 @@ local unicode = require("termlib.unicode")
 local VirtualList = Widget.extend()
 VirtualList.__name = "VirtualList"
 
-local function sanitize(text)
-  text = tostring(text)
-  text = text:gsub("\r\n", "␤"):gsub("[\r\n]", "␤"):gsub("\t", "→")
-  return (text:gsub("[%z\1-\8\11\12\14-\31\127]", "·"))
-end
+local sanitize = unicode.sanitize
 
 function VirtualList:init(opts)
   opts = opts or {}
@@ -56,11 +52,17 @@ function VirtualList:count()
   return ok and tonumber(n) or 0
 end
 
-function VirtualList:line_text(index)
-  local ok, text = pcall(self.source.line, index)
-  if not ok or text == nil then return "" end
-  if self.single_line then return sanitize(text) end
-  return tostring(text)
+function VirtualList:line_entry(index)
+  local ok, entry = pcall(self.source.line, index)
+  if not ok or entry == nil then return "" end
+  return entry
+end
+
+function VirtualList:line_text(index, entry)
+  if entry == nil then entry = self:line_entry(index) end
+  if type(entry) == "table" then entry = entry.text or "" end
+  if self.single_line then return sanitize(entry) end
+  return tostring(entry)
 end
 
 function VirtualList:line_style(index)
@@ -154,8 +156,29 @@ function VirtualList:draw(screen)
     local is_sel = index == self.selected
     local role = is_sel and (self.focused and "list_selected_focused" or "list_selected") or "list"
     local prefix = is_sel and self.marker or string.rep(" ", unicode.strwidth(self.marker))
-    local text = unicode.fit(prefix .. self:line_text(index), self.w)
-    screen:print(self.x, self.y + i, text, self:line_style(index) or self:style_of(role))
+    local entry = self:line_entry(index)
+    local st = self:line_style(index) or self:style_of(role)
+    local y = self.y + i
+    if type(entry) == "table" and entry.segments then
+      -- Styled spans: the app can highlight matches without splitting the line.
+      local x = self.x
+      screen:print(x, y, prefix, st)
+      x = x + unicode.strwidth(prefix)
+      for _, segment in ipairs(entry.segments) do
+        if x >= self.x + self.w then break end
+        local segment_text = segment.text or ""
+        -- Styled spans are app-provided text too: never let log content emit
+        -- terminal control sequences through the segment path.
+        if self.single_line then segment_text = sanitize(segment_text) end
+        local text = unicode.truncate(segment_text, self.x + self.w - x)
+        if text ~= "" then
+          screen:print(x, y, text, segment.style or st)
+          x = x + unicode.strwidth(text)
+        end
+      end
+    else
+      screen:print(self.x, y, unicode.fit(prefix .. self:line_text(index, entry), self.w), st)
+    end
   end
 end
 

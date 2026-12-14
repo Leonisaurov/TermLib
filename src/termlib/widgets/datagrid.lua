@@ -25,11 +25,7 @@ local unicode = require("termlib.unicode")
 local DataGrid = Widget.extend()
 DataGrid.__name = "DataGrid"
 
-local function sanitize(text)
-  text = tostring(text)
-  text = text:gsub("\r\n", "␤"):gsub("[\r\n]", "␤"):gsub("\t", "→")
-  return (text:gsub("[%z\1-\8\11\12\14-\31\127]", "·"))
-end
+local sanitize = unicode.sanitize
 
 function DataGrid:init(opts)
   opts = opts or {}
