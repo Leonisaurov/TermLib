@@ -188,7 +188,17 @@ may be older than this file.
 
 ## Next concrete action
 
-Finish Log Viewer distribution: package it with luamake, install TermLib in an
-independent prefix, copy the app outside the repository and run it with only
-installed modules, then a real PTY run, docs and captures. After that: DB
-Explorer documentation/benchmarks/stress, then the local package repository.
+Local package repository (P0, `examples/repository`): finish the package set,
+the author tools (validate/deps/pack) and the automated 12-step demo over a
+local HTTP server. The app and distribution work before it is consolidated;
+the repository packages started in the previous relay are listed below.
+
+## Repository packages in progress
+
+- `acme.color` 1.1.0 (adds `names()`) and 2.0.0 (major: `ansi()` returns
+  `{ code = ... }`), `acme.solar` 1.1.0 (needs color >=2.0), `acme.plugin`
+  1.0.0 (TermLib plugin descriptor), `acme.gauge` 1.0.0 constraint tightened
+  to `>=1.0 <2.0` so a 1.x/2.x conflict is reproducible.
+- Still to add: the C library package, an archive package in `index.lua`, the
+  luamake extension package, and the DB Explorer / Log Viewer packages
+  generated from `apps/`.

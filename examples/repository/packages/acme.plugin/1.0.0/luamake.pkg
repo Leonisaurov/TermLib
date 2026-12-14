@@ -1,0 +1,7 @@
+return {
+  name = "acme.plugin",
+  version = "1.0.0",
+  description = "TermLib plugin extension delivered as a package",
+  deps = { "acme.color >=1.0" },
+  includedirs = { "src" },
+}

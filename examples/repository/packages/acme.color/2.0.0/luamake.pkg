@@ -1,0 +1,6 @@
+return {
+  name = "acme.color",
+  version = "2.0.0",
+  description = "Tiny pure-Lua color helpers (major 2: ansi() returns a table)",
+  includedirs = { "src" },
+}
