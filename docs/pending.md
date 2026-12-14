@@ -19,15 +19,16 @@ claimed as implemented elsewhere in the docs.
 
 ## TermLib editor
 
-- `document.indexed()` exists and is measured, but the Editor widget still
-  stores whole lines; migrating it to the indexed document is the next step.
+- The Editor stores its text in `document.indexed()` (persistent treap,
+  4 KiB pieces, lazy line index, root-checkpoint undo); see the G6 handoff.
 - Multi-cursor editing and display word-wrap are implemented; multiple
   non-contiguous selections per cursor, block (column) editing, word-aware
   wrapping and incremental highlighter invalidation are not.
-- Undo is snapshot-based for the widget (full line copies); the indexed
-  document has grouped root-swap undo, but the widget does not use it yet.
-- 1M-line editing was measured for the storage backends, not through the
-  widget; the widget benchmark covers up to a 10k-line capture.
+- Undo is one treap-root checkpoint per step, so a snapshot never copies the
+  text and a multi-cursor edit is a single step.
+- The widget benchmark covers 1k to 1M lines through the public API
+  (`benchmarks/editor_bench.lua`); long-run resource behaviour is covered by
+  `tests/soak.lua` and the section below.
 
 ### Memory growth under sustained editing (measured, not fixed)
 
