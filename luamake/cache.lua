@@ -27,6 +27,36 @@ function M.hash(s)
   return string.format("%08x", h)
 end
 
+-- Four independent 32-bit lanes: a 128-bit digest for identity material.
+-- It is not cryptographic (use SHA-256 when that matters), but a collision
+-- needs all four lanes to collide at once, unlike the single 32-bit hash.
+local LANES = {
+  { prime = 16777619, offset = 2166136261 },
+  { prime = 2246822519, offset = 3735928559 },
+  { prime = 3266489917, offset = 305419896 },
+  { prime = 668265263, offset = 2712847316 },
+}
+
+--- 128-bit (4 x 32-bit lanes) rolling digest, 32 hex characters.
+function M.digest128(s)
+  s = tostring(s)
+  local out = {}
+  for lane_index, lane in ipairs(LANES) do
+    local h = lane.offset
+    if math.type then
+      for i = 1, #s do
+        h = (h * lane.prime + s:byte(i)) % 4294967296
+      end
+    else
+      for i = 1, #s do
+        h = (mul32(h, lane.prime) + s:byte(i)) % 4294967296
+      end
+    end
+    out[lane_index] = string.format("%08x", h)
+  end
+  return table.concat(out)
+end
+
 local Cache = {}
 Cache.__index = Cache
 

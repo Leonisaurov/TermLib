@@ -432,13 +432,37 @@ end
 -- signatures / depfiles
 -- ---------------------------------------------------------------------------
 
---- Parse a Makefile-style depfile into a list of dependencies.
+--- Parse a Makefile-style depfile into a list of dependencies. Make escaping
+-- is undone (`\ ` -> space, `\#` -> #, `$$` -> $): a header path with a space
+-- must hash as one path, not as two fragments.
 function M.parse_depfile(text)
   text = text:gsub("\\\r?\n", " ")
-  local target, deps = text:match("^([^:]+):(.*)$")
+  local _, deps = text:match("^([^:]+):(.*)$")
   local out = {}
-  if not target then return out end
-  for dep in deps:gmatch("%S+") do out[#out + 1] = dep end
+  if not deps then return out end
+  local current = {}
+  local index = 1
+  while index <= #deps do
+    local char = deps:sub(index, index)
+    local next_char = deps:sub(index + 1, index + 1)
+    if char == "\\" and index < #deps then
+      current[#current + 1] = next_char
+      index = index + 2
+    elseif char == "$" and next_char == "$" then
+      current[#current + 1] = "$"
+      index = index + 2
+    elseif char == " " or char == "\t" or char == "\r" or char == "\n" then
+      if #current > 0 then
+        out[#out + 1] = table.concat(current)
+        current = {}
+      end
+      index = index + 1
+    else
+      current[#current + 1] = char
+      index = index + 1
+    end
+  end
+  if #current > 0 then out[#out + 1] = table.concat(current) end
   return out
 end
 
@@ -465,9 +489,22 @@ local function source_flags(ctx, target, lang)
     "kind=" .. tostring(target.kind),
     "mode=" .. ctx.project:mode(),
   }
+  local debug = false
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
     parts[#parts + 1] = "flag=" .. flag
+    if tostring(flag):match("^%-g") then debug = true end
   end
+  -- Environment that changes the preprocessor result or the object bytes.
+  for _, name in ipairs({ "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
+    "OBJC_INCLUDE_PATH", "GCC_EXEC_PREFIX", "COMPILER_PATH", "SOURCE_DATE_EPOCH",
+    "MACOSX_DEPLOYMENT_TARGET", "SDKROOT" }) do
+    local value = os.getenv(name)
+    if value then parts[#parts + 1] = "env=" .. name .. ":" .. value end
+  end
+  -- Debug info embeds the compilation directory (DWARF comp_dir) and __FILE__
+  -- may resolve to it: a shared cache must not reuse such an object across
+  -- checkouts. Release objects do not embed the directory.
+  if debug then parts[#parts + 1] = "cwd=" .. util.absolute(ctx.project.rootdir) end
   if lang == "cxx" and ctx.modules_enabled and ctx.modules_enabled[target.name] then
     parts[#parts + 1] = "modules=1"
     -- Coarse but correct invalidation: every C++ unit is re-signed when any
@@ -489,9 +526,10 @@ local function source_content_signature(ctx, target, source, lang)
 end
 
 -- Content digest of one input for the object-cache identity. The default
--- mode uses the rolling hash (an optimization hash, documented as such); the
--- cryptographic mode uses SHA-256. Digests are memoized per build so a header
--- shared by many translation units is read and hashed once.
+-- mode uses a 128-bit rolling digest (four 32-bit lanes, an optimization
+-- hash, not cryptographic); the cryptographic mode uses SHA-256. Digests are
+-- memoized per build so a header shared by many translation units is read
+-- and hashed once.
 local function content_digest(ctx, path)
   ctx.digest_cache = ctx.digest_cache or {}
   local cached = ctx.digest_cache[path]
@@ -502,7 +540,7 @@ local function content_digest(ctx, path)
   elseif ctx.objcache and ctx.objcache.verify == "sha256" then
     cached = require("luamake.sha256").sha256(data)
   else
-    cached = cache.hash(data)
+    cached = cache.digest128(data)
   end
   ctx.digest_cache[path] = cached
   return cached
@@ -543,40 +581,53 @@ local function source_signature(ctx, target, source, lang, obj)
   return cache.hash(table.concat(source_material(ctx, target, source, lang, depfile_deps(ctx, obj)), "\n"))
 end
 
+-- Exact header closure from the compiler itself: -M lists every header the
+-- current source really includes, with the real include search order and
+-- conditionals. Used before any cache reuse, so a stale depfile or a shadowing
+-- header can never authorize a wrong object. Returns nil when it cannot be
+-- computed (a broken source, a missing compiler): then nothing is reused.
+local function scan_deps(ctx, target, source, lang)
+  local tc = resolve_toolchain(ctx, target)
+  local parts = { lang == "cxx" and tc.cxx or tc.cc, "-M" }
+  for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do parts[#parts + 1] = flag end
+  parts[#parts + 1] = quote(source)
+  local command = "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
+  local out = util.exec_capture(command .. " 2>/dev/null")
+  if not out or out == "" then return nil end
+  local deps = M.parse_depfile(out)
+  if #deps == 0 then return nil end
+  table.sort(deps)
+  return deps
+end
+
 -- Try to restore a cached object for one compile. Returns true on a hit.
--- The exact identity comes from the previous depfile when available; with no
--- depfile, candidate entries sharing the approximate key are checked by
--- recomputing their exact identity from their own stored closure, so a hit
--- still proves that every header content matches.
+-- A hit is only possible when an entry could exist, and it is only accepted
+-- after recomputing the header closure with the compiler: the stored identity
+-- must match the exact current inputs.
 local function objcache_restore(ctx, target, source, lang, obj)
   local store = ctx.objcache
   local deps = depfile_deps(ctx, obj)
   local identity = store:identity(source_material(ctx, target, source, lang, deps))
-  if store:restore(identity, ctx.project:path(obj), ctx.project:path(obj .. ".d")) then
-    return true
+  local possible = store:has(identity)
+  if not possible then
+    local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
+    possible = #store:candidates(approx) > 0
   end
-  if #deps > 0 then return false end
-  local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
-  local tried = 0
-  for _, candidate in ipairs(store:candidates(approx)) do
-    if tried >= 16 then break end
-    tried = tried + 1
-    local dep = store:entry_depfile(candidate.identity)
-    local candidate_deps = dep and M.parse_depfile(dep) or {}
-    if #candidate_deps > 0 then
-      local recomputed = store:identity(source_material(ctx, target, source, lang, candidate_deps))
-      if recomputed == candidate.identity
-        and store:restore(candidate.identity, ctx.project:path(obj), ctx.project:path(obj .. ".d")) then
-        return true
-      end
-    end
-  end
-  return false
+  if not possible then return false end
+  local scanned = scan_deps(ctx, target, source, lang)
+  if not scanned then return false end
+  local exact = store:identity(source_material(ctx, target, source, lang, scanned))
+  return store:restore(exact, ctx.project:path(obj), ctx.project:path(obj .. ".d"))
 end
 
 local function objcache_store(ctx, target, source, lang, obj)
   local store = ctx.objcache
-  local identity = store:identity(source_material(ctx, target, source, lang, depfile_deps(ctx, obj)))
+  -- The exact identity includes the full closure (-M: system headers too),
+  -- while the stored depfile is the compile's own (-MMD) so a restored build
+  -- keeps the fast incremental path.
+  local scanned = scan_deps(ctx, target, source, lang)
+  if not scanned then return false end
+  local identity = store:identity(source_material(ctx, target, source, lang, scanned))
   local stored = store:store(identity, ctx.project:path(obj), ctx.project:path(obj .. ".d"), {
     compiler = resolve_toolchain(ctx, target)[lang == "cxx" and "cxx" or "cc"],
     source = source,
@@ -861,6 +912,8 @@ local function plan_generators(ctx, target, dep_ids)
           end
           task.outputs = outputs
           ctx.cache:set(key, { sig = sig, outputs = outputs, hashes = hashes })
+          -- The outputs changed on disk: memoized content digests are stale.
+          ctx.digest_cache = {}
           log.ok("generated " .. generator.name)
         end,
       })

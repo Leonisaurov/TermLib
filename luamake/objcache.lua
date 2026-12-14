@@ -6,10 +6,15 @@
 -- header contents, module hashes, working-directory-sensitive settings).
 --
 -- Hash roles are kept separate:
---   * the 32-bit rolling hash (luamake.cache) is an optimization hash: it
---     detects change cheaply and is never trusted for identity;
---   * SHA-256 is the cryptographic hash: entry identity and (optionally)
---     artifact integrity.
+--   * the 32-bit rolling hash detects change cheaply (optimization only);
+--   * a 128-bit rolling digest summarizes input contents by default
+--     (non-cryptographic but four independent lanes);
+--   * SHA-256 is the cryptographic hash: entry identity, and artifact
+--     integrity in --objcache-verify=sha256 mode.
+--
+-- Integrity is not authenticity: metadata and artifact live in the same
+-- writable directory, so a writer that can rewrite both can forge an entry.
+-- A shared cache is trusted input, not a security boundary.
 --
 -- Entries are written in a private temporary directory and published with a
 -- single directory rename, so a concurrent reader sees either a complete
@@ -167,7 +172,8 @@ local function valid_entry(self, dir, identity, want)
   if not data then return nil, "missing object" end
   if #data ~= meta["artifact-size"] then return nil, "size" end
   if fast.hash(data) ~= meta["artifact-fast"] then return nil, "corrupt object" end
-  if self.verify == "sha256" and meta["artifact-sha256"] then
+  if self.verify == "sha256" then
+    if not meta["artifact-sha256"] then return nil, "no integrity digest" end
     if sha256.sha256(data) ~= meta["artifact-sha256"] then return nil, "integrity" end
   end
   if want == "dep" then
@@ -179,7 +185,27 @@ local function valid_entry(self, dir, identity, want)
   return meta
 end
 
+--- True when an entry directory exists for this identity. Cheap: it does not
+-- validate the entry (lookup does).
+function ObjCache:has(identity)
+  return self.enabled and util.is_dir(self:entry_dir(identity))
+end
+
+--- Move a rejected entry out of the way with an atomic rename, then delete
+-- it. Renaming first means a concurrent writer that publishes a fresh entry
+-- at the same identity is never deleted by a stale reader.
+function ObjCache:quarantine(dir)
+  local victim = dir .. ".bad." .. tostring({}):match("0x(%x+)")
+    .. "." .. tostring(math.random(1000000))
+  if os.rename(dir, victim) then
+    util.remove_all(victim, self.root)
+    return true
+  end
+  return false
+end
+
 --- Look up an entry. Returns meta on a valid hit, nil, reason otherwise.
+-- A rejected entry is quarantined so a later store can publish a good one.
 function ObjCache:lookup(identity, want_dep)
   if not self.enabled then return nil, "disabled" end
   local dir = self:entry_dir(identity)
@@ -191,6 +217,7 @@ function ObjCache:lookup(identity, want_dep)
   if not meta then
     self.stats.misses = self.stats.misses + 1
     self.stats.rejected = self.stats.rejected + 1
+    if not self.readonly then self:quarantine(dir) end
     return nil, reason
   end
   self.stats.hits = self.stats.hits + 1
@@ -236,8 +263,10 @@ function ObjCache:store(identity, obj_path, dep_path, info)
     return false
   end
   local tmp = util.join(self.root, FORMAT .. "/tmp",
-    tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999)))
-  local ok = pcall(function()
+    tostring(os.time()) .. "-" .. tostring({}):match("0x(%x+)")
+    .. "-" .. tostring(math.random(1000000)))
+  local tmp_root = util.join(self.root, FORMAT .. "/tmp")
+  local function publish()
     util.mkdir_p(tmp)
     util.write_file(util.join(tmp, "data"), data)
     if dep then util.write_file(util.join(tmp, "dep"), dep) end
@@ -261,17 +290,18 @@ function ObjCache:store(identity, obj_path, dep_path, info)
     if not renamed then
       -- another writer published first (or the filesystem refused): the
       -- existing entry is authoritative, discard ours
-      util.remove_all(tmp, util.join(self.root, FORMAT .. "/tmp"))
+      util.remove_all(tmp, tmp_root)
       return false
     end
     self.stats.stores = self.stats.stores + 1
     return true
-  end)
+  end
+  local ok, published = pcall(publish)
   if not ok then
-    pcall(util.remove_all, tmp, util.join(self.root, FORMAT .. "/tmp"))
+    pcall(util.remove_all, tmp, tmp_root)
     return false
   end
-  return true
+  return published
 end
 
 -- ---------------------------------------------------------------------------

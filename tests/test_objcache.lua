@@ -123,9 +123,9 @@ t.describe("objcache / adversarial entries", function()
 
   t.it("rejects a missing depfile when one is required", function()
     local cache, id, dir = stored_entry("nodep")
+    t.ok(cache:lookup(id), "the object alone is valid")
     os.remove(util.join(dir, "dep"))
     t.not_ok(cache:lookup(id, true))
-    t.ok(cache:lookup(id), "the object alone is still valid")
   end)
 
   t.it("metadata is parsed as data, never executed", function()
@@ -337,5 +337,74 @@ t.describe("objcache / build integration", function()
     build_project(root, cache)
     t.eq(#cache:entries(), 0)
     t.eq(cache.stats.hits, 0)
+  end)
+end)
+
+t.describe("objcache / identity inputs", function()
+  t.it("parses escaped spaces and dollars in depfiles", function()
+    local deps = build.parse_depfile(
+      "out.o: src/a.c my\\ header.h dir/with\\ space/x.h price$$.h\n")
+    t.eq(#deps, 4)
+    t.eq(deps[1], "src/a.c")
+    t.eq(deps[2], "my header.h")
+    t.eq(deps[3], "dir/with space/x.h")
+    t.eq(deps[4], "price$.h")
+  end)
+
+  t.it("the 128-bit digest is stable, 32 hex chars and lane-sensitive", function()
+    local fast = require("luamake.cache")
+    t.eq(#fast.digest128("hello"), 32)
+    -- fixed value: the integer (5.3+) and double (5.1/5.2/LuaJIT) paths must
+    -- agree exactly
+    t.eq(fast.digest128("hello"), "ea1b7a4d5ec05dd3a3382010905ef3ee")
+    t.eq(fast.digest128("hello"), fast.digest128("hello"))
+    t.ok(fast.digest128("hello") ~= fast.digest128("hellp"))
+    t.ok(fast.digest128("hello") ~= fast.hash("hello"))
+  end)
+
+  t.it("sha256 mode rejects an entry without an integrity digest", function()
+    local cache, id, dir = new_cache("nodigest"), nil, nil
+    local obj = fixture("nodigest/out.o")
+    write(fixture("nodigest"), "out.o", "DIGESTED")
+    id = cache:identity({ "case=nodigest" })
+    t.ok(cache:store(id, obj, nil))
+    dir = cache:entry_dir(id)
+    local meta = cache:read_meta(dir)
+    meta["artifact-sha256"] = nil
+    util.write_file(util.join(dir, "meta"), objcache.encode_meta(meta))
+    t.not_ok(objcache.new{ root = cache.root, verify = "sha256" }:lookup(id))
+  end)
+end)
+
+t.describe("objcache / shadowing headers", function()
+  t.it("a new header earlier in the include path is not a false hit", function()
+    local root = fixture("proj-shadow")
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("app")
+    set_kind("binary")
+    add_files("src/main.c")
+    add_includedirs("inc1", "inc2")
+    set_outputdir("build/bin")
+]])
+    write(root, "src/main.c",
+      "#include <stdio.h>\n#include \"value.h\"\nint main(void) { printf(\"%d\\n\", VALUE); return 0; }\n")
+    -- only inc2 has the header at first
+    write(root, "inc2/value.h", "#define VALUE 2\n")
+    require("luamake.glob").invalidate()
+    local cache = new_cache("cache-shadow")
+    build_project(root, cache)
+    local function output()
+      return util.trim(util.exec_capture(
+        "cd " .. util.shell_quote(root) .. " && ./build/bin/app") or "")
+    end
+    t.eq(output(), "2")
+    clean_outputs(root)
+    -- a new header shadows inc2/value.h: the stored depfile would still list
+    -- the old one and its content did not change
+    write(root, "inc1/value.h", "#define VALUE 1\n")
+    require("luamake.glob").invalidate()
+    build_project(root, cache)
+    t.eq(output(), "1", "the shadowing header was recompiled")
   end)
 end)

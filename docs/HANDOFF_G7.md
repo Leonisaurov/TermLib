@@ -69,6 +69,18 @@ may be older than this file.
 - G7-L2: object-cache scenarios in the build soak (warm reuse after a wiped
   tree, corrupt entry recovery, concurrent builds sharing one cache) and a
   warm/cold benchmark row; recorded in docs/benchmarks.md.
+- G7-L3: adversarial audit of the cache (critico, mode B) returned RECHAZAR
+  with C1-C9. Fixed: identity inputs now use a 128-bit digest by default
+  (SHA-256 in verify mode); depfile make-escaping (spaces, `$$`); every reuse
+  recomputes the real closure with the compiler (`-M`) before restoring, so
+  stale depfiles, shadowing headers and system-header changes cannot hit;
+  debug builds include the project root and preprocessing environment
+  variables are part of the identity; corrupt entries are quarantined so a
+  later store can replace them; sha256 mode requires an integrity digest;
+  temporary entry names are unique per process; memoized digests are dropped
+  after a generator runs. Residual, documented: integrity is not
+  authenticity (a writer able to rewrite data and metadata can forge an
+  entry), and the 128-bit digest is not cryptographic.
 - G7-SDK1: `termlib.plugin` (dependency-ordered registry with version
   constraints, lifecycle, dependent protection, dispose) and
   `luamake.extension` manifests (validated at project load, providers and

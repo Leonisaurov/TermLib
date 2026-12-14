@@ -265,18 +265,21 @@ the same wipe with `--no-objcache`.
 
 | Scenario | wall s | CPU user s | peak RSS MB |
 | --- | ---: | ---: | ---: |
-| rebuild, warm object cache | 3.81 | 2.93 | 35.9 |
-| rebuild, cold (`--no-objcache`) | 60.05 | 3.46 | 14.1 |
-| edit one source (incremental) | 1.24 | 0.35 | 14.0 |
-| edit one header (incremental) | 4.78 | 2.89 | 14.1 |
-| clean build (first, includes package installs) | 100.82 | 65.83 | 41.2 |
+| rebuild, warm object cache | 12.79 | 10.53 | 36.4 |
+| rebuild, cold (`--no-objcache`) | 62.54 | 3.84 | 13.8 |
+| edit one source (incremental) | 2.42 | 1.44 | 32.7 |
+| edit one header (incremental) | 6.70 | 4.81 | 32.0 |
+| clean build (first, includes package installs) | 108.77 | 73.59 | 52.4 |
 
-The cold row is almost entirely waiting on compiler processes (3.46 s of
-CPU against 60 s of wall time: the 4-way scheduler is idle-bound on many
-short compiles); the warm row reuses every object and only relinks. `co` is
-not compared against Xmake here: luamake builds 31 artifacts where Xmake
-builds one, so the workloads are not equivalent (same reason as G6). Raw
-JSON: `benchmarks/results/objcache-co.json`.
+The cold row is almost entirely waiting on compiler processes (3.84 s of
+CPU against 62.5 s of wall time: the 4-way scheduler is idle-bound on many
+short compiles); the warm row reuses every object and only relinks. Before
+the exact-closure check (a hit was verified against the stored depfile only)
+the warm row was 3.81 s; confirming the include closure with the compiler
+before every reuse costs the difference and removes the false-hit window.
+`co` is not compared against Xmake here: luamake builds 31 artifacts where
+Xmake builds one, so the workloads are not equivalent (same reason as G6).
+Raw JSON: `benchmarks/results/objcache-co-v2.json`.
 
 ## Not measured (honest gaps)
 

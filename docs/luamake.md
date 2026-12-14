@@ -209,27 +209,38 @@ object cache under `.luamake/objcache` (`--objcache-dir`, or
 
 - An entry is keyed by a SHA-256 identity over the compiler identity and
   version, the effective flags, defines, language standard, mode, target kind,
-  the source content and the transitive header closure. Two files with the
-  same content but different options never share an object.
-- The header closure comes from the previous depfile. With no depfile (a
-  clean tree), the approximate index selects candidates and each candidate is
-  accepted only when its exact identity, recomputed from its own stored
-  closure, matches the current header contents. A candidate that cannot be
-  proven is not reused.
+  environment that changes preprocessing (`CPATH`, `C_INCLUDE_PATH`,
+  `SOURCE_DATE_EPOCH`, ...), the source content and the transitive header
+  closure. Two files with the same content but different options never share
+  an object. Debug builds (`-g`) also include the project root, because DWARF
+  records the compilation directory.
+- The header closure comes from the previous depfile, but it is never trusted
+  for a reuse: before restoring, the compiler recomputes the real closure
+  (`-M`, with the same flags, system headers included) and the identity must
+  match it exactly. The approximate index only decides whether a scan is
+  worth running. A stale depfile, a shadowing header or a changed system
+  header can therefore never authorize a wrong object. The depfile stored with
+  an entry is the compile's own (`-MMD`), so a restored build keeps the fast
+  incremental no-op path.
 - Entries are written to a private temporary directory and published with one
   directory rename: a concurrent reader sees a complete entry or nothing.
   Metadata is a plain key/value format parsed as data, never executed as Lua.
 - Artifact integrity: size and the 32-bit rolling hash on every read;
   `--objcache-verify=sha256` adds full SHA-256 verification of the object and
   of every input digest. `luamake cache verify` checks stored digests.
+  Integrity is not authenticity: data and metadata are writable by the same
+  user, so a shared cache is trusted input, not a security boundary.
+- A rejected entry is quarantined (atomic rename, then delete), so a later
+  store can publish a good object under the same identity.
 - `--objcache-budget=512M` prunes least-recently-used entries;
   `luamake cache stats|list|verify|clean|prune` inspects and maintains it.
 - `--no-objcache` (or no flag) keeps the previous behaviour: the cache is
   opt-in, and a compile is never skipped on an unproven key.
 
-Known limit: the default mode summarizes header contents with the rolling
-hash; a deliberately crafted collision could in principle alias two inputs.
-`--objcache-verify=sha256` uses SHA-256 for every input and for the artifact.
+Identity inputs are summarized with a 128-bit rolling digest by default;
+`--objcache-verify=sha256` uses SHA-256 for every input as well. The 128-bit
+digest is not cryptographic: it resists accidental collisions, not a
+deliberate one.
 
 ## Packages
 
