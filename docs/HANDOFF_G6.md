@@ -36,6 +36,12 @@ older than this file.
     per-file manifest `termlib-gen6-relay3.manifest`. Frozen at `5531f1b`
     (clean tree) at the start of the final G6 relay; restored into an isolated
     directory and its suite passed (363).
+  - `checkpoints/termlib-gen6-final.tar.gz`, 249 files (source only),
+    SHA-256 `cc1ec7ed4e063899f3dac8951d32c43ae1b689f1eaa048e93b1d13276318788c`,
+    per-file manifest `termlib-gen6-final.manifest`. Taken from the tree at
+    `6d9eb2e`, restored into an isolated directory and executed there
+    (390 passed). The manifests and checksums are tracked; the archives are
+    local-only.
 
 ## Verification at the G6 recovery point
 
@@ -211,10 +217,29 @@ Each milestone is committed and this file is updated before the next one.
 | R3-M7 | External corpus + CI preparation | Functional validation table; cross matrix prepared, classified as not executed without CI |
 | R3-M8 | Packages + Termux + distribution | Recovered package evidence, final Termux run, independent installs, final checkpoint restored |
 
+## Close of relay 3
+
+The G6 candidate is consolidated at `6d9eb2e` (plus the docs commit that
+records the final checkpoint): 390/0/0 on the six interpreter families,
+Studio PTY E2E 16/16, distribution re-verified, final checkpoint restored and
+executed. G7 has not started.
+
+Explicitly not closed, with the reason:
+
+- Termux at the final candidate: device reachable but no Lua interpreter,
+  `pkg install lua54` timed out (see `docs/portability.md`).
+- External corpus full re-run: not executed at this HEAD; last full run at
+  `bbe53df` (Xmake 14/14, luamake 13/14); the basic differential subset is
+  41/41 at this HEAD.
+- Cross-architecture matrix: prepared in `.github/workflows/matrix.yml` and
+  not executed (no authorized remote; QEMU is never run on this host).
+- LSP definition navigation: exercised manually, not asserted by the E2E
+  script.
+
 ## Next concrete action
 
-1. R3-M1: instrument `tests/soak.lua` to split the retained heap by
-   retention class before changing the document.
-2. R3-M2: implement segment reclamation in `document_indexed` with the
-   mandatory regression tests (see `docs/pending.md`).
-3. Then the remaining P1/P2 fronts in the order above.
+1. Re-run `tools/termux-validate.sh` on the device once its Lua toolchain is
+   installed again.
+2. Execute the CI matrix after an authorized push.
+3. G7 work (content-addressed object cache, Clang C++ modules backend) is
+   designed but not started.
