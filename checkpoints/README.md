@@ -15,6 +15,7 @@ test suite executed there before being accepted.
 | `termlib-gen5-packages.tar.gz` | 215 | 297+ (package work) | `ba975224b984d6a36ec71f9b3781902f57e0e449071c8cf6609f2700ab24470d` |
 | `termlib-gen5-relay2.tar.gz` | 222 | 328 (current tree) | `0527364d08004cf60c25582ea7d46abe3d7e715477e42067a67c8cc0f34ce79f` |
 | `termlib-gen6-partial.tar.gz` | 206 | 352 (current tree) | `ad93b637627eef379605cca3a0afef7b32921c3e389e74f385f5eabdddc4a3a1` |
+| `termlib-gen6-relay2.tar.gz` | 208 | 359 (current tree) | `7baf30b3460764e16fcc424759aae601426a609ca095019e2cf59bb1c402276d` |
 
 The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
 SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.
@@ -25,6 +26,11 @@ work (`luamake/build.lua`, `tests/test_native.lua`). It ships
 `termlib-gen6-partial.manifest` (per-file SHA-256, 206 entries) and
 `termlib-gen6-partial.tar.gz.sha256`; the archive itself is local-only, like
 the other `.tar.gz` files.
+
+The relay-2 checkpoint protects the uncommitted benchmark harness and the
+util/cache optimizations before they were audited and committed. It ships
+`termlib-gen6-relay2.manifest` (208 entries) and
+`termlib-gen6-relay2.tar.gz.sha256`.
 
 The generation-5 partial checkpoint is a recovery snapshot of the working
 tree taken before consolidating the uncommitted generation-5 work (source

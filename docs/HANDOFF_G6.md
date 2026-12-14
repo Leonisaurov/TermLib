@@ -7,13 +7,13 @@ older than this file.
 ## Current state
 
 - Start: `8159584` (G5 final relay), clean tree, branch `main`.
-- HEAD: `d1e47ec` (pure-Lua LSP client and Studio integration).
-- Relay start (before the G6 recovery commit): the working tree carried
-  `luamake/build.lua` and `tests/test_native.lua` uncommitted (real
-  `-fmodules-ts` capability probe and C++ module tests adapted to the
-  toolchain). Recovered, completed and committed by this relay.
-- Active milestone: finishing G6 (Termux, benchmarks, packages, Studio,
-  soak, final matrix). G7 has not started.
+- HEAD: `3c15520` (benchmark harness), after `a9d2e17` (hot-path
+  optimizations) and `dc57698` (Termux real-device fixes). Earlier G6 relays:
+  `e4012f0` (recovery + real module probe + visible skips), `d1e47ec` (LSP).
+- Active milestone: finishing G6. G7 has not started.
+- Work consolidated by the current relay: the uncommitted
+  `luamake/util.lua`, `luamake/cache.lua`, `benchmarks/competitive.py` and
+  new `benchmarks/make_project.py` are audited, tested and committed.
 - Checkpoints:
   - `checkpoints/termlib-gen5-relay2.tar.gz`, 222 files,
     SHA-256 `0527364d08004cf60c25582ea7d46abe3d7e715477e42067a67c8cc0f34ce79f`.
@@ -22,15 +22,24 @@ older than this file.
     SHA-256 `ad93b637627eef379605cca3a0afef7b32921c3e389e74f385f5eabdddc4a3a1`,
     per-file manifest `termlib-gen6-partial.manifest`. Taken before
     consolidating the uncommitted G6 work.
+  - `checkpoints/termlib-gen6-relay2.tar.gz`, 208 files, same exclusions,
+    SHA-256 `7baf30b3460764e16fcc424759aae601426a609ca095019e2cf59bb1c402276d`,
+    per-file manifest `termlib-gen6-relay2.manifest`. Taken before
+    consolidating the benchmark harness and the util/cache optimizations.
 
 ## Verification at the G6 recovery point
 
 | Check | Result |
 | --- | --- |
-| `lua5.4 tests/run.lua` | 352 passed, 0 failed, 0 skipped |
-| `lua5.5 tests/run.lua` | 352 passed, 0 failed, 0 skipped |
-| `luajit tests/run.lua` | 352 passed, 0 failed, 0 skipped |
-| `CXX=clang++ lua5.5 tests/run.lua` | 349 passed, 0 failed, **3 skipped** (C++ modules: Clang backend not implemented) |
+| `lua5.4 tests/run.lua` | 359 passed, 0 failed, 0 skipped |
+| `lua5.5 tests/run.lua` | 359 passed, 0 failed, 0 skipped |
+| `luajit tests/run.lua` | 359 passed, 0 failed, 0 skipped |
+| `CXX=clang++ lua5.5 tests/run.lua` | 356 passed, 0 failed, **3 skipped** (C++ modules: Clang backend not implemented) |
+
+Since `a9d2e17` (hot-path optimizations), a no-op build of a 61-source C
+project takes ~45 ms instead of 545 ms and spawns 6 external processes
+instead of 259. `3c15520` adds the competitive benchmark harness
+(percentiles, raw JSON, artifact equivalence, jobs sweep).
 
 The harness now reports `PASS/FAIL/SKIP` separately and lists every skip with
 its name and reason; a missing precondition can no longer turn into a silent
@@ -114,11 +123,11 @@ unexplained; both are open investigations, not accepted costs.
 
 ## Next concrete action
 
-1. G6-T: Termux on the real device (`tx` + `tools/termux-check.lua`):
-   interpreter detection (`lua` vs `lua5.4`), Clang module probe, hardlink
-   security fixture, full suite with PASS/FAIL/SKIP.
-2. G6-B: competitive benchmarks (luamake vs Xmake 3.1.3; TermLib G5 vs G6,
-   including the search regression and peak RSS).
-3. G6-P: reproducible package flows (Lua and C/C++), lockfile, offline
+1. Re-run the full competitive benchmark after `a9d2e17` (`sv` and the
+   controlled N-unit project) and record the raw JSON.
+2. Revalidate Termux on the real device with the optimized util/cache.
+3. G6-B for TermLib: G5 checkpoint vs G6 widget benchmarks, including the
+   search regression and peak RSS.
+4. G6-P: reproducible package flows (Lua and C/C++), lockfile, offline
    reinstall, security fixtures.
-4. G6-I/SDK/X/Q and the final matrix/distribution.
+5. G6-I/SDK/X/Q and the final matrix/distribution.
