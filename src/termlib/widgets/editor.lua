@@ -166,37 +166,19 @@ end
 -- return line, column.
 function Editor:search(query, from_cursor)
   if not query or query == "" then return nil end
-  if not query:find("\n", 1, true) then
-    -- Single-line query: first scan a window of logical lines from the
-    -- cursor (wrapping), which keeps near matches cheap; if the match is
-    -- farther away fall through to the whole-text search below.
-    local count = self:_line_count()
-    local start_line = from_cursor and self.cursor.line or 1
-    local start_col = from_cursor and self.cursor.col or 1
-    for step = 0, math.min(count, 200) - 1 do
-      local line_no = (start_line - 1 + step) % count + 1
-      local line = self:_line_text(line_no)
-      local init = line_no == start_line and self:_byte_col(line_no, start_col) + 1 or 1
-      local byte = line:find(query, init, true)
-      if byte then
-        local col = unicode.len(line:sub(1, byte - 1)) + 1
-        local end_col = col + unicode.len(query)
-        self:select_range(line_no, col, line_no, end_col)
-        return line_no, col
-      end
-    end
-  end
-  -- Whole-text search (multi-line query or a far single-line match).
-  local text = self:text()
   local init = from_cursor and self:_offset(self.cursor.line, self.cursor.col) or 0
-  local found = text:find(query, init + 1, true)
-  if not found then found = text:find(query, 1, true) end -- wrap around
-  if not found then return nil end
-  local match_start, match_end = found - 1, found - 1 + #query
-  local line = self.doc:line_of_offset(match_start)
-  local col = unicode.len(text:sub((self.doc:line_offset(line) or 0) + 1, match_start)) + 1
-  local end_line = self.doc:line_of_offset(match_end)
-  local end_col = unicode.len(text:sub((self.doc:line_offset(end_line) or 0) + 1, match_end)) + 1
+  local match_start = self.doc:find_plain(query, init)
+  if not match_start then match_start = self.doc:find_plain(query, 0) end -- wrap
+  if not match_start then return nil end
+  local match_end = match_start + #query
+  local function position(offset)
+    local line_no = self.doc:line_of_offset(offset)
+    local start = self.doc:line_offset(line_no) or 0
+    local col = unicode.len((self.doc:line(line_no) or ""):sub(1, offset - start)) + 1
+    return line_no, col
+  end
+  local line, col = position(match_start)
+  local end_line, end_col = position(match_end)
   self:select_range(line, col, end_line, end_col)
   return line, col
 end

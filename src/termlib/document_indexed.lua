@@ -295,6 +295,43 @@ function Document:text()
   return table.concat(out)
 end
 
+--- First plain-text match whose start is at or after `init` (0-based byte
+-- offset), or nil. Walks the pieces in order and only carries the bytes
+-- needed to match across piece boundaries: the document is never
+-- materialized, so the cost does not allocate a copy of the whole text.
+function Document:find_plain(query, init)
+  if not query or query == "" then return nil end
+  init = math.max(0, init or 0)
+  local overlap = #query - 1
+  local pos = 0   -- bytes before the current piece
+  local carry = "" -- tail of the text before the current piece
+  local found
+  local function visit(node)
+    if not node or found then return end
+    visit(node.left)
+    if found then return end
+    local piece = node.piece
+    local data = self:_piece_buffer(piece):sub(piece.start, piece.stop)
+    local hay = carry .. data
+    local base = pos - #carry -- 0-based offset of hay's first byte
+    local from = math.max(1, init - base + 1)
+    local at = hay:find(query, from, true)
+    if at then
+      found = base + at - 1
+      return
+    end
+    pos = pos + #data
+    if overlap > 0 then
+      carry = hay:sub(math.max(1, #hay - overlap + 1))
+    else
+      carry = ""
+    end
+    visit(node.right)
+  end
+  visit(self.root)
+  return found
+end
+
 function Document:insert(offset, s)
   if s == nil or s == "" then return end
   if offset < 0 or offset > self:len() then

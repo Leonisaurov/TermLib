@@ -244,4 +244,25 @@ t.describe("indexed document", function()
     t.eq(doc:text(), "zero\r\none\r\ntwo\r\n")
     t.eq(doc:line_count(), 4)
   end)
+
+  t.it("finds plain text across piece boundaries like the full text", function()
+    local corpus = {
+      "hello world",
+      "a\nb\nc",
+      string.rep("x", 4094) .. "needle" .. string.rep("y", 4094) .. "needle",
+      string.rep("lorem ipsum ", 900),
+    }
+    for _, text in ipairs(corpus) do
+      local doc = indexed(text)
+      for _, query in ipairs({ "needle", "a", "\n", "lorem", "missing", "xy" }) do
+        for _, init in ipairs({ 0, 1, 4093, 4095, 4096, #text - 1, #text }) do
+          local expected = text:find(query, init + 1, true)
+          t.eq(doc:find_plain(query, init), expected and expected - 1 or nil,
+            string.format("%q at %d in text of %d bytes", query, init, #text))
+        end
+      end
+    end
+    t.eq(indexed("abc"):find_plain(""), nil)
+    t.eq(indexed("abc"):find_plain("abc", 99), nil)
+  end)
 end)
