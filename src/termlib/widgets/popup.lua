@@ -17,7 +17,7 @@ function Popup:init(opts)
 end
 
 function Popup:set_child(child)
-  if self.child then self:remove(self.child) end
+  if self.child then self.child:destroy() end
   self.child = child
   self:add(child)
   return child

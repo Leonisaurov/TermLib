@@ -43,6 +43,14 @@ function Timers:cancel(id)
   end
 end
 
+--- True while a timer with this id is pending (not fired once, not cancelled).
+function Timers:is_active(id)
+  for _, timer in ipairs(self.heap) do
+    if timer.id == id then return true end
+  end
+  return false
+end
+
 function Timers:clear()
   self.heap = {}
 end

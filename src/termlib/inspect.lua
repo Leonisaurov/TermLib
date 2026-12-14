@@ -79,14 +79,14 @@ function M.perf(app)
 end
 
 --- Resources that should have been released: widgets still mounted or
---- effects still registered after a detach/cleanup.
+--- effects/resources still registered after a detach/cleanup.
 function M.leaks(app)
   local result = { mounted = 0, effects = 0, layers = #(app.layers or {}), widgets = 0 }
   local function visit(widget)
     M.walk(widget, function(w)
       result.widgets = result.widgets + 1
       if w._mounted then result.mounted = result.mounted + 1 end
-      result.effects = result.effects + #(w._effects or {})
+      result.effects = result.effects + #(w._owned or {})
     end)
   end
   if app.root then visit(app.root) end

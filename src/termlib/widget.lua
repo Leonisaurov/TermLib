@@ -6,6 +6,18 @@ local Widget = {}
 Widget.__index = Widget
 Widget.__name = "Widget"
 
+--- Release one owned resource: a function is called, a table is asked for
+-- its dispose/close/cancel/stop method (in that order).
+local function release_resource(resource)
+  if type(resource) == "function" then return resource() end
+  if type(resource) == "table" then
+    for _, method in ipairs({ "dispose", "close", "cancel", "stop" }) do
+      if type(resource[method]) == "function" then return resource[method](resource) end
+    end
+  end
+end
+Widget.release_resource = release_resource
+
 --- Create a subclass of base (defaults to Widget).
 function Widget.extend(base)
   base = base or Widget
@@ -65,28 +77,52 @@ function Widget:attach(app)
   for _, child in ipairs(self.children) do child:attach(app) end
 end
 
---- Detach from the application: runs on_unmount and disposes effects.
+--- Detach from the application: runs on_unmount and releases everything the
+-- widget owns (effects, timers, processes registered with own()), in reverse
+-- registration order. Releasing is idempotent: a second detach does nothing.
+-- A failing release does not prevent the others; the first error is raised
+-- after the tree is fully detached.
 function Widget:detach()
   self:on_unmount()
   self._mounted = false
-  if self._effects then
-    for _, dispose in ipairs(self._effects) do dispose() end
-    self._effects = nil
+  local owned = self._owned
+  self._owned = nil
+  local first_error
+  if owned then
+    for index = #owned, 1, -1 do
+      local ok, err = pcall(release_resource, owned[index])
+      if not ok and not first_error then first_error = err end
+    end
   end
   for _, child in ipairs(self.children) do child:detach() end
   self.app = nil
+  if first_error then error(first_error, 0) end
+end
+
+--- Remove this widget from its parent (if any) and release everything it
+-- owns. Use it instead of remove() when the widget is discarded.
+function Widget:destroy()
+  if self.parent then self.parent:remove(self) end
+  self:detach()
 end
 
 --- Lifecycle hooks (override in subclasses).
 function Widget:on_mount() end
 function Widget:on_unmount() end
 
+--- Register a resource owned by this widget: a function called on detach, or
+-- a table with dispose/close/cancel/stop. Returns the resource, so
+-- `local id = widget:own(app:every(100, tick))` keeps the timer id.
+function Widget:own(resource)
+  self._owned = self._owned or {}
+  self._owned[#self._owned + 1] = resource
+  return resource
+end
+
 --- Register a reactive effect owned by this widget (disposed on detach).
 function Widget:effect(fn)
   local dispose = require("termlib.reactive").effect(fn)
-  self._effects = self._effects or {}
-  self._effects[#self._effects + 1] = dispose
-  return dispose
+  return self:own(dispose)
 end
 
 --- Bind a signal (or getter) to an apply function, re-running on change.
@@ -118,8 +154,13 @@ function Widget:remove(child)
   return child
 end
 
-function Widget:clear()
-  for _, child in ipairs(self.children) do child.parent = nil end
+--- Remove every child. With destroy=true each child is detached first, so its
+-- owned resources are released (clear() alone keeps the old behavior).
+function Widget:clear(destroy)
+  for _, child in ipairs(self.children) do
+    child.parent = nil
+    if destroy then child:detach() end
+  end
   self.children = {}
   self:invalidate()
 end

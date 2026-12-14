@@ -151,3 +151,90 @@ t.describe("widget reactivity", function()
     t.eq(runs, 1)
   end)
 end)
+
+t.describe("widget lifecycle ownership", function()
+  local function headless_app()
+    return tui.app{ terminal = tui.terminal.new{
+      backend = "headless", script = {}, width = 30, height = 5,
+    } }
+  end
+
+  t.it("releases owned resources in reverse order on detach", function()
+    local app = headless_app()
+    local box = tui.box{}
+    app:set_root(box)
+    local released = {}
+    box:own(function() released[#released + 1] = "first" end)
+    box:own({ dispose = function() released[#released + 1] = "second" end })
+    box:own(function() released[#released + 1] = "third" end)
+    box:detach()
+    t.eq(table.concat(released, ","), "third,second,first")
+  end)
+
+  t.it("is idempotent: a second detach releases nothing again", function()
+    local app = headless_app()
+    local box = tui.box{}
+    app:set_root(box)
+    local count = 0
+    box:own(function() count = count + 1 end)
+    box:detach()
+    box:detach()
+    t.eq(count, 1)
+  end)
+
+  t.it("releases the remaining resources when one fails", function()
+    local app = headless_app()
+    local box = tui.box{}
+    app:set_root(box)
+    local released = {}
+    box:own(function() released[#released + 1] = "kept" end)
+    box:own(function() error("cannot close") end)
+    box:own(function() released[#released + 1] = "last" end)
+    t.error_matches(function() box:detach() end, "cannot close")
+    t.eq(table.concat(released, ","), "last,kept")
+  end)
+
+  t.it("destroy removes the widget from its parent and releases it", function()
+    local app = headless_app()
+    local box = tui.box{}
+    app:set_root(box)
+    local child = box:add(tui.label("child"))
+    local released = false
+    child:own(function() released = true end)
+    child:destroy()
+    t.eq(#box.children, 0)
+    t.ok(released)
+    t.eq(child.parent, nil)
+    t.eq(child.app, nil)
+  end)
+
+  t.it("clear(true) releases children, clear() keeps them alive", function()
+    local app = headless_app()
+    local box = tui.box{}
+    app:set_root(box)
+    local kept = box:add(tui.label("kept"))
+    local kept_released = false
+    kept:own(function() kept_released = true end)
+    box:clear()
+    t.not_ok(kept_released, "clear() keeps the child alive")
+    t.eq(#box.children, 0)
+    box:add(kept)
+    local dropped = box:add(tui.label("dropped"))
+    local dropped_released = false
+    dropped:own(function() dropped_released = true end)
+    box:clear(true)
+    t.ok(dropped_released)
+    t.ok(kept_released, "clear(true) releases every child")
+  end)
+
+  t.it("a timer owned by a widget is cancelled on detach", function()
+    local app = headless_app()
+    local box = tui.box{}
+    app:set_root(box)
+    local ticks = 0
+    local id = app:every(10, function() ticks = ticks + 1 end)
+    box:own(function() app:cancel(id) end)
+    box:detach()
+    t.not_ok(app.timers:is_active(id) or false, "timer cancelled")
+  end)
+end)

@@ -51,7 +51,7 @@ end
 function Tabs:remove_tab(index)
   local tab = self.tabs[index]
   if not tab then return end
-  if tab.page then self:remove(tab.page) end
+  if tab.page then tab.page:destroy() end
   table.remove(self.tabs, index)
   if self.active > #self.tabs then self.active = math.max(1, #self.tabs) end
   for i, item in ipairs(self.tabs) do
