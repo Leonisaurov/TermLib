@@ -259,6 +259,30 @@ end
 function Document:can_undo() return #self._undo > 0 end
 function Document:can_redo() return #self._redo > 0 end
 
+--- Run fn(document) as one undo step. Every edit inside the call is grouped;
+-- if fn raises, the document is restored to the state before the transaction,
+-- the failed step is dropped from the history and the error is re-raised.
+-- Nested transactions are savepoints: an inner failure rolls back only the
+-- inner edits, and the outer transaction decides whether to continue.
+-- Returns what fn returns.
+function Document:transaction(fn)
+  local snapshot = self:checkpoint()
+  local redo_before = self._redo
+  local undo_before = #self._undo
+  self:begin_group()
+  local ok, result = pcall(fn, self)
+  self:end_group()
+  if not ok then
+    self:restore(snapshot)
+    if #self._undo == undo_before + 1 then table.remove(self._undo) end
+    self._redo = redo_before
+    self:release(snapshot)
+    error(result, 0)
+  end
+  self:release(snapshot)
+  return result
+end
+
 function Document:undo()
   if #self._undo == 0 then return false end
   local root = stack_pop(self._undo)

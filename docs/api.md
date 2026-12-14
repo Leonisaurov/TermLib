@@ -11,7 +11,7 @@ constructors such as `tui.input(opts)` are shortcuts for `<Class>.new(opts)`.
 | Level | What | Promise |
 | --- | --- | --- |
 | stable | `tui.app`/`App`, widget constructors and their documented methods, `widget`, `screen`, `terminal`, `style`, `theme`, `unicode`, `utf8`, `wcwidth`, `keys`, `event`, `reactive`, `document` backends (`lines`, `gapbuffer`, `piecetable`, `indexed` core), `size`, `util` | no breaking change without a major version and a deprecation warning |
-| experimental | `commands`, `inspect`, `document.indexed()` extras (`checkpoint`, `restore`, `slice`, `set_undo_limit`, `stats`, `measure`, `defrag`, `compact_segments`, `compact`), luamake extensions (`add_generator`, rules with `on_plan_file`), C++ modules subset, plugin/extension shapes | may change in a minor release; changes are listed in the handoff/docs |
+| experimental | `commands`, `inspect`, `plugin`, `document.indexed()` extras (`checkpoint`, `restore`, `slice`, `set_undo_limit`, `transaction`, `stats`, `measure`, `defrag`, `compact_segments`, `compact`), luamake extensions (`add_generator`, rules with `on_plan_file`), C++ modules subset, plugin/extension shapes | may change in a minor release; changes are listed in the handoff/docs |
 | internal | names starting with `_`, `*.internal` fields, widget storage details, the script sandbox environment | no promise |
 
 Versioning is semantic (`MAJOR.MINOR.PATCH`, currently 0.x): a 0.x minor may

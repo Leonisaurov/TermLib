@@ -59,7 +59,13 @@ may be older than this file.
 
 - G7-A: HEAD/tree/checkpoint verified, `81a9fda..fb4799c` diff reviewed (docs
   and checkpoint metadata only), 390 tests reproduced on the six interpreter
-  families, inherited documentation findings corrected.
+  families, inherited documentation findings corrected. Studio PTY E2E and
+  the four PTY scenarios pass; LSP definition navigation is now asserted by
+  `tests/lsp_real.lua` (it points at the declaration) against the installed
+  lua-language-server.
+- G7-D1: `Document:transaction(fn)` on the indexed document: one grouped
+  undo step per call, rollback (and history cleanup) when `fn` raises, nested
+  transactions as savepoints. Covered in `tests/test_document.lua`.
 - G7-L1: object cache (`luamake/objcache.lua`), build integration behind
   `--objcache`, `luamake cache` inspection commands, and
   `tests/test_objcache.lua` (identity, roundtrip, corruption, forged hashes,
