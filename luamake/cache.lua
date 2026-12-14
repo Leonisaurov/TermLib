@@ -14,9 +14,10 @@ function M.hash(s)
   local h = 2166136261
   s = tostring(s)
   if math.type then
-    -- Lua 5.3+: native 64-bit integers, same 32-bit result with fewer ops.
+    -- Lua 5.3+: h * 16777619 stays below 2^63, so integer arithmetic is
+    -- exact. `%` (not a bitwise operator) keeps this file parseable by 5.1.
     for i = 1, #s do
-      h = (h * 16777619 + s:byte(i)) & 0xffffffff
+      h = (h * 16777619 + s:byte(i)) % 4294967296
     end
   else
     for i = 1, #s do

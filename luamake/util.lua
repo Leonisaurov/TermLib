@@ -223,27 +223,40 @@ end
 -- child processes at a wrapper (e.g. a cross interpreter under qemu) even
 -- when argv[-1] is not directly executable by the host shell.
 local interpreter_cache
+local function interpreter_exists(path)
+  if path:find("[/\\]") then return M.exists(path) end
+  return M.trim(M.exec_capture("command -v " .. M.shell_quote(path) .. " 2>/dev/null") or "") ~= ""
+end
+
 function M.interpreter()
+  if interpreter_cache then return interpreter_cache end
   local env = os.getenv("LUA")
-  if env and env ~= "" then return env end
-  if arg and arg[-1] then
+  if env and env ~= "" then
+    interpreter_cache = env
+    return env
+  end
+  -- LuaJIT with `-e` puts the chunk itself in arg[-1], so a value is only
+  -- trusted when it resolves to a real executable.
+  if arg and arg[-1] and arg[-1] ~= "" and arg[-1]:sub(1, 1) ~= "-"
+    and interpreter_exists(arg[-1]) then
     local path = arg[-1]
     -- Commands that change directory (package builds, job cwd) need an
     -- absolute interpreter path; arg[-1] is often relative.
     if path:find("[/\\]") and not M.is_absolute(path) then
       path = M.absolute(path)
     end
+    interpreter_cache = path
     return path
   end
-  if interpreter_cache then return interpreter_cache end
   -- Embedded Lua or `lua -e`: argv has no interpreter. Termux installs
   -- "lua5.4" without a "lua" alias, so probe the usual names.
   for _, name in ipairs({ "lua", "lua5.5", "lua5.4", "lua5.3", "lua5.2", "lua5.1", "luajit" }) do
-    if M.trim(M.exec_capture("command -v " .. name .. " 2>/dev/null") or "") ~= "" then
+    if interpreter_exists(name) then
       interpreter_cache = name
       return name
     end
   end
+  interpreter_cache = "lua"
   return "lua"
 end
 
