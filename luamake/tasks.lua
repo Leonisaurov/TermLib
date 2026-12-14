@@ -187,11 +187,25 @@ function M.clean(project, args, opts)
   log.ok("clean")
 end
 
+-- Test and phony targets are build-time only: they have no artifact to
+-- install in a prefix (a test target's output is a working directory).
+local function installable(target)
+  return target.kind ~= "test" and target.kind ~= "phony"
+end
+
+local function target_names(args)
+  local names = {}
+  for index = 2, #args do names[#names + 1] = args[index] end
+  return names
+end
+
 function M.install(project, args, opts)
   local dest = args[1] or (os.getenv("HOME") or ".") .. "/.local"
-  M.build(project, {}, opts)
-  for _, target in ipairs(project.targets) do
-    local out = target:output_file()
+  local names = target_names(args)
+  local targets = select_targets(project, names)
+  M.build(project, names, opts)
+  for _, target in ipairs(targets) do
+    local out = installable(target) and target:output_file() or nil
     if out and util.exists(project:path(out)) then
       local rel = out:gsub("^build/", "")
       local dest_path = util.join(dest, rel)
@@ -231,8 +245,9 @@ end
 function M.uninstall(project, args, opts)
   local dest = args[1] or (os.getenv("HOME") or ".") .. "/.local"
   local removed = 0
-  for _, target in ipairs(project.targets) do
-    local out = target:output_file()
+  -- Without names, remove everything an install could have created.
+  for _, target in ipairs(select_targets(project, target_names(args), true)) do
+    local out = installable(target) and target:output_file() or nil
     if out then
       local rel = out:gsub("^build/", "")
       local path = util.join(dest, rel)
