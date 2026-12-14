@@ -311,6 +311,14 @@ end)
 
 t.describe("C++ modules (GCC subset)", function()
   local root = fixture("modules")
+  local CXX = os.getenv("CXX") or "g++"
+  local MODULE_SKIP = build.modules_unavailable_reason(CXX)
+  local function require_modules()
+    if MODULE_SKIP then
+      t.skip("C++ modules unavailable: " .. MODULE_SKIP
+        .. "; interpreter " .. (jit and jit.version or _VERSION))
+    end
+  end
   local MODULE_XMAKE = [[
 set_project("modapp")
 set_version("1.0")
@@ -339,6 +347,7 @@ int main() { std::printf("%d\n", add(20, 22)); return 0; }
   end
 
   t.it("compiles an interface unit before its importers and links", function()
+    require_modules()
     local project = make_module_project()
     build.build(project, { project:get("app") }, { jobs = 2 })
     t.eq(run_bin(root, "build/bin/app"), "42")
@@ -347,6 +356,7 @@ int main() { std::printf("%d\n", add(20, 22)); return 0; }
   end)
 
   t.it("rebuilds importers when the interface changes", function()
+    require_modules()
     make_module_project([[
 export module hello;
 export int add(int a, int b) { return a - b; }
@@ -357,6 +367,7 @@ export int add(int a, int b) { return a - b; }
   end)
 
   t.it("is incremental when nothing changed", function()
+    require_modules()
     local project = Project.new(root, "xmake.lua"):load()
     local output = util.join(root, "build/bin/app")
     local before = util.trim(util.exec_capture("stat -c %y " .. util.shell_quote(output)) or "")
@@ -368,7 +379,10 @@ end)
 
 t.describe("external extensions", function()
   t.it("builds a Rust static library through a rule outside the project", function()
-    if not util.exec("command -v rustc >/dev/null 2>&1") then return end
+    if not util.exec("command -v rustc >/dev/null 2>&1") then
+      t.skip("rustc is not installed; platform " .. (jit and jit.os or "unknown")
+        .. ", interpreter " .. (jit and jit.version or _VERSION))
+    end
     local base = fixture("extension")
     util.remove_all(base, ROOT)
     local shared = util.join(base, "shared")

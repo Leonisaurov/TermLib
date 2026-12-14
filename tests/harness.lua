@@ -1,6 +1,6 @@
 -- Tiny test harness (no dependencies, Lua 5.1-5.5 compatible).
 
-local M = { passed = 0, failed = 0, failures = {}, current = nil, root = "." }
+local M = { passed = 0, failed = 0, skipped = 0, failures = {}, skips = {}, current = nil, root = "." }
 
 function M.describe(name, fn)
   local prev = M.current
@@ -9,14 +9,24 @@ function M.describe(name, fn)
   M.current = prev
 end
 
+--- Mark the running test as skipped. Only a missing precondition may skip a
+-- test; a defect must stay a failure.
+function M.skip(reason)
+  error({ skip = reason or "precondition not available" }, 2)
+end
+
 function M.it(name, fn)
   local ok, err = pcall(fn)
+  local full = (M.current and (M.current .. " / ") or "") .. name
   if ok then
     M.passed = M.passed + 1
+  elseif type(err) == "table" and err.skip then
+    M.skipped = M.skipped + 1
+    M.skips[#M.skips + 1] = { name = full, reason = err.skip }
   else
     M.failed = M.failed + 1
     M.failures[#M.failures + 1] = {
-      name = (M.current and (M.current .. " / ") or "") .. name,
+      name = full,
       err = tostring(err),
     }
   end
@@ -82,10 +92,14 @@ function M.run_app(opts)
 end
 
 function M.report()
-  print(string.format("%d passed, %d failed", M.passed, M.failed))
+  print(string.format("%d passed, %d failed, %d skipped", M.passed, M.failed, M.skipped))
   for _, failure in ipairs(M.failures) do
     print("FAIL: " .. failure.name)
     print("      " .. failure.err)
+  end
+  for _, skip in ipairs(M.skips) do
+    print("SKIP: " .. skip.name)
+    print("      " .. skip.reason)
   end
   if M.failed > 0 then
     os.exit(1)

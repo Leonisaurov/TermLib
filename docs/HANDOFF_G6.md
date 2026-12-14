@@ -7,11 +7,36 @@ older than this file.
 ## Current state
 
 - Start: `8159584` (G5 final relay), clean tree, branch `main`.
-- HEAD after the work below: `6d31a99` (see `git log --oneline 8159584..`.
-- Active milestone: G6-P (package manager) after G6-A/E/L units.
-- Checkpoints: `checkpoints/termlib-gen5-relay2.tar.gz`, 222 files,
-  SHA-256 `0527364d08004cf60c25582ea7d46abe3d7e715477e42067a67c8cc0f34ce79f`
-  (verified against its `.sha256` manifest).
+- HEAD: `d1e47ec` (pure-Lua LSP client and Studio integration).
+- Relay start (before the G6 recovery commit): the working tree carried
+  `luamake/build.lua` and `tests/test_native.lua` uncommitted (real
+  `-fmodules-ts` capability probe and C++ module tests adapted to the
+  toolchain). Recovered, completed and committed by this relay.
+- Active milestone: finishing G6 (Termux, benchmarks, packages, Studio,
+  soak, final matrix). G7 has not started.
+- Checkpoints:
+  - `checkpoints/termlib-gen5-relay2.tar.gz`, 222 files,
+    SHA-256 `0527364d08004cf60c25582ea7d46abe3d7e715477e42067a67c8cc0f34ce79f`.
+  - `checkpoints/termlib-gen6-partial.tar.gz`, 206 files (source only: no
+    build outputs, caches, `.git` or nested checkpoints),
+    SHA-256 `ad93b637627eef379605cca3a0afef7b32921c3e389e74f385f5eabdddc4a3a1`,
+    per-file manifest `termlib-gen6-partial.manifest`. Taken before
+    consolidating the uncommitted G6 work.
+
+## Verification at the G6 recovery point
+
+| Check | Result |
+| --- | --- |
+| `lua5.4 tests/run.lua` | 352 passed, 0 failed, 0 skipped |
+| `lua5.5 tests/run.lua` | 352 passed, 0 failed, 0 skipped |
+| `luajit tests/run.lua` | 352 passed, 0 failed, 0 skipped |
+| `CXX=clang++ lua5.5 tests/run.lua` | 349 passed, 0 failed, **3 skipped** (C++ modules: Clang backend not implemented) |
+
+The harness now reports `PASS/FAIL/SKIP` separately and lists every skip with
+its name and reason; a missing precondition can no longer turn into a silent
+pass. The C++ module probe compiles a real interface unit, records the
+compiler identity and version, and distinguishes "Clang backend not
+implemented" from "toolchain without effective support".
 
 ## G6-A baseline reproduced
 
@@ -24,8 +49,9 @@ older than this file.
 | Differential corpus (self-authored) | basic 41/41, advanced 5/6, legacy external 0/5 |
 | External corpus (14 authentic projects) | Xmake 14/14, luamake 13/14, equivalent 13/14 |
 
-The current suite is now **339 tests** (G6 added editor indexed-storage,
-generator and C++ module tests) and passes on all six families.
+The suite is now **352 tests** and passes on the interpreters available on
+this host (5.4, 5.5, LuaJIT); the 5.1/5.2/5.3 builds must be recreated for the
+final matrix.
 
 ## G6-E (indexed editor) - done
 
@@ -50,7 +76,9 @@ Through the real widget (Lua 5.5, x86_64), G5 editor vs G6 editor:
 | 100k | 0.5485 | 0.1427 | 0.0125 | 0.0002 | 0.3509 | 0.0166 |
 
 G6 at 1M lines: open 1.51 s, draw 8 ms, edit+undo 0.4 ms, search 68 ms,
-scroll 1 ms, save 0.19 s, Lua heap 64 MB, peak RSS 264 MB.
+scroll 1 ms, save 0.19 s, Lua heap 64 MB, peak RSS 264 MB. Search regressed
+against G5 (7 ms -> 14 ms at 100k lines) and the 264 MB peak RSS is still
+unexplained; both are open investigations, not accepted costs.
 
 ## G6-L (Xmake compatibility) - partial
 
@@ -64,11 +92,11 @@ scroll 1 ms, save 0.19 s, Lua heap 64 MB, peak RSS 264 MB.
 - Code generators (`add_generator`) with declared inputs/outputs, content
   invalidation, ordering, compile_commands integration and failure cleanup.
 - C++ modules for GCC interface units (topological order, BMI cache,
-  importer invalidation); Clang is rejected with a diagnostic.
-- `xmake-template` now builds its git/Xmake package and loads its modules,
+  importer invalidation). Clang is reported as "backend not implemented",
+  never as "the toolchain has no modules".
+- `xmake-template` still builds its git/Xmake package and loads its modules,
   then blocks on `import('core.project.config')` and the rest of Xmake's
-  target API. It stays the one incompatible project (13/14) and is
-  timeboxed, as agreed in the G6 brief.
+  target API. It remains the one incompatible project (13/14).
 
 ## Decisions
 
@@ -81,9 +109,16 @@ scroll 1 ms, save 0.19 s, Lua heap 64 MB, peak RSS 264 MB.
   missing explicit files are still dropped otherwise.
 - C++ modules support is a documented GCC subset, not a claim of full
   toolchain coverage.
+- A skip is only for a missing precondition and is always reported with its
+  name, capability, probe result and platform; a defect stays a failure.
 
 ## Next concrete action
 
-1. G6-P: package manager audit (reproducibility, security, offline flows)
-   with tests and a documented trust model.
-2. Then G6-SDK/G6-I (extensibility, Studio LSP), G6-X, G6-T, G6-B/Q.
+1. G6-T: Termux on the real device (`tx` + `tools/termux-check.lua`):
+   interpreter detection (`lua` vs `lua5.4`), Clang module probe, hardlink
+   security fixture, full suite with PASS/FAIL/SKIP.
+2. G6-B: competitive benchmarks (luamake vs Xmake 3.1.3; TermLib G5 vs G6,
+   including the search regression and peak RSS).
+3. G6-P: reproducible package flows (Lua and C/C++), lockfile, offline
+   reinstall, security fixtures.
+4. G6-I/SDK/X/Q and the final matrix/distribution.

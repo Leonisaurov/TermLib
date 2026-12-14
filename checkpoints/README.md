@@ -14,9 +14,17 @@ test suite executed there before being accepted.
 | `termlib-gen5-partial.tar.gz` | 208 | 297 (current tree) | `05439811d0fb5ae258b1741258e389b5946c535a2f6a5ef1f64329443004c0bc` |
 | `termlib-gen5-packages.tar.gz` | 215 | 297+ (package work) | `ba975224b984d6a36ec71f9b3781902f57e0e449071c8cf6609f2700ab24470d` |
 | `termlib-gen5-relay2.tar.gz` | 222 | 328 (current tree) | `0527364d08004cf60c25582ea7d46abe3d7e715477e42067a67c8cc0f34ce79f` |
+| `termlib-gen6-partial.tar.gz` | 206 | 352 (current tree) | `ad93b637627eef379605cca3a0afef7b32921c3e389e74f385f5eabdddc4a3a1` |
 
 The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
 SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.
+
+The generation-6 partial checkpoint is a recovery snapshot of the working
+tree taken at the start of the G6 relay, before consolidating the uncommitted
+work (`luamake/build.lua`, `tests/test_native.lua`). It ships
+`termlib-gen6-partial.manifest` (per-file SHA-256, 206 entries) and
+`termlib-gen6-partial.tar.gz.sha256`; the archive itself is local-only, like
+the other `.tar.gz` files.
 
 The generation-5 partial checkpoint is a recovery snapshot of the working
 tree taken before consolidating the uncommitted generation-5 work (source

@@ -100,6 +100,50 @@ end
 
 local MODULE_EXT = { cppm = true, ixx = true, mpp = true, mxx = true, ccm = true }
 
+local module_probe_cache = {}
+
+--- Probe the real C++ compiler: identity/version and whether it accepts GCC's
+-- -fmodules-ts, using a real interface compile. A binary named "g++" can be a
+-- Clang wrapper (Termux), so the executable name is never trusted.
+function M.modules_probe(cxx)
+  cxx = cxx or os.getenv("CXX") or "g++"
+  if module_probe_cache[cxx] then return module_probe_cache[cxx] end
+  local dir = "build/.module-probe"
+  util.mkdir_p(dir)
+  local source = util.join(dir, "probe.cppm")
+  util.write_file(source, "export module luamake_probe;\nexport int luamake_probe_value() { return 1; }\n")
+  local version = util.trim(util.exec_capture(util.shell_quote(cxx) .. " --version 2>&1") or "")
+  version = version:match("^[^\n]*") or version
+  local ok = util.exec(util.shell_quote(cxx) .. " -std=c++23 -fmodules-ts -fsyntax-only "
+    .. util.shell_quote(source) .. " >/dev/null 2>&1")
+  os.remove(source)
+  local result = {
+    compiler = cxx,
+    version = version,
+    gcc_modules = ok and true or false,
+    clang = version:lower():find("clang", 1, true) ~= nil,
+  }
+  module_probe_cache[cxx] = result
+  return result
+end
+
+--- True when the C++ compiler really accepts GCC's -fmodules-ts.
+function M.modules_supported(cxx)
+  return M.modules_probe(cxx).gcc_modules
+end
+
+--- Human-readable reason why C++ modules cannot be built, or nil when they can.
+function M.modules_unavailable_reason(cxx)
+  local probe = M.modules_probe(cxx)
+  if probe.gcc_modules then return nil end
+  if probe.clang then
+    return probe.compiler .. " (" .. probe.version .. ") is Clang: the Clang "
+      .. "C++ modules backend is not implemented; luamake builds GCC -fmodules-ts pipelines only"
+  end
+  return probe.compiler .. " (" .. probe.version .. ") does not accept GCC "
+    .. "-fmodules-ts (a real interface compile failed)"
+end
+
 --- Module name declared by a source ("export module foo;" or "module foo;"),
 -- including partitions ("foo:part").
 local function scan_module_name(text)
@@ -792,8 +836,8 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
   if not next(interfaces) then return interfaces, imports, declared, {} end
 
   local tc = resolve_toolchain(ctx, target)
-  if not tostring(tc.cxx):match("g%+%+") and not tostring(tc.cxx):match("gcc") then
-    error("C++ modules are supported with GCC only (found " .. tostring(tc.cxx) .. ")", 0)
+  if not M.modules_supported(tc.cxx) then
+    error("C++ modules cannot be built: " .. tostring(M.modules_unavailable_reason(tc.cxx)), 0)
   end
   ctx.modules_enabled = ctx.modules_enabled or {}
   ctx.modules_enabled[target.name] = true
