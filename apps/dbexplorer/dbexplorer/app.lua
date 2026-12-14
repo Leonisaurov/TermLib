@@ -19,6 +19,10 @@ local function field_text(field)
   return dbmod.field_text(field)
 end
 
+-- Paths, table names and error text are untrusted: never emit control
+-- sequences from them.
+local sanitize = tui.unicode.sanitize
+
 local function now_ms(app)
   return app.timers and app.timers.now or (os.time() * 1000)
 end
@@ -239,6 +243,7 @@ end
 
 function App:log(text, level)
   level = level or "info"
+  text = sanitize(text)
   local symbol = level == "error" and "✗" or level == "warning" and "!" or level == "success" and "✓" or "·"
   local line = symbol .. " " .. tostring(text)
   table.insert(self.messages, 1, line)
@@ -249,11 +254,11 @@ end
 
 function App:error(text)
   self:log(text, "error")
-  if self.status then self.status:set_text("✗ " .. tostring(text)) end
+  if self.status then self.status:set_text("✗ " .. sanitize(text)) end
 end
 
 function App:status_text(text)
-  if self.status then self.status:set_text(text) end
+  if self.status then self.status:set_text(sanitize(text)) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -271,7 +276,7 @@ function App:open(path)
   }
   self.columns_cache = {}
   self.current = nil
-  self.db_label:set_text(" " .. path .. " ")
+  self.db_label:set_text(" " .. sanitize(path) .. " ")
   self.mode_label:set_text(self.readonly and "RO" or "RW")
   self:status_text("opening " .. path)
   local generation = self:next_generation()
@@ -418,12 +423,7 @@ function App:load_page(offset)
   local generation = self:next_generation()
   self:status_text(string.format("loading %s rows %d-%d…", view.name,
     view.offset + 1, view.offset + self.page_size))
-  self.db:count(view.name, view.where, function(err, total)
-    if self:stale(generation) then return end
-    if err then
-      self:error("count: " .. err)
-      return
-    end
+  local function fetch_page(total)
     view.total = total
     self.db:page(view.name, {
       where = view.where, order_by = view.order_by, direction = view.direction,
@@ -443,6 +443,22 @@ function App:load_page(offset)
         math.min(total, view.offset + #page.rows),
         view.order_by and ("sorted by " .. view.order_by .. " " .. view.direction) or "unsorted"))
     end)
+  end
+  -- count(*) is a full scan at a million rows: reuse it until the table or
+  -- the filter changes (a write invalidates it explicitly).
+  local count_key = view.name .. "\0" .. view.where
+  if view.total ~= nil and view.count_key == count_key then
+    fetch_page(view.total)
+    return
+  end
+  self.db:count(view.name, view.where, function(err, total)
+    if self:stale(generation) then return end
+    if err then
+      self:error("count: " .. err)
+      return
+    end
+    view.count_key = count_key
+    fetch_page(total)
   end)
 end
 
@@ -581,22 +597,34 @@ function App:run_editor_sql()
     self:error("no database open")
     return
   end
-  if dbmod.returns_rows(sql) then
-    self:execute_sql(sql)
-  elseif self.readonly then
-    self:error("read-only mode: switch with Ctrl-R to run a modifying statement")
-  else
-    local dialog
-    dialog = tui.dialog{
-      title = " Confirm ",
-      message = "Run this statement? It can modify the database:\n\n" .. sql:sub(1, 400),
-      buttons = {
-        { text = "Run", on_click = function() self:execute_sql(sql) end },
-        { text = "Cancel" },
-      },
-    }
-    dialog:open(self.app)
+  if self.readonly then
+    -- SQLite's -readonly is the enforcement; this only avoids a pointless run.
+    if dbmod.returns_rows(sql) then
+      self:execute_sql(sql)
+    else
+      self:error("read-only mode: switch with Ctrl-R to run a modifying statement")
+    end
+    return
   end
+  -- A script is run without confirmation only when every statement is known
+  -- read-only: "SELECT 1; DROP TABLE x" is a write script, whatever its first
+  -- word is.
+  if dbmod.readonly_script(sql) then
+    self:execute_sql(sql)
+    return
+  end
+  local count = #dbmod.split_statements(sql)
+  local dialog
+  dialog = tui.dialog{
+    title = " Confirm ",
+    message = string.format("Run %d statement%s? They can modify the database:\n\n%s",
+      count, count == 1 and "" or "s", sql:sub(1, 400)),
+    buttons = {
+      { text = "Run", on_click = function() self:execute_sql(sql) end },
+      { text = "Cancel" },
+    },
+  }
+  dialog:open(self.app)
 end
 
 function App:execute_sql(sql)
@@ -626,7 +654,11 @@ function App:execute_sql(sql)
       self:log(string.format("statement ok, %s rows changed in %d ms",
         tostring(result.changes), elapsed), "success")
       self:status_text("statement ok · " .. tostring(result.changes) .. " rows changed")
-      if self.current and self.current.kind == "table" then self:load_page(self.current.offset) end
+      if self.current then
+        self.current.total = nil -- the cached row count may be stale now
+        self.current.count_key = nil
+        if self.current.kind == "table" then self:load_page(self.current.offset) end
+      end
       self:refresh_objects()
     end
   end

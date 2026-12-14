@@ -50,6 +50,20 @@ t.describe("dbexplorer.db", function()
     t.not_ok(dbmod.returns_rows("insert into t values (1)"))
   end)
 
+  t.it("splits scripts and classifies read-only ones conservatively", function()
+    t.eq(#dbmod.split_statements("SELECT 1; DROP TABLE x;"), 2)
+    t.eq(#dbmod.split_statements("SELECT ';', \"a;b\"; -- ;\nSELECT 2"), 2)
+    t.eq(#dbmod.split_statements("/* ; */ SELECT 1"), 1)
+    t.eq(#dbmod.split_statements("   "), 0)
+    t.ok(dbmod.readonly_script("SELECT 1"))
+    t.ok(dbmod.readonly_script("  PRAGMA table_info(items); EXPLAIN SELECT 1;"))
+    t.not_ok(dbmod.readonly_script("SELECT 1; DELETE FROM items"))
+    t.not_ok(dbmod.readonly_script("WITH x AS (SELECT 1) DELETE FROM items"))
+    t.not_ok(dbmod.readonly_script("PRAGMA journal_mode = WAL"))
+    t.not_ok(dbmod.readonly_script("PRAGMA writable_schema = ON"))
+    t.ok(dbmod.readonly_script("PRAGMA journal_mode"))
+  end)
+
   t.it("opens a database and lists tables and views", function()
     if not have_sqlite() then t.skip("sqlite3 CLI not installed") end
     local db = open_db()
@@ -223,6 +237,37 @@ t.describe("dbexplorer.db", function()
     local out = io.open(sql_path, "rb"):read("*a")
     t.contains(out, "INSERT INTO result VALUES (3, X'414243');")
     os.remove(sql_path)
+  end)
+
+  t.it("keeps read-only enforcement on streamed exports", function()
+    if not have_sqlite() then t.skip("sqlite3 CLI not installed") end
+    local db = open_db{ readonly = true }
+    local before
+    db:count("items", nil, function(_, n) before = n end)
+    local path = os.tmpname()
+    local err
+    -- The export path used to drop -readonly: a write hidden after a SELECT
+    -- would have run. It must fail and leave the table untouched.
+    db:export("SELECT 1; DELETE FROM items WHERE id = 1;", "csv", path, function(e) err = e end)
+    t.ok(err, "the write inside an export must fail")
+    local after
+    db:count("items", nil, function(_, n) after = n end)
+    t.eq(after, before)
+    os.remove(path)
+  end)
+
+  t.it("exports json with exact numbers, nulls and blobs", function()
+    if not have_sqlite() then t.skip("sqlite3 CLI not installed") end
+    local path = os.tmpname()
+    open_db():export(
+      "SELECT 9007199254740993 AS big, X'00FF' AS b, NULL AS n, 'a b' AS s;",
+      "json", path, function(err) t.eq(err, nil) end)
+    local content = io.open(path, "rb"):read("*a")
+    t.contains(content, '"big":9007199254740993') -- not rounded through a float
+    t.contains(content, [["b":"X'00ff'"]])
+    t.contains(content, '"n":null')
+    t.contains(content, '"s":"a b"')
+    os.remove(path)
   end)
 
   t.it("reports a missing database file", function()

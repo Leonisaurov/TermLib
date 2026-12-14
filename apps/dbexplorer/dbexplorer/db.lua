@@ -171,12 +171,20 @@ function Db:available()
   return self.sql_available
 end
 
+--- CLI flags shared by every invocation. Read-only is enforced by SQLite
+-- itself (-readonly opens the file read-only), not by this app's parsing.
+function Db:flags(opts)
+  opts = opts or {}
+  local flags = "-batch"
+  if opts.header then flags = flags .. " -header -quote" end
+  if self.readonly then flags = flags .. " -readonly" end
+  return flags
+end
+
 --- Full shell command for one SQL script against this database.
 function Db:command(sql)
-  local flags = "-batch -header -quote"
-  if self.readonly then flags = flags .. " -readonly" end
   return string.format("%s %s %s %s",
-    util.shell_quote(self.sqlite), flags,
+    util.shell_quote(self.sqlite), self:flags{ header = true },
     util.shell_quote(self.path), util.shell_quote(sql))
 end
 
@@ -230,6 +238,90 @@ function M.returns_rows(sql)
   word = word:lower()
   return word == "select" or word == "with" or word == "pragma"
     or word == "explain" or word == "values"
+end
+
+--- Split a SQL script on semicolons outside strings and comments.
+-- Conservative by design: a construct it cannot see through stays inside one
+-- statement, so a write is never hidden in a "read-only" prefix.
+function M.split_statements(sql)
+  local statements = {}
+  local start, i, n = 1, 1, #sql
+  while i <= n do
+    local ch = sql:sub(i, i)
+    if ch == "'" or ch == '"' or ch == "`" then
+      local quote = ch
+      i = i + 1
+      while i <= n do
+        local c = sql:sub(i, i)
+        if c == quote then
+          if sql:sub(i + 1, i + 1) == quote then
+            i = i + 2
+          else
+            i = i + 1
+            break
+          end
+        else
+          i = i + 1
+        end
+      end
+    elseif ch == "[" then
+      local close = sql:find("]", i + 1, true)
+      i = close and close + 1 or n + 1
+    elseif ch == "-" and sql:sub(i + 1, i + 1) == "-" then
+      local newline = sql:find("\n", i + 2, true)
+      i = newline and newline + 1 or n + 1
+    elseif ch == "/" and sql:sub(i + 1, i + 1) == "*" then
+      local close = sql:find("*/", i + 2, true)
+      i = close and close + 2 or n + 1
+    elseif ch == ";" then
+      local statement = sql:sub(start, i - 1)
+      if statement:find("%S") then statements[#statements + 1] = statement end
+      i = i + 1
+      start = i
+    else
+      i = i + 1
+    end
+  end
+  local rest = sql:sub(start)
+  if rest:find("%S") then statements[#statements + 1] = rest end
+  return statements
+end
+
+-- Pragmas that only read metadata. A pragma with an argument ("=") is never
+-- assumed read-only, even for these names.
+local READONLY_PRAGMAS = {
+  table_info = true, table_xinfo = true, table_list = true,
+  index_list = true, index_info = true, index_xinfo = true,
+  foreign_key_list = true, foreign_key_check = true, database_list = true,
+  collation_list = true, compile_options = true, function_list = true,
+  module_list = true, pragma_list = true, integrity_check = true,
+  quick_check = true, page_count = true, freelist_count = true,
+  encoding = true, journal_mode = true, user_version = true, schema_version = true,
+}
+
+--- True when one statement is known not to modify the database.
+-- Anything unrecognized (WITH included: it may wrap a write) is "not known
+-- read-only"; SQLite's -readonly remains the enforcement in read-only mode.
+function M.readonly_statement(sql)
+  local word = (sql:gsub("^%s+", ""):match("^(%a+)")) or ""
+  word = word:lower()
+  if word == "select" or word == "explain" or word == "values" then return true end
+  if word == "pragma" then
+    local name = sql:match("[Pp][Rr][Aa][Gg][Mm][Aa]%s+([%w_]+)")
+    if not name or sql:find("=", 1, true) then return false end
+    return READONLY_PRAGMAS[name:lower()] == true
+  end
+  return false
+end
+
+--- True when every statement of the script is known read-only.
+function M.readonly_script(sql)
+  local statements = M.split_statements(sql)
+  if #statements == 0 then return true end
+  for _, statement in ipairs(statements) do
+    if not M.readonly_statement(statement) then return false end
+  end
+  return true
 end
 
 --- Open (validate) the database file: done(err, { tables, views }).
@@ -343,8 +435,10 @@ function Db:export(sql, format, path, done)
   if format == "csv" or format == "tsv" then
     local flags = format == "csv" and "-csv"
       or ("-separator " .. util.shell_quote("\t"))
-    local command = string.format("%s -batch %s %s %s > %s",
-      util.shell_quote(self.sqlite), flags,
+    -- Same read-only enforcement as every other invocation: an export must
+    -- never become a write channel for a multi-statement script.
+    local command = string.format("%s %s %s %s %s > %s",
+      util.shell_quote(self.sqlite), self:flags(), flags,
       util.shell_quote(self.path), util.shell_quote(sql),
       util.shell_quote(path))
     return self.executor(command, function(code, stdout, stderr)
@@ -356,16 +450,36 @@ function Db:export(sql, format, path, done)
     if err then done(err) return end
     local lines = {}
     if format == "json" then
+      -- Built field by field so the exact SQLite literal survives: 64-bit
+      -- integers must not round-trip through a Lua float, BLOBs become
+      -- X'hex' (like the SQL export) instead of raw bytes, NULL becomes null.
+      local json = require("termlib.json")
       local records = {}
       for _, row in ipairs(result.rows) do
-        local object = {}
+        local parts = {}
         for i, name in ipairs(result.columns) do
           local field = row[i]
-          object[name] = field.type == "null" and nil or field.value
+          local encoded
+          if field.type == "null" then
+            encoded = "null"
+          elseif field.type == "number" then
+            local raw = field.text or tostring(field.value)
+            if raw:match("^%-?%d+%.?%d*[eE]?[%+%-]?%d*$") then
+              encoded = raw -- already a JSON number literal
+            else
+              encoded = json.encode(raw) -- Inf/NaN and other odd tokens
+            end
+          elseif field.type == "blob" then
+            encoded = json.encode("X'" .. (field.value:gsub(".",
+              function(ch) return string.format("%02x", ch:byte()) end)) .. "'")
+          else
+            encoded = json.encode(field.value)
+          end
+          parts[#parts + 1] = json.encode(name) .. ":" .. encoded
         end
-        records[#records + 1] = object
+        records[#records + 1] = "{" .. table.concat(parts, ",") .. "}"
       end
-      lines[1] = require("termlib.json").encode(records)
+      lines[1] = "[" .. table.concat(records, ",") .. "]"
     elseif format == "markdown" then
       lines[#lines + 1] = "| " .. table.concat(result.columns, " | ") .. " |"
       local separators = {}

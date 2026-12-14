@@ -2,6 +2,7 @@
 -- with the async jobs polled by the test instead of the event loop.
 local t = require("harness")
 local tui = require("termlib")
+local util = require("termlib.util")
 local explorer_mod = require("dbexplorer.app")
 local fixture_db = require("db_fixture")
 
@@ -212,5 +213,58 @@ t.describe("dbexplorer.app", function()
       local ok, text = pcall(frame, app, terminal)
       t.ok(ok, "drawing at 40x10 failed: " .. tostring(text))
     end)
+  end)
+
+  t.it("confirms a multi-statement script even when it starts with SELECT", function()
+    with_db({ readonly = false }, function(explorer, app)
+      explorer.sql_editor:set_text("SELECT 1; UPDATE items SET name = name;")
+      explorer:run_editor_sql()
+      t.ok(app:top_layer(), "expected a confirmation dialog")
+      app:close_all_layers()
+      t.eq(explorer.history[1], nil) -- nothing ran
+      -- a plain query needs no confirmation
+      explorer.sql_editor:set_text("SELECT count(*) FROM items;")
+      explorer:run_editor_sql()
+      t.eq(app:top_layer(), nil)
+      explorer:wait_jobs()
+      t.ok(explorer.history[1].ok)
+    end)
+  end)
+
+  t.it("reuses the row count until the filter changes", function()
+    with_db({ page_size = 20 }, function(explorer)
+      explorer:load_table("items")
+      explorer:wait_jobs()
+      local real = explorer.db.count
+      local calls = 0
+      explorer.db.count = function(db, name, where, done)
+        calls = calls + 1
+        return real(db, name, where, done)
+      end
+      explorer:ensure_row(100)
+      explorer:wait_jobs()
+      t.eq(calls, 0, "count re-ran for pure navigation")
+      explorer.filter_input:set_value("tag = 'bulk'")
+      explorer:apply_filter()
+      explorer:wait_jobs()
+      t.eq(calls, 1, "count ran once for the new filter")
+      explorer:ensure_row(200)
+      explorer:wait_jobs()
+      t.eq(calls, 1, "count was reused after the filter")
+    end)
+  end)
+
+  t.it("sanitizes control characters from the database path", function()
+    if not fixture_db.available() then t.skip("sqlite3 CLI not installed") end
+    local evil = os.tmpname() .. "\27[31m.db"
+    os.remove(evil)
+    os.execute("cp " .. util.shell_quote(fixture_db.shared()) .. " " .. util.shell_quote(evil))
+    local explorer, app = make({})
+    explorer:open(evil)
+    explorer:wait_jobs()
+    t.not_contains(explorer.db_label.text, "\27")
+    t.contains(explorer.db_label.text, "·[31m")
+    explorer:dispose()
+    os.remove(evil)
   end)
 end)
