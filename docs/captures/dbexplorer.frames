@@ -1,0 +1,124 @@
+--- frame 1 ---
+ DB Explorer  /tmp/lua_bWBCkN                                                                     RO
+ Filter:  WHERE expression (Ctrl-F), Enter applies
+ Objects                       Main
+▾ lua_bWBCkN                   Data  SQL  Results  Schema  History
+  ▾ Tables (1)                  # id       name     region   requests latency_ status
+    ▸ services                ──────────────────────────────────────────────────────────────────────
+    Views (0)                   ▸ 1        service- us-east  37       13.5     healthy
+                                2 2        service- ap-south 74       26.5     healthy
+                                3 3        service- sa-east  111      39.5     healthy
+                                4 4        service- eu-west  148      52.5     healthy
+                                5 5        service- us-east  185      65.5     healthy
+                                6 6        service- ap-south 222      78.5     healthy
+                                7 7        service- sa-east  259      91.5     degraded
+                                8 8        service- eu-west  296      104.5    healthy
+                                9 9        service- us-east  333      117.5    healthy
+                               10 10       service- ap-south 370      130.5    healthy
+                               11 11       service- sa-east  407      143.5    healthy
+                               12 12       service- eu-west  444      156.5    healthy
+                               13 13       service- us-east  481      169.5    healthy
+                               14 14       service- ap-south 518      182.5    degraded
+                               15 15       service- sa-east  555      195.5    healthy
+                               16 16       service- eu-west  592      208.5    healthy
+ Messages
+> ✓ opened /tmp/lua_bWBCkN
+
+
+
+
+✓ opened /tmp/lua_bWBCkN
+services: 500 rows · showing 1-50 · unsorted
+--- frame 2 ---
+ DB Explorer  /tmp/lua_bWBCkN                                                                     RO
+ Filter:  WHERE expression (Ctrl-F), Enter applies            latency_ms desc
+ Objects                       Main
+▾ lua_bWBCkN                   Data  SQL  Results  Schema  History
+  ▾ Tables (1)                  # id       name     region   requests latency_ status
+    ▸ services                ──────────────────────────────────────────────────────────────────────
+    Views (0)                   ▸ 173      service- us-east  6401     249.5    healthy
+                                2 423      service- sa-east  5651     249.5    healthy
+                                3 96       service- eu-west  3552     248.5    healthy
+                                4 346      service- ap-south 2802     248.5    healthy
+                                5 19       service- sa-east  703      247.5    healthy
+                                6 269      service- us-east  9953     247.5    healthy
+                                7 192      service- eu-west  7104     246.5    healthy
+                                8 442      service- ap-south 6354     246.5    healthy
+                                9 115      service- sa-east  4255     245.5    healthy
+                               10 365      service- us-east  3505     245.5    healthy
+                               11 38       service- ap-south 1406     244.5    healthy
+                               12 288      service- eu-west  656      244.5    healthy
+                               13 211      service- sa-east  7807     243.5    healthy
+                               14 461      service- us-east  7057     243.5    healthy
+                               15 134      service- ap-south 4958     242.5    healthy
+                               16 384      service- eu-west  4208     242.5    healthy
+ Messages
+> ✓ opened /tmp/lua_bWBCkN
+
+
+
+
+✓ opened /tmp/lua_bWBCkN
+services: 500 rows · showing 1-50 · sorted by latency_ms desc
+--- frame 3 ---
+ DB Explorer  /tmp/lua_bWBCkN                                                                     RO
+ Filter:  status = 'degraded'                                 latency_ms desc
+ Objects                       Main
+▾ lua_bWBCkN                   Data  SQL  Results  Schema  History
+  ▾ Tables (1)                  # id       name     region   requests latency_ status
+    ▸ services                ──────────────────────────────────────────────────────────────────────
+    Views (0)                   ▸ 441      service- us-east  6317     233.5    degraded
+                                2 364      service- eu-west  3468     232.5    degraded
+                                3 287      service- sa-east  619      231.5    degraded
+                                4 210      service- ap-south 7770     230.5    degraded
+                                5 133      service- us-east  4921     229.5    degraded
+                                6 56       service- eu-west  2072     228.5    degraded
+                                7 497      service- us-east  8389     211.5    degraded
+                                8 420      service- eu-west  5540     210.5    degraded
+                                9 343      service- sa-east  2691     209.5    degraded
+                               10 266      service- ap-south 9842     208.5    degraded
+                               11 189      service- us-east  6993     207.5    degraded
+                               12 112      service- eu-west  4144     206.5    degraded
+                               13 35       service- sa-east  1295     205.5    degraded
+                               14 476      service- eu-west  7612     188.5    degraded
+                               15 399      service- sa-east  4763     187.5    degraded
+                               16 322      service- ap-south 1914     186.5    degraded
+ Messages
+> ✓ opened /tmp/lua_bWBCkN
+
+
+
+
+✓ opened /tmp/lua_bWBCkN
+services: 71 rows · showing 1-50 · sorted by latency_ms desc
+--- frame 4 ---
+ DB Explorer  /tmp/lua_bWBCkN                                                                     RO
+ Filter:  status = 'degraded'                                 latency_ms desc
+ Objects                       Main
+▾ lua_bWBCkN                   Data  SQL  Results  Schema  History
+  ▾ Tables (1)                  # region                n                     avg
+    ▸ services                ──────────────────────────────────────────────────────────────────────
+    Views (0)                   ▸ ap-south              125                   124.5
+                                2 eu-west               125                   124.5
+                                3 sa-east               125                   125.5
+                                4 us-east               125                   125.5
+
+
+
+
+
+
+
+
+
+
+
+ Messages
+> ✓ 4 rows in 0 ms
+  ✓ opened /tmp/lua_bWBCkN
+
+
+
+✓ opened /tmp/lua_bWBCkN
+✓ 4 rows in 0 ms
+4 rows · 0 ms

@@ -34,7 +34,7 @@ may be older than this file.
 | G8-D | Document engine extensions | pending |
 | G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
 | G8-I | Studio workspace and LSP hardening | pending |
-| G8-Apps | Two independent applications | DB Explorer done (independent run verified); Log Viewer done (data+UI tests, luamake build, independent PTY run, README, captures) |
+| G8-Apps | Two independent applications | DB Explorer done (independent run, README, 1k/100k/1M benchmark, stress, captures); Log Viewer done (data+UI tests, luamake build, independent PTY run, README, benchmark, captures) |
 | G8-SDK | External extension examples | pending |
 | G8-Port | Termux recovery and CI | pending |
 | G8-Bench | Benchmarks | pending |
@@ -146,6 +146,18 @@ may be older than this file.
   filter+level, highlight, match navigation, bookmarks, export consistency,
   follow/pause, rotation while paused, JSON Lines, control sequences, tiny
   terminal, dispose during export). Suite: 581 passed on Lua 5.4 and 5.5.
+- G8-Apps3 (DB Explorer completion): `apps/dbexplorer/README.md` (install,
+  controls, security model, fidelity table, measured scalability, limits);
+  `benchmarks/dbexplorer_bench.lua` (real 1k/100k/1M-row databases, wall time
+  around child processes) and `benchmarks/logviewer_bench.lua`;
+  `tests/stress_dbexplorer.lua` (real app on a headless terminal: repeated
+  page/sort/filter/query cycles, viewport-only cell requests asserted,
+  runaway query cancelled in bounded time, reopen cycles, export verified
+  line by line, Lua heap bounded) - 24 checks at 100k rows and 18 at 1M,
+  0 failed. Authentic captures `docs/captures/dbexplorer.{frames,gif}` and
+  start/end PNGs via `tools/scenarios/dbexplorer.lua`. Numbers are in
+  `docs/benchmarks.md`; the Log Viewer's `_consume` no longer builds a
+  per-line substring when levels are not tallied.
 - G8-Apps2-independence: `luamake install PREFIX termlib` exposed a real
   packaging defect - install ignored the requested targets and copied a test
   target's working directory (with leftover `process-group-*` files) into the

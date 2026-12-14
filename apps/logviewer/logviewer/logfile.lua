@@ -118,7 +118,7 @@ end
 -- its newline (0-based), i.e. the start of the next line.
 function LogFile:_count_line(line, tally, line_end)
   self.total_lines = self.total_lines + 1
-  if tally then
+  if tally and line then
     local level = M.detect_level(line)
     if level then self.levels[level] = (self.levels[level] or 0) + 1 end
   end
@@ -148,7 +148,8 @@ function LogFile:_consume(chunk, tally)
   while true do
     local newline = chunk:find("\n", position, true)
     if not newline then break end
-    self:_count_line(chunk:sub(position, newline - 1), tally, base + newline)
+    -- no substring per line unless the level is actually needed
+    self:_count_line(tally and chunk:sub(position, newline - 1) or nil, tally, base + newline)
     position = newline + 1
   end
   self:_keep_partial(chunk:sub(position))

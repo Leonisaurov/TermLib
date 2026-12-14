@@ -281,9 +281,54 @@ before every reuse costs the difference and removes the false-hit window.
 Xmake builds one, so the workloads are not equivalent (same reason as G6).
 Raw JSON: `benchmarks/results/objcache-co-v2.json`.
 
+## DB Explorer (G8): SQLite at 1k / 100k / 1M rows
+
+`lua benchmarks/dbexplorer_bench.lua` builds real databases once and times the
+app's own data layer through the `sqlite3` CLI (3.50.6, synchronous executor,
+Linux x86_64, Lua 5.5.1). Wall time is `date +%s%N` around a batch sized to at
+least ~150 ms (the work happens in child processes, so `os.clock` would only
+count the parent). Milliseconds per operation:
+
+| rows | file | count(*) | first page | page only | OFFSET 50% | last page | sort indexed | sort plain | export csv |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1k | 136 KB | 5.2 | 13.2 | 8.0 | 8.1 | 8.5 | 7.3 | 7.7 | 7.1 |
+| 100k | 12 MB | 6.8 | 14.8 | 7.7 | 12.8 | 16.1 | 7.6 | 24.9 | 838 |
+| 1M | 123 MB | 13.4 | 21.1 | 7.9 | 41.5 | 66.7 | 8.0 | 203.8 | 3838 |
+
+"first page" is `count(*)` plus one 100-row page, as the app does on load.
+Reading: OFFSET is the cost driver (7.9 ms at the head, 41.5 ms at 50 %, 66.7 ms
+at the tail of a million rows); the app now reuses `count(*)` until the table
+or filter changes. Keyset pagination would make a deep page an index seek
+(~8 ms) but cannot jump to an arbitrary row number, which the grid's
+selection and scrollbar need, so it is only a candidate for sequential
+next/previous navigation. An unindexed sort is a full sort (204 ms at 1M).
+CSV export streams to disk (93 MB in 3.8 s). RSS stays flat while browsing
+(measured delta ≈ 8 KB): memory does not follow database size.
+
+## Log Viewer (G8): indexing and scanning
+
+`lua benchmarks/logviewer_bench.lua` generates deterministic log files and
+times the real data layer (Lua 5.5.1, Linux x86_64, single run):
+
+| lines | file | index | entries | Lua heap | RSS delta | random line | sequential | filter scan |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1M | 71.7 MB | 3.0 s (23.8 MB/s) | 1001 | 25.7 KB | +60 KB | 25.2 ms | 15.4 µs | 6.6 s |
+| 5M | 362.6 MB | 11.7 s (31.0 MB/s) | 5001 | 192.9 KB | -1.7 MB | 6.9 ms | 6.2 µs | 31.7 s |
+
+The sparse index is the only structure proportional to the file (one number
+per 1000 lines: 193 KB of Lua heap for 5M lines). The line cache stays at
+~520 entries / 38 KB, and a full filter scan is chunked (the UI stays
+responsive) but CPU-bound at ~160k lines/s: a full 5M-line scan takes ~32 s
+of wall time spread over ticks. RSS delta is measured around indexing only
+(the fixture creation churns the allocator if it runs in the same process);
+live memory is flat. Matching is capped at 200 000 line numbers, so the 5M
+scan reports `truncated = true`.
+
 ## Not measured (honest gaps)
 
 - Memory per frame of the TUI renderer.
+- Log Viewer and DB Explorer UI interaction latency percentiles (the data
+  layer is measured above; the PTY checks verify behavior, not latency).
 - ARM64, macOS or Windows numbers on this host (cross runs are CI-only).
 - C compilation throughput at scale (fixtures are small).
 - Network package resolution timing.

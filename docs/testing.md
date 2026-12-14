@@ -11,6 +11,9 @@ lua bin/luamake test
 python3 tests/pty_test.py
 python3 tests/studio_e2e.py                           # Studio end-to-end in a real PTY
 lua tests/stress_paths.lua 18                         # adversarial path campaign
+lua tests/stress_dbexplorer.lua 100000 6              # DB Explorer stress (rows, cycles)
+lua benchmarks/dbexplorer_bench.lua                  # SQLite 1k/100k/1M scalability
+lua benchmarks/logviewer_bench.lua                   # log indexing/scanning at 1M/5M
 lua tests/fuzz_document.lua 25 500                    # reproducible document fuzz campaign
 lua tests/soak.lua 60                                 # Editor memory/latency soak
 lua tests/soak_luamake.lua 60                         # build-engine soak campaign
@@ -32,12 +35,13 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**455 tests, 0 failed, 0 skipped** on each of: PUC Lua 5.1.5, 5.2.4, 5.3.6,
-5.4.9 and 5.5.1 (built locally under `build/interpreters/`) plus system
-5.4/5.5 and LuaJIT (Linux x86_64). The Studio PTY end-to-end flow passes all
-its checks (`tests/studio_e2e.py`) and the four real-pty scenarios pass
-(`tests/pty_test.py`): keyboard activation + Ctrl-C restore, mouse click,
-resize while running, and Studio global search + quit.
+**588 tests, 0 failed, 0 skipped** on Lua 5.4.9 and 5.5.1 (Linux x86_64) at
+the current tree. The six-family matrix (PUC 5.1.5, 5.2.4, 5.3.6, 5.4.9,
+5.5.1 plus LuaJIT) was last run at 455 tests at the start of G8 (`HANDOFF_G8`
+records it); it must be re-run on the final frozen candidate. The Studio PTY
+end-to-end flow passes all its checks (`tests/studio_e2e.py`) and the four
+real-pty scenarios pass (`tests/pty_test.py`): keyboard activation + Ctrl-C
+restore, mouse click, resize while running, and Studio global search + quit.
 
 Cross-architecture runs are CI-only: the user decided QEMU is not executed
 on this host, so ARM64 Linux/glibc and Android/Bionic are prepared in
@@ -47,8 +51,8 @@ device; see [pending.md](pending.md)).
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 398);
-the executed total is 455 because the render differential registers 40
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 531);
+the executed total is 588 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks (older 267/328 figures belong to earlier generations):
 
@@ -75,6 +79,10 @@ inside two blocks (older 267/328 figures belong to earlier generations):
 | `test_objcache` | 28 | object cache identity, roundtrip, corruption, forged hashes, concurrency, budget, build integration |
 | `test_plugin` | 16 | extension registry: versions, dependencies, lifecycle, dispose |
 | `test_package` | 22 | SHA-256 both primitive paths, semver, lockfile, offline, archive integrity, unsafe tar |
+| `test_dbexplorer` | 21 | wire format, quoting, pages, exports, read-only enforcement, script classification |
+| `test_dbexplorer_app` | 17 | headless UI: objects, pages, filters, SQL, read-only, dialogs, count reuse, sanitize |
+| `test_logviewer` | 15 | sparse index, on-demand lines, giant lines, cache budgets, rotation, levels, JSON, bounded scan |
+| `test_logviewer_app` | 14 | headless UI: filter+level, highlight, navigation, bookmarks, export, follow/pause, control sequences |
 
 ## Stress campaign (paths and concurrency)
 
