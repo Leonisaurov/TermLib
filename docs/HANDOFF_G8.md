@@ -80,6 +80,16 @@ may be older than this file.
   suite 478 passed on six interpreter families. Real tmux 3.8 run of
   `examples/hello.lua` verified; kitty/foot are installed but cannot run
   without a display (recorded as untested, not claimed).
+- G8-R2: the pending `tests/pty_test.py` change was consolidated. The
+  ANSI-stripping fallback does not reconstruct the screen and did not even
+  make the Studio scenario pass (`termlib` was still missing): the
+  differential renderer interleaves cell updates from other rows. Replaced
+  by a terminal screen model in the test (CUP/home/erase, SGR and modes
+  ignored, wide and combining characters, OSC skipped) and a needle is
+  accepted only when it was visible as contiguous text on one row. Negative
+  checks: fragments on different rows are rejected; a word written cell by
+  cell with cursor moves is accepted. All four PTY scenarios pass
+  (`python3 tests/pty_test.py`). Commit `c39a1ae`.
 
 ## Blocks
 
@@ -90,6 +100,8 @@ may be older than this file.
 
 ## Next concrete action
 
-G8-L: portable identity for the object cache (path normalization,
-compiler identity, debug prefix maps), with tests and a two-environment
-reuse demonstration.
+P0 functional work: the two independent applications (SQLite database
+explorer and log viewer) on an isolated TermLib install, developing only the
+reusable framework components they actually need. PTY consolidation is done
+(`c39a1ae`); portable cache keys, initial 0.4.0 candidates and terminal
+protocols are already in G8.
