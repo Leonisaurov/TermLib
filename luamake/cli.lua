@@ -24,6 +24,7 @@ tasks:
   package   create build/<name>-<version>.tar.gz
   list      list targets, kinds, deps and files
   graph     print the dependency graph (--dot for graphviz)
+  cache     inspect the object cache (stats, list, verify, clean, prune)
   help      show this help
   version   print the version
 
@@ -37,6 +38,12 @@ options:
   -m, --mode NAME     build mode (debug/release/...)
   --key=value         set a project option (e.g. --mode=debug)
   --offline           never touch the network (package resolution)
+  --objcache          enable the content-addressed object cache
+  --no-objcache       disable the object cache for this build
+  --objcache-verify=MODE  fast (default) or sha256 artifact verification
+  --objcache-budget=N storage budget in bytes (accepts 512M, 2G)
+  --objcache-dir=DIR  cache directory (default .luamake/objcache)
+  --objcache-stats   print cache hit/miss statistics
   --prefer-system     use an installed system package before building it
   --repo URL          add a package repository for this invocation
   -h, --help          show this help]]
@@ -73,6 +80,27 @@ function M.parse_args(argv)
       opts.config[k] = v
     elseif a == "--offline" then
       opts.offline = true
+    elseif a == "--objcache" then
+      opts.objcache = true
+    elseif a == "--no-objcache" then
+      opts.no_objcache = true
+    elseif a == "--objcache-stats" then
+      opts.objcache_stats = true
+    elseif a:match("^%-%-objcache%-verify=") then
+      local value = a:match("=(.*)$")
+      if value ~= "fast" and value ~= "sha256" then
+        error("--objcache-verify expects 'fast' or 'sha256'", 0)
+      end
+      opts.objcache_verify = value
+    elseif a:match("^%-%-objcache%-budget=") then
+      local value = a:match("=(.*)$")
+      local number, suffix = value:match("^(%d+%.?%d*)([kKmMgG]?)$")
+      if not number then error("--objcache-budget expects a size (e.g. 512M)", 0) end
+      local scale = ({ k = 1024, K = 1024, m = 1024 * 1024, M = 1024 * 1024,
+        g = 1024 * 1024 * 1024, G = 1024 * 1024 * 1024 })[suffix] or 1
+      opts.objcache_budget = math.floor(tonumber(number) * scale)
+    elseif a:match("^%-%-objcache%-dir=") then
+      opts.objcache_dir = a:match("=(.*)$")
     elseif a == "--prefer-system" then
       opts.prefer_system = true
     elseif a == "-k" or a == "--keep-going" then
@@ -157,7 +185,7 @@ function M.run(argv)
 
   local locked_tasks = {
     build = true, run = true, test = true, clean = true,
-    install = true, uninstall = true, package = true, pkg = true,
+    install = true, uninstall = true, package = true, pkg = true, cache = true,
   }
   -- Project-defined tasks (task("check") ...) take precedence over built-ins,
   -- as in Xmake.

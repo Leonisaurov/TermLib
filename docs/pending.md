@@ -99,13 +99,16 @@ chart for the 60 s campaign is generated from the CSV samples with
   and the local xmake-repo clone, not arbitrary internet mirrors.
 - LuaRocks package format is documented as incompatible; no rock was
   published.
-- The object cache key now includes the compiler identity (`--version`), but
-  a full *content-addressed object cache* (reusing an object across targets or
-  projects) is not implemented: that is the G7 design. The soak campaign
-  (`tests/soak_luamake.lua`) covers clean/incremental builds, header and flag
-  changes, failed compiles, corrupt caches, interrupted builds, concurrent
-  builds (same and independent projects) and special paths; install/uninstall
-  stays covered by the package suite.
+- The object cache is implemented (`luamake/objcache.lua`, opt-in with
+  `--objcache`): content-addressed entries, exact identity, atomic publish,
+  integrity checks, LRU budget and inspection commands. Cross-project reuse
+  works when the relative layout and flags are identical (a shared
+  `--objcache-dir`); a portable preprocessed key and a remote cache protocol
+  are still pending. The soak campaign (`tests/soak_luamake.lua`) covers
+  clean/incremental builds, header and flag changes, failed compiles, corrupt
+  caches, interrupted builds, concurrent builds (same and independent
+  projects) and special paths; install/uninstall stays covered by the package
+  suite.
 
 ## Studio
 

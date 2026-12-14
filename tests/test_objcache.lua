@@ -1,0 +1,314 @@
+-- Tests for the content-addressed object cache (luamake/objcache.lua) and
+-- its integration in the build engine.
+local t = require("harness")
+local util = require("luamake.util")
+local Project = require("luamake.project")
+local build = require("luamake.build")
+local objcache = require("luamake.objcache")
+
+local ROOT = t.root or "."
+local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
+
+local function fixture(name)
+  return util.join(ROOT, "build/tests/objcache/run-" .. RUN_ID, name)
+end
+
+local function write(root, rel, content)
+  util.write_file(util.join(root, rel), content)
+end
+
+local function new_cache(name, opts)
+  opts = opts or {}
+  local cache = objcache.new{
+    root = fixture(name),
+    verify = opts.verify or "fast",
+    budget = opts.budget or 0,
+    enabled = opts.enabled,
+    readonly = opts.readonly,
+  }
+  util.remove_all(fixture(name), ROOT)
+  return cache
+end
+
+t.describe("objcache / identity", function()
+  t.it("is stable for the same material and changes with any part", function()
+    local cache = new_cache("identity")
+    local id = cache:identity({ "cc=gcc", "flag=-O2", "content=abc" })
+    t.eq(id, cache:identity({ "cc=gcc", "flag=-O2", "content=abc" }))
+    t.eq(#id, 64)
+    t.ok(id:match("^[0-9a-f]+$"), "hex digest")
+    t.ok(id ~= cache:identity({ "cc=gcc", "flag=-O3", "content=abc" }), "flag changes identity")
+    t.ok(id ~= cache:identity({ "cc=gcc", "content=abc", "flag=-O2" }), "order is significant")
+    t.ok(id ~= cache:identity({ "cc=gcc", "flag=-O2" }), "missing part changes identity")
+  end)
+end)
+
+t.describe("objcache / store and restore", function()
+  t.it("roundtrips an object and its depfile", function()
+    local cache = new_cache("roundtrip")
+    local obj = fixture("roundtrip/out.o")
+    local dep = fixture("roundtrip/out.o.d")
+    write(fixture("roundtrip"), "out.o", "OBJECT-BYTES")
+    write(fixture("roundtrip"), "out.o.d", "out.o: src.c header.h\n")
+    local id = cache:identity({ "case=roundtrip" })
+    t.ok(cache:store(id, obj, dep, { source = "src.c" }))
+    t.ok(cache:lookup(id, true))
+    os.remove(obj)
+    os.remove(dep)
+    t.ok(cache:restore(id, obj, dep), "restore")
+    t.eq(util.read_file(obj), "OBJECT-BYTES")
+    t.eq(util.read_file(dep), "out.o: src.c header.h\n")
+    t.eq(cache.stats.hits, 2)
+    t.eq(cache.stats.stores, 1)
+  end)
+
+  t.it("does not store without the object", function()
+    local cache = new_cache("noobj")
+    t.not_ok(cache:store(cache:identity({ "x" }), fixture("noobj/missing.o"), nil))
+  end)
+
+  t.it("an existing entry is immutable", function()
+    local cache = new_cache("immutable")
+    local obj = fixture("immutable/out.o")
+    write(fixture("immutable"), "out.o", "FIRST")
+    local id = cache:identity({ "case=immutable" })
+    t.ok(cache:store(id, obj, nil))
+    write(fixture("immutable"), "out.o", "SECOND")
+    t.not_ok(cache:store(id, obj, nil), "second store is a no-op")
+    local restored = fixture("immutable/restored.o")
+    t.ok(cache:restore(id, restored, nil))
+    t.eq(util.read_file(restored), "FIRST")
+  end)
+end)
+
+t.describe("objcache / adversarial entries", function()
+  local function stored_entry(name)
+    local cache = new_cache(name)
+    local obj = fixture(name .. "/out.o")
+    local dep = fixture(name .. "/out.o.d")
+    write(fixture(name), "out.o", "GOOD-OBJECT")
+    write(fixture(name), "out.o.d", "out.o: a.h\n")
+    local id = cache:identity({ "case=" .. name })
+    t.ok(cache:store(id, obj, dep))
+    return cache, id, cache:entry_dir(id)
+  end
+
+  t.it("rejects a truncated object", function()
+    local cache, id, dir = stored_entry("truncated")
+    util.write_file(util.join(dir, "data"), "GOOD")
+    t.not_ok(cache:lookup(id), "truncated object")
+    t.ok(cache.stats.rejected > 0)
+  end)
+
+  t.it("rejects a corrupted object of the same size", function()
+    local cache, id, dir = stored_entry("corrupt")
+    util.write_file(util.join(dir, "data"), "EVIL-OBJECT")
+    t.not_ok(cache:lookup(id), "corrupt object")
+    t.eq(cache.stats.rejected, 1)
+  end)
+
+  t.it("rejects a swapped identity in the metadata", function()
+    local cache, id, dir = stored_entry("swapped")
+    local meta = cache:read_meta(dir)
+    meta.identity = cache:identity({ "case=other" })
+    util.write_file(util.join(dir, "meta"), objcache.encode_meta(meta))
+    t.not_ok(cache:lookup(id))
+  end)
+
+  t.it("rejects an entry without metadata", function()
+    local cache, id, dir = stored_entry("nometa")
+    os.remove(util.join(dir, "meta"))
+    t.not_ok(cache:lookup(id))
+  end)
+
+  t.it("rejects a missing depfile when one is required", function()
+    local cache, id, dir = stored_entry("nodep")
+    os.remove(util.join(dir, "dep"))
+    t.not_ok(cache:lookup(id, true))
+    t.ok(cache:lookup(id), "the object alone is still valid")
+  end)
+
+  t.it("metadata is parsed as data, never executed", function()
+    local meta = objcache.decode_meta("version 1\nidentity abc\nsource os.exit(1)\n")
+    t.eq(meta.version, 1)
+    t.eq(meta.source, "os.exit(1)")
+    t.eq(objcache.decode_meta("return { os.exit(1) }"), nil)
+    -- a cache entry whose metadata contains Lua code stays inert
+    local cache, id, dir = stored_entry("inert")
+    util.write_file(util.join(dir, "meta"),
+      "version 1\nidentity " .. id .. "\nartifact-size 11\nartifact-fast 00000000\n")
+    t.not_ok(cache:lookup(id))
+  end)
+
+  t.it("sha256 verification catches a forged rolling hash", function()
+    local cache, id, dir = stored_entry("sha")
+    util.write_file(util.join(dir, "data"), "EVIL-OBJECT")
+    local meta = cache:read_meta(dir)
+    meta["artifact-size"] = #"EVIL-OBJECT"
+    meta["artifact-fast"] = require("luamake.cache").hash("EVIL-OBJECT")
+    util.write_file(util.join(dir, "meta"), objcache.encode_meta(meta))
+    t.ok(cache:lookup(id), "fast mode only detects accidental corruption")
+    local strict = objcache.new{ root = cache.root, verify = "sha256" }
+    t.not_ok(strict:lookup(id), "sha256 mode rejects the tampered object")
+  end)
+end)
+
+t.describe("objcache / policy", function()
+  t.it("disabled means no reads and no writes", function()
+    local cache = new_cache("disabled", { enabled = false })
+    local obj = fixture("disabled/out.o")
+    write(fixture("disabled"), "out.o", "DATA")
+    local id = cache:identity({ "case=disabled" })
+    t.not_ok(cache:store(id, obj, nil))
+    t.not_ok(cache:lookup(id))
+    t.eq(#cache:entries(), 0)
+  end)
+
+  t.it("readonly reads entries but never writes", function()
+    local cache = new_cache("readonly")
+    local obj = fixture("readonly/out.o")
+    write(fixture("readonly"), "out.o", "DATA")
+    local id = cache:identity({ "case=readonly" })
+    t.ok(cache:store(id, obj, nil))
+    local ro = objcache.new{ root = cache.root, readonly = true }
+    t.ok(ro:lookup(id))
+    t.not_ok(ro:store(cache:identity({ "case=readonly2" }), obj, nil))
+  end)
+
+  t.it("concurrent writers publish one complete entry", function()
+    local root = fixture("concurrent")
+    util.remove_all(root, ROOT)
+    local a = objcache.new{ root = root }
+    local b = objcache.new{ root = root }
+    local obj = fixture("concurrent/out.o")
+    write(fixture("concurrent"), "out.o", "CONCURRENT")
+    local id = a:identity({ "case=concurrent" })
+    t.ok(a:store(id, obj, nil))
+    t.not_ok(b:store(id, obj, nil), "the loser discards its copy")
+    t.ok(a:lookup(id), "the published entry is complete")
+    t.eq(#a:entries(), 1)
+  end)
+
+  t.it("the budget prunes the least recently used entries", function()
+    local cache = new_cache("budget", { budget = 20 })
+    local obj = fixture("budget/out.o")
+    write(fixture("budget"), "out.o", "0123456789ABCDEF") -- 16 bytes
+    for i = 1, 3 do
+      local id = cache:identity({ "case=budget-" .. i })
+      t.ok(cache:store(id, obj, nil))
+      local dir = cache:entry_dir(id)
+      local meta = cache:read_meta(dir)
+      meta.accessed = 1000 + i
+      util.write_file(util.join(dir, "meta"), objcache.encode_meta(meta))
+    end
+    t.eq(cache:size(), 48)
+    local removed, freed = cache:enforce_budget()
+    t.eq(removed, 2)
+    t.eq(freed, 32)
+    t.ok(cache:lookup(cache:identity({ "case=budget-3" })), "newest entry survives")
+    t.not_ok(cache:lookup(cache:identity({ "case=budget-1" })), "oldest entry is gone")
+  end)
+end)
+
+-- ---------------------------------------------------------------------------
+-- build integration
+-- ---------------------------------------------------------------------------
+
+local XMAKE = [[
+set_project("objapp")
+set_version("1.0")
+target("app")
+    set_kind("binary")
+    add_files("src/main.c")
+    add_files("src/extra.c")
+    add_files("src/value.c")
+    add_includedirs("src")
+    set_outputdir("build/bin")
+]]
+
+local function make_project(name)
+  local root = fixture("proj-" .. name)
+  util.remove_all(root, ROOT)
+  write(root, "xmake.lua", XMAKE)
+  write(root, "src/value.h", "#ifndef VALUE_H\n#define VALUE_H\nint value(void);\n#endif\n")
+  write(root, "src/value.c", "#include \"value.h\"\nint value(void) { return 42; }\n")
+  write(root, "src/extra.c", "int extra(void) { return 1; }\n")
+  write(root, "src/main.c", "#include <stdio.h>\n#include \"value.h\"\nint extra(void);\nint main(void) { printf(\"%d\\n\", value() + extra()); return 0; }\n")
+  require("luamake.glob").invalidate()
+  return root
+end
+
+local function build_project(root, cache)
+  local project = Project.new(root, "xmake.lua"):load()
+  build.build(project, { project:get("app") }, { jobs = 2, objcache_instance = cache })
+  return project
+end
+
+local function clean_outputs(root)
+  util.remove_all(util.join(root, "build"), root)
+  util.remove_all(util.join(root, "bin"), root)
+  os.remove(util.join(root, ".luamake/cache.lua"))
+end
+
+t.describe("objcache / build integration", function()
+  t.it("reuses objects after the outputs and the incremental cache are gone", function()
+    local root = make_project("reuse")
+    local cache = new_cache("cache-reuse")
+    build_project(root, cache)
+    t.eq(#cache:entries(), 3)
+    t.eq(cache.stats.hits, 0)
+    clean_outputs(root)
+    build_project(root, cache)
+    t.eq(cache.stats.hits, 3)
+    t.ok(util.exists(util.join(root, "build/bin/app")), "binary linked")
+    local out = util.exec_capture("cd " .. util.shell_quote(root) .. " && ./build/bin/app")
+    t.eq(util.trim(out or ""), "43")
+  end)
+
+  t.it("misses when a header changes and stores the new object", function()
+    local root = make_project("header")
+    local cache = new_cache("cache-header")
+    build_project(root, cache)
+    local before = #cache:entries()
+    write(root, "src/value.h", "#ifndef VALUE_H\n#define VALUE_H\nint value(void);\nint extra(void);\n#endif\n")
+    clean_outputs(root)
+    build_project(root, cache)
+    t.ok(#cache:entries() > before, "a new entry for the new header closure")
+    t.eq(cache.stats.hits, 1, "only extra.c is reused; main.c includes value.h")
+  end)
+
+  t.it("misses when the flags change", function()
+    local root = make_project("flags")
+    local cache = new_cache("cache-flags")
+    build_project(root, cache)
+    local before = #cache:entries()
+    clean_outputs(root)
+    local project = Project.new(root, "xmake.lua"):load()
+    project:get("app"):add_cflags("-DVALUE=1")
+    build.build(project, { project:get("app") }, { jobs = 2, objcache_instance = cache })
+    t.eq(cache.stats.hits, 0)
+    t.ok(#cache:entries() > before, "objects compiled with different flags are distinct")
+  end)
+
+  t.it("a corrupted entry is rejected and the object rebuilt", function()
+    local root = make_project("corrupt-build")
+    local cache = new_cache("cache-corrupt")
+    build_project(root, cache)
+    local id = cache:entries()[1].identity
+    util.write_file(util.join(cache:entry_dir(id), "data"), "NOT AN OBJECT")
+    clean_outputs(root)
+    build_project(root, cache)
+    t.ok(cache.stats.rejected >= 1, "corrupt entry rejected")
+    t.ok(util.exists(util.join(root, "build/bin/app")), "binary rebuilt")
+    local out = util.exec_capture("cd " .. util.shell_quote(root) .. " && ./build/bin/app")
+    t.eq(util.trim(out or ""), "43")
+  end)
+
+  t.it("without the cache nothing is stored and nothing is reused", function()
+    local root = make_project("nocache")
+    local cache = new_cache("cache-off", { enabled = false })
+    build_project(root, cache)
+    t.eq(#cache:entries(), 0)
+    t.eq(cache.stats.hits, 0)
+  end)
+end)

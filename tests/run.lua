@@ -35,6 +35,7 @@ local test_files = {
   "test_app",
   "test_luamake",
   "test_native",
+  "test_objcache",
   "test_package",
   "test_sdk",
   "test_studio",

@@ -201,6 +201,36 @@ target("app")
   reproducible for the same inputs.
 - `--force` ignores the cache.
 
+### Object cache
+
+`luamake --objcache` (or `LUAMAKE_OBJCACHE=1`) enables a content-addressed
+object cache under `.luamake/objcache` (`--objcache-dir`, or
+`LUAMAKE_OBJCACHE_DIR` for a shared cache):
+
+- An entry is keyed by a SHA-256 identity over the compiler identity and
+  version, the effective flags, defines, language standard, mode, target kind,
+  the source content and the transitive header closure. Two files with the
+  same content but different options never share an object.
+- The header closure comes from the previous depfile. With no depfile (a
+  clean tree), the approximate index selects candidates and each candidate is
+  accepted only when its exact identity, recomputed from its own stored
+  closure, matches the current header contents. A candidate that cannot be
+  proven is not reused.
+- Entries are written to a private temporary directory and published with one
+  directory rename: a concurrent reader sees a complete entry or nothing.
+  Metadata is a plain key/value format parsed as data, never executed as Lua.
+- Artifact integrity: size and the 32-bit rolling hash on every read;
+  `--objcache-verify=sha256` adds full SHA-256 verification of the object and
+  of every input digest. `luamake cache verify` checks stored digests.
+- `--objcache-budget=512M` prunes least-recently-used entries;
+  `luamake cache stats|list|verify|clean|prune` inspects and maintains it.
+- `--no-objcache` (or no flag) keeps the previous behaviour: the cache is
+  opt-in, and a compile is never skipped on an unproven key.
+
+Known limit: the default mode summarizes header contents with the rolling
+hash; a deliberately crafted collision could in principle alias two inputs.
+`--objcache-verify=sha256` uses SHA-256 for every input and for the artifact.
+
 ## Packages
 
 ```lua

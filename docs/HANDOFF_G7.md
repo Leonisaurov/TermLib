@@ -32,7 +32,7 @@ may be older than this file.
 | ID | Milestone | State |
 | --- | --- | --- |
 | G7-A | Recovery: checkpoint, diff `81a9fda..fb4799c`, 390 tests, docs | done |
-| G7-L | Content-addressed object cache for luamake | in progress |
+| G7-L | Content-addressed object cache for luamake | local cache done; portable key and remote protocol pending |
 | G7-SDK | External extension APIs (TermLib and luamake) | pending |
 | G7-B | Clang C++ modules backend and build rules | pending |
 | G7-X | Xmake corpus recovery and extension | pending |
@@ -54,6 +54,18 @@ may be older than this file.
   never reuses an artifact.
 - Fast hashes (32-bit rolling) are only for path selection and change
   detection; SHA-256 guards entry identity and artifact integrity.
+
+## Progress log
+
+- G7-A: HEAD/tree/checkpoint verified, `81a9fda..fb4799c` diff reviewed (docs
+  and checkpoint metadata only), 390 tests reproduced on the six interpreter
+  families, inherited documentation findings corrected.
+- G7-L1: object cache (`luamake/objcache.lua`), build integration behind
+  `--objcache`, `luamake cache` inspection commands, and
+  `tests/test_objcache.lua` (identity, roundtrip, corruption, forged hashes,
+  concurrency, budget, header/flag invalidation, clean-tree reuse). Fixed
+  `Project:path()` for absolute paths (system headers were hashed as
+  `<missing>`). Suite: 410 passed, 0 failed on Lua 5.1/5.2/5.3/5.4/5.5/LuaJIT.
 
 ## Blocks
 

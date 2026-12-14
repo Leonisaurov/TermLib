@@ -284,6 +284,48 @@ function M.version()
   print("luamake " .. version)
 end
 
+--- Inspect and maintain the object cache: stats, list, verify, clean, prune.
+function M.cache(project, args, opts)
+  local objcache = require("luamake.objcache")
+  local root = opts.objcache_dir or os.getenv("LUAMAKE_OBJCACHE_DIR") or ".luamake/objcache"
+  if not util.is_absolute(root) then root = project:path(root) end
+  local cache = objcache.new{
+    root = root,
+    verify = opts.objcache_verify or os.getenv("LUAMAKE_OBJCACHE_VERIFY") or "fast",
+    budget = opts.objcache_budget or tonumber(os.getenv("LUAMAKE_OBJCACHE_BUDGET")) or 0,
+  }
+  local sub = args[1] or "stats"
+  if sub == "stats" then
+    local entries = cache:entries()
+    local total = 0
+    for _, entry in ipairs(entries) do total = total + entry.size end
+    print(string.format("root: %s", root))
+    print(string.format("entries: %d", #entries))
+    print(string.format("size: %d bytes", total))
+    if cache.budget > 0 then print(string.format("budget: %d bytes", cache.budget)) end
+  elseif sub == "list" then
+    for _, entry in ipairs(cache:entries()) do
+      print(string.format("%s %8d %s %s", (entry.identity or "?"):sub(1, 16), entry.size,
+        os.date("%Y-%m-%d %H:%M:%S", entry.accessed), entry.meta and entry.meta.source or ""))
+    end
+  elseif sub == "verify" then
+    local ok_count, bad = cache:verify_all()
+    for _, item in ipairs(bad) do
+      print(string.format("bad %s: %s", (item.identity or "?"):sub(1, 16), tostring(item.reason)))
+    end
+    if #bad > 0 then error(#bad .. " corrupt cache entr(ies)", 0) end
+    log.ok(ok_count .. " cache entr(ies) verified")
+  elseif sub == "clean" then
+    local removed = cache:clean(true)
+    log.ok("object cache removed")
+  elseif sub == "prune" then
+    local removed, freed = cache:enforce_budget()
+    log.ok(string.format("pruned %d entr(ies), %d bytes", removed, freed))
+  else
+    error("unknown cache subcommand '" .. sub .. "' (stats, list, verify, clean, prune)", 0)
+  end
+end
+
 function M.pkg(project, args, opts)
   local pkg = require("luamake.package")
   local sub = args[1] or "list"
@@ -328,6 +370,7 @@ M.tasks = {
   uninstall = M.uninstall,
   package = M.package,
   pkg = M.pkg,
+  cache = M.cache,
   list = M.list,
   graph = M.graph,
   version = function() M.version() end,

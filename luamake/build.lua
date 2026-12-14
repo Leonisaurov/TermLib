@@ -488,16 +488,103 @@ local function source_content_signature(ctx, target, source, lang)
   return cache.hash(table.concat(parts, "\n"))
 end
 
+-- Content digest of one input for the object-cache identity. The default
+-- mode uses the rolling hash (an optimization hash, documented as such); the
+-- cryptographic mode uses SHA-256. Digests are memoized per build so a header
+-- shared by many translation units is read and hashed once.
+local function content_digest(ctx, path)
+  ctx.digest_cache = ctx.digest_cache or {}
+  local cached = ctx.digest_cache[path]
+  if cached then return cached end
+  local data = util.read_file(ctx.project:path(path))
+  if not data then
+    cached = "<missing>"
+  elseif ctx.objcache and ctx.objcache.verify == "sha256" then
+    cached = require("luamake.sha256").sha256(data)
+  else
+    cached = cache.hash(data)
+  end
+  ctx.digest_cache[path] = cached
+  return cached
+end
+
+-- Header closure of a compile: the dependency list of the previous depfile.
+local function depfile_deps(ctx, obj)
+  local depfile = util.read_file(ctx.project:path(obj .. ".d"))
+  if not depfile then return {} end
+  return M.parse_depfile(depfile)
+end
+
+-- Full compile identity material: flags, compiler identity, source content
+-- and the header closure. Also the input of the incremental signature.
+local function source_material(ctx, target, source, lang, deps)
+  local parts = source_flags(ctx, target, lang)
+  parts[#parts + 1] = "source=" .. source
+  parts[#parts + 1] = "content=" .. content_digest(ctx, source)
+  deps = deps or {}
+  table.sort(deps)
+  for _, dep in ipairs(deps) do
+    parts[#parts + 1] = "dep=" .. dep .. ":" .. content_digest(ctx, dep)
+  end
+  return parts
+end
+
+-- Material that is available without any previous depfile: it only selects
+-- object-cache candidates, never authorizes a reuse by itself.
+local function source_approx_material(ctx, target, source, lang)
+  local parts = source_flags(ctx, target, lang)
+  parts[#parts + 1] = "source=" .. source
+  parts[#parts + 1] = "content=" .. content_digest(ctx, source)
+  return parts
+end
+
 -- Compile signature: content signature + headers from the previous depfile.
 local function source_signature(ctx, target, source, lang, obj)
-  local parts = { source_content_signature(ctx, target, source, lang) }
-  local depfile = util.read_file(ctx.project:path(obj .. ".d"))
-  if depfile then
-    for _, dep in ipairs(M.parse_depfile(depfile)) do
-      parts[#parts + 1] = "dep=" .. dep .. ":" .. cache.hash(util.read_file(ctx.project:path(dep)) or "<missing>")
+  return cache.hash(table.concat(source_material(ctx, target, source, lang, depfile_deps(ctx, obj)), "\n"))
+end
+
+-- Try to restore a cached object for one compile. Returns true on a hit.
+-- The exact identity comes from the previous depfile when available; with no
+-- depfile, candidate entries sharing the approximate key are checked by
+-- recomputing their exact identity from their own stored closure, so a hit
+-- still proves that every header content matches.
+local function objcache_restore(ctx, target, source, lang, obj)
+  local store = ctx.objcache
+  local deps = depfile_deps(ctx, obj)
+  local identity = store:identity(source_material(ctx, target, source, lang, deps))
+  if store:restore(identity, ctx.project:path(obj), ctx.project:path(obj .. ".d")) then
+    return true
+  end
+  if #deps > 0 then return false end
+  local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
+  local tried = 0
+  for _, candidate in ipairs(store:candidates(approx)) do
+    if tried >= 16 then break end
+    tried = tried + 1
+    local dep = store:entry_depfile(candidate.identity)
+    local candidate_deps = dep and M.parse_depfile(dep) or {}
+    if #candidate_deps > 0 then
+      local recomputed = store:identity(source_material(ctx, target, source, lang, candidate_deps))
+      if recomputed == candidate.identity
+        and store:restore(candidate.identity, ctx.project:path(obj), ctx.project:path(obj .. ".d")) then
+        return true
+      end
     end
   end
-  return cache.hash(table.concat(parts, "\n"))
+  return false
+end
+
+local function objcache_store(ctx, target, source, lang, obj)
+  local store = ctx.objcache
+  local identity = store:identity(source_material(ctx, target, source, lang, depfile_deps(ctx, obj)))
+  local stored = store:store(identity, ctx.project:path(obj), ctx.project:path(obj .. ".d"), {
+    compiler = resolve_toolchain(ctx, target)[lang == "cxx" and "cxx" or "cc"],
+    source = source,
+  })
+  if stored then
+    store:link_index(store:approx_identity(source_approx_material(ctx, target, source, lang)), identity)
+  end
+  return stored
 end
 
 -- ---------------------------------------------------------------------------
@@ -1012,7 +1099,29 @@ local function plan_native(ctx, target, dep_ids)
         }
       end
       local generated_now = ctx.generator_dirty and ctx.generator_dirty[source]
-      if #matching == 0 and (generated_now or not up_to_date(ctx, key, sig, { obj })) then
+      local needs_compile = #matching == 0 and (generated_now or not up_to_date(ctx, key, sig, { obj }))
+      local restored = false
+      -- The object cache is only consulted when a real compile is needed and
+      -- the identity can be computed from stable inputs: not for generated
+      -- sources, not for targets with rule tasks (they may rewrite inputs
+      -- during the build) and not for C++ modules (the BMI state is not part
+      -- of a single object).
+      if needs_compile and ctx.objcache and not generated_now and #rule_ids == 0
+        and not (ctx.modules_enabled and ctx.modules_enabled[target.name]) then
+        restored = objcache_restore(ctx, target, source, lang, obj)
+        if restored then
+          ctx.cache:set(key, { sig = source_signature(ctx, target, source, lang, obj), outputs = { obj } })
+          -- The restored object may differ from the one the current output
+          -- was linked from, so the link step must run: a no-op task keeps it
+          -- in compile_ids without inventing a fake dependency.
+          compile_ids[#compile_ids + 1] = add_task(ctx, {
+            name = "objcache " .. target.name .. " " .. source,
+            deps = concat_lists(dep_ids, module_dep_ids),
+            run = function() end,
+          })
+        end
+      end
+      if needs_compile and not restored then
         compile_ids[#compile_ids + 1] = add_task(ctx, {
           name = "cc " .. target.name .. " " .. source,
           cmd = object_command(ctx, target, source, obj, lang),
@@ -1025,6 +1134,12 @@ local function plan_native(ctx, target, dep_ids)
             -- next build is up to date on the first comparison
             local final_sig = source_signature(ctx, target, source, lang, obj)
             ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+            if ctx.objcache then
+              -- The identity is recomputed after the compile: it now includes
+              -- the fresh depfile closure, so it describes the inputs that
+              -- really produced this object.
+              objcache_store(ctx, target, source, lang, obj)
+            end
           end,
         })
       end
@@ -1199,10 +1314,33 @@ function M.build(project, targets, opts)
   -- interface checks set the configvars its config.h needs.
   project:ensure_configs()
   local order = graph.closure(targets, project.target_map)
+  local objcache = opts.objcache_instance
+  do
+    if objcache then
+      -- an explicit instance (tests, embedders) wins over the options
+    else
+      local enabled = opts.objcache
+      if enabled == nil then
+        local env = os.getenv("LUAMAKE_OBJCACHE")
+        enabled = env == "1" or env == "on" or env == "true"
+      end
+      if opts.no_objcache then enabled = false end
+      if enabled then
+        local root = opts.objcache_dir or os.getenv("LUAMAKE_OBJCACHE_DIR") or ".luamake/objcache"
+        if not util.is_absolute(root) then root = project:path(root) end
+        objcache = require("luamake.objcache").new{
+          root = root,
+          verify = opts.objcache_verify or os.getenv("LUAMAKE_OBJCACHE_VERIFY") or "fast",
+          budget = opts.objcache_budget or tonumber(os.getenv("LUAMAKE_OBJCACHE_BUDGET")) or 0,
+        }
+      end
+    end
+  end
   local ctx = {
     project = project,
     opts = opts,
     cache = cache.new(project:path(".luamake/cache.lua")),
+    objcache = objcache,
     tasks = {},
     final = {},
     signature = {},
@@ -1232,6 +1370,10 @@ function M.build(project, targets, opts)
   local ok = scheduler:run(ctx.tasks)
 
   ctx.cache:save()
+  if objcache then
+    objcache:enforce_budget()
+    if opts.objcache_stats or opts.verbose then log.info(objcache:report()) end
+  end
   if not opts.dry_run and not opts.no_compile_commands then
     M.write_compile_commands(project, ctx.compile_commands)
   end

@@ -66,6 +66,9 @@ function Project.new(rootdir, script, config)
 end
 
 function Project:path(p)
+  -- An absolute path is already resolved: joining it under the project root
+  -- would produce a wrong path (e.g. a depfile entry for /usr/include/x.h).
+  if util.is_absolute(p) then return util.normalize(p) end
   return util.join(self.rootdir, p)
 end
 
