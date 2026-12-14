@@ -29,6 +29,26 @@ claimed as implemented elsewhere in the docs.
 - 1M-line editing was measured for the storage backends, not through the
   widget; the widget benchmark covers up to a 10k-line capture.
 
+### Memory growth under sustained editing (measured, not fixed)
+
+`tests/soak.lua` repeats real Editor operations for a fixed duration and
+samples the heap after a full collection. On the current tree (Lua 5.4,
+2000-line document, seed 1234):
+
+| Duration | Operations | Heap first -> last | RSS first -> last |
+| ---: | ---: | ---: | ---: |
+| 20 s | 14 600 | 1.25 -> 4.01 MB | 4.7 -> 10.5 MB |
+| 40 s | 20 600 | 1.25 -> 4.59 MB | 4.7 -> 13.1 MB |
+
+The cause is the append-only `added` segment list of the indexed document:
+undo restores a treap root but never releases the segments that are no
+longer reachable from the current root (the undo stack keeps some alive
+too). The Editor's undo history is capped at 200 entries and the
+document's internal history is disabled, so this is not the undo stack
+itself. Compaction is a design task because checkpoints share nodes with
+the current tree; until it exists, long sessions grow. This is a real
+finding, not a leak in widget creation/destruction.
+
 ## luamake
 
 - MSVC/Windows, precompiled headers, code-generation rules and several DSL

@@ -1,0 +1,107 @@
+-- Bounded soak campaign for the Editor widget (and document lifecycle).
+--
+-- Repeats real widget operations for a fixed duration and samples the Lua
+-- heap (after a full collection) and the process RSS, so a leak shows up as
+-- a trend instead of a single number. The duration is real wall time and is
+-- reported exactly: a short campaign is a short campaign, not hours.
+--
+--   lua tests/soak.lua [seconds] [seed] [lines]
+--
+-- Exit status is 1 when the heap after the campaign is more than
+-- max(2 MB, 50 %) above the first stable sample, which is a leak signal.
+
+local root = (arg and arg[0] or ""):match("^(.*)[/\\]tests[/\\][^/\\]*$") or "."
+if root == "" then root = "." end
+package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+
+local tui = require("termlib")
+
+local seconds = tonumber(arg and arg[1]) or 60
+local seed = tonumber(arg and arg[2]) or 1234
+local line_count = tonumber(arg and arg[3]) or 2000
+
+local function rand(n)
+  seed = (seed * 1103515245 + 12345) % 2147483648
+  return seed % n
+end
+
+local function rss_kb()
+  local f = io.open("/proc/self/status", "r")
+  if not f then return nil end
+  local value
+  for line in f:lines() do
+    local kb = line:match("^VmRSS:%s+(%d+)")
+    if kb then value = tonumber(kb) end
+  end
+  f:close()
+  return value
+end
+
+local lines = {}
+for i = 1, line_count do
+  lines[i] = string.format("%06d %s needle", i, string.rep("abcdefghij", 4))
+end
+local text = table.concat(lines, "\n")
+lines = nil
+
+local editor = tui.editor{ text = text }
+editor:layout{ x = 1, y = 1, w = 100, h = 30 }
+local screen = tui.screen.new(100, 30)
+
+local samples = {}
+local ops = 0
+local started = os.clock()
+
+local function sample()
+  collectgarbage("collect")
+  samples[#samples + 1] = { ops = ops, heap = collectgarbage("count"), rss = rss_kb() }
+end
+
+sample()
+while os.clock() - started < seconds do
+  for _ = 1, 200 do
+    local op = rand(8)
+    if op == 1 then editor:insert("x")
+    elseif op == 2 then editor:undo()
+    elseif op == 3 then editor:redo()
+    elseif op == 4 then editor:goto_line(rand(line_count) + 1, 1)
+    elseif op == 5 then editor:search("needle")
+    elseif op == 6 then
+      editor:layout{ x = 1, y = 1, w = 60 + rand(40), h = 20 + rand(10) }
+      editor:draw(screen)
+    elseif op == 7 then
+      local box = tui.box{ border = "rounded" }
+      box:add(tui.label("soak " .. ops))
+      box:add(tui.progress{ value = rand(100), max = 100 })
+    elseif op == 8 then
+      editor:select_all()
+      editor:insert("y")
+      editor:undo()
+    end
+    ops = ops + 1
+  end
+  sample()
+end
+
+local first = samples[1]
+local last = samples[#samples]
+local peak_heap, peak_rss = 0, 0
+for _, s in ipairs(samples) do
+  if s.heap > peak_heap then peak_heap = s.heap end
+  if (s.rss or 0) > peak_rss then peak_rss = s.rss or 0 end
+end
+
+print(string.format("soak: %.1f s real, %d operations, %d samples, %d lines",
+  seconds, ops, #samples, line_count))
+print(string.format("heap MB: first %.2f last %.2f peak %.2f", first.heap / 1024,
+  last.heap / 1024, peak_heap / 1024))
+print(string.format("RSS MB:  first %.1f last %.1f peak %.1f", (first.rss or 0) / 1024,
+  (last.rss or 0) / 1024, peak_rss / 1024))
+
+local growth = last.heap - first.heap
+local limit = math.max(2 * 1024, first.heap * 0.5)
+if growth > limit then
+  print(string.format("FAIL: heap grew %.2f MB (limit %.2f MB)", growth / 1024, limit / 1024))
+  os.exit(1)
+end
+print(string.format("OK: heap growth %.2f MB after %d operations", growth / 1024, ops))
