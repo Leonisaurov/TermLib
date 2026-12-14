@@ -1,0 +1,341 @@
+--- frame 1 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  compile_commands.json  ││5 changed after the commit
+│  scratch.txt            ││6
+│  xmake.lua              ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││
+│                         ││────────────────────────────────────────────────────────────────────────
+│                         ││╭  Output  ────────────────────────────────────────────────────────────╮
+│                         │││F3 builds, F4 runs, F1 shows help.                                    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 2 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > (clean working tree)                                                                 │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 3 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > (clean working tree)                                                                 │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 4 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > (clean working tree)                                                                 │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 5 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > (clean working tree)                                                                 │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 6 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > (clean working tree)                                                                 │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 7 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > M  README.md                                                                         │
+│    │   ?? .luamake/                                                                         │
+│    │   ?? build/                                                                            │
+│    │   ?? compile_commands.json                                                             │
+│    │   ?? scratch.txt                                                                       │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 8 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > M  README.md                                                                         │
+│    │   ?? .luamake/                                                                         │
+│    │   ?? build/                                                                            │
+│    │   ?? compile_commands.json                                                             │
+│    │   ?? scratch.txt                                                                       │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 9 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > M  README.md                                                                         │
+│    │   ?? .luamake/                                                                         │
+│    │   ?? build/                                                                            │
+│    │   ?? compile_commands.json                                                             │
+│    │   ?? scratch.txt                                                                       │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 10 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > M  README.md                                                                         │
+│    │   ?? .luamake/                                                                         │
+│    │   ?? build/                                                                            │
+│    │   ?? compile_commands.json                                                             │
+│    │   ?? scratch.txt                                                                       │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
+--- frame 11 ---
+[ Help F1 ] [ Save F2 ] [ Build F3 ] [ Run F4 ] [ Stop F8 ] [ Find F5 ] [ Theme F6 ] [ Project F7 ]
+╭  Files  ────────────────╮│ M README.md
+│/home/leonisauro/Develop/││1 # E2E project
+│▸ build/                 ││2
+│▸ src/                   ││3 A real project driven through the Studio PTY flow.
+│  README.md              ││4
+│  co╭ Git status (?) ────────────────────────────────────────────────────────────────────────╮
+│  sc│                                                                                        │
+│  xm│ > M  README.md                                                                         │
+│    │   ?? .luamake/                                                                         │
+│    │   ?? build/                                                                            │
+│    │   ?? compile_commands.json                                                             │
+│    │   ?? scratch.txt                                                                       │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │
+│    │                                                                                        │─────
+│    │                                 [ Refresh ]  [ Close ]                                 │────╮
+│    │                                                                                        │    │
+│    ╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+│                         │││                                                                      │
+╰─────────────────────────╯│╰──────────────────────────────────────────────────────────────────────╯
+ /home/leonisauro/Develop/.tmp/termlib-studio-e2e-mwqbsyv4  ·  theme: default  ·  1:1  ·  0 diag  ·
