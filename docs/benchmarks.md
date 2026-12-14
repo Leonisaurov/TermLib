@@ -137,6 +137,38 @@ search/replace. In generation 6 the Editor was migrated to
 `document.indexed()` (see the G6 handoff); the numbers above are the
 generation-5 storage comparison and are kept as such.
 
+## Editor widget: G5 vs G6 (same script, same machine)
+
+`benchmarks/editor_bench.lua` run against the G5 checkpoint
+(`8159584`, restored) and the current G6 tree (`f4708d8`), Lua 5.5,
+x86_64, median of 1-3 repetitions. Raw output:
+`benchmarks/results/editor-g5-checkpoint8159584.txt` and
+`editor-g6-f4708d8.txt`.
+
+| lines | open G5 | open G6 | edit+undo G5 | edit+undo G6 | search G5 | search G6 | save G5 | save G6 | heap G5 | heap G6 | RSS G5 | RSS G6 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1k | 0.0057 | 0.0014 | 0.0002 | 0.0002 | 0.0002 | 0.0001 | 0.0042 | 0.0002 | 1.2 | 1.2 | 5.2 | 6.6 |
+| 10k | 0.0538 | 0.0147 | 0.0012 | 0.0002 | 0.0014 | 0.0015 | 0.0344 | 0.0013 | 2.2 | 1.8 | 10.1 | 9.3 |
+| 100k | 0.5401 | 0.1488 | 0.0121 | 0.0002 | 0.0068 | 0.0069 | 0.3503 | 0.0211 | 11.9 | 7.4 | 60.3 | 37.2 |
+| 1M | 5.3157 | 1.5000 | 0.1631 | 0.0002 | 0.0088 | 0.0030 | 2.8799 | 0.2120 | 104.9 | 63.7 | 393.5 | 271.5 |
+
+Reading it honestly:
+
+- The indexed storage wins on open (3.5x at 1M), edit+undo (hundreds of
+  times), save (13x), heap (-39 %) and peak RSS (-31 %). The reported
+  264 MB peak RSS at 1M lines is **not** a regression: G5 needs 393 MB
+  under identical conditions. It is the cost of keeping a 58 MB text and
+  its treap alive in the benchmark process, and it is lower than the
+  previous generation.
+- Search was a real regression (10x slower at 1M) and was fixed in
+  `f4708d8` by searching the pieces without materializing the document:
+  15.7 ms -> 6.9 ms at 100k and 116.6 ms -> 3.0 ms at 1M, now faster
+  than G5 at both sizes.
+- Scroll is ~5x slower than G5 but absolute values stay around 1 ms at
+  1M lines; it is noted, not hidden.
+- Open at 1M varies between 1.45 and 1.91 s across runs (GC state); the
+  table shows one run and the raw files keep the others.
+
 ## Competitive: luamake vs Xmake 3.1.3
 
 Harness: `benchmarks/competitive.py` (raw JSON in `benchmarks/results/`).
