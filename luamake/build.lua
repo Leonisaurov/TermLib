@@ -324,8 +324,11 @@ local function native_output(target)
 end
 M.native_output = native_output
 
-local function object_argv(ctx, target, source, obj, lang)
-  local tc = resolve_toolchain(ctx, target)
+-- Forward declarations: the portable identity helpers are defined below (they
+-- depend on the compiler probes), but the compile command needs them here.
+local project_abs_root, supports_prefix_map
+
+local function object_argv(ctx, target, source, obj, lang)  local tc = resolve_toolchain(ctx, target)
   local parts = { lang == "cxx" and tc.cxx or tc.cc, "-c", quote(source), "-o", quote(obj) }
   parts[#parts + 1] = "-MMD"
   parts[#parts + 1] = "-MF"
@@ -336,6 +339,14 @@ local function object_argv(ctx, target, source, obj, lang)
   end
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
     parts[#parts + 1] = flag
+  end
+  -- Portable identity: strip the checkout path from DWARF comp_dir and
+  -- __FILE__ so the object bytes do not depend on where the tree lives.
+  if ctx.portable_key then
+    local command = lang == "cxx" and tc.cxx or tc.cc
+    if supports_prefix_map(ctx, command) then
+      parts[#parts + 1] = quote("-ffile-prefix-map=" .. project_abs_root(ctx) .. "=.")
+    end
   end
   return parts
 end
@@ -466,6 +477,17 @@ function M.parse_depfile(text)
   return out
 end
 
+--- First line of `<compiler> --version`, cached once per build.
+local function compiler_version_line(ctx, command)
+  ctx.compiler_version_lines = ctx.compiler_version_lines or {}
+  local cached = ctx.compiler_version_lines[command]
+  if cached then return cached end
+  local output = util.exec_capture(util.shell_quote(command) .. " --version 2>/dev/null") or ""
+  cached = output:match("^[^\n]*") or ""
+  ctx.compiler_version_lines[command] = cached
+  return cached
+end
+
 --- First line of `<compiler> --version`, hashed once per build. The compiler
 -- path alone does not change when the toolchain is upgraded in place, so the
 -- identity goes into every compile signature.
@@ -473,25 +495,116 @@ local function compiler_version(ctx, command)
   ctx.compiler_versions = ctx.compiler_versions or {}
   local cached = ctx.compiler_versions[command]
   if cached then return cached end
-  local output = util.exec_capture(util.shell_quote(command) .. " --version 2>/dev/null") or ""
-  cached = cache.hash(output:match("^[^\n]*") or "")
+  cached = cache.hash(compiler_version_line(ctx, command))
   ctx.compiler_versions[command] = cached
+  return cached
+end
+
+-- ---------------------------------------------------------------------------
+-- portable identity (--objcache-portable)
+-- ---------------------------------------------------------------------------
+-- A portable key drops only information that is proven not to change the
+-- object bytes:
+--   * paths under the project root become P/<relative> (the compiler runs
+--     from the root, so it is the same file in every checkout);
+--   * absolute project paths inside flags and environment values are
+--     rewritten the same way;
+--   * the compiler is identified by family, version and target triple
+--     instead of its absolute path;
+--   * with -g, -ffile-prefix-map=<root>=. is passed to the compiler (when it
+--     supports it) so DWARF comp_dir and __FILE__ do not embed the checkout
+--     path, and the working directory leaves the key.
+-- System and home paths stay absolute: two machines with different system
+-- headers must not share an artifact, and prefix normalization alone never
+-- authorizes a hit (the exact identity still includes every content digest).
+
+local function pattern_escape(text)
+  return (tostring(text):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
+
+function project_abs_root(ctx)
+  ctx.project_abs_root = ctx.project_abs_root or util.absolute(ctx.project.rootdir)
+  return ctx.project_abs_root
+end
+
+local function portable_path(ctx, path)
+  path = util.normalize(path)
+  if not util.is_absolute(path) then return "P/" .. path end
+  local rel = util.relative(project_abs_root(ctx), path)
+  if rel == ".." or rel:match("^%.%./") then return path end
+  return "P/" .. rel
+end
+
+local function portable_text(ctx, text)
+  local escaped = pattern_escape(project_abs_root(ctx))
+  text = tostring(text):gsub(escaped .. "/", "")
+  return (text:gsub(escaped, "."))
+end
+
+local function compiler_family(ctx, command)
+  local family = compiler_version_line(ctx, command):match("^(%a+)")
+  return (family or util.basename(command)):lower()
+end
+
+local function compiler_target(ctx, command)
+  ctx.compiler_targets = ctx.compiler_targets or {}
+  local cached = ctx.compiler_targets[command]
+  if cached then return cached end
+  cached = util.trim(util.exec_capture(util.shell_quote(command) .. " -dumpmachine 2>/dev/null") or "")
+  if cached == "" then cached = "unknown" end
+  ctx.compiler_targets[command] = cached
+  return cached
+end
+
+--- Basename of the resolved compiler. `cc` is normally a symlink to `gcc`,
+-- so equivalent installations agree, while a wrapper script keeps its own
+-- name and never shares artifacts with the compiler it wraps.
+local function compiler_name(ctx, command)
+  ctx.compiler_names = ctx.compiler_names or {}
+  local cached = ctx.compiler_names[command]
+  if cached then return cached end
+  local resolved = util.trim(util.exec_capture("readlink -f " .. util.shell_quote(command)
+    .. " 2>/dev/null") or "")
+  if resolved == "" then resolved = command end
+  cached = util.basename(resolved)
+  ctx.compiler_names[command] = cached
+  return cached
+end
+
+--- True when the compiler accepts -ffile-prefix-map (GCC >= 8, Clang >= 10).
+-- Probed once per compiler with a real compile; the result is deterministic
+-- for a given toolchain, so it can be part of the identity.
+function supports_prefix_map(ctx, command)
+  ctx.prefix_maps = ctx.prefix_maps or {}
+  local cached = ctx.prefix_maps[command]
+  if cached ~= nil then return cached end
+  cached = util.exec("printf 'int x;\\n' | " .. util.shell_quote(command)
+    .. " -ffile-prefix-map=/x=. -c -x c -o /dev/null - >/dev/null 2>&1")
+  ctx.prefix_maps[command] = cached
   return cached
 end
 
 local function source_flags(ctx, target, lang)
   local tc = resolve_toolchain(ctx, target)
   local command = lang == "cxx" and tc.cxx or tc.cc
+  local portable = ctx.portable_key
   local parts = {
     "engine=" .. ENGINE_REV,
-    "cc=" .. command,
-    "ccver=" .. compiler_version(ctx, command),
     "kind=" .. tostring(target.kind),
     "mode=" .. ctx.project:mode(),
   }
+  if portable then
+    parts[#parts + 1] = "ccfamily=" .. compiler_family(ctx, command)
+    parts[#parts + 1] = "ccname=" .. compiler_name(ctx, command)
+    parts[#parts + 1] = "cctarget=" .. compiler_target(ctx, command)
+    parts[#parts + 1] = "prefixmap=" .. (supports_prefix_map(ctx, command) and "1" or "0")
+  else
+    parts[#parts + 1] = "cc=" .. command
+  end
+  parts[#parts + 1] = "ccver=" .. compiler_version(ctx, command)
   local debug = false
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
-    parts[#parts + 1] = "flag=" .. flag
+    parts[#parts + 1] = "flag=" .. (portable and portable_text(ctx, flag) or flag)
     if tostring(flag):match("^%-g") then debug = true end
   end
   -- Environment that changes the preprocessor result or the object bytes.
@@ -499,12 +612,18 @@ local function source_flags(ctx, target, lang)
     "OBJC_INCLUDE_PATH", "GCC_EXEC_PREFIX", "COMPILER_PATH", "SOURCE_DATE_EPOCH",
     "MACOSX_DEPLOYMENT_TARGET", "SDKROOT" }) do
     local value = os.getenv(name)
-    if value then parts[#parts + 1] = "env=" .. name .. ":" .. value end
+    if value then
+      parts[#parts + 1] = "env=" .. name .. ":" .. (portable and portable_text(ctx, value) or value)
+    end
   end
   -- Debug info embeds the compilation directory (DWARF comp_dir) and __FILE__
   -- may resolve to it: a shared cache must not reuse such an object across
-  -- checkouts. Release objects do not embed the directory.
-  if debug then parts[#parts + 1] = "cwd=" .. util.absolute(ctx.project.rootdir) end
+  -- checkouts. Release objects do not embed the directory. Portable mode
+  -- passes -ffile-prefix-map=<root>=. instead (object_argv), so the directory
+  -- no longer reaches the object.
+  if debug and not (portable and supports_prefix_map(ctx, command)) then
+    parts[#parts + 1] = "cwd=" .. util.absolute(ctx.project.rootdir)
+  end
   if lang == "cxx" and ctx.modules_enabled and ctx.modules_enabled[target.name] then
     parts[#parts + 1] = "modules=1"
     -- Coarse but correct invalidation: every C++ unit is re-signed when any
@@ -557,12 +676,13 @@ end
 -- and the header closure. Also the input of the incremental signature.
 local function source_material(ctx, target, source, lang, deps)
   local parts = source_flags(ctx, target, lang)
-  parts[#parts + 1] = "source=" .. source
+  parts[#parts + 1] = "source=" .. (ctx.portable_key and portable_path(ctx, source) or source)
   parts[#parts + 1] = "content=" .. content_digest(ctx, source)
   deps = deps or {}
   table.sort(deps)
   for _, dep in ipairs(deps) do
-    parts[#parts + 1] = "dep=" .. dep .. ":" .. content_digest(ctx, dep)
+    local token = ctx.portable_key and portable_path(ctx, dep) or dep
+    parts[#parts + 1] = "dep=" .. token .. ":" .. content_digest(ctx, dep)
   end
   return parts
 end
@@ -571,7 +691,7 @@ end
 -- object-cache candidates, never authorizes a reuse by itself.
 local function source_approx_material(ctx, target, source, lang)
   local parts = source_flags(ctx, target, lang)
-  parts[#parts + 1] = "source=" .. source
+  parts[#parts + 1] = "source=" .. (ctx.portable_key and portable_path(ctx, source) or source)
   parts[#parts + 1] = "content=" .. content_digest(ctx, source)
   return parts
 end
@@ -1398,6 +1518,8 @@ function M.build(project, targets, opts)
     opts = opts,
     cache = cache.new(project:path(".luamake/cache.lua")),
     objcache = objcache,
+    portable_key = objcache and (opts.objcache_portable
+      or os.getenv("LUAMAKE_OBJCACHE_PORTABLE") == "1") or false,
     tasks = {},
     final = {},
     signature = {},

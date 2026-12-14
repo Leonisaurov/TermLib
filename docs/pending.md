@@ -6,9 +6,9 @@ claimed as implemented elsewhere in the docs.
 ## Generation 7 (open at this handoff)
 
 - Object cache: the local content-addressed cache is implemented and audited
-  (`luamake/objcache.lua`, opt-in with `--objcache`). Not done: a portable
-  preprocessed key for cross-project reuse with different absolute paths, and
-  the optional remote cache protocol (design only).
+  (`luamake/objcache.lua`, opt-in with `--objcache`). Portable keys
+  (`--objcache-portable`) are implemented and tested across independent
+  checkouts. Not done: the optional remote cache protocol (design only).
 - C++ modules: only the GCC `-fmodules-ts` subset exists. The Clang backend
   (scanner, interface units, partitions, PCM/BMI artifacts) is not
   implemented; a Clang target reports "backend not implemented".
@@ -129,8 +129,9 @@ chart for the 60 s campaign is generated from the CSV samples with
   `--objcache`): content-addressed entries, exact identity, atomic publish,
   integrity checks, LRU budget and inspection commands. Cross-project reuse
   works when the relative layout and flags are identical (a shared
-  `--objcache-dir`); a portable preprocessed key and a remote cache protocol
-  are still pending. The soak campaign (`tests/soak_luamake.lua`) covers
+  `--objcache-dir`); `--objcache-portable` normalizes checkout paths and the
+  compiler identity so independent checkouts can share artifacts. A remote
+  cache protocol is still pending. The soak campaign (`tests/soak_luamake.lua`) covers
   clean/incremental builds, header and flag changes, failed compiles, corrupt
   caches, interrupted builds, concurrent builds (same and independent
   projects) and special paths; install/uninstall stays covered by the package

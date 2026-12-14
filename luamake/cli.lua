@@ -39,6 +39,7 @@ options:
   --key=value         set a project option (e.g. --mode=debug)
   --offline           never touch the network (package resolution)
   --objcache          enable the content-addressed object cache
+  --objcache-portable  reuse artifacts across checkouts of the same project
   --no-objcache       disable the object cache for this build
   --objcache-verify=MODE  fast (default) or sha256 artifact verification
   --objcache-budget=N storage budget in bytes (accepts 512M, 2G)
@@ -82,6 +83,9 @@ function M.parse_args(argv)
       opts.offline = true
     elseif a == "--objcache" then
       opts.objcache = true
+    elseif a == "--objcache-portable" then
+      opts.objcache = true
+      opts.objcache_portable = true
     elseif a == "--no-objcache" then
       opts.no_objcache = true
     elseif a == "--objcache-stats" then

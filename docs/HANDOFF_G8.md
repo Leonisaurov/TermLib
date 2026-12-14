@@ -1,0 +1,80 @@
+# Handoff G8
+
+Persistent state for generation 8. Updated after every verifiable unit of
+work. This file is the source of truth for the relay; a continuation prompt
+may be older than this file.
+
+## Current state
+
+- Start: `3cab35f` on `main`, clean tree. G7 final checkpoint
+  `checkpoints/termlib-gen7-final.tar.gz` (258 files, source only), SHA-256
+  `c4c353ca5a1afffdad11953577f3868de811e5052d4748141b4403654a9dfd3b`,
+  verified at the start of G8 (`sha256sum -c` OK, 258 members).
+- Checkpoint restored into an isolated directory
+  (`~/Develop/.tmp/g8-restore`) and executed there: **455 passed, 0 failed,
+  0 skipped**.
+- Baseline reproduced on the real tree on the six interpreter families
+  (PUC Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 built under
+  `build/interpreters/`, plus system LuaJIT): **455 passed, 0 failed,
+  0 skipped** each.
+- QEMU is prohibited on this host (user decision); cross-architecture work
+  is CI-only.
+
+## G8 milestones
+
+| ID | Milestone | State |
+| --- | --- | --- |
+| G8-A | Recovery: HEAD, checkpoint, 455-test baseline, `HANDOFF_G8.md` | done |
+| G8-L | Portable object-cache keys | in progress |
+| G8-LR | Optional remote object cache | pending |
+| G8-B | Clang C++ modules backend | pending |
+| G8-X | External corpus expansion to 30 projects | pending |
+| G8-P | Package SDK and local demo repository | pending |
+| G8-T | TermLib framework and components | pending |
+| G8-D | Document engine extensions | pending |
+| G8-R | Terminal matrix, protocols, accessibility | pending |
+| G8-I | Studio workspace and LSP hardening | pending |
+| G8-Apps | Two independent applications | pending |
+| G8-SDK | External extension examples | pending |
+| G8-Port | Termux recovery and CI | pending |
+| G8-Bench | Benchmarks | pending |
+| G8-Q | Soak and adversarial audits | continuous |
+| G8-Dist | Independent distribution candidates | pending |
+
+## Decisions
+
+- Keep every G7 capability; G8 changes are small commits with the suite
+  passing before each commit.
+- A cache key may only drop information when the drop is proven not to
+  change the compiled artifact's semantics (normalized paths with prefix
+  maps, compiler identity by version+target instead of path). Portable mode
+  is explicit; the conservative key stays the default.
+- Integrity is not authenticity: the remote cache (when implemented) is
+  untrusted input; artifacts are verified before use.
+
+## Progress log
+
+- G8-A: HEAD/tree/checkpoint verified; 455 tests reproduced on six
+  interpreter families on the tree and in an isolated checkpoint restore.
+- G8-L1: portable object-cache keys (`--objcache-portable`): root-relative
+  path tokens for sources, headers, flags and environment values; compiler
+  identity by family/name/target/version instead of path; `-ffile-prefix-map`
+  for debug builds when the toolchain supports it. Six new tests in
+  `tests/test_objcache.lua`: cross-checkout reuse, debug object bytes equal
+  across checkouts, absolute `-I` normalization, header invalidation,
+  wrapper-vs-compiler separation. CLI demonstration: second checkout reused
+  the object (1 hit, 0 stores); a flag change and a header change produced
+  0 hits. Suite: 461 passed on the six interpreter families.
+
+## Blocks
+
+- Termux: no Lua interpreter on the device; `pkg install` blocked by a
+  termux-nix lock from another session (not killed). See
+  `docs/portability.md`.
+- ARM64/Bionic: CI-only; QEMU never runs on this host.
+
+## Next concrete action
+
+G8-L: portable identity for the object cache (path normalization,
+compiler identity, debug prefix maps), with tests and a two-environment
+reuse demonstration.

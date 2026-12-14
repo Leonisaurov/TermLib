@@ -251,10 +251,10 @@ target("app")
     set_outputdir("build/bin")
 ]]
 
-local function make_project(name)
+local function make_project(name, script)
   local root = fixture("proj-" .. name)
   util.remove_all(root, ROOT)
-  write(root, "xmake.lua", XMAKE)
+  write(root, "xmake.lua", script or XMAKE)
   write(root, "src/value.h", "#ifndef VALUE_H\n#define VALUE_H\nint value(void);\n#endif\n")
   write(root, "src/value.c", "#include \"value.h\"\nint value(void) { return 42; }\n")
   write(root, "src/extra.c", "int extra(void) { return 1; }\n")
@@ -263,9 +263,13 @@ local function make_project(name)
   return root
 end
 
-local function build_project(root, cache)
+local DEBUG_XMAKE = XMAKE:gsub("set_outputdir", "set_symbols(\"debug\")\n    set_outputdir")
+
+local function build_project(root, cache, extra)
   local project = Project.new(root, "xmake.lua"):load()
-  build.build(project, { project:get("app") }, { jobs = 2, objcache_instance = cache })
+  local opts = { jobs = 2, objcache_instance = cache }
+  for key, value in pairs(extra or {}) do opts[key] = value end
+  build.build(project, { project:get("app") }, opts)
   return project
 end
 
@@ -398,6 +402,95 @@ t.describe("objcache / identity inputs", function()
     meta["artifact-sha256"] = nil
     util.write_file(util.join(dir, "meta"), objcache.encode_meta(meta))
     t.not_ok(objcache.new{ root = cache.root, verify = "sha256" }:lookup(id))
+  end)
+end)
+
+t.describe("objcache / portable keys", function()
+  t.it("reuses objects across independent checkouts", function()
+    local a = make_project("port-a")
+    local b = make_project("port-b")
+    local cache = new_cache("cache-port")
+    build_project(a, cache, { objcache_portable = true })
+    t.eq(cache.stats.hits, 0)
+    build_project(b, cache, { objcache_portable = true })
+    t.eq(cache.stats.hits, 3, "every object is reused in the second checkout")
+    t.eq(#cache:entries(), 3, "no duplicate entries for the same action")
+    local out = util.exec_capture("cd " .. util.shell_quote(b) .. " && ./build/bin/app")
+    t.eq(util.trim(out or ""), "43")
+  end)
+
+  t.it("the default key keeps debug builds checkout-specific", function()
+    local a = make_project("cons-a", DEBUG_XMAKE)
+    local b = make_project("cons-b", DEBUG_XMAKE)
+    local cache = new_cache("cache-cons")
+    build_project(a, cache)
+    build_project(b, cache)
+    t.eq(cache.stats.hits, 0, "the working directory stays in a debug identity")
+  end)
+
+  t.it("normalizes absolute include directories under the root", function()
+    local function make_abs_project(name)
+      local root = fixture("proj-" .. name)
+      util.remove_all(root, ROOT)
+      write(root, "xmake.lua", "target(\"app\")\n    set_kind(\"binary\")\n"
+        .. "    add_files(\"src/main.c\")\n"
+        .. "    add_includedirs(" .. string.format("%q", util.absolute(util.join(root, "inc"))) .. ")\n"
+        .. "    set_outputdir(\"build/bin\")\n")
+      write(root, "src/main.c", "#include <value.h>\n#include <stdio.h>\nint main(void) { printf(\"%d\\n\", VALUE); return 0; }\n")
+      write(root, "inc/value.h", "#define VALUE 7\n")
+      require("luamake.glob").invalidate()
+      return root
+    end
+    local a = make_abs_project("abs-a")
+    local b = make_abs_project("abs-b")
+    local cache = new_cache("cache-abs")
+    build_project(a, cache, { objcache_portable = true })
+    build_project(b, cache, { objcache_portable = true })
+    t.eq(cache.stats.hits, 1, "the absolute -I path is normalized to the same token")
+  end)
+
+  t.it("debug objects do not embed the checkout path", function()
+    local a = make_project("dbg-a", DEBUG_XMAKE)
+    local b = make_project("dbg-b", DEBUG_XMAKE)
+    local cache = new_cache("cache-dbg")
+    local project_a = build_project(a, cache, { objcache_portable = true })
+    local object_rel = project_a:get("app"):objectfile("src/main.c")
+    local object_a = util.read_file(util.join(a, object_rel))
+    -- a fresh compile in the second checkout (empty cache) must produce the
+    -- same debug object bytes, then the populated cache must serve it
+    local empty = new_cache("cache-dbg-empty")
+    local project_b = build_project(b, empty, { objcache_portable = true })
+    t.eq(empty.stats.hits, 0, "the empty cache compiles")
+    local object_b = util.read_file(util.join(b, project_b:get("app"):objectfile("src/main.c")))
+    t.eq(object_a, object_b, "prefix maps strip the checkout path from DWARF and __FILE__")
+    clean_outputs(b)
+    build_project(b, cache, { objcache_portable = true })
+    t.eq(cache.stats.hits, 3)
+  end)
+
+  t.it("a changed header still misses in portable mode", function()
+    local a = make_project("port-hdr-a")
+    local b = make_project("port-hdr-b")
+    local cache = new_cache("cache-port-hdr")
+    build_project(a, cache, { objcache_portable = true })
+    write(b, "src/value.h", "#ifndef VALUE_H\n#define VALUE_H\nint value(void);\nint extra(void);\n#endif\n")
+    build_project(b, cache, { objcache_portable = true })
+    t.eq(cache.stats.hits, 1, "only extra.c does not include value.h")
+  end)
+
+  t.it("a compiler wrapper never shares the wrapped compiler's artifacts", function()
+    local root = make_project("port-wrapper")
+    local cache = new_cache("cache-port-wrapper")
+    build_project(root, cache, { objcache_portable = true })
+    local wrapper = util.absolute(util.join(root, "cc-wrapper.sh"))
+    write(root, "cc-wrapper.sh", "#!/bin/sh\nexec gcc \"$@\"\n")
+    util.chmod_x(wrapper)
+    clean_outputs(root)
+    local project = Project.new(root, "xmake.lua"):load()
+    project:get("app"):set_toolchains({ cc = wrapper, ar = "ar" })
+    build.build(project, { project:get("app") },
+      { jobs = 2, objcache_instance = cache, objcache_portable = true })
+    t.eq(cache.stats.hits, 0, "the resolved compiler name is part of the identity")
   end)
 end)
 

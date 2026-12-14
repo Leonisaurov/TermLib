@@ -244,6 +244,32 @@ Identity inputs are summarized with a 128-bit rolling digest by default;
 digest is not cryptographic: it resists accidental collisions, not a
 deliberate one.
 
+### Portable keys
+
+`--objcache-portable` (or `LUAMAKE_OBJCACHE_PORTABLE=1`) reshapes the identity
+so independent checkouts of the same project, under different absolute paths
+or users, can share artifacts:
+
+- Paths under the project root become `P/<relative>` in the key (`source=`,
+  `dep=`); absolute project paths inside flags (`-I/checkout/inc`) and
+  preprocessing environment values are rewritten the same way. The compiler
+  runs from the root, so these name the same files in every checkout.
+- The compiler is identified by family, resolved name, target triple and
+  version instead of its absolute path. A wrapper script keeps its own name
+  and never shares artifacts with the compiler it wraps.
+- With `-g`, `-ffile-prefix-map=<root>=.` is passed to the compiler (probed
+  once per toolchain) so DWARF `comp_dir` and `__FILE__` do not embed the
+  checkout path; the working directory then leaves the key. Without prefix
+  map support the debug key keeps the working directory, as before.
+- System and home paths stay absolute: two machines with different system
+  headers must not share an object. Prefix normalization only removes path
+  spelling; every content digest is still part of the exact identity, and the
+  compiler closure is still recomputed before any reuse.
+
+The default key is unchanged (conservative); portable mode is opt-in and its
+equivalence assumption is documented: two toolchains that report the same
+family, name, target and version are assumed to compile identically.
+
 ## Packages
 
 ```lua
