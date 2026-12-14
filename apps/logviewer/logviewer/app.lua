@@ -191,6 +191,7 @@ function App:open(path)
   self.log_list.offset = 1
   self:index_step(INDEX_BUDGET)
   self:refresh_labels()
+  self.status:set_text("opened " .. sanitize(path))
   self:notify("opened " .. path, "success")
 end
 

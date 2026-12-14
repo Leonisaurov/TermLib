@@ -34,7 +34,7 @@ may be older than this file.
 | G8-D | Document engine extensions | pending |
 | G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
 | G8-I | Studio workspace and LSP hardening | pending |
-| G8-Apps | Two independent applications | DB Explorer done (independent run verified); Log Viewer core done (data+UI tests), docs/packaging/independent run/PTY pending |
+| G8-Apps | Two independent applications | DB Explorer done (independent run verified); Log Viewer done (data+UI tests, luamake build, independent PTY run, README, captures) |
 | G8-SDK | External extension examples | pending |
 | G8-Port | Termux recovery and CI | pending |
 | G8-Bench | Benchmarks | pending |
@@ -146,6 +146,20 @@ may be older than this file.
   filter+level, highlight, match navigation, bookmarks, export consistency,
   follow/pause, rotation while paused, JSON Lines, control sequences, tiny
   terminal, dispose during export). Suite: 581 passed on Lua 5.4 and 5.5.
+- G8-Apps2-independence: `luamake install PREFIX termlib` exposed a real
+  packaging defect - install ignored the requested targets and copied a test
+  target's working directory (with leftover `process-group-*` files) into the
+  prefix. Fixed in `c2567db` (install builds/copies only the requested
+  targets and never test/phony kinds; uninstall mirrors it) with a regression
+  in `test_luamake`. Reinstalled: the prefix contains exactly
+  `lib/termlib.lua`. The Log Viewer was copied outside the repository (no
+  build outputs), given a 500-line log, and run in a real PTY
+  (`script -qec` with `stty rows 30 cols 100`) with only
+  `LUA_PATH=PREFIX/lib`: it rendered, indexed 100% (T/D/I/W/E tallies),
+  followed, and quit cleanly through Ctrl-Q. A missing file is reported
+  through the same path. Capture tooling (`tools/capture.lua`) now finds app
+  packages; `tools/scenarios/logviewer.lua` drives the real viewer and
+  produced `docs/captures/logviewer.frames`, `.gif` and start/end PNGs.
 - G8-Apps1-independence: TermLib installed into an isolated prefix
   (`luamake install PREFIX termlib`), the DB Explorer copied outside the
   repository (no build outputs) and run in a real PTY with only

@@ -1,0 +1,124 @@
+--- frame 1 ---
+ Log Viewer  /tmp/lua_HSt7Gr                                                                ▶ follow
+ Filter:  filter (Ctrl-F)    Search:  search (Ctrl-S)     level: all
+ Log
+▸ DEBUG worker 1 handled job in 17ms path=/api/v1
+  WARN worker 2 handled job in 24ms path=/api/v2
+  ERROR worker 3 handled job in 31ms path=/api/v3
+  TRACE worker 4 handled job in 38ms path=/api/v4
+  INFO worker 5 handled job in 45ms path=/api/v5
+  DEBUG worker 6 handled job in 52ms path=/api/v6
+  WARN worker 7 handled job in 59ms path=/api/v7
+  ERROR worker 8 handled job in 66ms path=/api/v8
+  TRACE worker 9 handled job in 73ms path=/api/v9 timeout after 30s
+  INFO worker 10 handled job in 80ms path=/api/v10
+  DEBUG worker 11 handled job in 87ms path=/api/v0
+  WARN worker 12 handled job in 94ms path=/api/v1
+  ERROR worker 13 handled job in 101ms path=/api/v2
+  TRACE worker 14 handled job in 108ms path=/api/v3
+  INFO worker 15 handled job in 115ms path=/api/v4
+  DEBUG worker 16 handled job in 122ms path=/api/v5
+  WARN worker 17 handled job in 129ms path=/api/v6
+  ERROR worker 18 handled job in 136ms path=/api/v7 timeout after 30s
+  TRACE worker 19 handled job in 143ms path=/api/v8
+ Messages
+> ✓ opened /tmp/lua_HSt7Gr
+
+
+
+✓ opened /tmp/lua_HSt7Gr
+400 lines · 20 KB · indexed 100% · T:80 D:80 I:80 W:80 E:80 · following
+opened /tmp/lua_HSt7Gr
+--- frame 2 ---
+ Log Viewer  /tmp/lua_HSt7Gr                                                                ▶ follow
+ Filter:  ERROR              Search:  search (Ctrl-S)     level: all
+ Log
+▸ ERROR worker 3 handled job in 31ms path=/api/v3
+  ERROR worker 8 handled job in 66ms path=/api/v8
+  ERROR worker 13 handled job in 101ms path=/api/v2
+  ERROR worker 18 handled job in 136ms path=/api/v7 timeout after 30s
+  ERROR worker 23 handled job in 171ms path=/api/v1
+  ERROR worker 28 handled job in 206ms path=/api/v6
+  ERROR worker 33 handled job in 241ms path=/api/v0
+  ERROR worker 38 handled job in 276ms path=/api/v5
+  ERROR worker 43 handled job in 311ms path=/api/v10
+  ERROR worker 48 handled job in 346ms path=/api/v4
+  ERROR worker 53 handled job in 381ms path=/api/v9
+  ERROR worker 58 handled job in 416ms path=/api/v3
+  ERROR worker 63 handled job in 451ms path=/api/v8 timeout after 30s
+  ERROR worker 68 handled job in 486ms path=/api/v2
+  ERROR worker 73 handled job in 521ms path=/api/v7
+  ERROR worker 78 handled job in 556ms path=/api/v1
+  ERROR worker 83 handled job in 591ms path=/api/v6
+  ERROR worker 88 handled job in 626ms path=/api/v0
+  ERROR worker 93 handled job in 661ms path=/api/v5
+ Messages
+> ✓ opened /tmp/lua_HSt7Gr
+
+
+
+✓ opened /tmp/lua_HSt7Gr
+400 lines · 20 KB · indexed 100% · matches 80 (100%) · T:80 D:80 I:80 W:80 E:80 · following
+filter complete: 80 matches
+--- frame 3 ---
+ Log Viewer  /tmp/lua_HSt7Gr                                                                ▶ follow
+ Filter:  ERROR              Search:  search (Ctrl-S)     level: all
+ Log
+▸ ERROR worker 3 handled job in 31ms path=/api/v3
+  ERROR worker 8 handled job in 66ms path=/api/v8
+  ERROR worker 13 handled job in 101ms path=/api/v2
+  ERROR worker 18 handled job in 136ms path=/api/v7 timeout after 30s
+  ERROR worker 23 handled job in 171ms path=/api/v1
+  ERROR worker 28 handled job in 206ms path=/api/v6
+  ERROR worker 33 handled job in 241ms path=/api/v0
+  ERROR worker 38 handled job in 276ms path=/api/v5
+  ERROR worker 43 handled job in 311ms path=/api/v10
+  ERROR worker 48 handled job in 346ms path=/api/v4
+  ERROR worker 53 handled job in 381ms path=/api/v9
+  ERROR worker 58 handled job in 416ms path=/api/v3
+  ERROR worker 63 handled job in 451ms path=/api/v8 timeout after 30s
+  ERROR worker 68 handled job in 486ms path=/api/v2
+  ERROR worker 73 handled job in 521ms path=/api/v7
+  ERROR worker 78 handled job in 556ms path=/api/v1
+  ERROR worker 83 handled job in 591ms path=/api/v6
+  ERROR worker 88 handled job in 626ms path=/api/v0
+  ERROR worker 93 handled job in 661ms path=/api/v5
+ Messages
+> ✓ opened /tmp/lua_HSt7Gr
+
+
+
+✓ opened /tmp/lua_HSt7Gr
+400 lines · 20 KB · indexed 100% · matches 80 (100%) · T:80 D:80 I:80 W:80 E:80 · following
+filter complete: 80 matches
+--- frame 4 ---
+ Log Viewer  /tmp/lua_HSt7Gr                                                                ▶ follow
+ Filter:  ERROR              Search:  search (Ctrl-S)     level: all
+ Log
+  ERROR worker 3 handled job in 31ms path=/api/v3
+  ERROR worker 8 handled job in 66ms path=/api/v8
+▸ ★ ERROR worker 13 handled job in 101ms path=/api/v2
+  ERROR worker 18 handled job in 136ms path=/api/v7 timeout after 30s
+  ERROR worker 23 handled job in 171ms path=/api/v1
+  ERROR worker 28 handled job in 206ms path=/api/v6
+  ERROR worker 33 handled job in 241ms path=/api/v0
+  ERROR worker 38 handled job in 276ms path=/api/v5
+  ERROR worker 43 handled job in 311ms path=/api/v10
+  ERROR worker 48 handled job in 346ms path=/api/v4
+  ERROR worker 53 handled job in 381ms path=/api/v9
+  ERROR worker 58 handled job in 416ms path=/api/v3
+  ERROR worker 63 handled job in 451ms path=/api/v8 timeout after 30s
+  ERROR worker 68 handled job in 486ms path=/api/v2
+  ERROR worker 73 handled job in 521ms path=/api/v7
+  ERROR worker 78 handled job in 556ms path=/api/v1
+  ERROR worker 83 handled job in 591ms path=/api/v6
+  ERROR worker 88 handled job in 626ms path=/api/v0
+ Messages
+> ✓ bookmarked line 13
+  ✓ opened /tmp/lua_HSt7Gr
+
+
+✓ opened /tmp/lua_HSt7Gr
+✓ bookmarked line 13
+400 lines · 20 KB · indexed 100% · matches 80 (100%) · T:80 D:80 I:80 W:80 E:80 · following
+filter complete: 80 matches

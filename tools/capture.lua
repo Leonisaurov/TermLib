@@ -10,7 +10,10 @@ local script = arg[0] or ""
 local root = script:match("^(.*)[/\\]tools[/\\][^/\\]*$") or "."
 if root == "" then root = "." end
 package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;"
-  .. root .. "/?.lua;" .. package.path
+  .. root .. "/?.lua;"
+  .. root .. "/apps/?.lua;"
+  .. root .. "/apps/logviewer/?.lua;"
+  .. root .. "/apps/dbexplorer/?.lua;" .. package.path
 
 local tui = require("termlib")
 
