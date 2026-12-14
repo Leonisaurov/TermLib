@@ -39,7 +39,18 @@ older than this file.
 | `luajit tests/run.lua` | 363 passed, 0 failed, 0 skipped |
 | Lua 5.1.5 / 5.2.4 / 5.3.6 (built locally) | 363 passed, 0 failed each |
 | `CXX=clang++ lua5.5 tests/run.lua` | 359 passed, 0 failed, **3 skipped** (C++ modules: Clang backend not implemented) |
-| Termux real device (Lua 5.4.9, Clang 21.1.8) | 355 passed, 0 failed, 4 skipped (before the package/search additions; package, document and luamake test files re-passed after them) |
+| Termux real device (Lua 5.4.9, Clang 21.1.8) | 359 passed, 0 failed, 4 skipped |
+| PTY scenarios (host and Termux) | 4 passed each |
+| ARM64/Bionic under QEMU | CI only: the user decided cross-architecture runs are not executed on this host |
+
+The 4 skips are always listed by the harness: 3 C++ modules (Clang backend not
+implemented) and 1 Rust extension (no `rustc`).
+
+Distribution: the packaged archive was unpacked in an unrelated directory,
+built, its full suite passed (363), an isolated prefix install loaded
+`require("termlib")` from an unrelated directory and uninstalled to 0 files;
+the regenerated rockspec (49 modules) installs and removes a rock in an
+isolated LuaRocks tree.
 
 Since `a9d2e17` (hot-path optimizations), a no-op build of a 61-source C
 project takes ~45 ms instead of 545 ms and spawns 6 external processes
@@ -128,11 +139,12 @@ unexplained; both are open investigations, not accepted costs.
 
 ## Next concrete action
 
-1. Re-run the full competitive benchmark after `a9d2e17` (`sv` and the
-   controlled N-unit project) and record the raw JSON.
-2. Revalidate Termux on the real device with the optimized util/cache.
-3. G6-B for TermLib: G5 checkpoint vs G6 widget benchmarks, including the
-   search regression and peak RSS.
-4. G6-P: reproducible package flows (Lua and C/C++), lockfile, offline
-   reinstall, security fixtures.
-5. G6-I/SDK/X/Q and the final matrix/distribution.
+1. G6-I: Studio end-to-end pty flow (Git status/diff/navigation, late LSP
+   responses, formatters) on top of the existing LSP integration.
+2. G6-L: the remaining external project `xmake-template` (14/14 attempt),
+   plus functional execution (not only build exit codes) of the corpus.
+3. Cross-architecture matrix in CI (ARM64 glibc and Bionic): not run on this
+   host by the user's decision.
+4. Remaining soak fronts: luamake concurrent builds/cancellations and the
+   architectural compaction of the indexed document's append-only segments
+   (see `docs/pending.md`).
