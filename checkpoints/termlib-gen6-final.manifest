@@ -33,7 +33,7 @@ a7e52eee647e52dc210b8719b4d7037276f4b353810293d69377fc46374cec3f  ./data/ucd/15.
 ed9c5e92fd0911ccbeeb63c97cb19c519ea272ff1112ce843abd991582dd848f  ./data/ucd/15.1.0/GraphemeBreakTest.txt
 685594fb047244dd143fde16db980d154f4871872371cd9438fa93942783d007  ./docs/api.md
 1ef6865681d015d39e9894561c8243a456efcf349924187058fa838e1ab3bb9d  ./docs/architecture.md
-d1f9f3b9b90bcd94018f680e26acdb6ee25f0ce0c9f08fc8914f9929ec4a2c99  ./docs/benchmarks.md
+e57e0d422c6bfd7e7ea53d14f09295ce8d140acbf16d655ff44079f56b5ab533  ./docs/benchmarks.md
 40c0293c13e7d79ff54da43174c978b2b34bc52d67c5d597a8ae0f83caefe991  ./docs/benchmarks.svg
 7fb5b979abcd1ed11827b1020c6a95ea05a1dacdc57fae8c0b6f783dc5a2ea0e  ./docs/captures/dashboard-end.png
 829fa9aac714651563dca84eecf9e6f41b5a928b3305b377041cf23513c43861  ./docs/captures/dashboard.frames
@@ -60,6 +60,10 @@ c1ca7440104c737e1634d7f646c3f1f7c360252f22f8dfe41fe1215a23a63ef5  ./docs/capture
 c5fe463e8e55a51baac0209abb4b49de4d02813af2fd5275ae0b1b149e672e90  ./docs/captures/studio-end.png
 114011d89e4d9706be9bf3f8bfffda31197f2ee86763a7333c8f4eafd0189f6c  ./docs/captures/studio.frames
 3f16e6087a9d38d1723a292f309e258d09f3bd65429cdfc70d56f04956bf0500  ./docs/captures/studio.gif
+56ad8cf0ae86e1c852b64f1bbef8ecd0195f26a5d449b1e963ee56727e97b24f  ./docs/captures/studio-git-end.png
+bd927e1f44039cff804c13809b71494e6b4f8c9d61e483d21d02b523731458ed  ./docs/captures/studio-git.frames
+75c6e3b4e8e37a82f4c094d78b0cadc959b1a52c63661ae9aba94fad1804b9f5  ./docs/captures/studio-git.gif
+54c080279d0e2449ae15338e6482efb4a39f36a07142260c35138b5a6e3681a4  ./docs/captures/studio-git-start.png
 e1fc65fd284e497f670648f152e8f304d2b875308fa2a862cc466281cf400e56  ./docs/captures/studio-graph.frames
 ae59b6f2a1ddec708aeab2690623c8a06f08d63340457f7bfc1bf5ee9b4c976a  ./docs/captures/studio-lsp-end.png
 cde34eeb6308df6680cfd871581f83ff4d30fa557f1472242de3e87d24c5ffac  ./docs/captures/studio-lsp.frames
@@ -72,9 +76,9 @@ b4499c8288c373059e96cc2a3f7c56738080114ae2f566a681485fdd0ebec70a  ./docs/capture
 15494219462b6fe31aa44b380a5ecc98381351672dc0ed5a6c2a1398031655ff  ./docs/dependencies.md
 27ac3e3b02d45533416a4757c71aed64e45eea2cf88c42ad27de735aa8d814e8  ./docs/distribution.md
 468048f857ad8cc7f6f5f90dcfb0e28ec7e233c894eef778457ea14c3fc8f2a7  ./docs/extensions.md
-12c5f63728c278abcc55f42fa2f2fe6918255150b1313a2cf6ebdd69eaa9eefa  ./docs/external-projects.md
+611496a04de966e24d5c7dd2883a35d85303fc0487c95cc67d9e2128a02998e5  ./docs/external-projects.md
 95e3fcd11ccbfbc9f27f3d0ced68f14f77ed6b25ea571ae78eb63f9317ef2772  ./docs/HANDOFF_G5.md
-4fdca9b03f75a3c4fb43dc6de09b7a5dba275f45a27f278f3cf9bcaf7b9483b7  ./docs/HANDOFF_G6.md
+499a5adfa70ae6717e956c576bd5d2170b2f6d31dc4449ac14613b01997a987e  ./docs/HANDOFF_G6.md
 e97b8b383a54bb0abcee4f5e8cfa77d07b63369a01105392b87e5f8250857f11  ./docs/luamake.md
 e690bccbbf3b7f6fb140c0c97fbc7940165fb7bb4438339e0dcb62ad9e957411  ./docs/pending.md
 42da1c209896a059f955725634e218d0547717c9b4373243c908f97f77699ec9  ./docs/portability.md
@@ -130,7 +134,7 @@ d9107ab0e9ac38e272cf3796c3b21dbf738cc1a66d7bf11ae9dc3193316d5c39  ./shared/proce
 273b6d7bf5bfb952ab33b9828ea03ecd33584ae3e9f16ad4a1ec814653feaee4  ./src/termlib/ansi.lua
 a7c7432b897d25c3cbe6435992ad60d6895530fc2a24ff1b9cdfd89a3dbd8eb8  ./src/termlib/app.lua
 b937888f53cd13bb3840d2a5d849c44b0ef15ada038c25e7363fb9d5e77078e4  ./src/termlib/commands.lua
-605a7032e2f694e13d2143c63078f3bf30988029d87c2084061d2081ff676975  ./src/termlib/document_indexed.lua
+bc15ceb48468125933c9f939f0abfa4e34b6a1e861395a4b9bcbfad37e4b47f1  ./src/termlib/document_indexed.lua
 a31735c93933965554d6a67de6bed218e2256947ad014e728f350d4b9ac48cca  ./src/termlib/document.lua
 7ff4f0b1bc6a162e40d254d52e606279afe0ebeccd3f02976149cdff8b857759  ./src/termlib/event.lua
 baf21fe9c7530cd2ef987956ca448345ed4821cc2468db2a513737e87fc5830c  ./src/termlib/init.lua
@@ -212,12 +216,12 @@ a30743575effaa41749835bfb44424b33cf447a02854f1fe69a50453ffd01feb  ./tests/fuzz_e
 08c1a25107f9eb20d624796ea2b8bfdb97e7283b5ebfc66d6fc2ed1266311c81  ./tests/__pycache__/pty_test.cpython-314.pyc
 a68ab4a8ac040c31d7ffcfbb5d9ee91a8b2c43a96ff799e932b7aeee4f231cb8  ./tests/__pycache__/studio_e2e.cpython-314.pyc
 d56fea4a676e752111f34fff67e36ebb9e1886b854ae934a972979b05751b223  ./tests/run.lua
-7538748900f5a17c1f009fd798d71fe62a9c94015056131ec1d0422962f59ba9  ./tests/soak.lua
-ff97fcf06e101d39cb8bcb4e601af10dbce47040306eb2a9e8ea1333bd1b9f9f  ./tests/soak_luamake.lua
+8dbc1a299e969d7d8116783b06f4d44e703f8b76350823fa4aa43256475dce33  ./tests/soak.lua
+1a6db0ccb9eb89a354d01b1acd16440142c064108db6e79ef0dcd5f9fde8285b  ./tests/soak_luamake.lua
 d835440b2d2d54cae14ad28e8f13ad5c09dac96923543d86cc42196e4f715d89  ./tests/stress_paths.lua
-4fea0dfc7a56831098cd25ffb245c262083e264d815e87d690486dfe599ee947  ./tests/studio_e2e.py
+38d0ebbef389bc3db45419241a420747b9d1d789fd07d8602381f776d31e5c59  ./tests/studio_e2e.py
 a75e9c788bf9bb823ddcb3be71ca88bed0dd4b6d7ea5f1fc9968232de75310ba  ./tests/test_app.lua
-2e638e60f803e916ffb4c2b1e095095c12b07db7e5a8f85af1e034e4f7f13d9f  ./tests/test_compaction.lua
+37ca5c9c96cdbbea4fb627aa8540eb3d7541dd0ff1ccb961fb521a9762cd90ad  ./tests/test_compaction.lua
 9d99d9be1fa0b64da2d729a3ef6297f7a886e94fdb348812a2a643dccccdcc8b  ./tests/test_document.lua
 915ce93060942ff1959951fdc5ee181b010788d145f9f6dd7d62be22c48c9d10  ./tests/test_engine.lua
 565e3dc1ac5a5caea14994c68ffc12f276800758070bb61175309bf7aee126e8  ./tests/test_input.lua

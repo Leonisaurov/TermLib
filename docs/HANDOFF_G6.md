@@ -7,14 +7,19 @@ older than this file.
 ## Current state
 
 - Start: `8159584` (G5 final relay), clean tree, branch `main`.
-- HEAD: `5531f1b` (docs: pending editor list matches the indexed storage).
-  The previous relay produced `a24b50a` (Lua 5.1/5.2 hash syntax),
-  `a9d2e17` (hot-path optimizations), `3c15520` (benchmark harness),
-  `7edd7f6` (luamake vs Xmake results), `f4708d8` (indexed search),
-  `165232b` (G5/G6 editor results), `9fdb879` (package end-to-end flows),
-  `dd8fe7f` (rockspec), `b44282c` (editor soak), `bbe53df` (final matrix) and
-  `5531f1b` (docs). Earlier G6 relays: `dc57698` (Termux), `e4012f0`
-  (recovery + module probe), `d1e47ec` (LSP).
+- HEAD at the final freeze: `81a9fda` (final audit conditions closed). The
+  commit after it records this checkpoint. Relay-3 history: `5531f1b`
+  (start), `a301adf` (compaction), `acd375a` (audit findings + compiler
+  identity + luamake soak), `6d9eb2e` (relay-3 evidence + CI workflow),
+  `0e2123b` (first final checkpoint), `293b2b5`/`19e3311` (captures, LuaJIT
+  soak), `b4f5dcb` (external re-run), `81a9fda` (final audit). The previous
+  relay produced `a24b50a` (Lua 5.1/5.2 hash syntax), `a9d2e17` (hot-path
+  optimizations), `3c15520` (benchmark harness), `7edd7f6` (luamake vs Xmake
+  results), `f4708d8` (indexed search), `165232b` (G5/G6 editor results),
+  `9fdb879` (package end-to-end flows), `dd8fe7f` (rockspec), `b44282c`
+  (editor soak), `bbe53df` (final matrix) and `5531f1b` (docs). Earlier G6
+  relays: `dc57698` (Termux), `e4012f0` (recovery + module probe), `d1e47ec`
+  (LSP).
 - Active milestone: finishing G6. G7 has not started.
 - Work consolidated by the current relay: the uncommitted
   `luamake/util.lua`, `luamake/cache.lua`, `benchmarks/competitive.py` and
@@ -36,10 +41,10 @@ older than this file.
     per-file manifest `termlib-gen6-relay3.manifest`. Frozen at `5531f1b`
     (clean tree) at the start of the final G6 relay; restored into an isolated
     directory and its suite passed (363).
-  - `checkpoints/termlib-gen6-final.tar.gz`, 249 files (source only),
-    SHA-256 `cc1ec7ed4e063899f3dac8951d32c43ae1b689f1eaa048e93b1d13276318788c`,
+  - `checkpoints/termlib-gen6-final.tar.gz`, 253 files (source only),
+    SHA-256 `0faf87454eb13b2897473e9d14e93b43b5259afad5b6c63b5d134f097f5094f9`,
     per-file manifest `termlib-gen6-final.manifest`. Taken from the tree at
-    `6d9eb2e`, restored into an isolated directory and executed there
+    `81a9fda`, restored into an isolated directory and executed there
     (390 passed). The manifests and checksums are tracked; the archives are
     local-only.
 
