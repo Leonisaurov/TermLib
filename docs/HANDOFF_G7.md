@@ -107,11 +107,14 @@ may be older than this file.
   never scans, and the missing-depfile entry can now be replaced. The
   remaining findings of round 3 are closed; one low-severity finding was
   fixed with a regression.
+- G7-T1: widget ownership (`Widget:own`, deterministic release in reverse
+  order, idempotent detach, `destroy`, `clear(true)`), `CommandPalette`
+  widget and `Document:transaction` (see G7-D1). Suite: 455 passed.
 - G7-SDK1: `termlib.plugin` (dependency-ordered registry with version
   constraints, lifecycle, dependent protection, dispose) and
   `luamake.extension` manifests (validated at project load, providers and
   cycles included), with external examples under `examples/extensions/`.
-  Suite: 435 passed, 0 failed.
+  Verified against an installed rock from an unrelated directory.
 
 ## Blocks
 

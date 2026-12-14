@@ -250,6 +250,7 @@ the focused child visible. `scrollview:scroll_to(offset)`, `:max_offset()`,
 | `tui.markdown(opts)` | Markdown | `text`; headings, lists, quotes, code fences, inline styles; scrolls |
 | `tui.editor(opts)` | Editor | `text`, `readonly`, `show_numbers`, `wrap`, `tab_width`, `tab_inserts`, `highlight(line, line_no)`, `on_change`, `max_undo`, `max_undo_bytes`, `auto_compact`, `compact_every`, `defrag_window`, `max_segment_bytes`; selection, undo/redo, `goto_line`, `select_range`, `text()`, `set_text`, `document()`, `compact(opts)`; Ctrl+click adds a cursor and all cursors edit together |
 | `tui.fileexplorer(opts)` | FileExplorer | `path`, `show_hidden`, `on_open(path, entry)`, `on_change_dir(path)`; Enter opens, Backspace goes up |
+| `tui.commandpalette(opts)` | CommandPalette | `commands` (a `tui.commands` registry), `query`, `placeholder`, `on_run(command)`, `on_close()`; typing filters, arrows move, Enter runs, Escape closes |
 | `tui.sparkline(opts)` | Sparkline | `values`, `min`, `max`, `chars`; `set_values`, `push(v)` |
 | `tui.popup(opts)` | Popup | `child`, `x`, `y`, `w`, `h`, `transparent`; `close()` pops its layer |
 | `tui.dialog(opts)` | Dialog | `title`, `message`, `content`, `buttons`, `width`, `height`; `open(app)`, `close()` |

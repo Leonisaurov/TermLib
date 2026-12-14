@@ -63,6 +63,7 @@ local widget_modules = {
   { class = "Markdown", module = "markdown", ctor = "markdown" },
   { class = "Editor", module = "editor", ctor = "editor" },
   { class = "FileExplorer", module = "fileexplorer", ctor = "fileexplorer" },
+  { class = "CommandPalette", module = "commandpalette", ctor = "commandpalette" },
 }
 
 M.tooltip = require("termlib.widgets.tooltip")

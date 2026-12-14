@@ -113,3 +113,71 @@ t.describe("app commands", function()
     t.not_ok(widget_saw, "widget did not receive the intercepted chord")
   end)
 end)
+
+t.describe("command palette widget", function()
+  local function palette(setup)
+    local commands = tui.commands.new()
+    commands:register("open.file", { description = "Open a file", group = "file",
+      run = function() setup.ran = "open" end })
+    commands:register("open.recent", { description = "Open recent", group = "file",
+      run = function() setup.ran = "recent" end })
+    commands:register("save", { description = "Save", run = function() setup.ran = "save" end })
+    return tui.widgets.CommandPalette.new{
+      commands = commands,
+      on_run = function(command) setup.selected = command.name end,
+      on_close = function() setup.closed = true end,
+    }
+  end
+
+  t.it("filters as the query is typed and navigates with the arrows", function()
+    local state = {}
+    local widget = palette(state)
+    t.eq(#widget.matches, 3)
+    widget:on_key({ type = "key", key = "o", text = "o" })
+    t.eq(#widget.matches, 2)
+    widget:on_key({ type = "key", key = "down" })
+    t.eq(widget.selected, 2)
+    widget:on_key({ type = "key", key = "down" })
+    t.eq(widget.selected, 1, "wraps around")
+    widget:on_key({ type = "key", key = "up" })
+    t.eq(widget.selected, 2, "wraps backwards")
+  end)
+
+  t.it("runs the selected command and closes", function()
+    local state = {}
+    local widget = palette(state)
+    widget:on_key({ type = "key", key = "s", text = "s" })
+    t.eq(#widget.matches, 1)
+    widget:on_key({ type = "key", key = "enter" })
+    t.eq(state.selected, "save")
+    t.eq(state.ran, "save")
+    t.ok(state.closed)
+  end)
+
+  t.it("escape closes without running anything", function()
+    local state = {}
+    local widget = palette(state)
+    widget:on_key({ type = "key", key = "escape" })
+    t.ok(state.closed)
+    t.eq(state.ran, nil)
+  end)
+
+  t.it("backspace removes one whole UTF-8 character", function()
+    local state = {}
+    local widget = palette(state)
+    widget:set_query("é")
+    widget:on_key({ type = "key", key = "backspace" })
+    t.eq(widget.query, "")
+  end)
+
+  t.it("draws the input and the matches", function()
+    local state = {}
+    local widget = palette(state)
+    local screen = tui.screen.new(40, 8)
+    widget:layout{ x = 1, y = 1, w = 40, h = 8 }
+    widget:draw(screen)
+    local text = screen:to_string()
+    t.contains(text, "▶ file: Open a file")
+    t.contains(text, "Save")
+  end)
+end)

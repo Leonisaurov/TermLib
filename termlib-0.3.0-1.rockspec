@@ -40,6 +40,7 @@ build = {
     ["termlib.widgets.box"] = "./src/termlib/widgets/box.lua",
     ["termlib.widgets.button"] = "./src/termlib/widgets/button.lua",
     ["termlib.widgets.checkbox"] = "./src/termlib/widgets/checkbox.lua",
+    ["termlib.widgets.commandpalette"] = "./src/termlib/widgets/commandpalette.lua",
     ["termlib.widgets.dialog"] = "./src/termlib/widgets/dialog.lua",
     ["termlib.widgets.editor"] = "./src/termlib/widgets/editor.lua",
     ["termlib.widgets.fileexplorer"] = "./src/termlib/widgets/fileexplorer.lua",
