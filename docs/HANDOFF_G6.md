@@ -7,9 +7,12 @@ older than this file.
 ## Current state
 
 - Start: `8159584` (G5 final relay), clean tree, branch `main`.
-- HEAD: `3c15520` (benchmark harness), after `a9d2e17` (hot-path
-  optimizations) and `dc57698` (Termux real-device fixes). Earlier G6 relays:
-  `e4012f0` (recovery + real module probe + visible skips), `d1e47ec` (LSP).
+- HEAD: `a24b50a` (Lua 5.1/5.2 hash syntax fix). This relay also produced
+  `a9d2e17` (hot-path optimizations), `3c15520` (benchmark harness),
+  `7edd7f6` (luamake vs Xmake results), `f4708d8` (indexed search),
+  `165232b` (G5/G6 editor results) and `9fdb879` (package end-to-end flows).
+  Earlier G6 relays: `dc57698` (Termux), `e4012f0` (recovery + module
+  probe), `d1e47ec` (LSP).
 - Active milestone: finishing G6. G7 has not started.
 - Work consolidated by the current relay: the uncommitted
   `luamake/util.lua`, `luamake/cache.lua`, `benchmarks/competitive.py` and
@@ -31,10 +34,12 @@ older than this file.
 
 | Check | Result |
 | --- | --- |
-| `lua5.4 tests/run.lua` | 359 passed, 0 failed, 0 skipped |
-| `lua5.5 tests/run.lua` | 359 passed, 0 failed, 0 skipped |
-| `luajit tests/run.lua` | 359 passed, 0 failed, 0 skipped |
-| `CXX=clang++ lua5.5 tests/run.lua` | 356 passed, 0 failed, **3 skipped** (C++ modules: Clang backend not implemented) |
+| `lua5.4 tests/run.lua` | 363 passed, 0 failed, 0 skipped |
+| `lua5.5 tests/run.lua` | 363 passed, 0 failed, 0 skipped |
+| `luajit tests/run.lua` | 363 passed, 0 failed, 0 skipped |
+| Lua 5.1.5 / 5.2.4 / 5.3.6 (built locally) | 363 passed, 0 failed each |
+| `CXX=clang++ lua5.5 tests/run.lua` | 359 passed, 0 failed, **3 skipped** (C++ modules: Clang backend not implemented) |
+| Termux real device (Lua 5.4.9, Clang 21.1.8) | 355 passed, 0 failed, 4 skipped (before the package/search additions; package, document and luamake test files re-passed after them) |
 
 Since `a9d2e17` (hot-path optimizations), a no-op build of a 61-source C
 project takes ~45 ms instead of 545 ms and spawns 6 external processes
