@@ -29,6 +29,7 @@ is kept as the accepted G6 checkpoint; the extra files are inert on restore.
 | `termlib-gen6-relay2.tar.gz` | 208 | 359 (current tree) | `7baf30b3460764e16fcc424759aae601426a609ca095019e2cf59bb1c402276d` |
 | `termlib-gen6-relay3.tar.gz` | 239 | 363 (restored and executed) | `b36e5a66c36a9956d73e6a808e8c59b8a8cbd4d09abe41e02465c7b4ae4fd2a5` |
 | `termlib-gen6-final.tar.gz` | 253 | 390 (restored and executed) | `0faf87454eb13b2897473e9d14e93b43b5259afad5b6c63b5d134f097f5094f9` |
+| `termlib-gen7-final.tar.gz` | 257 | 450 (restored and executed) | `a0bb4452351d2e9a18b45114aba43ba94f0f87da35ba8e95d7a99d7fbf1842b6` |
 
 The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
 SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.

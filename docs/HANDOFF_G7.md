@@ -8,15 +8,24 @@ may be older than this file.
 
 - Start: `fb4799c` (G6 final checkpoint re-frozen over the audited candidate
   `81a9fda`), clean tree, branch `main`.
+- HEAD when the checkpoint was frozen: `21080ed` (this docs commit records
+  the checkpoint afterwards; the archive cannot contain its own hash).
+- Checkpoint: `checkpoints/termlib-gen7-final.tar.gz`, 257 files (source
+  only), SHA-256
+  `a0bb4452351d2e9a18b45114aba43ba94f0f87da35ba8e95d7a99d7fbf1842b6`,
+  manifest `termlib-gen7-final.manifest`, created by
+  `tools/checkpoint.sh termlib-gen7-final`, restored into an isolated
+  directory and executed there: **450 passed, 0 failed, 0 skipped**.
 - Baseline reproduced at the start of G7: **390 passed, 0 failed, 0 skipped**
   on Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 and LuaJIT (the 5.1/5.2/5.3
   interpreters are built locally under `build/interpreters/`).
+- Current suite: **450 passed, 0 failed, 0 skipped** on the six interpreter
+  families at the final tree.
 - Checkpoint inherited: `checkpoints/termlib-gen6-final.tar.gz`, SHA-256
   `0faf87454eb13b2897473e9d14e93b43b5259afad5b6c63b5d134f097f5094f9`,
   manifest `termlib-gen6-final.manifest`; the archive hash, the manifest
   count (253 files) and the member hashes were re-verified at the start of G7.
-- Active milestone: G7-A (recovery) closed; G7-L (object cache) in progress.
-- Working tree: clean.
+- Active milestone: continuous G7 work; see the table below.
 
 ## Inherited findings from the G6 audit (closed in G7)
 
