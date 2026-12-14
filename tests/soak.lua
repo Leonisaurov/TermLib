@@ -5,7 +5,12 @@
 -- a trend instead of a single number. The duration is real wall time and is
 -- reported exactly: a short campaign is a short campaign, not hours.
 --
---   lua tests/soak.lua [seconds] [seed] [lines]
+--   lua tests/soak.lua [seconds] [seed] [lines] [off]
+--
+-- The fourth argument `off` disables the Editor's automatic compaction, so
+-- the same campaign can be compared with and without it. Every sample is
+-- taken after a full collection; the last-quarter median is reported to
+-- expose a plateau instead of a single endpoint.
 --
 -- Exit status is 1 when the heap after the campaign is more than
 -- max(2 MB, 50 %) above the first stable sample, which is a leak signal.
@@ -19,6 +24,7 @@ local tui = require("termlib")
 local seconds = tonumber(arg and arg[1]) or 60
 local seed = tonumber(arg and arg[2]) or 1234
 local line_count = tonumber(arg and arg[3]) or 2000
+local auto_compact = not (arg and arg[4] == "off")
 
 local function rand(n)
   seed = (seed * 1103515245 + 12345) % 2147483648
@@ -44,7 +50,7 @@ end
 local text = table.concat(lines, "\n")
 lines = nil
 
-local editor = tui.editor{ text = text }
+local editor = tui.editor{ text = text, auto_compact = auto_compact }
 editor:layout{ x = 1, y = 1, w = 100, h = 30 }
 local screen = tui.screen.new(100, 30)
 
@@ -91,10 +97,19 @@ for _, s in ipairs(samples) do
   if (s.rss or 0) > peak_rss then peak_rss = s.rss or 0 end
 end
 
-print(string.format("soak: %.1f s real, %d operations, %d samples, %d lines",
-  seconds, ops, #samples, line_count))
-print(string.format("heap MB: first %.2f last %.2f peak %.2f", first.heap / 1024,
-  last.heap / 1024, peak_heap / 1024))
+-- Median heap of the last quarter: a plateau shows up here even when the
+-- endpoint is noisy.
+local quarter = {}
+for index = math.max(1, #samples - math.floor(#samples / 4) + 1), #samples do
+  quarter[#quarter + 1] = samples[index].heap
+end
+table.sort(quarter)
+local median = quarter[math.floor(#quarter / 2) + 1] or last.heap
+
+print(string.format("soak: %.1f s real, %d operations, %d samples, %d lines, compaction %s",
+  seconds, ops, #samples, line_count, auto_compact and "on" or "off"))
+print(string.format("heap MB: first %.2f last %.2f peak %.2f last-quarter median %.2f",
+  first.heap / 1024, last.heap / 1024, peak_heap / 1024, median / 1024))
 print(string.format("RSS MB:  first %.1f last %.1f peak %.1f", (first.rss or 0) / 1024,
   (last.rss or 0) / 1024, peak_rss / 1024))
 

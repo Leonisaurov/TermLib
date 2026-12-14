@@ -11,7 +11,6 @@ local root = script:match("^(.*)[/\\]tests[/\\][^/\\]*$") or "."
 if root == "" then root = "." end
 package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
 
-local util = require("termlib.util")
 local document = require("termlib.document")
 
 local seeds = tonumber(arg and arg[1] or "") or 10
@@ -51,6 +50,7 @@ for seed_index = 1, seeds do
   local doc = document.indexed(reference)
   local history = { reference }
   local redo = {}
+  local snapshots = {}
   local log_lines = {}
 
   for step = 1, operations do
@@ -103,6 +103,16 @@ for seed_index = 1, seeds do
       end
     end
 
+    -- Interleave bounded compaction with the edits and keep checkpoints
+    -- alive: every snapshot must still restore exactly at the end.
+    if step % 7 == 0 then
+      doc:compact{ window_bytes = 4096, max_segment_bytes = 16384 }
+      log_lines[#log_lines + 1] = string.format("%d compact", step)
+    end
+    if step % 25 == 0 then
+      snapshots[#snapshots + 1] = { root = doc:checkpoint(), text = reference }
+    end
+
     local ok, err = true, nil
     if before then
       ok, err = pcall(function()
@@ -117,15 +127,38 @@ for seed_index = 1, seeds do
     if not ok then
       failures = failures + 1
       local dir = root .. "/build/fuzz-failures"
-      util.mkdir_p(dir)
+      os.execute("mkdir -p \"" .. dir .. "\"")
       local path = string.format("%s/%d-%d.txt", dir, seed, step)
-      util.write_file(path, string.format(
+      local out = assert(io.open(path, "w"))
+      out:write(string.format(
         "seed=%d step=%d\noperation log:\n%s\nexpected:\n%q\nactual:\n%q\nerror: %s\n",
         seed, step, table.concat(log_lines, "\n"), reference, doc:text(), tostring(err)))
+      out:close()
       print(string.format("FAIL seed %d at step %d: %s (saved %s)", seed, step, tostring(err), path))
       break
     end
   end
+
+  -- Every checkpoint taken during the campaign must still restore exactly,
+  -- after all the compactions that happened since.
+  local current = doc:checkpoint()
+  for index, snapshot in ipairs(snapshots) do
+    doc:restore(snapshot.root)
+    local ok, err = pcall(function()
+      assert(doc:text() == snapshot.text, "snapshot text mismatch")
+      local lines = reference_lines(snapshot.text)
+      assert(doc:line_count() == #lines, "snapshot line count mismatch")
+      for line = 1, #lines do
+        assert(doc:line(line) == lines[line], "snapshot line " .. line .. " mismatch")
+      end
+    end)
+    if not ok then
+      failures = failures + 1
+      print(string.format("FAIL seed %d snapshot %d: %s", seed, index, tostring(err)))
+      break
+    end
+  end
+  doc:restore(current)
 end
 
 print(string.format("fuzz document: %d seeds x %d operations, %d failures", seeds, operations, failures))

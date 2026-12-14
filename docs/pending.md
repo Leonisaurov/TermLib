@@ -30,25 +30,47 @@ claimed as implemented elsewhere in the docs.
   (`benchmarks/editor_bench.lua`); long-run resource behaviour is covered by
   `tests/soak.lua` and the section below.
 
-### Memory growth under sustained editing (measured, not fixed)
+### Memory growth under sustained editing (attributed and fixed)
 
 `tests/soak.lua` repeats real Editor operations for a fixed duration and
-samples the heap after a full collection. On the current tree (Lua 5.4,
-2000-line document, seed 1234):
+samples the heap after a full collection. Attribution on the pre-fix tree
+(Lua 5.4, 2000-line document, seed 1234, 20 s) split the 2.87 MB of heap
+growth into roughly: **2.3 MB of current-tree fragmentation** (split/merge
+churn leaves one new node and piece per edit: 4520 pieces for a 100 KB
+document against 27 in a fresh tree), **0.45 MB of undo roots** (200
+entries), **0.17 MB of segment data and string headers**, **32 KB of
+newline caches** and the rest table overhead. The append-only segment list
+was a retention pin, not the dominant consumer: it kept every inserted
+segment alive forever, but the segments themselves were small.
 
-| Duration | Operations | Heap first -> last | RSS first -> last |
-| ---: | ---: | ---: | ---: |
-| 20 s | 14 600 | 1.25 -> 4.01 MB | 4.7 -> 10.5 MB |
-| 40 s | 20 600 | 1.25 -> 4.59 MB | 4.7 -> 13.1 MB |
+Fix (every part is bounded per call):
 
-The cause is the append-only `added` segment list of the indexed document:
-undo restores a treap root but never releases the segments that are no
-longer reachable from the current root (the undo stack keeps some alive
-too). The Editor's undo history is capped at 200 entries and the
-document's internal history is disabled, so this is not the undo stack
-itself. Compaction is a design task because checkpoints share nodes with
-the current tree; until it exists, long sessions grow. This is a real
-finding, not a leak in widget creation/destruction.
+- pieces reference their segment table directly, so a segment is collected
+  with its last live piece (the append-only list is gone);
+- `checkpoint()` roots are registered weakly and
+  `Document:compact_segments()` rewrites live pieces in place, merging the
+  byte ranges still reachable from **any** live root (external snapshots and
+  undo/redo included) and reclaiming the dead bytes of partially used
+  segments;
+- `Document:defrag()` coalesces the current tree one window at a time with
+  canonical CHUNK pieces and fresh balancing priorities;
+- the Editor bounds history by entries (200) and by bytes
+  (`max_undo_bytes`, 8 MB by default). When the byte budget is exceeded the
+  oldest half of the undo history is discarded first, then the oldest redo
+  entries; the current text is never discarded.
+
+Same campaign with automatic compaction (Editor default), Lua 5.4:
+
+| Duration | Operations | Heap first -> last | Last-quarter median | RSS |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 s | 20 400 | 1.27 -> 1.88 MB | 1.89 MB | 4.7 -> 9.3 MB |
+| 60 s | 34 800 | 1.27 -> 2.00 MB | 1.95 MB | 4.7 -> 9.8 MB |
+
+Without compaction the same 20 s campaign ends at 3.99 MB (last-quarter
+median 3.93) and fails the leak threshold. A 2000-line document under a
+bounded history plateaus around 2 MB of heap; unlimited snapshots or an
+unbounded history still retain memory by design. RSS is higher than the Lua
+heap because of allocator retention, not live Lua objects.
 
 ## luamake
 

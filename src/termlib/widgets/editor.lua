@@ -43,6 +43,16 @@ function Editor:init(opts)
   opts = opts or {}
   self.super.init(self, opts)
   self.max_undo = opts.max_undo or 200
+  -- Byte budget of the undo/redo roots (nil disables it). When it is
+  -- exceeded, compact() discards the oldest history entries first.
+  self.max_undo_bytes = opts.max_undo_bytes
+  if self.max_undo_bytes == nil then self.max_undo_bytes = 8 * 1024 * 1024 end
+  self.auto_compact = opts.auto_compact
+  if self.auto_compact == nil then self.auto_compact = true end
+  self.compact_every = opts.compact_every or 256
+  self.defrag_window = opts.defrag_window or 262144
+  self.max_segment_bytes = opts.max_segment_bytes or 4 * 1024 * 1024
+  self._edits_since_compact = 0
   self.tab_width = opts.tab_width or 2
   self.tab_inserts = opts.tab_inserts or false
   self.show_numbers = opts.show_numbers or false
@@ -83,6 +93,7 @@ function Editor:set_text(text, silent)
   self.undo_stack = {}
   self.redo_stack = {}
   self._cache = {}
+  self._edits_since_compact = 0
   self._saved_text = text
   if not silent then self:invalidate() end
 end
@@ -265,6 +276,7 @@ function Editor:_run_multi(fn, notify)
   self:_dedupe_cursors()
   self:_clamp()
   if notify then self:_changed() else self:invalidate() end
+  self:_maybe_compact()
 end
 
 function Editor:_dedupe_cursors()
@@ -280,6 +292,49 @@ function Editor:_dedupe_cursors()
   self.secondary = kept
 end
 
+--- One bounded compaction unit, safe to call from an idle handler.
+-- It (1) trims the undo/redo history to `max_undo_bytes`, oldest entries
+-- first, (2) reclaims dead bytes of the live segments, and (3) coalesces one
+-- window of the current tree when it is fragmented. Every part is bounded:
+-- the call never blocks for the whole document. Returns a report.
+function Editor:compact(opts)
+  opts = opts or {}
+  local doc = self.doc
+  local report = {}
+  if self.max_undo_bytes and #self.undo_stack > 0 then
+    local measure = doc:measure()
+    if measure.history.bytes > self.max_undo_bytes then
+      -- Policy: discard the oldest half of the undo history (never the
+      -- current text), then the oldest redo entries if still over budget.
+      local drop = math.max(1, math.floor(#self.undo_stack / 2))
+      for _ = 1, drop do table.remove(self.undo_stack, 1) end
+      measure = doc:measure()
+    end
+    while #self.redo_stack > 0 and measure.history.bytes > self.max_undo_bytes do
+      table.remove(self.redo_stack, 1)
+      measure = doc:measure()
+    end
+    report.history_bytes = measure.history.bytes
+  end
+  report.segments = doc:compact_segments{
+    max_segment_bytes = opts.max_segment_bytes or self.max_segment_bytes,
+  }
+  local stats = doc:stats()
+  local canonical = math.max(1, math.ceil(stats.length / stats.chunk))
+  report.stats = stats
+  if opts.force_defrag or stats.nodes > 2 * canonical then
+    report.defrag = doc:defrag{ window_bytes = opts.window_bytes or self.defrag_window }
+  end
+  return report
+end
+
+function Editor:_maybe_compact()
+  if not self.auto_compact then return end
+  if self._edits_since_compact < self.compact_every then return end
+  self._edits_since_compact = 0
+  self:compact()
+end
+
 function Editor:_snapshot()
   if self._suppress_snapshot then return end
   local state = {
@@ -291,6 +346,7 @@ function Editor:_snapshot()
   self.undo_stack[#self.undo_stack + 1] = state
   if #self.undo_stack > self.max_undo then table.remove(self.undo_stack, 1) end
   self.redo_stack = {}
+  self._edits_since_compact = self._edits_since_compact + 1
 end
 
 function Editor:_restore(state)

@@ -28,6 +28,7 @@ local test_files = {
   "test_widgets",
   "test_widgets2",
   "test_document",
+  "test_compaction",
   "test_engine",
   "test_reactive",
   "test_process",

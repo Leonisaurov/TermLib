@@ -11,7 +11,7 @@ constructors such as `tui.input(opts)` are shortcuts for `<Class>.new(opts)`.
 | Level | What | Promise |
 | --- | --- | --- |
 | stable | `tui.app`/`App`, widget constructors and their documented methods, `widget`, `screen`, `terminal`, `style`, `theme`, `unicode`, `utf8`, `wcwidth`, `keys`, `event`, `reactive`, `document` backends (`lines`, `gapbuffer`, `piecetable`, `indexed` core), `size`, `util` | no breaking change without a major version and a deprecation warning |
-| experimental | `commands`, `inspect`, `document.indexed()` extras (`checkpoint`, `restore`, `slice`, `set_undo_limit`), luamake extensions (`add_generator`, rules with `on_plan_file`), C++ modules subset, plugin/extension shapes | may change in a minor release; changes are listed in the handoff/docs |
+| experimental | `commands`, `inspect`, `document.indexed()` extras (`checkpoint`, `restore`, `slice`, `set_undo_limit`, `stats`, `measure`, `defrag`, `compact_segments`, `compact`), luamake extensions (`add_generator`, rules with `on_plan_file`), C++ modules subset, plugin/extension shapes | may change in a minor release; changes are listed in the handoff/docs |
 | internal | names starting with `_`, `*.internal` fields, widget storage details, the script sandbox environment | no promise |
 
 Versioning is semantic (`MAJOR.MINOR.PATCH`, currently 0.x): a 0.x minor may
@@ -217,7 +217,7 @@ the focused child visible. `scrollview:scroll_to(offset)`, `:max_offset()`,
 | `tui.tabs(opts)` | Tabs | `tabs = { { title, content } }`, `active`; Left/Right switch; `set_active`, `remove_tab` |
 | `tui.treeview(opts)` | TreeView | `nodes` (`{ text, children, expanded }`), `on_select`, `on_change`; Right/Left expand/collapse |
 | `tui.markdown(opts)` | Markdown | `text`; headings, lists, quotes, code fences, inline styles; scrolls |
-| `tui.editor(opts)` | Editor | `text`, `readonly`, `show_numbers`, `wrap`, `tab_width`, `tab_inserts`, `highlight(line, line_no)`, `on_change`, `max_undo`; selection, undo/redo, `goto_line`, `select_range`, `text()`, `set_text`; Ctrl+click adds a cursor and all cursors edit together |
+| `tui.editor(opts)` | Editor | `text`, `readonly`, `show_numbers`, `wrap`, `tab_width`, `tab_inserts`, `highlight(line, line_no)`, `on_change`, `max_undo`, `max_undo_bytes`, `auto_compact`, `compact_every`, `defrag_window`, `max_segment_bytes`; selection, undo/redo, `goto_line`, `select_range`, `text()`, `set_text`, `document()`, `compact(opts)`; Ctrl+click adds a cursor and all cursors edit together |
 | `tui.fileexplorer(opts)` | FileExplorer | `path`, `show_hidden`, `on_open(path, entry)`, `on_change_dir(path)`; Enter opens, Backspace goes up |
 | `tui.sparkline(opts)` | Sparkline | `values`, `min`, `max`, `chars`; `set_values`, `push(v)` |
 | `tui.popup(opts)` | Popup | `child`, `x`, `y`, `w`, `h`, `transparent`; `close()` pops its layer |
@@ -250,8 +250,26 @@ Common interface (byte offsets are 0-based): `text()`, `len()`,
 `indexed` additionally provides `line_offset(i)`, `line_of_offset(o)`,
 `line_col(o)`, `offset(line, col)`, `replace(offset, n, s)`,
 `begin_group()`/`end_group()`, `undo()`/`redo()`, `can_undo()`,
-`can_redo()` and `version()`. Its nodes are persistent: undo/redo swaps a
-tree root and shares untouched nodes instead of copying the document.
+`can_redo()`, `version()`, `checkpoint()`/`restore(root)`, `stats()`,
+`measure()`, `defrag(opts)`, `compact_segments(opts)` and `compact(opts)`.
+Its nodes are persistent: undo/redo swaps a tree root and shares untouched
+nodes instead of copying the document.
+
+`checkpoint()` returns an opaque root that stays valid while the caller holds
+it (roots are registered weakly); `compact_segments()` only rewrites pieces
+reachable from roots that are still alive, so snapshots survive compaction
+with identical content. `defrag()` coalesces one window of the current tree
+per call and `compact_segments()` reclaims dead bytes of live segments;
+`opts.window_bytes` and `opts.max_segment_bytes` bound the work per call, so
+both can run from an idle handler. `stats()` reports the current tree counts
+and `measure()` splits estimated bytes between the current tree and history
+(an estimate, documented as such).
+
+Editor history is bounded twice: `max_undo` entries (200 by default) and
+`max_undo_bytes` (8 MB by default). When the byte budget is exceeded, the
+oldest half of the undo history is discarded first, then the oldest redo
+entries; the current text is never discarded. `auto_compact` (on by default)
+runs one `compact()` unit every `compact_every` snapshots.
 
 ## Styling
 
