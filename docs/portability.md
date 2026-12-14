@@ -89,12 +89,13 @@ no `lua` alias), Clang 21.1.8 (also behind the `gcc`/`g++` names), GNU Make
 4.4.1, git 2.56.1, Python 3.14.10. The repository was copied into the Termux
 home and driven through the Termux app itself (no proot, no glibc userland).
 
-Results (source at the G6 recovery commit plus the Termux fixes):
+Results (source at the G6 recovery commit plus the Termux fixes, revalidated
+after the util/cache optimizations of `a9d2e17`):
 
 | Check | Result |
 | --- | --- |
 | `lua5.4 tools/termux-check.lua` | 5 ok, 0 failures, 28 notes |
-| `lua5.4 tests/run.lua` | **349 passed, 0 failed, 4 skipped** |
+| `lua5.4 tests/run.lua` | **355 passed, 0 failed, 4 skipped** |
 | `python3 tests/pty_test.py` | 4 passed (keyboard/Ctrl-C, mouse, resize, Studio search) |
 | `lua5.4 bin/luamake build hello` | built |
 | `lua5.4 bin/luamake install <prefix>`, load from it, `uninstall` | TermLib 0.3.0 loads from the isolated prefix; 4 artifacts removed |
