@@ -71,8 +71,11 @@ def xmake_env():
     return {"HOME": XMAKE_HOME, "LD_LIBRARY_PATH": XMAKE_LIBS, "TERM": "dumb", "NO_COLOR": "1"}
 
 
-def luamake_env():
-    return {"LUAMAKE_PACKAGE_CACHE": CACHE, "LUAMAKE_XMAKE_REPO": REPO}
+def luamake_env(objcache=False):
+    env = {"LUAMAKE_PACKAGE_CACHE": CACHE, "LUAMAKE_XMAKE_REPO": REPO}
+    if objcache:
+        env["LUAMAKE_OBJCACHE"] = "1"
+    return env
 
 
 def fresh_copy(project, side):
@@ -107,10 +110,10 @@ def xmake_build(directory, jobs):
     return measure([XMAKE, "-P", ".", "-y", "-j", str(jobs)], directory, xmake_env())
 
 
-def luamake_build(directory, jobs):
-    return measure([LUA, os.path.join(ROOT, "bin/luamake"), "-P", ".", "build",
-                    "-j", str(jobs), "--repo", REPO, "--prefer-system"],
-                   directory, luamake_env())
+def luamake_build(directory, jobs, extra=None, objcache=False):
+    cmd = [LUA, os.path.join(ROOT, "bin/luamake"), "-P", ".", "build",
+           "-j", str(jobs), "--repo", REPO, "--prefer-system"] + (extra or [])
+    return measure(cmd, directory, luamake_env(objcache))
 
 
 def percentile(values, fraction):
@@ -229,13 +232,15 @@ def environment(project):
 
 
 def parse_args(argv):
-    opts = {"project": "sv", "repeat": 3, "json": None,
+    opts = {"project": "sv", "repeat": 3, "json": None, "objcache": False,
             "clean": None, "noop": None, "edit": None, "sweep": None}
     args = list(argv)
     index = 0
     while index < len(args):
         arg = args[index]
-        if arg == "--repeat":
+        if arg == "--objcache":
+            opts["objcache"] = True
+        elif arg == "--repeat":
             index += 1
             opts["repeat"] = int(args[index])
         elif arg in ("--clean", "--noop", "--edit", "--sweep"):
@@ -275,7 +280,7 @@ def main():
         def build(jobs=4):
             if tool == "xmake":
                 return xmake_build(directory, jobs)
-            return luamake_build(directory, jobs)
+            return luamake_build(directory, jobs, objcache=opts["objcache"])
 
         # startup: interpreter + CLI, no project
         startup = [measure([XMAKE, "--version"], directory, xmake_env())] if tool == "xmake" \
@@ -304,6 +309,27 @@ def main():
         # no-op incremental
         samples = [build() for _ in range(opts["noop"])]
         results.append(summarize("no-op -j4", tool, samples))
+
+        # object-cache effect: wipe the build outputs and the incremental
+        # cache but keep .luamake/objcache, then rebuild. The cold row repeats
+        # the same wipe with the cache disabled.
+        if tool == "luamake" and opts["objcache"]:
+            def wipe():
+                shutil.rmtree(os.path.join(directory, "build"), ignore_errors=True)
+                cache_lua = os.path.join(directory, ".luamake", "cache.lua")
+                if os.path.exists(cache_lua):
+                    os.remove(cache_lua)
+
+            warm = []
+            for _ in range(opts["clean"]):
+                wipe()
+                warm.append(build())
+            results.append(summarize("rebuild warm objcache -j4", tool, warm))
+            cold = []
+            for _ in range(opts["clean"]):
+                wipe()
+                cold.append(luamake_build(directory, 4, extra=["--no-objcache"]))
+            results.append(summarize("rebuild cold (no objcache) -j4", tool, cold))
 
         # modify one source (content change: luamake hashes content, Xmake uses mtime)
         sources = project_files(directory, (".c", ".cpp", ".cc", ".cxx"))

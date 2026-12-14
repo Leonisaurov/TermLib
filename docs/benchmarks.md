@@ -255,6 +255,29 @@ corrupt cache, special paths, interrupted build, concurrent same project,
 concurrent independent projects), Lua heap 340 -> 358 KB, RSS
 3.6 -> 4.2 MB.
 
+## Object cache: warm vs cold rebuild (G7)
+
+`benchmarks/competitive.py co --repeat 1 --objcache` on the authentic `co`
+project (Linux x86_64, release, gcc 16.2.1, `-j4`). One sample per row, so
+these are directional, not statistical: the harness now wipes `build/` and
+`.luamake/cache.lua` between runs (keeping `.luamake/objcache`) and repeats
+the same wipe with `--no-objcache`.
+
+| Scenario | wall s | CPU user s | peak RSS MB |
+| --- | ---: | ---: | ---: |
+| rebuild, warm object cache | 3.81 | 2.93 | 35.9 |
+| rebuild, cold (`--no-objcache`) | 60.05 | 3.46 | 14.1 |
+| edit one source (incremental) | 1.24 | 0.35 | 14.0 |
+| edit one header (incremental) | 4.78 | 2.89 | 14.1 |
+| clean build (first, includes package installs) | 100.82 | 65.83 | 41.2 |
+
+The cold row is almost entirely waiting on compiler processes (3.46 s of
+CPU against 60 s of wall time: the 4-way scheduler is idle-bound on many
+short compiles); the warm row reuses every object and only relinks. `co` is
+not compared against Xmake here: luamake builds 31 artifacts where Xmake
+builds one, so the workloads are not equivalent (same reason as G6). Raw
+JSON: `benchmarks/results/objcache-co.json`.
+
 ## Not measured (honest gaps)
 
 - Memory per frame of the TUI renderer.
