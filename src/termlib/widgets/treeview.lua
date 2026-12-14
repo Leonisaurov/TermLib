@@ -63,6 +63,14 @@ function TreeView:child_count(node)
   return node.children and #node.children or 0
 end
 
+--- Drop cached lazy children of a node so the next expansion re-evaluates.
+function TreeView:forget(node)
+  if not node then return end
+  node._children = nil
+  self:_flatten()
+  self:invalidate()
+end
+
 function TreeView:set_nodes(nodes)
   self.nodes = nodes or {}
   self.selected = 1

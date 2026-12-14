@@ -10,6 +10,9 @@ package.path = root .. "/src/?.lua;"
   .. root .. "/src/?/init.lua;"
   .. root .. "/?.lua;"
   .. root .. "/tests/?.lua;"
+  .. root .. "/apps/?.lua;"
+  .. root .. "/apps/dbexplorer/?.lua;"
+  .. root .. "/apps/logviewer/?.lua;"
   .. package.path
 
 local harness = require("harness")
@@ -43,6 +46,8 @@ local test_files = {
   "test_plugin",
   "test_caps",
   "test_studio",
+  "dbexplorer.test_db",
+  "test_dbexplorer_app",
 }
 
 for _, name in ipairs(test_files) do

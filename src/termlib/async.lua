@@ -390,23 +390,32 @@ function Jobs:run(command, opts)
   return job
 end
 
---- Poll every running job; finished ones leave the pool.
+--- Poll every running job; finished ones leave the pool. Jobs started from a
+-- completion callback stay in the pool (the running list is filtered, not
+-- rebuilt from the iteration).
 function Jobs:poll()
-  local still = {}
+  local finished = {}
   for _, job in ipairs(self.running) do
     local state, code = job:poll()
     if state == "exited" then
+      finished[#finished + 1] = job
       self.stats.completed = self.stats.completed + 1
       if code ~= 0 then self.stats.failed = self.stats.failed + 1 end
       if job.cancelled then self.stats.cancelled = self.stats.cancelled + 1 end
-      job:cleanup()
-    else
-      still[#still + 1] = job
     end
   end
-  self.running = still
+  if #finished > 0 then
+    local done = {}
+    for _, job in ipairs(finished) do done[job] = true end
+    local still = {}
+    for _, job in ipairs(self.running) do
+      if not done[job] then still[#still + 1] = job end
+    end
+    self.running = still
+    for _, job in ipairs(finished) do job:cleanup() end
+  end
   self.stats.polls = self.stats.polls + 1
-  return #still
+  return #self.running
 end
 
 function Jobs:cancel_all()

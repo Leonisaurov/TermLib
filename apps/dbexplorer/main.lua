@@ -1,0 +1,16 @@
+-- DB Explorer entry point.
+--
+--   lua main.lua [database.sqlite]
+--
+-- From a source checkout TermLib is found next to the app; outside it, point
+-- LUA_PATH at an installed TermLib (see README.md).
+
+local here = ((arg and arg[0]) or ""):match("^(.*)[/\\][^/\\]*$") or "."
+local root = here:match("^(.-)[/\\]apps[/\\]dbexplorer$")
+if root and root ~= "" then
+  package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+end
+package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. package.path
+
+local explorer = require("dbexplorer.app")
+explorer.new{ db = arg and arg[1] or nil }:run()
