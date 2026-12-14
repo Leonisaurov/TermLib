@@ -32,6 +32,18 @@ function FileExplorer:set_path(path)
   self:refresh()
 end
 
+--- Filter the listing by a case-insensitive substring (nil shows all).
+function FileExplorer:set_filter(pattern)
+  self.filter = pattern
+  self.selected = 1
+  self:refresh()
+end
+
+local function matches(name, filter)
+  if not filter or filter == "" then return true end
+  return name:lower():find(filter:lower(), 1, true) ~= nil
+end
+
 --- Reload the directory listing.
 function FileExplorer:refresh()
   local entries = {}
@@ -40,7 +52,8 @@ function FileExplorer:refresh()
     "find " .. quoted .. " -mindepth 1 -maxdepth 1 -printf '%f\\t%y\\n' 2>/dev/null")
   for line in (out or ""):gmatch("[^\n]+") do
     local name, kind = line:match("^(.-)\t(.+)$")
-    if name and name ~= "" and (self.show_hidden or name:sub(1, 1) ~= ".") then
+    if name and name ~= "" and (self.show_hidden or name:sub(1, 1) ~= ".")
+       and matches(name, self.filter) then
       entries[#entries + 1] = {
         name = name,
         is_dir = kind == "d",

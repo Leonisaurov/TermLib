@@ -47,11 +47,16 @@ function Tabs:active_tab()
   return self.tabs[self.active]
 end
 
---- Remove a tab (and its page) by index.
-function Tabs:remove_tab(index)
+--- Remove a tab by index. With opts.keep the page is detached from the tabs
+-- but not destroyed (a dock can show it again elsewhere).
+function Tabs:remove_tab(index, opts)
   local tab = self.tabs[index]
   if not tab then return end
-  if tab.page then tab.page:destroy() end
+  if tab.page and not (opts and opts.keep) then tab.page:destroy() end
+  if opts and opts.keep and tab.page then
+    tab.page.visible = false
+    self:remove(tab.page)
+  end
   table.remove(self.tabs, index)
   if self.active > #self.tabs then self.active = math.max(1, #self.tabs) end
   for i, item in ipairs(self.tabs) do

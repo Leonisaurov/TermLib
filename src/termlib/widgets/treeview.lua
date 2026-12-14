@@ -16,6 +16,7 @@ function TreeView:init(opts)
   self.offset = 1
   self.on_select = opts.on_select
   self.on_change = opts.on_change
+  self.on_expand = opts.on_expand
   self.expanded_marker = opts.expanded_marker or "▾ "
   self.collapsed_marker = opts.collapsed_marker or "▸ "
   self.leaf_marker = opts.leaf_marker or "  "
@@ -28,14 +29,38 @@ function TreeView:_flatten()
   local function walk(nodes, depth, parent)
     for _, node in ipairs(nodes) do
       rows[#rows + 1] = { node = node, depth = depth, parent = parent }
-      if node.children and #node.children > 0 and node.expanded then
-        walk(node.children, depth + 1, node)
+      if node.expanded and self:child_count(node) > 0 then
+        walk(self:children_of(node), depth + 1, node)
       end
     end
   end
   walk(self.nodes, 0, nil)
   self.rows = rows
   self.selected = math.max(1, math.min(self.selected, math.max(1, #rows)))
+end
+
+--- Children of a node: a plain array, or a function evaluated once on first
+-- expansion (lazy trees keep a million-node source out of memory).
+function TreeView:children_of(node)
+  local children = node.children
+  if type(children) == "function" then
+    if node._children == nil then
+      local ok, result = pcall(children, node)
+      node._children = ok and result or {}
+      if self.on_expand then self.on_expand(node, node._children) end
+    end
+    return node._children
+  end
+  return children or {}
+end
+
+function TreeView:child_count(node)
+  if type(node.children) == "function" then
+    -- A lazy node is expandable until proven empty; expanding evaluates it.
+    if node._children == nil then return 1 end
+    return #node._children
+  end
+  return node.children and #node.children or 0
 end
 
 function TreeView:set_nodes(nodes)
@@ -75,7 +100,7 @@ function TreeView:on_key(event)
   elseif event.key == "end" then
     self.selected = #self.rows
   elseif event.key == "right" then
-    if node.children and #node.children > 0 then
+    if self:child_count(node) > 0 then
       if not node.expanded then
         node.expanded = true
         self:_flatten()
@@ -84,7 +109,7 @@ function TreeView:on_key(event)
       end
     end
   elseif event.key == "left" then
-    if node.children and node.expanded then
+    if node.expanded then
       node.expanded = false
       self:_flatten()
     elseif row.parent then
@@ -93,7 +118,7 @@ function TreeView:on_key(event)
       end
     end
   elseif event.key == "enter" then
-    if node.children and #node.children > 0 then
+    if self:child_count(node) > 0 then
       node.expanded = not node.expanded
       self:_flatten()
     end
@@ -122,7 +147,7 @@ function TreeView:on_mouse(event)
     if self.rows[index] then
       self.selected = index
       local node = self.rows[index].node
-      if node.children and #node.children > 0 then
+      if self:child_count(node) > 0 then
         node.expanded = not node.expanded
         self:_flatten()
       end
@@ -146,7 +171,7 @@ function TreeView:draw(screen)
     if not row then break end
     local node = row.node
     local marker = self.leaf_marker
-    if node.children and #node.children > 0 then
+    if self:child_count(node) > 0 then
       marker = node.expanded and self.expanded_marker or self.collapsed_marker
     end
     local line = string.rep("  ", row.depth) .. marker .. (node.text or "")

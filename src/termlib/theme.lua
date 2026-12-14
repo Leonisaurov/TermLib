@@ -45,6 +45,7 @@ local default = {
   table_row = style.new(""),
   table_selected = style.new("reverse"),
   table_selected_focused = style.new("bold reverse"),
+  table_cell_focused = style.new("bold reverse underline"),
 
   progress = style.new("green"),
   progress_track = style.new("bright_black"),
@@ -62,6 +63,18 @@ local default = {
   tree = style.new(""),
   tree_selected = style.new("reverse"),
   tree_selected_focused = style.new("bold reverse"),
+
+  form_label = style.new("bold"),
+  form_error = style.new("bold red"),
+
+  diff_add = style.new("green"),
+  diff_del = style.new("red"),
+  diff_context = style.new(""),
+
+  notification_info = style.new(""),
+  notification_success = style.new("green"),
+  notification_warning = style.new("yellow"),
+  notification_error = style.new("bold red"),
 
   radio = style.new(""),
   radio_selected = style.new("bold cyan"),

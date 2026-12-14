@@ -22,6 +22,7 @@ M.screen = require("termlib.screen")
 M.keys = require("termlib.input") -- parser/encoder; the Input widget is tui.input
 M.terminal = require("termlib.terminal")
 M.event = require("termlib.event")
+M.async = require("termlib.async")
 M.reactive = require("termlib.reactive")
 M.size = require("termlib.size")
 M.util = require("termlib.util")
@@ -47,6 +48,8 @@ local widget_modules = {
   { class = "List", module = "list", ctor = "list" },
   { class = "Menu", module = "menu", ctor = "menu" },
   { class = "Table", module = "table", ctor = "table" },
+  { class = "DataGrid", module = "datagrid", ctor = "datagrid" },
+  { class = "VirtualList", module = "virtuallist", ctor = "virtuallist" },
   { class = "Progress", module = "progress", ctor = "progress" },
   { class = "Checkbox", module = "checkbox", ctor = "checkbox" },
   { class = "Spinner", module = "spinner", ctor = "spinner" },
@@ -64,6 +67,12 @@ local widget_modules = {
   { class = "Markdown", module = "markdown", ctor = "markdown" },
   { class = "Editor", module = "editor", ctor = "editor" },
   { class = "FileExplorer", module = "fileexplorer", ctor = "fileexplorer" },
+  { class = "FilePicker", module = "filepicker", ctor = "filepicker" },
+  { class = "Form", module = "form", ctor = "form" },
+  { class = "Dock", module = "dock", ctor = "dock" },
+  { class = "ContextMenu", module = "contextmenu", ctor = "contextmenu" },
+  { class = "Notifications", module = "notifications", ctor = "notifications" },
+  { class = "DiffView", module = "diffview", ctor = "diffview" },
   { class = "CommandPalette", module = "commandpalette", ctor = "commandpalette" },
 }
 
