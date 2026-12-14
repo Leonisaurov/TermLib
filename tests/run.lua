@@ -37,6 +37,7 @@ local test_files = {
   "test_native",
   "test_package",
   "test_sdk",
+  "test_studio",
 }
 
 for _, name in ipairs(test_files) do

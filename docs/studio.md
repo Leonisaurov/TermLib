@@ -25,6 +25,11 @@ fix framework-level problems.
 - **Non-blocking builds** (F3/F4, cancel with F8): luamake runs through the
   shared process engine; the output panel updates progressively while the UI
   keeps responding.
+- **Git integration** (read-only, through the real `git` CLI): status panel
+  with branch and per-file codes (Ctrl-U), diff of the current file with hunk
+  navigation (Ctrl-D), file history and commit diffs (Ctrl-H). Tab titles show
+  the Git code, the status bar shows the branch and the change count, and a
+  file that changed on disk is flagged without ever overwriting the buffer.
 - **Status bar** with project, modified marker, theme and cursor position.
 
 ## Keys
@@ -40,6 +45,9 @@ fix framework-level problems.
 | F7 | project directory |
 | F8 | cancel the running build |
 | F9 | diagnostics list |
+| Ctrl-U | Git status (Enter on an entry opens its diff) |
+| Ctrl-D | diff of the current file |
+| Ctrl-H | history of the current file |
 | Ctrl-P | command palette |
 | Ctrl-Q / Ctrl-C | quit |
 | Tab / Shift-Tab | move focus |
@@ -89,12 +97,21 @@ ScrollView performance and the `tui.input` namespace collision.
 
 ## Limitations
 
+- Git support is read-only: status, diff, log and show. Nothing in Studio
+  stages, commits, checks out, resets or pushes; destructive operations stay a
+  deliberate user action outside the app.
 - No integrated terminal emulator: the output panel shows stdout/stderr, not
   a PTY-backed terminal (running fully interactive programs inside Studio is
   therefore not supported; it is not presented as one).
-- No clipboard integration (no pure-Lua system clipboard), no LSP, no
-  autocompletion, no multi-cursor.
+- No clipboard integration (no pure-Lua system clipboard), no configurable
+  keybindings.
 - Syntax highlighting is provided by Studio for Lua only (the editor's
   highlighter API is generic).
-- The editor keeps whole lines in memory (no piece table yet - see
-  [pending.md](pending.md)).
+- LSP features depend on the server being installed (`lua-language-server`,
+  `clangd`); without it they are simply unavailable, never silently faked.
+- The PTY end-to-end flow (`tests/studio_e2e.py`) covers project open,
+  explorer navigation, multi-cursor editing plus undo, global search,
+  completion, targets, dependency graph, a real broken build with
+  diagnostics, the fix and rebuild, editing during an external run, running,
+  cancelling, Git status and a diff hunk. Definition navigation is exercised
+  manually, not by that script yet.

@@ -46,4 +46,10 @@ package.path = root .. "/?.lua;"
   .. root .. "/src/?/init.lua;"
   .. package.path
 
-require("studio.app").run(root)
+-- Optional project directory: `lua studio/main.lua [project]` (or
+-- STUDIO_PROJECT). The repository root stays the source of the luamake
+-- launcher; the project is what the explorer, builds and Git commands use.
+local project = os.getenv("STUDIO_PROJECT") or (arg and arg[1])
+if project and project ~= "" then project = normalize(project) end
+
+require("studio.app").run(root, project)

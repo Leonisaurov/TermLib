@@ -130,6 +130,24 @@ unexplained; both are open investigations, not accepted costs.
   then blocks on `import('core.project.config')` and the rest of Xmake's
   target API. It remains the one incompatible project (13/14).
 
+## Relay 3 progress
+
+- R3-M0 done: `5531f1b` frozen as `checkpoints/termlib-gen6-relay3.tar.gz`
+  (239 files, SHA-256
+  `b36e5a66c36a9956d73e6a808e8c59b8a8cbd4d09abe41e02465c7b4ae4fd2a5`,
+  manifest `termlib-gen6-relay3.manifest`), restored and executed (363).
+- R3-M1 done: attribution of the soak growth (see `docs/pending.md`):
+  current-tree fragmentation 2.3 MB, undo roots 0.45 MB, segment data and
+  headers 0.17 MB, newline caches 32 KB. The append-only segment list was a
+  retention pin, not the dominant consumer.
+- R3-M2/M3 done in `a301adf`: segments are referenced directly by pieces,
+  checkpoints are registered weakly, `compact_segments()` rewrites live
+  pieces in place, `defrag()` coalesces one window per call, and the Editor
+  has a byte budget for history plus automatic bounded compaction.
+- Incidental defect found by the extended document fuzz and fixed: an undo
+  that reached an empty document lost its redo entry because `nil` cannot
+  live in a Lua array (empty-root sentinel added).
+
 ## Decisions
 
 - Keep G5 (`8159584`) as the stable baseline; all G6 work is small commits on

@@ -4,6 +4,7 @@
 
 local tui = require("termlib")
 local highlighter = require("studio.highlighter")
+local git = require("studio.git")
 local process = require("shared.process")
 
 local M = {}
@@ -76,17 +77,21 @@ local function write_file(path, data)
   return true
 end
 
-function M.run(root_dir)
+function M.run(root_dir, project_dir)
   local app = tui.app({ mouse = true })
   local state = {
     root = root_dir,
-    project = root_dir,
+    project = project_dir or root_dir,
     files = {},   -- path -> { editor, tab, dirty, name }
     theme = 1,
     lsp = {},             -- language -> client
     lsp_ready = {},       -- language -> initialized
     lsp_open = {},        -- path -> didOpen sent
     lsp_diagnostics = {}, -- path -> LSP diagnostics
+    git = {               -- read-only git CLI state
+      root = nil, branch = nil, count = 0, entries = {}, files = {},
+      job = nil, pending = {},
+    },
   }
 
   -- Optional language servers: used only when the binary is installed.
@@ -101,7 +106,7 @@ function M.run(root_dir)
   local menu_bar = root_box:add(tui.box{ direction = "row", height = 1, gap = 1 })
   local main = root_box:add(tui.splitpane{ direction = "row", ratio = 0.28, min_size = 14, flex = 1 })
   local explorer_box = main:add(tui.box{ border = "rounded", title = " Files " })
-  local explorer = explorer_box:add(tui.fileexplorer{ path = root_dir, flex = 1 })
+  local explorer = explorer_box:add(tui.fileexplorer{ path = state.project, flex = 1 })
   local right = main:add(tui.splitpane{ direction = "column", ratio = 0.72, min_size = 3 })
   local tabs = right:add(tui.tabs{ flex = 1 })
   local output_box = right:add(tui.box{ border = "rounded", title = " Output " })
@@ -145,6 +150,8 @@ function M.run(root_dir)
   local open_file, save_current, run_luamake, cancel_build, open_search,
     open_global_search, cycle_theme, open_help, open_project, open_palette, open_diagnostics,
     open_targets, open_dependency_graph, open_packages
+  local run_git, refresh_git, open_git_status, open_diff, open_history,
+    reload_current, check_disk_changes, show_diff
   local lsp_for, lsp_did_open, lsp_did_change, lsp_poll, lsp_restart,
     open_completion, open_hover, open_definition, open_references, goto_position
 
@@ -431,9 +438,11 @@ function M.run(root_dir)
     local ok, err = write_file(path, info.editor:text())
     if ok then
       info.dirty = false
+      info.disk_changed = false
       local tab = tabs.tabs[info.tab]
       if tab then tab.title = info.name end
       output:set_value("saved " .. path)
+      refresh_git()
     else
       output:set_value("cannot save " .. path .. ": " .. tostring(err))
     end
@@ -483,6 +492,253 @@ function M.run(root_dir)
       state.job:cancel()
       output_box.title = " Output - cancelling..."
       app:invalidate()
+    end
+  end
+
+  -- Git (read-only: status, diff, log, show through the real CLI) -----------
+  run_git = function(args, on_done)
+    local repo = state.git
+    if repo.job then
+      repo.pending[#repo.pending + 1] = { args = args, done = on_done }
+      return
+    end
+    local job = process.spawn(git.command(state.project, args) .. " 2>&1")
+    if not job then
+      output:set_value("could not start git")
+      if on_done then on_done(nil, 1) end
+      return
+    end
+    repo.job = job
+    local timer = app:every(40, function()
+      local job_state, code = job:poll()
+      if job_state ~= "exited" then return end
+      local text = job:stdout() .. job:stderr()
+      job:cleanup()
+      repo.job = nil
+      app:cancel(timer)
+      if on_done then on_done(text, code) end
+      local next_item = table.remove(repo.pending, 1)
+      if next_item then run_git(next_item.args, next_item.done) end
+      app:invalidate()
+    end)
+  end
+
+  local function project_relative(path)
+    local root_dir = state.git.root
+    if not root_dir or root_dir == "" then return path end
+    return path:gsub("^" .. root_dir:gsub("([^%w])", "%%%1") .. "/", "")
+  end
+
+  local function apply_git_titles()
+    for path, info in pairs(state.files) do
+      local tab = tabs.tabs[info.tab]
+      if tab then
+        local marker
+        if info.dirty then
+          marker = "● "
+        elseif state.git.files[path] then
+          marker = state.git.files[path] .. " "
+        else
+          marker = ""
+        end
+        tab.title = marker .. info.name
+      end
+    end
+    tabs:invalidate()
+  end
+
+  refresh_git = function(callback)
+    local function fetch_status()
+      run_git("status --porcelain=v1 -b", function(text)
+        if text then
+          local parsed = git.parse_status(text)
+          state.git.branch = parsed.branch
+          state.git.entries = parsed.entries
+          state.git.count = #parsed.entries
+          state.git.files = {}
+          for _, entry in ipairs(parsed.entries) do
+            entry.absolute = (state.git.root ~= "" and state.git.root or state.project) .. "/" .. entry.path
+            state.git.files[entry.absolute] = entry.code
+          end
+          apply_git_titles()
+          refresh_status()
+        end
+        if callback then callback() end
+      end)
+    end
+    if state.git.root == nil then
+      run_git("rev-parse --show-toplevel", function(text, code)
+        state.git.root = (code == 0 and text and text:gsub("%s+$", "")) or ""
+        fetch_status()
+      end)
+    else
+      fetch_status()
+    end
+  end
+
+  show_diff = function(title, diff)
+    local textarea = tui.textarea{ readonly = true, value = diff, flex = 1 }
+    local function jump(backwards)
+      local target = git.next_hunk(diff, textarea.cursor_line, backwards)
+      if not target then return end
+      textarea.cursor_line = target
+      textarea.scroll = math.max(1, target - 2)
+      textarea:invalidate()
+    end
+    local dialog = tui.dialog{
+      title = title,
+      width = math.min(100, math.max(40, app.width - 4)),
+      height = math.min(24, math.max(8, app.height - 2)),
+      content = textarea,
+      buttons = {
+        { text = "Prev change", close = false, on_click = function() jump(true) end },
+        { text = "Next change", close = false, on_click = function() jump(false) end },
+        { text = "Close" },
+      },
+    }
+    dialog:open(app)
+    return dialog
+  end
+
+  open_diff = function(path)
+    if not path then return end
+    local relative = project_relative(path)
+    local code = state.git.files[path]
+    local args
+    if code == "??" then
+      args = "diff --no-index -- /dev/null " .. git.quote(path)
+    else
+      args = "diff HEAD -- " .. git.quote(relative)
+    end
+    output:set_value("git diff " .. relative)
+    run_git(args, function(text)
+      local diff = text or ""
+      if diff == "" then diff = "(no changes)\n" end
+      show_diff("Diff " .. tui.util.basename(path), diff)
+    end)
+  end
+
+  open_history = function(path)
+    if not path then return end
+    local relative = project_relative(path)
+    run_git("log --oneline -n 30 -- " .. git.quote(relative), function(text)
+      local commits = git.parse_log(text or "")
+      if #commits == 0 then
+        output:set_value("no commits for " .. relative)
+        return
+      end
+      local items = {}
+      for index, commit in ipairs(commits) do
+        items[index] = commit.hash:sub(1, 8) .. "  " .. commit.subject
+      end
+      local list = tui.list{ items = items, flex = 1 }
+      local dialog
+      list.on_select = function(_, index)
+        local commit = commits[index]
+        if not commit then return end
+        if dialog then dialog:close() end
+        run_git("show --no-color --format=medium " .. commit.hash .. " -- " .. git.quote(relative),
+          function(diff)
+            show_diff("Commit " .. commit.hash:sub(1, 8), diff or "")
+          end)
+      end
+      dialog = tui.dialog{
+        title = "History " .. tui.util.basename(path),
+        width = math.min(90, app.width - 4),
+        height = math.min(18, app.height - 2),
+        content = list,
+        buttons = { { text = "Close" } },
+      }
+      dialog:open(app)
+    end)
+  end
+
+  open_git_status = function()
+    if state.git.root == "" then
+      output:set_value("not a git repository: " .. state.project)
+      return
+    end
+    local list
+    local function items()
+      local out = {}
+      for _, entry in ipairs(state.git.entries) do out[#out + 1] = git.entry_label(entry) end
+      if #out == 0 then out = { "(clean working tree)" } end
+      return out
+    end
+    list = tui.list{ items = items(), flex = 1 }
+    local dialog
+    list.on_select = function(_, index)
+      local entry = state.git.entries[index]
+      if not entry then return end
+      if dialog then dialog:close() end
+      open_file(entry.absolute)
+      open_diff(entry.absolute)
+    end
+    dialog = tui.dialog{
+      title = "Git status (" .. (state.git.branch or "?") .. ")",
+      width = math.min(90, app.width - 4),
+      height = math.min(18, app.height - 2),
+      content = list,
+      buttons = {
+        { text = "Refresh", close = false, on_click = function()
+            refresh_git(function()
+              list.items = items()
+              list:invalidate()
+            end)
+          end },
+        { text = "Close" },
+      },
+    }
+    dialog:open(app)
+    refresh_git(function()
+      list.items = items()
+      list:invalidate()
+    end)
+  end
+
+  reload_current = function(force)
+    local path = current_path()
+    if not path then return end
+    local info = state.files[path]
+    local function do_reload()
+      local content = read_file(path)
+      if not content then
+        output:set_value("cannot read " .. path)
+        return
+      end
+      info.editor:set_text(content)
+      info.dirty = false
+      info.disk_changed = false
+      local tab = tabs.tabs[info.tab]
+      if tab then tab.title = info.name end
+      tabs:invalidate()
+      refresh_status()
+      output:set_value("reloaded " .. path)
+    end
+    if info.dirty and not force then
+      local dialog = tui.dialog{
+        title = "Reload",
+        message = path .. " has unsaved changes. Discard them and reload?",
+        buttons = {
+          { text = "Reload", close = true, on_click = do_reload },
+          { text = "Cancel" },
+        },
+      }
+      dialog:open(app)
+    else
+      do_reload()
+    end
+  end
+
+  check_disk_changes = function()
+    local path = current_path()
+    if not path then return end
+    local info = state.files[path]
+    if not info then return end
+    local changed = info.editor:changed_on_disk(path)
+    if changed ~= info.disk_changed then
+      info.disk_changed = changed
+      refresh_status()
     end
   end
 
@@ -613,6 +869,12 @@ function M.run(root_dir)
       if not value or value == "" then return end
       state.project = value
       explorer:set_path(value)
+      state.git.root = nil
+      state.git.branch = nil
+      state.git.entries = {}
+      state.git.files = {}
+      state.git.count = 0
+      refresh_git()
       -- Servers are rooted at the project directory: restart them there.
       for language, client in pairs(state.lsp) do
         client:shutdown(1)
@@ -658,6 +920,16 @@ function M.run(root_dir)
     { name = "lsp-definition", run = function() open_definition() end },
     { name = "lsp-references", run = function() open_references() end },
     { name = "lsp-restart", run = function() lsp_restart() end },
+    { name = "git-status", run = function() open_git_status() end },
+    { name = "git-diff", run = function()
+        local path = current_path()
+        if path then open_diff(path) end
+      end },
+    { name = "git-history", run = function()
+        local path = current_path()
+        if path then open_history(path) end
+      end },
+    { name = "reload", run = function() reload_current() end },
     { name = "quit", run = function() app:quit() end },
   }
 
@@ -834,8 +1106,14 @@ function M.run(root_dir)
     local dirty = path and state.files[path].dirty and " (modified)" or ""
     local lsp_count = path and #(state.lsp_diagnostics[path] or {}) or 0
     local lsp_info = next(state.lsp_ready) and "  ·  LSP" or ""
-    status.text = string.format(" %s%s  ·  theme: %s  ·  %s%s  ·  %d diag  ·  TermLib Studio",
-      state.project, dirty, THEMES[state.theme].name, pos, lsp_info, lsp_count)
+    local git_info = ""
+    if state.git.branch then
+      git_info = string.format("  ·  git:%s %d changes", state.git.branch, state.git.count or 0)
+    end
+    local disk_info = path and state.files[path] and state.files[path].disk_changed
+      and "  ·  [changed on disk]" or ""
+    status.text = string.format(" %s%s  ·  theme: %s  ·  %s%s  ·  %d diag%s%s  ·  TermLib Studio",
+      state.project, dirty, THEMES[state.theme].name, pos, lsp_info, lsp_count, git_info, disk_info)
     status:invalidate()
   end
 
@@ -852,6 +1130,7 @@ function M.run(root_dir)
   action("Theme F6", function() cycle_theme() end)
   action("Project F7", function() open_project() end)
   action("Diag F9", function() open_diagnostics() end)
+  action("Git ^U", function() open_git_status() end)
   action("Cmd ^P", function() open_palette() end)
 
   -- wiring ------------------------------------------------------------------
@@ -887,6 +1166,14 @@ function M.run(root_dir)
       open_dependency_graph()
     elseif event.ctrl and event.key == "k" then
       open_packages()
+    elseif event.ctrl and event.key == "u" then
+      open_git_status()
+    elseif event.ctrl and event.key == "d" then
+      local path = current_path()
+      if path then open_diff(path) end
+    elseif event.ctrl and event.key == "h" then
+      local path = current_path()
+      if path then open_history(path) end
     elseif event.ctrl and event.key == "s" then
       save_current()
     elseif event.ctrl and event.key == "space" then
@@ -903,6 +1190,9 @@ function M.run(root_dir)
   end
 
   app:every(200, refresh_status)
+  -- Git state is polled in the background (the editor stays responsive).
+  app:every(3000, function() refresh_git() end)
+  app:every(2000, function() check_disk_changes() end)
   -- LSP responses arrive asynchronously: poll without blocking the loop.
   app:every(100, function()
     if next(state.lsp) then lsp_poll() end
@@ -913,12 +1203,13 @@ function M.run(root_dir)
 
   -- start -------------------------------------------------------------------
   app:set_root(root_box)
-  local initial = os.getenv("STUDIO_OPEN") or tui.util.join(root_dir, "README.md")
+  local initial = os.getenv("STUDIO_OPEN") or tui.util.join(state.project, "README.md")
   if not tui.util.exists(initial) then
-    initial = tui.util.join(root_dir, "xmake.lua")
+    initial = tui.util.join(state.project, "xmake.lua")
   end
   if tui.util.exists(initial) then open_file(initial) end
   refresh_status()
+  refresh_git()
   app:run()
 end
 

@@ -113,6 +113,12 @@ print(string.format("heap MB: first %.2f last %.2f peak %.2f last-quarter median
 print(string.format("RSS MB:  first %.1f last %.1f peak %.1f", (first.rss or 0) / 1024,
   (last.rss or 0) / 1024, peak_rss / 1024))
 
+local measure = editor.doc:measure()
+local final = editor.doc:stats()
+print(string.format("document: %d nodes, %d pieces, %d segments (%d B), fragmentation %.1f, current %.0f KB, history %.0f KB",
+  final.nodes, final.pieces, final.segments, final.segment_bytes, final.fragmentation,
+  measure.current.bytes / 1024, measure.history.bytes / 1024))
+
 local growth = last.heap - first.heap
 local limit = math.max(2 * 1024, first.heap * 0.5)
 if growth > limit then
