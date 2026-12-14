@@ -74,8 +74,8 @@ compilation. The rockspec is generated from the source tree:
 lua tools/gen_rockspec.lua 0.3.0     # writes termlib-0.3.0-1.rockspec
 ```
 
-Verified in generation 6 (`a24b50a` tree, isolated tree under
-`~/Develop/.tmp/dist-verify`):
+Verified in generation 6 (`acd375a` tree, isolated tree under
+`build/rocks-verify`):
 
 ```sh
 luarocks --tree $PWD/build/rocks-verify --lua-version 5.4 make termlib-0.3.0-1.rockspec
@@ -91,17 +91,21 @@ the source tree (49 modules). No repository is modified or published.
 LuaRocks covers TermLib only; luamake is distributed through `install`/the
 archive instead.
 
-## Candidate verification (generation 6)
+## Candidate verification (generation 6, final relay)
 
-The standalone archive was produced with `bin/luamake package`, unpacked into
-an unrelated directory and used as the only source:
+The standalone archive was produced with `bin/luamake package` at
+`acd375a`, unpacked into `~/Develop/.tmp/dist-final` and used as the only
+source:
 
 - `bin/luamake build` built the bundle, the tests and Studio;
-- `lua5.4 tests/run.lua` -> 363 passed, 0 failed, 0 skipped;
+- `lua5.4 tests/run.lua` -> 390 passed, 0 failed, 0 skipped;
 - `bin/luamake install <prefix>` installed into an isolated prefix,
   `require("termlib")` loaded from it in an unrelated directory
-  (`document.indexed` present), and `bin/luamake uninstall <prefix>` left
-  0 files.
+  (`document.indexed`, `commands` and `inspect` present), and
+  `bin/luamake uninstall <prefix>` left 0 files;
+- the 49-module rockspec was regenerated from the tree (identical output),
+  installed into an isolated LuaRocks tree, loaded from an unrelated
+  directory and removed; only LuaRocks' own manifest remains.
 
 ## Name conflict: `luamake`
 

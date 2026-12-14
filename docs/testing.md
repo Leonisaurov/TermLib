@@ -9,8 +9,11 @@ build/interpreters/lua-5.1.5/src/lua tests/run.lua   # built locally
 luajit tests/run.lua
 lua bin/luamake test
 python3 tests/pty_test.py
+python3 tests/studio_e2e.py                           # Studio end-to-end in a real PTY
 lua tests/stress_paths.lua 18                         # adversarial path campaign
 lua tests/fuzz_document.lua 25 500                    # reproducible document fuzz campaign
+lua tests/soak.lua 60                                 # Editor memory/latency soak
+lua tests/soak_luamake.lua 60                         # build-engine soak campaign
 lua corpus/runner.lua                                # differential vs real Xmake
 lua corpus/external_runner.lua                       # 14 authentic external projects
 lua tools/termux-check.lua                           # Android/Termux environment probe
@@ -29,12 +32,18 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**328 tests, 0 failed** on each of: PUC Lua 5.1, 5.2, 5.3, 5.4, 5.5 and
-LuaJIT (Linux x86_64), and **328 passed, 0 failed** under `qemu-aarch64`
-with the cross-built ARM64 Lua 5.3.6. Under Android/Bionic ARM64 (NDK build,
-QEMU) the same suite is 328 passed. Four real-pty scenarios pass:
-keyboard activation + Ctrl-C restore, mouse click, resize while running, and
-Studio global search + quit.
+**390 tests, 0 failed, 0 skipped** on each of: PUC Lua 5.1.5, 5.2.4, 5.3.6,
+5.4.9 and 5.5.1 (built locally under `build/interpreters/`) plus system
+5.4/5.5 and LuaJIT (Linux x86_64). The Studio PTY end-to-end flow passes all
+its checks (`tests/studio_e2e.py`) and the four real-pty scenarios pass
+(`tests/pty_test.py`): keyboard activation + Ctrl-C restore, mouse click,
+resize while running, and Studio global search + quit.
+
+Cross-architecture runs are CI-only: the user decided QEMU is not executed
+on this host, so ARM64 Linux/glibc and Android/Bionic are prepared in
+`.github/workflows/matrix.yml` and are **not executed** here. Termux on the
+real device was not revalidated at this candidate (no Lua interpreter on the
+device; see [pending.md](pending.md)).
 
 ## Suites
 

@@ -223,12 +223,41 @@ Before the util/cache optimizations (`dc57698` + uncommitted work), the same
 `sv` scenario measured luamake no-op at 0.149 s and clean at 0.466 s; after
 `a9d2e17`, 0.043 s and 0.369 s. The raw JSON for both revisions is kept.
 
+## Relay 3 re-measurements (`acd375a`)
+
+Editor widget benchmark through the public API, Lua 5.5, same script as the
+G5/G6 comparison (`lua5.5 benchmarks/editor_bench.lua`):
+
+| lines | open | draw | edit+undo | search | scroll | save | heap MB | peak RSS MB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 000 | 0.0014 | 0.0064 | 0.0002 | 0.0001 | 0.0004 | 0.0002 | 1.2 | 6.6 |
+| 10 000 | 0.0143 | 0.0077 | 0.0003 | 0.0016 | 0.0005 | 0.0012 | 1.8 | 9.0 |
+| 100 000 | 0.1635 | 0.0067 | 0.0002 | 0.0069 | 0.0008 | 0.0217 | 7.4 | 37.2 |
+| 1 000 000 | 1.4690 | 0.0078 | 0.0002 | 0.0030 | 0.0010 | 0.2421 | 63.2 | 270.7 |
+
+The G6 gains are preserved (1M lines: open 1.50 s -> 1.47 s, edit+undo
+0.2 ms, search 3.0 ms, save 0.21 -> 0.24 s, heap 64 -> 63.2 MB, RSS 271 MB).
+Single runs on one machine, as before.
+
+Editor soak with compaction (Lua 5.4, 2000 lines, seed 1234): heap
+1.27 -> 2.02 MB after 60 s (34 600 operations), last-quarter median
+1.95 MB; compaction 22 calls, p50 4.03 ms, p99 = max 11.12 ms. Without
+compaction the same 20 s campaign ends at 3.99 MB and fails the leak
+threshold. Trend chart: `docs/captures/soak-memory.svg`.
+
+Build-engine soak (`tests/soak_luamake.lua 60 1234`): 279 operations, all 8
+scenarios pass (incremental, flag change, failed compile + recovery,
+corrupt cache, special paths, interrupted build, concurrent same project,
+concurrent independent projects), Lua heap 340 -> 358 KB, RSS
+3.6 -> 4.2 MB.
+
 ## Not measured (honest gaps)
 
-- Memory per frame and long-run leak curves.
-- ARM64, macOS or Windows numbers.
+- Memory per frame of the TUI renderer.
+- ARM64, macOS or Windows numbers on this host (cross runs are CI-only).
 - C compilation throughput at scale (fixtures are small).
 - Network package resolution timing.
-- Percentiles/medians: these are single runs, not repeated trials.
+- Repeated-trial percentiles for the document benchmarks (the soak reports
+  compaction percentiles only).
 
 These are gaps, not estimates.

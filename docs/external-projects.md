@@ -1,5 +1,11 @@
 # External projects corpus (generation 5)
 
+> **Relay 3 status:** the external corpus was not re-executed at the final G6
+> candidate. The last full differential run belongs to `bbe53df` (Xmake 14/14,
+> luamake 13/14). At the final candidate only the fast differential subset ran
+> (`lua corpus/runner.lua --subset basic`): **41/41 compatible**. Re-run the
+> command below for a full comparison.
+
 Fourteen authentic upstream repositories that use `xmake.lua` as their own
 build system. They are cloned by hand (never vendored or modified) and
 pinned by commit in `corpus/external_g5.lua`; `corpus/external_runner.lua`

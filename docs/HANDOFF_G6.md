@@ -140,10 +140,43 @@ unexplained; both are open investigations, not accepted costs.
   current-tree fragmentation 2.3 MB, undo roots 0.45 MB, segment data and
   headers 0.17 MB, newline caches 32 KB. The append-only segment list was a
   retention pin, not the dominant consumer.
-- R3-M2/M3 done in `a301adf`: segments are referenced directly by pieces,
-  checkpoints are registered weakly, `compact_segments()` rewrites live
-  pieces in place, `defrag()` coalesces one window per call, and the Editor
-  has a byte budget for history plus automatic bounded compaction.
+- R3-M2/M3 done in `a301adf` and hardened in `acd375a`: pieces reference
+  their segment directly, checkpoints are registered weakly and released
+  explicitly, `compact_segments()` rewrites live pieces in place with a
+  per-call byte budget, `defrag()` coalesces one window per call, and the
+  Editor has a byte budget for history plus automatic bounded compaction.
+- R3-M4 done: the 1M-line editor benchmark still reads open 1.469 s, draw
+  8 ms, edit+undo 0.2 ms, search 3 ms, scroll 1 ms, save 0.242 s, heap
+  63.2 MB, peak RSS 270.7 MB (`lua5.5 benchmarks/editor_bench.lua ...`).
+- R3-M5 partial: `tests/soak_luamake.lua` covers clean/incremental builds,
+  header and flag changes, failed compiles, corrupt caches, interrupted
+  builds, concurrent builds (same and independent projects) and special
+  paths. 60 s campaign: 279 operations, all 8 scenarios pass, heap
+  340 -> 358 KB, RSS 3.6 -> 4.2 MB. Cache audit: the compile signature now
+  includes the compiler identity (`--version`), closing an in-place upgrade
+  hole; a content-addressed object cache is G7 design.
+- R3-M6 done: `e6c9cb8` adds read-only Git integration (status, diff with
+  hunk navigation, history, external-change detection) and
+  `tests/studio_e2e.py`, a real-PTY flow that passes 16 checks: explorer
+  navigation, multi-cursor edit + undo verified on disk, global search,
+  completion, targets, dependency graph, a real broken build with a
+  diagnostic, fix + rebuild, editing during an external run, run output,
+  cancellation, Git status and a diff hunk.
+- R3-M7 partial: basic differential corpus 41/41 compatible at this HEAD;
+  external corpus not re-executed at this HEAD (last full run `bbe53df`:
+  Xmake 14/14, luamake 13/14). CI matrix prepared in
+  `.github/workflows/matrix.yml` and **not executed**.
+- R3-M8 partial: distribution re-verified at this candidate (archive built
+  and tested in isolation: 390; install/load/uninstall: 0 files; LuaRocks
+  make/load/remove). Termux is blocked: the device is reachable but has no
+  Lua interpreter and `pkg install lua54` timed out.
+- Final interpreter matrix at this candidate: **390 passed, 0 failed** on
+  Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 (built locally) and LuaJIT.
+- Independent adversarial review (`critico`, mode B) of the compaction
+  confirmed four defects (stale redo after disabling history, per-segment but
+  unbounded per-call segment work, redo-only history budget, single-pass
+  trimming) plus one open question (`_group_root` not in the live roots).
+  All five were fixed and covered by tests in `acd375a`.
 - Incidental defect found by the extended document fuzz and fixed: an undo
   that reached an empty document lost its redo entry because `nil` cannot
   live in a Lua array (empty-root sentinel added).

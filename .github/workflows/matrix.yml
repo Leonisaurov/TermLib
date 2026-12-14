@@ -1,0 +1,62 @@
+name: matrix
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  interpreters:
+    name: Lua ${{ matrix.lua }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ["5.1", "5.2", "5.3", "5.4", "5.5", "luajit"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: ${{ matrix.lua }}
+      - name: Test suite
+        run: lua tests/run.lua
+      - name: Document fuzz (compaction interleaved)
+        run: lua tests/fuzz_document.lua 20 400
+      - name: Editor soak (bounded)
+        run: lua tests/soak.lua 20
+
+  studio-e2e:
+    name: Studio end-to-end (real PTY)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git
+      - run: python3 tests/studio_e2e.py
+
+  # Cross-architecture matrix. The user decided QEMU is never run on the
+  # development host; it runs here, in CI, under a registered binfmt.
+  arm64-glibc:
+    name: ARM64 Linux glibc (QEMU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - name: Suite on arm64 Ubuntu
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/work" -w /work arm64v8/ubuntu:22.04 \
+            bash -c "apt-get update && apt-get install -y lua5.4 make gcc && lua5.4 tests/run.lua"
+
+  arm64-bionic:
+    # Prepared, not executed: needs an arm64 Android/NDK image with the
+    # Bionic-linked Lua 5.4.9 build (see docs/portability.md). Kept disabled
+    # so it can never be mistaken for a passing job.
+    if: ${{ false }}
+    name: ARM64 Android Bionic (NDK, QEMU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "requires an arm64 Android NDK image; see docs/portability.md"

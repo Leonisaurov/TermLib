@@ -5,12 +5,15 @@
 -- a trend instead of a single number. The duration is real wall time and is
 -- reported exactly: a short campaign is a short campaign, not hours.
 --
---   lua tests/soak.lua [seconds] [seed] [lines] [off]
+--   lua tests/soak.lua [seconds] [seed] [lines] [off] [csv-path]
 --
 -- The fourth argument `off` disables the Editor's automatic compaction, so
--- the same campaign can be compared with and without it. Every sample is
--- taken after a full collection; the last-quarter median is reported to
--- expose a plateau instead of a single endpoint.
+-- the same campaign can be compared with and without it. The optional fifth
+-- argument writes every sample as CSV (seconds,operations,heap_kb,rss_kb)
+-- for trend charts. Every sample is taken after a full collection; the
+-- last-quarter median is reported to expose a plateau instead of a single
+-- endpoint. Compaction calls made during the campaign are timed and their
+-- count, p50, p99 and maximum are reported.
 --
 -- Exit status is 1 when the heap after the campaign is more than
 -- max(2 MB, 50 %) above the first stable sample, which is a leak signal.
@@ -25,6 +28,7 @@ local seconds = tonumber(arg and arg[1]) or 60
 local seed = tonumber(arg and arg[2]) or 1234
 local line_count = tonumber(arg and arg[3]) or 2000
 local auto_compact = not (arg and arg[4] == "off")
+local csv_path = arg and arg[5]
 
 local function rand(n)
   seed = (seed * 1103515245 + 12345) % 2147483648
@@ -54,13 +58,28 @@ local editor = tui.editor{ text = text, auto_compact = auto_compact }
 editor:layout{ x = 1, y = 1, w = 100, h = 30 }
 local screen = tui.screen.new(100, 30)
 
+-- Time every compaction (auto or explicit) without changing its behaviour.
+local compact_times = {}
+local original_compact = editor.compact
+editor.compact = function(self, ...)
+  local started = os.clock()
+  local result = original_compact(self, ...)
+  compact_times[#compact_times + 1] = os.clock() - started
+  return result
+end
+
 local samples = {}
 local ops = 0
 local started = os.clock()
 
 local function sample()
   collectgarbage("collect")
-  samples[#samples + 1] = { ops = ops, heap = collectgarbage("count"), rss = rss_kb() }
+  samples[#samples + 1] = {
+    t = os.clock() - started,
+    ops = ops,
+    heap = collectgarbage("count"),
+    rss = rss_kb(),
+  }
 end
 
 sample()
@@ -118,6 +137,25 @@ local final = editor.doc:stats()
 print(string.format("document: %d nodes, %d pieces, %d segments (%d B), fragmentation %.1f, current %.0f KB, history %.0f KB",
   final.nodes, final.pieces, final.segments, final.segment_bytes, final.fragmentation,
   measure.current.bytes / 1024, measure.history.bytes / 1024))
+
+if #compact_times > 0 then
+  table.sort(compact_times)
+  local function pct(p) return compact_times[math.max(1, math.ceil(#compact_times * p))] end
+  print(string.format("compaction ms: %d calls, p50 %.2f p99 %.2f max %.2f",
+    #compact_times, pct(0.5) * 1000, pct(0.99) * 1000, compact_times[#compact_times] * 1000))
+else
+  print("compaction ms: 0 calls")
+end
+
+if csv_path then
+  local f = assert(io.open(csv_path, "w"))
+  f:write("seconds,operations,heap_kb,rss_kb\n")
+  for _, s in ipairs(samples) do
+    f:write(string.format("%.3f,%d,%.2f,%d\n", s.t, s.ops, s.heap, s.rss or 0))
+  end
+  f:close()
+  print("samples written to " .. csv_path)
+end
 
 local growth = last.heap - first.heap
 local limit = math.max(2 * 1024, first.heap * 0.5)

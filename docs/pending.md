@@ -64,13 +64,24 @@ Same campaign with automatic compaction (Editor default), Lua 5.4:
 | Duration | Operations | Heap first -> last | Last-quarter median | RSS |
 | ---: | ---: | ---: | ---: | ---: |
 | 20 s | 20 400 | 1.27 -> 1.88 MB | 1.89 MB | 4.7 -> 9.3 MB |
-| 60 s | 34 800 | 1.27 -> 2.00 MB | 1.95 MB | 4.7 -> 9.8 MB |
+| 60 s | 34 600 | 1.27 -> 2.02 MB | 1.95 MB | 4.7 -> 9.5 MB |
+| 120 s | 46 600 | 1.27 -> 2.09 MB | 2.01 MB | 4.7 -> 10.5 MB |
+| 300 s | 68 600 | 1.27 -> 2.26 MB | 2.08 MB | 4.8 -> 12.9 MB |
+
+The 300 s attribution at the end of the campaign: current tree 189 KB,
+history 612 KB, 170 segments holding 109 KB (all live bytes, fully
+compacted), 196 current nodes (fragmentation 7.3, bounded). The residual is
+the intentionally retained undo history inside its byte budget, not a leak.
+Compaction cost measured over a 60 s campaign: 22 calls, p50 4.03 ms,
+p99 = max 11.12 ms (no long pause).
 
 Without compaction the same 20 s campaign ends at 3.99 MB (last-quarter
 median 3.93) and fails the leak threshold. A 2000-line document under a
 bounded history plateaus around 2 MB of heap; unlimited snapshots or an
 unbounded history still retain memory by design. RSS is higher than the Lua
-heap because of allocator retention, not live Lua objects.
+heap because of allocator retention, not live Lua objects. A heap/RSS trend
+chart for the 60 s campaign is generated from the CSV samples with
+`tools/memory_chart.lua` and stored at `docs/captures/soak-memory.svg`.
 
 ## luamake
 
@@ -88,34 +99,50 @@ heap because of allocator retention, not live Lua objects.
   and the local xmake-repo clone, not arbitrary internet mirrors.
 - LuaRocks package format is documented as incompatible; no rock was
   published.
+- The object cache key now includes the compiler identity (`--version`), but
+  a full *content-addressed object cache* (reusing an object across targets or
+  projects) is not implemented: that is the G7 design. The soak campaign
+  (`tests/soak_luamake.lua`) covers clean/incremental builds, header and flag
+  changes, failed compiles, corrupt caches, interrupted builds, concurrent
+  builds (same and independent projects) and special paths; install/uninstall
+  stays covered by the package suite.
 
 ## Studio
 
 - Global search, target inspector, dependency graph and package list are
   implemented; package install/update runs asynchronously through luamake.
+- Git integration is read-only (status, diff with hunk navigation, history,
+  external-change detection through `editor:changed_on_disk`).
 - No integrated terminal emulator (the output panel is stdout/stderr and is
   presented as such).
-- No clipboard, LSP, completion or configurable keybindings yet.
+- No clipboard or configurable keybindings yet.
+- `tests/studio_e2e.py` drives the real PTY flow; LSP definition navigation is
+  exercised manually, not by that script yet.
 
 ## Portability
 
-- Termux on a real device is verified: Samsung SM-G781U, Android 13, arm64,
-  Termux 0.119.0-beta.3, Lua 5.4.9, Clang 21.1.8: 349 passed, 0 failed and 4
-  documented skips (3 C++ modules with Clang, 1 Rust without rustc), plus 4
-  pty scenarios. Evidence in [portability.md](portability.md). Still open:
-  the Clang C++ modules backend is not implemented; no long soak was run on
-  the device.
-- ARM64 Linux is verified under QEMU emulation only (no hardware). See
-  [portability.md](portability.md).
+- Termux on the real device (SM-G781U, Android 13, arm64) is **reachable**
+  through `tx` but was not revalidated at the final G6 candidate: the device
+  currently has no Lua interpreter installed (`command -v lua5.4 lua` is
+  empty) and `pkg install lua54` timed out (the surviving package processes
+  were killed). The reproducible commands are `tools/termux-validate.sh`; the
+  last recorded run (349 passed, 4 documented skips, 4 pty scenarios) belongs
+  to an earlier revision and is not attributed to this HEAD.
+- ARM64 Linux is verified under QEMU emulation only (no hardware), and that
+  matrix is CI-only by the user's decision: QEMU is never run on this host.
+  See [portability.md](portability.md).
 - macOS, Windows, BSD: untested.
 - Fengari: not run.
 
 ## Benchmarks
 
-- Competitive luamake vs Xmake timings on the external corpus are not done.
-- No long soak/leak test beyond benchmark peak RSS and pty sessions.
-- No percentiles from many repetitions: document benchmarks are medians of a
-  few runs on one machine.
+- Competitive luamake vs Xmake timings exist for the scenarios in
+  [benchmarks.md](benchmarks.md) (`7edd7f6`); they are not re-run per commit.
+- The Editor and build-engine soaks now cover long-run resource behaviour
+  (`tests/soak.lua`, `tests/soak_luamake.lua`); they are bounded campaigns,
+  not hours-long ones.
+- Document benchmarks remain medians of a few runs on one machine; the soak
+  adds percentiles for compaction only.
 
 ## Distribution
 

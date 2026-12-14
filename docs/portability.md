@@ -81,7 +81,14 @@ This validates TermLib and luamake on Android's libc (Bionic), headers and
 ARM64 code generation. It does not validate the Termux app, the Android
 runtime sandbox, SELinux, permissions or a real device.
 
-### Termux - verified on a real device
+### Termux - real device (historical evidence)
+
+> **Not revalidated at the final G6 candidate.** The device is reachable
+> through `tx`, but it currently has no Lua interpreter installed
+> (`command -v lua5.4 lua` is empty) and `pkg install lua54` timed out; the
+> surviving package processes were killed. The results in this section
+> belong to an earlier revision and are not attributed to the current HEAD.
+> Reproduce with `tools/termux-validate.sh` once the toolchain is installed.
 
 Device: Samsung `SM-G781U`, Android 13 (SDK 33), `arm64-v8a`, Termux
 `0.119.0-beta.3`. Toolchain in Termux: Lua 5.4.9 (installed as `lua5.4`, with
