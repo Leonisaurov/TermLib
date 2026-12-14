@@ -7,12 +7,14 @@ older than this file.
 ## Current state
 
 - Start: `8159584` (G5 final relay), clean tree, branch `main`.
-- HEAD: `a24b50a` (Lua 5.1/5.2 hash syntax fix). This relay also produced
+- HEAD: `5531f1b` (docs: pending editor list matches the indexed storage).
+  The previous relay produced `a24b50a` (Lua 5.1/5.2 hash syntax),
   `a9d2e17` (hot-path optimizations), `3c15520` (benchmark harness),
   `7edd7f6` (luamake vs Xmake results), `f4708d8` (indexed search),
-  `165232b` (G5/G6 editor results) and `9fdb879` (package end-to-end flows).
-  Earlier G6 relays: `dc57698` (Termux), `e4012f0` (recovery + module
-  probe), `d1e47ec` (LSP).
+  `165232b` (G5/G6 editor results), `9fdb879` (package end-to-end flows),
+  `dd8fe7f` (rockspec), `b44282c` (editor soak), `bbe53df` (final matrix) and
+  `5531f1b` (docs). Earlier G6 relays: `dc57698` (Termux), `e4012f0`
+  (recovery + module probe), `d1e47ec` (LSP).
 - Active milestone: finishing G6. G7 has not started.
 - Work consolidated by the current relay: the uncommitted
   `luamake/util.lua`, `luamake/cache.lua`, `benchmarks/competitive.py` and
@@ -29,6 +31,11 @@ older than this file.
     SHA-256 `7baf30b3460764e16fcc424759aae601426a609ca095019e2cf59bb1c402276d`,
     per-file manifest `termlib-gen6-relay2.manifest`. Taken before
     consolidating the benchmark harness and the util/cache optimizations.
+  - `checkpoints/termlib-gen6-relay3.tar.gz`, 239 files (source only),
+    SHA-256 `b36e5a66c36a9956d73e6a808e8c59b8a8cbd4d09abe41e02465c7b4ae4fd2a5`,
+    per-file manifest `termlib-gen6-relay3.manifest`. Frozen at `5531f1b`
+    (clean tree) at the start of the final G6 relay; restored into an isolated
+    directory and its suite passed (363).
 
 ## Verification at the G6 recovery point
 
@@ -137,14 +144,26 @@ unexplained; both are open investigations, not accepted costs.
 - A skip is only for a missing precondition and is always reported with its
   name, capability, probe result and platform; a defect stays a failure.
 
+## Final relay (relay 3) micro-milestones
+
+Each milestone is committed and this file is updated before the next one.
+
+| ID | Work | Acceptance |
+| --- | --- | --- |
+| R3-M0 | Freeze `5531f1b` | Clean tree, checkpoint `relay3` with full SHA-256, restored suite 363 |
+| R3-M1 | Attribute the soak growth | Instrumented breakdown per retention class (visible, undo roots, snapshots, unreachable segments, indexes, caches, interpreter) on the same seed/load |
+| R3-M2 | Segment reclamation | Pieces reference their segment directly, checkpoints are registered weakly, `document:compact()` rewrites live pieces in place; content invariant before/after, undo/redo and external snapshots survive |
+| R3-M3 | History budget + incremental compaction | Documented policy, bounded history, bounded work per call (no long pauses), soak heap stabilizes after warm-up |
+| R3-M4 | Editor benchmark parity | 1M-line open/edit/undo/search/save and heap/RSS compared with the pre-compaction numbers; any trade-off quantified |
+| R3-M5 | luamake soak + object cache audit | Reproducible campaigns, integrity checks, cache-key analysis; design handed to G7 if too large |
+| R3-M6 | Studio E2E + Git | Real PTY flow with authentic captures |
+| R3-M7 | External corpus + CI preparation | Functional validation table; cross matrix prepared, classified as not executed without CI |
+| R3-M8 | Packages + Termux + distribution | Recovered package evidence, final Termux run, independent installs, final checkpoint restored |
+
 ## Next concrete action
 
-1. G6-I: Studio end-to-end pty flow (Git status/diff/navigation, late LSP
-   responses, formatters) on top of the existing LSP integration.
-2. G6-L: the remaining external project `xmake-template` (14/14 attempt),
-   plus functional execution (not only build exit codes) of the corpus.
-3. Cross-architecture matrix in CI (ARM64 glibc and Bionic): not run on this
-   host by the user's decision.
-4. Remaining soak fronts: luamake concurrent builds/cancellations and the
-   architectural compaction of the indexed document's append-only segments
-   (see `docs/pending.md`).
+1. R3-M1: instrument `tests/soak.lua` to split the retained heap by
+   retention class before changing the document.
+2. R3-M2: implement segment reclamation in `document_indexed` with the
+   mandatory regression tests (see `docs/pending.md`).
+3. Then the remaining P1/P2 fronts in the order above.
