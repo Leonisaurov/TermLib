@@ -1,0 +1,7 @@
+return {
+  name = "acme.gauge",
+  version = "1.0.0",
+  description = "TermLib gauge widget extension",
+  deps = { "acme.color >=1.0" },
+  includedirs = { "src" },
+}

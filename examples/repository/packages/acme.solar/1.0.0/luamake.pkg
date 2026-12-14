@@ -1,0 +1,7 @@
+return {
+  name = "acme.solar",
+  version = "1.0.0",
+  description = "TermLib theme extension built on acme.color",
+  deps = { "acme.color >=1.0" },
+  includedirs = { "src" },
+}

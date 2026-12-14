@@ -1,0 +1,6 @@
+return {
+  name = "acme.color",
+  version = "1.0.0",
+  description = "Tiny pure-Lua color helpers",
+  includedirs = { "src" },
+}
