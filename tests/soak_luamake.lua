@@ -26,6 +26,7 @@ package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;"
 local util = require("luamake.util")
 local Project = require("luamake.project")
 local build = require("luamake.build")
+local objcache = require("luamake.objcache")
 
 local seconds = tonumber(arg and arg[1]) or 60
 local seed = tonumber(arg and arg[2]) or 1234
@@ -80,13 +81,20 @@ local function setup(name, value, extra)
   return dir
 end
 
-local function build_dir(dir)
+local function build_dir(dir, opts)
   require("luamake.glob").invalidate()
   local ok, err = pcall(function()
     local project = Project.new(dir, "xmake.lua"):load()
-    build.build(project, { project:get("app") }, { jobs = 2 })
+    build.build(project, { project:get("app") }, opts or { jobs = 2 })
   end)
   return ok, err
+end
+
+--- Remove build outputs and the incremental cache, keeping any external
+-- object cache: this is the "fresh tree, warm cache" case.
+local function wipe_outputs(dir)
+  util.remove_all(util.join(dir, "build"), dir)
+  os.remove(util.join(dir, ".luamake/cache.lua"))
 end
 
 local function run_binary(dir)
@@ -238,6 +246,56 @@ scenario("concurrent builds of independent projects", function()
   second:close()
   if run_binary(a) ~= "8" then return false, "project a output" end
   if run_binary(b) ~= "9" then return false, "project b output" end
+  return true
+end)
+
+scenario("object cache reuse and recovery", function()
+  local dir = setup("objcache", 10)
+  local cache_root = path("objcache-local")
+  util.remove_all(cache_root, BASE)
+  local cache = objcache.new{ root = cache_root, verify = "sha256" }
+  local ok, err = build_dir(dir, { jobs = 2, objcache_instance = cache })
+  if not ok then return false, "first build: " .. tostring(err) end
+  if run_binary(dir) ~= "10" then return false, "first output" end
+  wipe_outputs(dir)
+  local hits = cache.stats.hits
+  ok, err = build_dir(dir, { jobs = 2, objcache_instance = cache })
+  if not ok then return false, "cached build: " .. tostring(err) end
+  if cache.stats.hits <= hits then return false, "no object reused after a clean tree" end
+  if run_binary(dir) ~= "10" then return false, "output after cache reuse" end
+  -- a corrupted entry must be rejected, never linked
+  local entry = cache:entries()[1]
+  if not entry then return false, "cache is empty" end
+  util.write_file(util.join(entry.dir, "data"), "corrupt object")
+  wipe_outputs(dir)
+  ok, err = build_dir(dir, { jobs = 2, objcache_instance = cache })
+  if not ok then return false, "build after corruption: " .. tostring(err) end
+  if cache.stats.rejected == 0 then return false, "corrupt entry was not rejected" end
+  if run_binary(dir) ~= "10" then return false, "output after corruption recovery" end
+  return true
+end)
+
+scenario("concurrent builds sharing an object cache", function()
+  local a = setup("shared-a", 11)
+  local b = setup("shared-b", 12)
+  local shared = path("objcache-concurrent")
+  util.remove_all(shared, BASE)
+  local luamake = util.join(ROOT, "bin/luamake")
+  local command = function(dir)
+    return interp .. " " .. util.shell_quote(luamake) .. " -P " .. util.shell_quote(dir)
+      .. " --objcache --objcache-dir=" .. util.shell_quote(shared) .. " build 2>&1"
+  end
+  local first = io.popen(command(a), "r")
+  local second = io.popen(command(b), "r")
+  if not first or not second then return false, "cannot spawn builds" end
+  first:read("*a")
+  second:read("*a")
+  first:close()
+  second:close()
+  if run_binary(a) ~= "11" then return false, "project a output" end
+  if run_binary(b) ~= "12" then return false, "project b output" end
+  local cache = objcache.new{ root = shared }
+  if #cache:entries() < 2 then return false, "shared cache kept no entries" end
   return true
 end)
 

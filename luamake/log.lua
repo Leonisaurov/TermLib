@@ -27,6 +27,7 @@ function M.step(msg) print(paint("36", "→") .. " " .. msg) end
 function M.ok(msg) print(paint("32", "✓") .. " " .. msg) end
 function M.warn(msg) print(paint("33", "warning:") .. " " .. msg) end
 function M.error(msg) print(paint("31", "error:") .. " " .. msg) end
+function M.info(msg) print(tostring(msg)) end
 
 function M.debug(msg)
   if M.verbose then print(paint("90", "· " .. msg)) end
