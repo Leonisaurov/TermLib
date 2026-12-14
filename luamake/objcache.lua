@@ -191,21 +191,28 @@ function ObjCache:has(identity)
   return self.enabled and util.is_dir(self:entry_dir(identity))
 end
 
---- Move a rejected entry out of the way with an atomic rename, then delete
--- it. Renaming first means a concurrent writer that publishes a fresh entry
--- at the same identity is never deleted by a stale reader.
-function ObjCache:quarantine(dir)
+--- Replace an invalid entry at `dir` with nothing, safely: the directory is
+-- renamed aside first, then validated again. If a concurrent writer published
+-- a good entry in between, it is renamed back and never deleted.
+function ObjCache:_discard_invalid(dir, identity)
   local victim = dir .. ".bad." .. tostring({}):match("0x(%x+)")
     .. "." .. tostring(math.random(1000000))
-  if os.rename(dir, victim) then
-    util.remove_all(victim, self.root)
-    return true
+  if not os.rename(dir, victim) then return false end
+  local meta = valid_entry(self, victim, identity, nil)
+  if meta then
+    if not os.rename(victim, dir) then
+      -- could not restore the path: never delete a good entry, keep it aside
+      return false
+    end
+    return false
   end
-  return false
+  util.remove_all(victim, self.root)
+  return true
 end
 
 --- Look up an entry. Returns meta on a valid hit, nil, reason otherwise.
--- A rejected entry is quarantined so a later store can publish a good one.
+-- Rejected entries are left in place (a stale reader must never delete a good
+-- entry published by a concurrent writer); store() replaces them.
 function ObjCache:lookup(identity, want_dep)
   if not self.enabled then return nil, "disabled" end
   local dir = self:entry_dir(identity)
@@ -217,7 +224,6 @@ function ObjCache:lookup(identity, want_dep)
   if not meta then
     self.stats.misses = self.stats.misses + 1
     self.stats.rejected = self.stats.rejected + 1
-    if not self.readonly then self:quarantine(dir) end
     return nil, reason
   end
   self.stats.hits = self.stats.hits + 1
@@ -259,8 +265,12 @@ function ObjCache:store(identity, obj_path, dep_path, info)
   local dep = dep_path and util.read_file(dep_path) or nil
   local final = self:entry_dir(identity)
   if util.is_dir(final) then
-    -- an existing entry wins: entries are immutable once published
-    return false
+    if valid_entry(self, final, identity, dep and "dep" or nil) then
+      -- an existing valid entry wins: entries are immutable once published
+      return false
+    end
+    -- a corrupt or incomplete entry: replace it, never delete a good one
+    if not self:_discard_invalid(final, identity) then return false end
   end
   local tmp = util.join(self.root, FORMAT .. "/tmp",
     tostring(os.time()) .. "-" .. tostring({}):match("0x(%x+)")

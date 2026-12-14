@@ -606,6 +606,7 @@ end
 -- must match the exact current inputs.
 local function objcache_restore(ctx, target, source, lang, obj)
   local store = ctx.objcache
+  if ctx.generator_pending or ctx.opts.dry_run then return false end
   local deps = depfile_deps(ctx, obj)
   local identity = store:identity(source_material(ctx, target, source, lang, deps))
   local possible = store:has(identity)
@@ -860,6 +861,9 @@ local function plan_generators(ctx, target, dep_ids)
       log.debug("generator up to date: " .. target.name .. " " .. generator.name)
     else
       for _, output in ipairs(outputs) do dirty[output] = true end
+      -- A generator will rewrite files after planning: no object may be
+      -- reused from a scan taken before it runs.
+      ctx.generator_pending = true
       ids[#ids + 1] = add_task(ctx, {
         name = "generate " .. target.name .. " " .. generator.name,
         deps = dep_ids,

@@ -230,8 +230,10 @@ object cache under `.luamake/objcache` (`--objcache-dir`, or
   of every input digest. `luamake cache verify` checks stored digests.
   Integrity is not authenticity: data and metadata are writable by the same
   user, so a shared cache is trusted input, not a security boundary.
-- A rejected entry is quarantined (atomic rename, then delete), so a later
-  store can publish a good object under the same identity.
+- A rejected entry is never deleted by a reader (a stale reader could delete a
+  good entry published meanwhile); `store()` replaces an invalid entry after
+  renaming it aside and re-validating it, so a corrupt cache recovers without
+  ever losing a good object.
 - `--objcache-budget=512M` prunes least-recently-used entries;
   `luamake cache stats|list|verify|clean|prune` inspects and maintains it.
 - `--no-objcache` (or no flag) keeps the previous behaviour: the cache is
