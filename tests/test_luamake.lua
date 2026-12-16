@@ -733,6 +733,19 @@ t.describe("luamake lock", function()
     t.not_ok(util.exists(path))
   end)
 
+  t.it("gives up at the deadline when the lock cannot be reclaimed", function()
+    local dir = fixture_dir("lock/readonly")
+    util.remove_all(dir, ROOT)
+    util.mkdir_p(dir .. "/held.lock")
+    util.write_file(dir .. "/held.lock/pid", "999999\n") -- a dead owner
+    util.exec("chmod 555 " .. util.shell_quote(dir))      -- reclaim cannot mkdir
+    local ok, err = pcall(lock.acquire_path, dir .. "/held.lock", { timeout = 1 })
+    util.exec("chmod 755 " .. util.shell_quote(dir))
+    t.not_ok(ok, "acquired a lock it could not reclaim")
+    t.contains(tostring(err), "held by another")
+    util.remove_all(dir, ROOT)
+  end)
+
   t.it("waits for a live holder that exits", function()
     local path = fixture_dir("lock/wait") .. ".lock"
     util.remove_all(path, ROOT)

@@ -130,21 +130,36 @@ local Db = {}
 Db.__index = Db
 M.Db = Db
 
+local EXIT_MARKER = "__luamake_exit__:"
+
 --- Default synchronous executor: io.popen, stderr folded into the output and
--- a non-zero exit reported as an error.
+-- a non-zero exit reported as an error. The exit code is read from an appended
+-- marker: Lua 5.1/LuaJIT's pipe close returns true even when the command
+-- failed, so its return value cannot be trusted.
 local function sync_executor(command, done)
-  local pipe = io.popen(command .. " 2>&1")
+  local pipe = io.popen("{ " .. command .. " ; } 2>&1; printf '\\n" .. EXIT_MARKER .. "%d' $?")
   if not pipe then
     done(1, "", "cannot start the command")
     return
   end
   local output = pipe:read("*a") or ""
-  local ok, _, code = pipe:close()
-  local success = ok == true or (type(ok) == "number" and ok == 0)
-  if success then
+  pipe:close()
+  -- the last marker line belongs to us, whatever the command printed
+  local position, init = nil, 1
+  while true do
+    local found = output:find("\n" .. EXIT_MARKER, init, true)
+    if not found then break end
+    position, init = found, found + 1
+  end
+  local code = 1
+  if position then
+    code = tonumber(output:sub(position + 1 + #EXIT_MARKER)) or 1
+    output = output:sub(1, position - 1)
+  end
+  if code == 0 then
     done(0, output, "")
   else
-    done(tonumber(code) or 1, output, output)
+    done(code, output, output)
   end
 end
 

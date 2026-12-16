@@ -1,7 +1,12 @@
 -- luamake: advisory lock.
 -- Prevents two luamake processes from writing the same outputs/cache at once.
 -- The lock is a directory (mkdir is atomic, portable in pure Lua) holding the
--- owner pid; stale locks (dead pid) are reclaimed automatically.
+-- owner pid.
+--
+-- Stale locks (dead pid) are reclaimed under a second lock (the ".reclaim"
+-- sibling): the reclaimer removes the stale lock and takes it in the same
+-- critical section, so no process can ever remove a fresh lock it does not
+-- own. A crashed reclaimer is cleaned up on a best-effort basis.
 --
 -- It is advisory: a process that ignores it can still write. It exists to
 -- make concurrent builds deterministic, not to sandbox anything.
@@ -30,36 +35,70 @@ end
 function M.acquire_path(path, opts)
   opts = opts or {}
   local deadline = os.time() + (opts.timeout or 0)
-  local pid = self_pid()
+  local pid_text = self_pid()
+  local pid = tonumber(pid_text)
   util.mkdir_p(util.dirname(path))
+
+  local function expired() return os.time() >= deadline end
+  local function fail()
+    error("lock is held by another luamake process: " .. path
+      .. " (remove it if it is stale)", 0)
+  end
+  local function create(dir)
+    if not util.exec("mkdir " .. util.shell_quote(dir) .. " 2>/dev/null") then return false end
+    util.write_file(util.join(dir, "pid"), tostring(pid) .. "\n")
+    return true
+  end
+  local function drop(dir)
+    if holder(dir) == pid then
+      os.remove(util.join(dir, "pid"))
+      os.execute("rmdir " .. util.shell_quote(dir) .. " 2>/dev/null")
+    end
+  end
+  local function release()
+    local released = false
+    return function()
+      if released then return end
+      released = true
+      drop(path)
+    end
+  end
+
+  local missing_since
   while true do
-    -- mkdir succeeds for exactly one process
-    if util.exec("mkdir " .. util.shell_quote(path) .. " 2>/dev/null") then
-      util.write_file(util.join(path, "pid"), tostring(pid) .. "\n")
-      local released = false
-      return function()
-        if released then return end
-        released = true
-        if holder(path) == tonumber(pid) then
-          os.remove(util.join(path, "pid"))
-          os.execute("rmdir " .. util.shell_quote(path) .. " 2>/dev/null")
+    if create(path) then return release() end
+    local owner = holder(path)
+    if not owner then
+      -- The owner may be between mkdir and writing its pid: wait a moment
+      -- before treating the lock as abandoned.
+      missing_since = missing_since or os.time()
+      owner = (os.time() - missing_since >= 1) and "abandoned" or nil
+    else
+      missing_since = nil
+    end
+    if owner and (owner == "abandoned" or not process_alive(owner)) then
+      local reclaim = path .. ".reclaim"
+      if create(reclaim) then
+        local current = holder(path)
+        local still_stale = (owner == "abandoned" and current == nil)
+          or (current == owner and not process_alive(current))
+        if still_stale then
+          util.remove_all(path, util.dirname(path))
+          create(path)
+        end
+        drop(reclaim)
+        if holder(path) == pid then return release() end
+      else
+        local reclaimer = holder(reclaim)
+        if reclaimer and not process_alive(reclaimer) then
+          -- Crashed reclaimer: clean it (best effort, documented).
+          util.remove_all(reclaim, util.dirname(reclaim))
         end
       end
     end
-    local owner = holder(path)
-    if owner and not process_alive(owner) then
-      -- Reclaim a stale lock by renaming it first: only one process can win
-      -- the rename, so nobody removes a lock a peer just acquired.
-      local stale = path .. ".stale-" .. pid
-      if util.exec("mv " .. util.shell_quote(path) .. " " .. util.shell_quote(stale) .. " 2>/dev/null") then
-        util.remove_all(stale, util.dirname(path))
-      end
-    elseif os.time() >= deadline then
-      error("lock is held by another luamake process: " .. path
-        .. " (remove it if it is stale)", 0)
-    else
-      os.execute("sleep 0.05")
-    end
+    -- The deadline applies to every branch, including reclaim attempts.
+    if expired() then fail() end
+    os.execute("sleep 0.05")
   end
 end
 

@@ -363,8 +363,12 @@ function M.pkg(project, args, opts)
     local removed = pkg.remove(project, name, args[3])
     log.ok("removed " .. removed .. " package(s)")
   elseif sub == "update" then
-    os.remove(pkg.lock_path(project))
-    local packages = pkg.resolve(project, opts)
+    -- Ignore the lock for this resolution but keep the file: a failed update
+    -- leaves the previous lockfile intact.
+    local resolve_opts = {}
+    for key, value in pairs(opts or {}) do resolve_opts[key] = value end
+    resolve_opts.ignore_lock = true
+    local packages = pkg.resolve(project, resolve_opts)
     log.ok(#packages .. " package(s) updated")
   elseif sub == "clean" then
     util.remove_all(project:path(".luamake/packages"), project.rootdir)

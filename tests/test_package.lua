@@ -393,6 +393,77 @@ target("app")
     t.eq(#packages, 0)
   end)
 
+  t.it("does not drop a hard dependency because of an earlier optional one", function()
+    local root = fixture("optional-hard")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local dir = util.join(repo, "packages/host/1.0.0")
+    util.write_file(util.join(dir, "luamake.pkg"),
+      "return { name = \"host\", version = \"1.0.0\", deps = { \"ghost\" } }\n")
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+add_requires("ghost", {optional = true})
+add_requires("host")
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    -- ghost is optional for the project but required by host: it must not be
+    -- dropped silently.
+    t.error_matches(function() package.prepare(project, {}) end, "cannot resolve package")
+  end)
+
+  t.it("pkg update ignores the lock without losing it", function()
+    local root = fixture("update-lock")
+    util.remove_all(root, ROOT)
+    local repo = util.join(root, "project/repo")
+    local function pkg(name, version)
+      local dir = util.join(repo, "packages", name, version)
+      util.write_file(util.join(dir, "luamake.pkg"),
+        "return { name = " .. string.format("%q", name) .. ", version = "
+        .. string.format("%q", version) .. " }\n")
+    end
+    pkg("foo", "1.0.0")
+    pkg("foo", "2.0.0")
+    local script = util.join(root, "project/xmake.lua")
+    util.write_file(script, [[
+add_requires("foo")
+add_repositories("repo")
+target("app")
+    set_kind("phony")
+]])
+    require("luamake.glob").invalidate()
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    t.eq(package.prepare(project)[1].version, "2.0.0")
+    package.write_lock(project, { { name = "foo", version = "1.0.0", source = "repo",
+      sha256 = "", git_commit = "", kind = "dir", configs = {} } })
+    t.eq(package.prepare(project)[1].version, "1.0.0", "the lock was not preferred")
+    t.eq(package.prepare(project, { ignore_lock = true })[1].version, "2.0.0",
+      "update did not ignore the lock")
+    -- a failed resolution never deletes or rewrites the lockfile
+    local before = util.read_file(package.lock_path(project))
+    util.write_file(script, 'add_requires("missing")\nadd_repositories("repo")\ntarget("app")\n    set_kind("phony")\n')
+    require("luamake.glob").invalidate()
+    local broken = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    t.error_matches(function() package.prepare(broken, { ignore_lock = true }) end, "cannot resolve")
+    t.eq(util.read_file(package.lock_path(project)), before)
+  end)
+
+  t.it("rejects a symlink that escapes by a shared path prefix", function()
+    local root = fixture("extract-prefix")
+    util.remove_all(root, ROOT)
+    util.mkdir_p(root .. "/archive/src")
+    util.exec("ln -s ../../pkg-evil " .. util.shell_quote(root .. "/archive/src/esc"))
+    util.exec("tar -czf " .. util.shell_quote(root .. "/evil.tar.gz")
+      .. " -C " .. util.shell_quote(root .. "/archive") .. " .")
+    -- ../pkg-evil from run/pkg/src resolves to run/pkg-evil, a sibling that
+    -- shares the "run/pkg" string prefix: it must still be rejected.
+    t.error_matches(function()
+      package.extract(root .. "/evil.tar.gz", root .. "/run/pkg")
+    end, "unsafe symlink")
+  end)
+
   t.it("keys installs by package configuration", function()
     local root = fixture("configs")
     util.remove_all(root, ROOT)

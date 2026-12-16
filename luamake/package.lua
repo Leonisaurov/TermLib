@@ -492,7 +492,8 @@ function M.extract(archive, dest, opts)
     local target = util.exec_capture("readlink -f " .. quote(link))
     target = util.trim(target or "")
     local abs_dest = util.trim(util.exec_capture("cd " .. quote(dest) .. " && pwd -P") or dest)
-    if target == "" or target:sub(1, #abs_dest) ~= abs_dest then
+    -- Path boundary, not string prefix: sibling "pkg-evil" is outside "pkg".
+    if target == "" or (target ~= abs_dest and target:sub(1, #abs_dest + 1) ~= abs_dest .. "/") then
       error("unsafe symlink in archive: " .. link .. " -> " .. target, 0)
     end
   end
@@ -1015,7 +1016,7 @@ end
 local function copy_constraints(map)
   local out = {}
   for name, entry in pairs(map) do
-    local copy = { list = {}, configs = {}, optional = entry.optional }
+    local copy = { list = {}, configs = {}, optional = entry.optional, required = entry.required }
     for index, constraint in ipairs(entry.list) do copy.list[index] = constraint end
     for key, value in pairs(entry.configs) do copy.configs[key] = value end
     out[name] = copy
@@ -1059,7 +1060,19 @@ function M.resolve_graph(project, requirements, lock, opts)
     end
     entry.list[#entry.list + 1] = req.constraint or "*"
     for key, value in pairs(req.configs or {}) do entry.configs[key] = value end
-    if req.optional then entry.optional = true end
+    -- Optional is per requirement, not per name: a hard requirement of the
+    -- same package (from another dependency) must never be dropped silently.
+    if req.optional then
+      if not entry.required then entry.optional = true end
+    else
+      entry.required = true
+      entry.optional = false
+    end
+    -- A package resolved as "optional and missing" must be re-resolved once a
+    -- hard requirement appears: reject this branch so backtracking retries.
+    if resolved[name] and resolved[name].kind == "optional" and entry.required then
+      return false
+    end
     if resolved[name] and not satisfies_all(resolved[name].version, entry.list) then
       -- Kept across backtracking: it explains why the search failed.
       local note = string.format("%s %s is selected but %s is required",
@@ -1241,7 +1254,9 @@ function M.resolve(project, opts)
   opts = opts or {}
   local requirements = M.collect_requirements(project)
   if #requirements == 0 then return {} end
-  local lock = M.read_lock(project)
+  -- pkg update asks for a fresh resolution without losing the old lockfile
+  -- if it fails: the file is only rewritten by a successful resolve.
+  local lock = not opts.ignore_lock and M.read_lock(project) or nil
   local resolved, err = M.resolve_graph(project, requirements, lock, opts)
   if not resolved then error(err, 0) end
   for _, pkg in ipairs(resolved) do

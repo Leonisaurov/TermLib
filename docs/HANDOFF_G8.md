@@ -245,6 +245,37 @@ modules backend are consolidated.
   (PTY E2E only), Notes is not covered, kitty/foot remain untested without a
   display and screen readers are not validated.
 
+## Package audit round 1 (critic, mode B): RECHAZAR -> fixed
+
+The critic rejected the "consolidated" claim with five confirmed findings,
+each now fixed with a regression:
+
+- F1 (medium): an optional requirement marked its package name optional for
+  ever, so a later hard dependency on the same name was dropped silently.
+  Optional is now per requirement and a branch resolved as "optional missing"
+  is retried once a hard requirement appears (`test_package`).
+- F2 (medium): stale-lock reclaim had a TOCTOU that could give two holders.
+  Reclamation now runs under a `.reclaim` lock and removes+takes the stale
+  lock in one critical section. The critic's own harness
+  (`~/Develop/.tmp/lockrace/run.sh`, 6 processes, stale lock per round) went
+  from 12/80 overlapping rounds to **0/80**.
+- F3 (medium-low): the reclaim branch ignored the deadline (infinite loop).
+  The deadline is now checked on every iteration (`test_luamake`).
+- F4 (low): `pkg update` deleted the lockfile before resolving. It now
+  resolves with `ignore_lock = true` and the lockfile is only rewritten by a
+  successful resolve (`test_package` asserts a failed update keeps it).
+- F5 (low-medium): the symlink guard compared string prefixes, so a sibling
+  `pkg-evil` next to `pkg` was accepted. It now compares path boundaries
+  (`test_package`).
+- F6 (uncertain): the lockfile's stored sha256 is not used when reusing the
+  lock; left open and documented.
+
+The six-family matrix also found a real portability defect: on Lua 5.1 and
+LuaJIT `io.popen():close()` returns true even when the command failed, so DB
+Explorer's synchronous executor reported success for failed SQLite commands
+(read-only tests failed there). The executor now appends an exit-code marker
+and reads it back, which works on all supported Lua versions.
+
 ## Repository front (consolidated)
 
 - `examples/repository/demo.lua` assembles a repository in
