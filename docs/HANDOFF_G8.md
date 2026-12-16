@@ -29,7 +29,7 @@ may be older than this file.
 | G8-LR | Optional remote object cache | pending |
 | G8-B | Clang C++ modules backend | pending |
 | G8-X | External corpus expansion to 30 projects | pending |
-| G8-P | Package SDK and local demo repository | pending |
+| G8-P | Package SDK and local demo repository | repository, author tools and 12-step demo done; final distribution packaging pending |
 | G8-T | TermLib framework and components | async, DataGrid, VirtualList, lazy TreeView, Form, Dock, ContextMenu, Notifications, FilePicker, DiffView done; more as the apps need them |
 | G8-D | Document engine extensions | pending |
 | G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
