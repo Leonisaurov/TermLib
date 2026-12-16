@@ -9,9 +9,13 @@ claimed as implemented elsewhere in the docs.
   (`luamake/objcache.lua`, opt-in with `--objcache`). Portable keys
   (`--objcache-portable`) are implemented and tested across independent
   checkouts. Not done: the optional remote cache protocol (design only).
-- C++ modules: only the GCC `-fmodules-ts` subset exists. The Clang backend
-  (scanner, interface units, partitions, PCM/BMI artifacts) is not
-  implemented; a Clang target reports "backend not implemented".
+- C++ modules: two backends exist, selected by a real compiler probe: GCC
+  (`-fmodules-ts`, implicit BMI cache) and Clang (explicit PCM per interface
+  through `--precompile`, objects from the PCM, transitive `-fmodule-file`
+  closure, partitions). Pending: exporting PCMs across dependency targets
+  (imports are resolved within one target), header units, and the
+  `xmake-template` project, which also needs a git-sourced package built by
+  Xmake itself.
 - External corpus: 13/14 at G7 (the same single incompatibility as G6). The
   expansion to at least 30 authentic projects is not done.
 - Package SDK: the demo repository (`examples/repository/`) and a TermLib

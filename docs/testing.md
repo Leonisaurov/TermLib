@@ -83,6 +83,7 @@ inside two blocks (older 267/328 figures belong to earlier generations):
 | `test_dbexplorer_app` | 17 | headless UI: objects, pages, filters, SQL, read-only, dialogs, count reuse, sanitize |
 | `test_logviewer` | 15 | sparse index, on-demand lines, giant lines, cache budgets, rotation, levels, JSON, bounded scan |
 | `test_logviewer_app` | 14 | headless UI: filter+level, highlight, navigation, bookmarks, export, follow/pause, control sequences |
+| `test_modules` | 6 | real C++ modules: GCC and Clang backends, incremental no-op, interface invalidation, partitions, corrupted PCM, configurations, circular imports |
 
 ## Stress campaign (paths and concurrency)
 

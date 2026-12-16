@@ -84,6 +84,12 @@ local function up_to_date(ctx, key, sig, outputs)
   local files = entry.outputs or outputs or {}
   for _, out in ipairs(files) do
     if not util.exists(ctx.project:path(out)) then return false end
+    -- Optional content check: an artifact corrupted on disk (a PCM, say) is
+    -- rebuilt instead of producing a confusing downstream compile error.
+    if entry.digests and entry.digests[out] then
+      local digest = cache.digest128(util.read_file(ctx.project:path(out)) or "")
+      if digest ~= entry.digests[out] then return false end
+    end
   end
   return true
 end
@@ -103,71 +109,103 @@ local MODULE_EXT = { cppm = true, ixx = true, mpp = true, mxx = true, ccm = true
 
 local module_probe_cache = {}
 
---- Probe the real C++ compiler: identity/version and whether it accepts GCC's
--- -fmodules-ts, using a real interface compile. A binary named "g++" can be a
--- Clang wrapper (Termux), so the executable name is never trusted.
+--- Probe the real C++ compiler: identity/version and which modules backend it
+-- supports, using real compiles (never the executable name, never
+-- -fmodules-ts alone: a binary named "g++" can be a Clang wrapper).
+--   gcc backend:   -fmodules-ts -fsyntax-only on an interface unit
+--   clang backend: --precompile to a PCM, then a consumer compiled against it
 function M.modules_probe(cxx)
   cxx = cxx or os.getenv("CXX") or "g++"
   if module_probe_cache[cxx] then return module_probe_cache[cxx] end
-  local dir = "build/.module-probe"
+  local dir = "build/.module-probe/" .. cache.hash(cxx)
   util.mkdir_p(dir)
   local source = util.join(dir, "probe.cppm")
+  local consumer = util.join(dir, "use.cpp")
+  local pcm = util.join(dir, "probe.pcm")
+  local object = util.join(dir, "use.o")
   util.write_file(source, "export module luamake_probe;\nexport int luamake_probe_value() { return 1; }\n")
-  local version = util.trim(util.exec_capture(util.shell_quote(cxx) .. " --version 2>&1") or "")
+  util.write_file(consumer, "import luamake_probe;\nint main() { return luamake_probe_value() == 1 ? 0 : 1; }\n")
+  local quoted = util.shell_quote(cxx)
+  local version = util.trim(util.exec_capture(quoted .. " --version 2>&1") or "")
   version = version:match("^[^\n]*") or version
-  local ok = util.exec(util.shell_quote(cxx) .. " -std=c++23 -fmodules-ts -fsyntax-only "
+  local gcc_modules = util.exec(quoted .. " -std=c++23 -fmodules-ts -fsyntax-only "
     .. util.shell_quote(source) .. " >/dev/null 2>&1")
-  os.remove(source)
+  local clang_modules = false
+  if version:lower():find("clang", 1, true) then
+    clang_modules = util.exec(quoted .. " -std=c++20 --precompile -x c++-module "
+      .. util.shell_quote(source) .. " -o " .. util.shell_quote(pcm) .. " >/dev/null 2>&1")
+    if clang_modules then
+      clang_modules = util.exec(quoted .. " -std=c++20 -c "
+        .. util.shell_quote(consumer) .. " -fmodule-file=luamake_probe="
+        .. util.shell_quote(pcm) .. " -o " .. util.shell_quote(object) .. " >/dev/null 2>&1")
+    end
+  end
+  for _, file in ipairs({ source, consumer, pcm, object }) do os.remove(file) end
+  local backend
+  if gcc_modules then backend = "gcc" elseif clang_modules then backend = "clang" end
   local result = {
     compiler = cxx,
     version = version,
-    gcc_modules = ok and true or false,
+    gcc_modules = gcc_modules and true or false,
+    clang_modules = clang_modules and true or false,
     clang = version:lower():find("clang", 1, true) ~= nil,
+    backend = backend,
   }
   module_probe_cache[cxx] = result
   return result
 end
 
---- True when the C++ compiler really accepts GCC's -fmodules-ts.
+--- "gcc", "clang" or nil: the modules backend the real compiler supports.
+function M.modules_backend(cxx)
+  return M.modules_probe(cxx).backend
+end
+
+--- True when the C++ compiler supports C++ modules through some backend.
 function M.modules_supported(cxx)
-  return M.modules_probe(cxx).gcc_modules
+  return M.modules_backend(cxx) ~= nil
 end
 
 --- Human-readable reason why C++ modules cannot be built, or nil when they can.
 function M.modules_unavailable_reason(cxx)
   local probe = M.modules_probe(cxx)
-  if probe.gcc_modules then return nil end
+  if probe.backend then return nil end
   if probe.clang then
-    return probe.compiler .. " (" .. probe.version .. ") is Clang: the Clang "
-      .. "C++ modules backend is not implemented; luamake builds GCC -fmodules-ts pipelines only"
+    return probe.compiler .. " (" .. probe.version .. ") is Clang but the PCM "
+      .. "probe failed (--precompile + -fmodule-file); Clang 16 or newer is required"
   end
-  return probe.compiler .. " (" .. probe.version .. ") does not accept GCC "
-    .. "-fmodules-ts (a real interface compile failed)"
+  return probe.compiler .. " (" .. probe.version .. ") supports neither GCC "
+    .. "-fmodules-ts nor the Clang PCM pipeline (real compiles failed)"
 end
 
---- Module name declared by a source ("export module foo;" or "module foo;"),
--- including partitions ("foo:part").
+--- Module name declared by a source. Returns the name and whether it is an
+-- interface unit ("export module foo;", also partitions "foo:part") or an
+-- implementation unit ("module foo;").
 local function scan_module_name(text)
   for raw in text:gmatch("[^\n]+") do
     local line = raw:gsub("//.*$", "")
-    local name = line:match("^%s*export%s+module%s+([%w_%.:]+)")
-      or line:match("^%s*module%s+([%w_%.:]+)")
-    if name then return name end
+    local exported = line:match("^%s*export%s+module%s+([%w_%.:]+)")
+    if exported then return exported, true end
+    local plain = line:match("^%s*module%s+([%w_%.:]+)")
+    if plain then return plain, false end
   end
   return nil
 end
 
 --- Names imported by a source ("import foo;" / "import foo:part;").
+-- A partition import (":part") is qualified with the owner module name.
 -- Header units ("import <vector>;", "import \"x.h\";") are ignored.
-local function scan_module_imports(text)
+local function scan_module_imports(text, owner)
   local list, seen = {}, {}
   for raw in text:gmatch("[^\n]+") do
     local line = raw:gsub("//.*$", "")
-    local name = line:match("^%s*export%s+import%s+([%w_%.:]+)%s*[;{]")
-      or line:match("^%s*import%s+([%w_%.:]+)%s*[;{]")
-    if name and not seen[name] then
-      seen[name] = true
-      list[#list + 1] = name
+    local name = line:match("^%s*export%s+import%s+([:%w_.]+)%s*[;{]")
+      or line:match("^%s*import%s+([:%w_.]+)%s*[;{]")
+    if name then
+      if name:sub(1, 1) == ":" and owner then name = owner .. name end
+      if not seen[name] then
+        seen[name] = true
+        list[#list + 1] = name
+      end
     end
   end
   return list
@@ -329,14 +367,20 @@ M.native_output = native_output
 -- depend on the compiler probes), but the compile command needs them here.
 local project_abs_root, supports_prefix_map
 
-local function object_argv(ctx, target, source, obj, lang)  local tc = resolve_toolchain(ctx, target)
+local function object_argv(ctx, target, source, obj, lang, module_files)
+  local tc = resolve_toolchain(ctx, target)
   local parts = { lang == "cxx" and tc.cxx or tc.cc, "-c", quote(source), "-o", quote(obj) }
   parts[#parts + 1] = "-MMD"
   parts[#parts + 1] = "-MF"
   parts[#parts + 1] = quote(obj .. ".d")
   if target.kind == "shared" then parts[#parts + 1] = tc.pic end
   if lang == "cxx" and ctx.modules_enabled and ctx.modules_enabled[target.name] then
-    parts[#parts + 1] = "-fmodules-ts"
+    if (ctx.modules_backend or {})[target.name] == "gcc" then parts[#parts + 1] = "-fmodules-ts" end
+    -- Clang: every imported module (transitively) needs its PCM on the command
+    -- line, partitions included.
+    for _, item in ipairs(module_files or {}) do
+      parts[#parts + 1] = quote("-fmodule-file=" .. item.name .. "=" .. item.path)
+    end
   end
   for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
     parts[#parts + 1] = flag
@@ -367,9 +411,9 @@ local function command_line(ctx, parts)
   return parts[1] .. " @" .. quote(rel)
 end
 
-local function object_command(ctx, target, source, obj, lang)
+local function object_command(ctx, target, source, obj, lang, module_files)
   return "cd " .. quote(ctx.project.rootdir) .. " && "
-    .. command_line(ctx, object_argv(ctx, target, source, obj, lang))
+    .. command_line(ctx, object_argv(ctx, target, source, obj, lang, module_files))
 end
 
 local function link_flags(project, target)
@@ -1116,33 +1160,98 @@ local function plan_lua(ctx, target, dep_ids)
   ctx.final[target.name] = id
 end
 
---- Plan C++ module interface units (GCC subset). Returns the interface
--- sources, the import graph, the module -> source map and the task ids.
+--- Path of the PCM/BMI artifact of one interface unit.
+local function pcm_path(target, name)
+  local dir = (target:outputdir() or "build") .. "/obj/" .. target.name .. "/pcm"
+  return dir .. "/" .. name:gsub("[^%w_.%-]", "-") .. ".pcm"
+end
+
+--- Transitive interface closure of one source (partitions included). `own`
+-- is the module name when the source is an implementation unit of it.
+local function module_closure(imports, declared, source, own)
+  local seen = {}
+  local function visit(current)
+    for _, name in ipairs(imports[current] or {}) do
+      local dep = declared[name]
+      if dep and not seen[dep] then
+        seen[dep] = true
+        visit(dep)
+      end
+    end
+    if current == source and own and declared[own] and not seen[declared[own]] then
+      seen[declared[own]] = true
+      visit(declared[own])
+    end
+  end
+  visit(source)
+  return seen
+end
+
+--- Clang precompile step: interface -> PCM.
+local function precompile_argv(ctx, target, source, pcm, module_files)
+  local tc = resolve_toolchain(ctx, target)
+  local parts = { tc.cxx, "--precompile", "-x", "c++-module", quote(source), "-o", quote(pcm) }
+  parts[#parts + 1] = "-MMD"
+  parts[#parts + 1] = "-MF"
+  parts[#parts + 1] = quote(pcm .. ".d")
+  for _, flag in ipairs(compile_flags(ctx.project, target, "cxx")) do parts[#parts + 1] = flag end
+  for _, item in ipairs(module_files or {}) do
+    parts[#parts + 1] = quote("-fmodule-file=" .. item.name .. "=" .. item.path)
+  end
+  return parts
+end
+
+--- Clang step: PCM -> object file.
+local function pcm_object_argv(ctx, target, pcm, obj, module_files)
+  local tc = resolve_toolchain(ctx, target)
+  local parts = { tc.cxx, "-c", quote(pcm), "-o", quote(obj) }
+  for _, flag in ipairs(compile_flags(ctx.project, target, "cxx")) do parts[#parts + 1] = flag end
+  for _, item in ipairs(module_files or {}) do
+    parts[#parts + 1] = quote("-fmodule-file=" .. item.name .. "=" .. item.path)
+  end
+  return parts
+end
+
+--- Plan C++ module units. GCC compiles every unit with -fmodules-ts (its
+-- BMI cache is implicit). Clang precompiles each interface to a PCM, compiles
+-- the PCM to an object, and passes -fmodule-file for every transitively
+-- imported module (partitions included).
+-- Returns { interfaces, imports, declared, ids, module_files, module_deps }.
 local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
-  local interfaces, imports, declared = {}, {}, {}
+  local interfaces, imports, declared, implementations, name_of = {}, {}, {}, {}, {}
   for _, source in ipairs(sources) do
     if source_language(source) == "cxx" then
       local text = util.read_file(ctx.project:path(source)) or ""
-      imports[source] = scan_module_imports(text)
-      local name = scan_module_name(text)
-      if name then
+      local name, is_interface = scan_module_name(text)
+      imports[source] = scan_module_imports(text, name)
+      if name and is_interface then
         if declared[name] and declared[name] ~= source then
           error("module '" .. name .. "' declared by both " .. declared[name]
             .. " and " .. source, 0)
         end
         declared[name] = source
+        name_of[source] = name
         interfaces[source] = true
+      elseif name then
+        implementations[source] = name
       end
     end
   end
-  if not next(interfaces) then return interfaces, imports, declared, {} end
+  local info = {
+    interfaces = interfaces, imports = imports, declared = declared,
+    ids = {}, module_files = {}, module_deps = {},
+  }
+  if not next(interfaces) then return info end
 
   local tc = resolve_toolchain(ctx, target)
-  if not M.modules_supported(tc.cxx) then
+  local backend = M.modules_backend(tc.cxx)
+  if not backend then
     error("C++ modules cannot be built: " .. tostring(M.modules_unavailable_reason(tc.cxx)), 0)
   end
   ctx.modules_enabled = ctx.modules_enabled or {}
   ctx.modules_enabled[target.name] = true
+  ctx.modules_backend = ctx.modules_backend or {}
+  ctx.modules_backend[target.name] = backend
   ctx.module_hashes = ctx.module_hashes or {}
   local hashes = {}
   for source in pairs(interfaces) do
@@ -1170,29 +1279,116 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
     if interfaces[source] then visit(source) end
   end
 
-  local ids = {}
+  local ids = info.ids
+  if backend == "gcc" then
+    for _, source in ipairs(order) do
+      local obj = object_path(target, source)
+      if not ctx.opts.dry_run then util.mkdir_p(ctx.project:path(util.dirname(obj))) end
+      local sig = source_signature(ctx, target, source, "cxx", obj)
+      local key = "file:" .. target.name .. ":" .. source
+      objects[#objects + 1] = obj
+      object_sigs[#object_sigs + 1] = source_content_signature(ctx, target, source, "cxx")
+      ctx.compile_commands[#ctx.compile_commands + 1] = {
+        directory = util.absolute(ctx.project.rootdir),
+        file = util.absolute(ctx.project:path(source)),
+        output = obj,
+        command = table.concat(object_argv(ctx, target, source, obj, "cxx"), " "),
+      }
+      local module_deps = {}
+      for _, name in ipairs(imports[source] or {}) do
+        local dep = declared[name]
+        if dep and ids[dep] then module_deps[#module_deps + 1] = ids[dep] end
+      end
+      info.module_deps[source] = module_deps
+      if not up_to_date(ctx, key, sig, { obj }) then
+        ids[source] = add_task(ctx, {
+          name = "cxx-module " .. target.name .. " " .. source,
+          cmd = object_command(ctx, target, source, obj, "cxx"),
+          deps = concat_lists(dep_ids, module_deps),
+          sig_key = key,
+          sig = sig,
+          outputs = { obj },
+          on_success = function(task)
+            local final_sig = source_signature(ctx, target, source, "cxx", obj)
+            ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+          end,
+        })
+      end
+    end
+    return info
+  end
+
+  -- Clang: explicit PCM per interface, in dependency order.
+  local pcm_of, pcm_ids = {}, {}
+  for _, source in ipairs(order) do
+    local name = name_of[source]
+    local pcm = pcm_path(target, name)
+    pcm_of[source] = pcm
+    local closure = module_closure(imports, declared, source)
+    local files = {}
+    for dep in pairs(closure) do
+      files[#files + 1] = { name = name_of[dep], path = pcm_of[dep] }
+    end
+    table.sort(files, function(a, b) return a.name < b.name end)
+    if not ctx.opts.dry_run then util.mkdir_p(ctx.project:path(util.dirname(pcm))) end
+    local sig = source_signature(ctx, target, source, "cxx", pcm)
+    local key = "pcm:" .. target.name .. ":" .. source
+    local argv = precompile_argv(ctx, target, source, pcm, files)
+    ctx.compile_commands[#ctx.compile_commands + 1] = {
+      directory = util.absolute(ctx.project.rootdir),
+      file = util.absolute(ctx.project:path(source)),
+      output = pcm,
+      command = table.concat(argv, " "),
+    }
+    if not up_to_date(ctx, key, sig, { pcm }) then
+      local module_deps = {}
+      for dep in pairs(closure) do
+        if pcm_ids[dep] then module_deps[#module_deps + 1] = pcm_ids[dep] end
+      end
+      pcm_ids[source] = add_task(ctx, {
+        name = "cxx-module " .. target.name .. " " .. name,
+        cmd = "cd " .. quote(ctx.project.rootdir) .. " && " .. command_line(ctx, argv),
+        deps = concat_lists(dep_ids, module_deps),
+        sig_key = key,
+        sig = sig,
+        outputs = { pcm },
+        on_success = function(task)
+          ctx.cache:set(task.sig_key, {
+            sig = task.sig,
+            outputs = task.outputs,
+            digests = { [pcm] = cache.digest128(util.read_file(ctx.project:path(pcm)) or "") },
+          })
+        end,
+      })
+    end
+  end
+
   for _, source in ipairs(order) do
     local obj = object_path(target, source)
-    if not ctx.opts.dry_run then util.mkdir_p(ctx.project:path(util.dirname(obj))) end
-    local sig = source_signature(ctx, target, source, "cxx", obj)
-    local key = "file:" .. target.name .. ":" .. source
     objects[#objects + 1] = obj
     object_sigs[#object_sigs + 1] = source_content_signature(ctx, target, source, "cxx")
+    local closure = module_closure(imports, declared, source)
+    local files, module_deps = {}, {}
+    for dep in pairs(closure) do
+      files[#files + 1] = { name = name_of[dep], path = pcm_of[dep] }
+      if pcm_ids[dep] then module_deps[#module_deps + 1] = pcm_ids[dep] end
+    end
+    table.sort(files, function(a, b) return a.name < b.name end)
+    if pcm_ids[source] then module_deps[#module_deps + 1] = pcm_ids[source] end
+    local sig = source_signature(ctx, target, source, "cxx", obj)
+    local key = "file:" .. target.name .. ":" .. source
+    local argv = pcm_object_argv(ctx, target, pcm_of[source], obj, files)
     ctx.compile_commands[#ctx.compile_commands + 1] = {
       directory = util.absolute(ctx.project.rootdir),
       file = util.absolute(ctx.project:path(source)),
       output = obj,
-      command = table.concat(object_argv(ctx, target, source, obj, "cxx"), " "),
+      command = table.concat(argv, " "),
     }
-    local module_deps = {}
-    for _, name in ipairs(imports[source] or {}) do
-      local dep = declared[name]
-      if dep and ids[dep] then module_deps[#module_deps + 1] = ids[dep] end
-    end
+    info.module_deps[source] = module_deps
     if not up_to_date(ctx, key, sig, { obj }) then
       ids[source] = add_task(ctx, {
-        name = "cxx-module " .. target.name .. " " .. source,
-        cmd = object_command(ctx, target, source, obj, "cxx"),
+        name = "cxx-module-obj " .. target.name .. " " .. source,
+        cmd = "cd " .. quote(ctx.project.rootdir) .. " && " .. command_line(ctx, argv),
         deps = concat_lists(dep_ids, module_deps),
         sig_key = key,
         sig = sig,
@@ -1204,7 +1400,25 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
       })
     end
   end
-  return interfaces, imports, declared, ids
+
+  -- PCMs needed by ordinary units: implementations and sources importing
+  -- modules. The closure is what Clang really asks for on the command line.
+  for _, source in ipairs(sources) do
+    if not interfaces[source] and source_language(source) == "cxx" then
+      local closure = module_closure(imports, declared, source, implementations[source])
+      local files, deps = {}, {}
+      for dep in pairs(closure) do
+        if pcm_of[dep] then
+          files[#files + 1] = { name = name_of[dep], path = pcm_of[dep] }
+          if pcm_ids[dep] then deps[#deps + 1] = pcm_ids[dep] end
+        end
+      end
+      table.sort(files, function(a, b) return a.name < b.name end)
+      info.module_files[source] = files
+      info.module_deps[source] = deps
+    end
+  end
+  return info
 end
 
 local function plan_native(ctx, target, dep_ids)
@@ -1215,8 +1429,8 @@ local function plan_native(ctx, target, dep_ids)
   local rule_objects = {} -- archives/objects produced by rules, linked last
   local compile_ids = {}
   local has_cxx = false
-  local interfaces, module_imports, module_sources, module_task_ids =
-    plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
+  local modules = plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
+  local interfaces = modules.interfaces
 
   -- Custom rules: like xmake, a matching on_build_file rule replaces the
   -- default compile step for that file (the rule is responsible for the object).
@@ -1258,13 +1472,7 @@ local function plan_native(ctx, target, dep_ids)
 
     local lang = source_language(source)
     if lang == "cxx" then has_cxx = true end
-    local module_dep_ids = {}
-    for _, name in ipairs(module_imports[source] or {}) do
-      local dep = module_sources[name]
-      if dep and module_task_ids[dep] then
-        module_dep_ids[#module_dep_ids + 1] = module_task_ids[dep]
-      end
-    end
+    local module_dep_ids = modules.module_deps[source] or {}
     if lang and not interfaces[source] then
       local obj = object_path(target, source)
       if not ctx.opts.dry_run then
@@ -1281,7 +1489,8 @@ local function plan_native(ctx, target, dep_ids)
           directory = util.absolute(project.rootdir),
           file = util.absolute(project:path(source)),
           output = obj,
-          command = table.concat(object_argv(ctx, target, source, obj, lang), " "),
+          command = table.concat(object_argv(ctx, target, source, obj, lang,
+            modules.module_files[source]), " "),
         }
       end
       local generated_now = ctx.generator_dirty and ctx.generator_dirty[source]
@@ -1310,7 +1519,7 @@ local function plan_native(ctx, target, dep_ids)
       if needs_compile and not restored then
         compile_ids[#compile_ids + 1] = add_task(ctx, {
           name = "cc " .. target.name .. " " .. source,
-          cmd = object_command(ctx, target, source, obj, lang),
+          cmd = object_command(ctx, target, source, obj, lang, modules.module_files[source]),
           deps = concat_lists(dep_ids, source_rule_ids, module_dep_ids),
           sig_key = key,
           sig = sig,
@@ -1337,7 +1546,7 @@ local function plan_native(ctx, target, dep_ids)
   -- only resolves symbols that are already undefined when the linker sees it.
   for _, extra in ipairs(rule_objects) do objects[#objects + 1] = extra end
   local module_ids = {}
-  for _, id in pairs(module_task_ids) do module_ids[#module_ids + 1] = id end
+  for _, id in pairs(modules.ids) do module_ids[#module_ids + 1] = id end
   local out = native_output(target)
   if not ctx.opts.dry_run then
     util.mkdir_p(project:path(util.dirname(out)))

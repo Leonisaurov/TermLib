@@ -188,10 +188,35 @@ may be older than this file.
 
 ## Next concrete action
 
-P1 fronts: the Clang C++ modules backend (`docs/pending.md`), then the external
-corpus expansion, Studio/document extensions, the accessibility matrix and the
-G7-vs-G8 benchmark comparison. The package repository is consolidated
-(`examples/repository/demo.lua`, 12/12 steps).
+P1 fronts: re-run the external corpus (14 projects) on the current tree and
+try `xmake-template` with the Clang modules backend, then Studio/document
+extensions, the accessibility matrix and the G7-vs-G8 benchmark comparison.
+The package repository (`examples/repository/demo.lua`, 12/12) and the Clang
+modules backend are consolidated.
+
+## Clang C++ modules backend (consolidated)
+
+- `modules_probe` now selects a backend by real compiles: GCC (`-fmodules-ts`
+  syntax check) or Clang (`--precompile` to a PCM, then a consumer compiled
+  with `-fmodule-file=`). The executable name is never trusted; Clang 23.1.7
+  and GCC 16.2.1 both pass on this host.
+- Clang pipeline: one PCM per interface unit in topological order, an object
+  compiled from the PCM, and the transitive `-fmodule-file` closure
+  (partitions included) for every importer and implementation unit. The GCC
+  path is unchanged.
+- Interface units (`export module`) are now distinguished from implementation
+  units (`module foo;`): the old scanner treated both as interfaces and would
+  have rejected a normal interface + implementation pair.
+- Incremental: a no-op rebuild does nothing; an interface change invalidates
+  every C++ unit through the module-hash signature; a PCM corrupted on disk is
+  detected by its stored digest and rebuilt; debug/release are independent.
+- Real regressions in `tests/test_modules.lua` (6 blocks, skipped honestly when
+  the installed compiler lacks the backend): build/no-op/invalidation for both
+  backends, partitions + implementation units + transitive imports, corrupted
+  PCM, configurations, circular import diagnostic.
+- Still open: PCM export across dependency targets, header units, and the
+  `xmake-template` corpus project (blocked by a git package that itself
+  builds with Xmake).
 
 ## Repository front (consolidated)
 
