@@ -10,6 +10,11 @@
 --
 -- It is advisory: a process that ignores it can still write. It exists to
 -- make concurrent builds deterministic, not to sandbox anything.
+--
+-- Residual limitation (documented, not hidden): reclaiming a crashed
+-- reclaimer is best effort; without an atomic compare-and-swap in pure Lua a
+-- two-reclaimer race cannot be fully excluded. The pid re-check before the
+-- removal makes it very unlikely and it was not reproduced under stress.
 
 local util = require("luamake.util")
 
@@ -17,6 +22,11 @@ local M = {}
 
 local function process_alive(pid)
   if not pid then return false end
+  -- kill -0 fails with EPERM for another user's live process, which would
+  -- make a live lock look stale. On Linux /proc/<pid> exists regardless of
+  -- the owner, so it is the honest check; elsewhere the old probe is kept
+  -- (and the "same user" assumption is documented).
+  if util.is_dir("/proc") then return util.is_dir("/proc/" .. pid) end
   return util.exec("kill -0 " .. pid .. " 2>/dev/null")
 end
 

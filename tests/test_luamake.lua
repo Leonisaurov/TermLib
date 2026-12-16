@@ -755,6 +755,17 @@ t.describe("luamake lock", function()
     t.not_ok(util.exists(path))
   end)
 
+  t.it("treats another user's live process as a holder", function()
+    local path = fixture_dir("lock/otheruser") .. ".lock"
+    util.remove_all(path, ROOT)
+    util.mkdir_p(path)
+    util.write_file(util.join(path, "pid"), "1\n") -- init, alive, another user
+    t.error_matches(function() lock.acquire_path(path) end, "held by another")
+    t.eq((util.read_file(util.join(path, "pid")) or ""):gsub("%s", ""), "1",
+      "the live lock was modified")
+    util.remove_all(path, ROOT)
+  end)
+
   t.it("gives up at the deadline when the lock cannot be reclaimed", function()
     local dir = fixture_dir("lock/readonly")
     util.remove_all(dir, ROOT)
