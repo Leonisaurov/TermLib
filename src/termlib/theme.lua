@@ -142,4 +142,39 @@ end
 
 M.styles = default
 
+--- A high-contrast variant: no dim colors, bold borders, and focus/selection
+-- states that also carry underline or reverse video, so they never depend on
+-- color alone. Pass it as app.new{ theme = tui.theme.high_contrast() }.
+function M.high_contrast()
+  return M.merge{
+    muted = style.new("bold"),
+    border = style.new("bold"),
+    title = style.new("bold underline"),
+    label_muted = style.new("bold"),
+    button_focused = style.new("bold reverse underline"),
+    input_focused = style.new("underline"),
+    list_selected = style.new("reverse underline"),
+    list_selected_focused = style.new("bold reverse underline"),
+    table_selected = style.new("reverse underline"),
+    table_selected_focused = style.new("bold reverse underline"),
+    table_cell_focused = style.new("bold reverse underline"),
+    tab_active = style.new("bold reverse underline"),
+    tree_selected = style.new("reverse underline"),
+    tree_selected_focused = style.new("bold reverse underline"),
+    editor_gutter = style.new("bold"),
+    explorer_selected = style.new("reverse underline"),
+    explorer_selected_focused = style.new("bold reverse underline"),
+    log_trace = style.new("bold"),
+    log_debug = style.new("bold cyan"),
+    log_warn = style.new("bold yellow"),
+    log_error = style.new("bold red"),
+    log_fatal = style.new("bold reverse red"),
+    search_match = style.new("reverse underline"),
+    markdown_heading3 = style.new("bold"),
+    markdown_quote = style.new("bold"),
+    markdown_hr = style.new("bold"),
+    slider = style.new("bold"),
+  }
+end
+
 return M

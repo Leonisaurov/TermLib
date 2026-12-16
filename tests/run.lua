@@ -51,6 +51,7 @@ local test_files = {
   "test_logviewer",
   "test_logviewer_app",
   "test_modules",
+  "test_accessibility",
 }
 
 for _, name in ipairs(test_files) do

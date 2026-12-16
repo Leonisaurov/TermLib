@@ -10,6 +10,7 @@ luajit tests/run.lua
 lua bin/luamake test
 python3 tests/pty_test.py
 python3 tests/studio_e2e.py                           # Studio end-to-end in a real PTY
+lua examples/repository/demo.lua                      # package repository, 12 asserted steps
 lua tests/stress_paths.lua 18                         # adversarial path campaign
 lua tests/stress_dbexplorer.lua 100000 6              # DB Explorer stress (rows, cycles)
 lua benchmarks/dbexplorer_bench.lua                  # SQLite 1k/100k/1M scalability
@@ -84,6 +85,7 @@ inside two blocks (older 267/328 figures belong to earlier generations):
 | `test_logviewer` | 15 | sparse index, on-demand lines, giant lines, cache budgets, rotation, levels, JSON, bounded scan |
 | `test_logviewer_app` | 14 | headless UI: filter+level, highlight, navigation, bookmarks, export, follow/pause, control sequences |
 | `test_modules` | 6 | real C++ modules: GCC and Clang backends, incremental no-op, interface invalidation, partitions, corrupted PCM, configurations, circular imports |
+| `test_accessibility` | 6 | focus cycles (Tab/Shift-Tab), visible focus from rendered SGR, keyboard-only filter, non-color markers, high contrast, tiny terminals |
 
 ## Stress campaign (paths and concurrency)
 

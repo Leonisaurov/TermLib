@@ -32,7 +32,7 @@ may be older than this file.
 | G8-P | Package SDK and local demo repository | repository, author tools and 12-step demo done; final distribution packaging pending |
 | G8-T | TermLib framework and components | async, DataGrid, VirtualList, lazy TreeView, Form, Dock, ContextMenu, Notifications, FilePicker, DiffView done; more as the apps need them |
 | G8-D | Document engine extensions | pending |
-| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; real kitty/foot/Termux runs and accessibility matrix pending |
+| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; accessibility matrix for the app consumers done (Studio partial, Notes uncovered); real kitty/foot/Termux runs pending |
 | G8-I | Studio workspace and LSP hardening | pending |
 | G8-Apps | Two independent applications | DB Explorer done (independent run, README, 1k/100k/1M benchmark, stress, captures); Log Viewer done (data+UI tests, luamake build, independent PTY run, README, benchmark, captures) |
 | G8-SDK | External extension examples | pending |
@@ -217,6 +217,18 @@ modules backend are consolidated.
 - Still open: PCM export across dependency targets, header units, and the
   `xmake-template` corpus project (blocked by a git package that itself
   builds with Xmake).
+
+## Accessibility front (partial)
+
+- `tui.theme.high_contrast()`: every role covered, focus/selection states carry
+  underline or reverse video (never color alone).
+- `tests/test_accessibility.lua` (6 blocks): Tab/Shift-Tab focus cycles of the
+  real DB Explorer and Log Viewer trees, visible-focus proof from the rendered
+  SGR, keyboard-only filtering, non-color markers, tiny terminals (down to
+  20x5) and the high-contrast theme.
+- `docs/accessibility.md` records the matrix honestly: Studio is PARTIAL
+  (PTY E2E only), Notes is not covered, kitty/foot remain untested without a
+  display and screen readers are not validated.
 
 ## Repository front (consolidated)
 
