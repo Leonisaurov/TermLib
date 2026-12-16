@@ -9,12 +9,16 @@ NOT RUN are never counted as PASS.
 
 | Item | Status | Evidence | Commit |
 | --- | --- | --- | --- |
-| Lua 5.1.5 | PASS | `tests/run.lua` -> 615 passed, 0 failed | `028e693` (round 2 matrix) |
-| Lua 5.2.4 | PASS | 615 passed | `028e693` |
-| Lua 5.3.6 | PASS | 615 passed | `028e693` |
-| Lua 5.4.9 | PASS | 615 passed | `028e693` |
-| Lua 5.5.1 | PASS | 615 passed | `028e693` |
-| LuaJIT 2.1 | PASS | 617 passed | `028e693` |
+| Lua 5.1.5 | PASS | `tests/run.lua` -> 618 passed, 0 failed | `c5be6d2` (final matrix) |
+| Lua 5.2.4 | PASS | 618 passed | `c5be6d2` |
+| Lua 5.3.6 | PASS | 618 passed | `c5be6d2` |
+| Lua 5.4.9 | PASS | 618 passed | `c5be6d2` |
+| Lua 5.5.1 | PASS | 618 passed | `c5be6d2` |
+| LuaJIT 2.1 | PASS | 618 passed | `c5be6d2` |
+
+The matrix was re-run once more after the last code change (the EPERM lock
+fix, `1a630fb`); its result is appended when it finishes. Every earlier row
+stays attributed to the commit it ran on.
 | Unicode 15.1.0 official | PASS | 1187 conformance cases inside the suite | `028e693` |
 | PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4 on re-run | `1cdd129` |
 | Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` on re-run | `a3cd712` |

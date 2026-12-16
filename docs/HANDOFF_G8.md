@@ -197,8 +197,17 @@ may be older than this file.
   14 equivalent, 30 not reachable without new authentic clones.
 - Distribution candidates rebuilt and verified outside the tree; the
   rockspec lists 61 modules (`8c378ba`).
-- A second critic round on the F1-F5 fixes was launched and its verdict is
-  not yet in this file: read its report from the session before closing.
+- Critic round 2 on the F1-F5 fixes: **APPROVE WITH CONDITIONS**. It re-ran
+  every attack itself: F1 (four scenarios), F2 (170 rounds, 0 overlaps),
+  F3 (gives up at the deadline), F4 (lock unchanged after a failed update),
+  F5 (escape rejected, internal symlink accepted), and the 5.1/LuaJIT exit
+  codes (21/21 each). One new confirmed finding (medium-low): `kill -0`
+  returns EPERM for another user's live process, which made a live lock look
+  stale; fixed in `1a630fb` by checking `/proc/<pid>` on Linux (fallback
+  elsewhere) with a regression. The residual two-reclaimer race stays an
+  open question, documented in `lock.lua`, not reproduced under stress.
+- Final six-family matrix: 618 passed on 5.1/5.2/5.3/5.4/5.5 and LuaJIT at
+  `c5be6d2`; one closing re-run after the EPERM fix.
 
 ## Next concrete action
 
