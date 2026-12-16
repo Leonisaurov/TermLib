@@ -151,9 +151,11 @@ Most of the 28 predate Xmake 3.x (they call `add_headers`, `on_test`,
 this toolchain), so they cannot enter the denominator: the definition is
 "projects Xmake can build here". `ctxco` needed two generic fixes to build
 with luamake: Xmake's scoped `target_end()` and ignoring language-standard
-names that the reference Xmake does not forward (`gnu15`). `ttp` remains
-incompatible because it calls `add_vectorexts`, an Xmake API this pure-Lua
-tool does not implement (a clear diagnostic, not a crash).
+names that the reference Xmake does not forward (`gnu15`). `ttp` needed
+`add_vectorexts` (now implemented: Xmake vector-extension names mapped to
+compiler flags per architecture) and is now blocked by `tbox dev`, a
+non-semver package version that the resolver does not offer; that limit is
+documented instead of special-cased.
 
 Combined corpus state: **16 Xmake-buildable projects** (14 original + 2
 probed), **14 equivalent**, 2 incompatible, 26 both-fail, 0 missing. The

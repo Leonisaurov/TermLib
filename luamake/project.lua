@@ -278,7 +278,7 @@ local UNSUPPORTED = {
   add_find_package = true, add_frameworks = true, add_mflags = true,
   add_orders = true, add_rpathdirs = true,
   add_rcflags = true, add_shflags = true, add_sysincludedirs = true,
-  add_toolchains = true, add_vectorexts = true, add_forceincludes = true,
+  add_toolchains = true, add_forceincludes = true,
   set_basename = true, set_dependir = true,
   set_encodings = true, set_filename = true,
   set_optimize = true, set_pcheader = true, set_pcxxheader = true,
@@ -451,6 +451,16 @@ function Project:make_env(script_path)
   env.target_end = function()
     current = nil
     return nil
+  end
+
+  -- Vector extensions apply to the current target, or become a default for
+  -- targets defined later (like every other project-scope setting).
+  env.add_vectorexts = function(...)
+    if current then return current:add_vectorexts(...) end
+    project.defaults = project.defaults or {}
+    local list = project.defaults.add_vectorexts or {}
+    project.defaults.add_vectorexts = list
+    for _, value in ipairs({ ... }) do list[#list + 1] = { value } end
   end
 
   env.includes = function(...)

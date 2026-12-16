@@ -333,6 +333,19 @@ target("app")
     end
   end)
 
+  t.it("maps vector extensions to compiler flags", function()
+    local arch = require("luamake.toolchain").arch()
+    if arch ~= "x86_64" and arch ~= "i386" then t.skip("x86 mapping only on this host") end
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua",
+      'add_vectorexts("sse2")\ntarget("a")\n set_kind("phony")\n add_vectorexts("avx")\ntarget_end()\ntarget("b")\n set_kind("phony")\n')
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    t.eq(table.concat(project:get("a").cflags, " "), "-msse2 -mavx")
+    t.eq(table.concat(project:get("b").cflags, " "), "-msse2")
+    t.error_matches(function() project:get("a"):add_vectorexts("nonsense") end, "unsupported vector extension")
+  end)
+
   t.it("accepts Xmake's scoped target_end", function()
     util.remove_all(root, ROOT)
     write(root, "xmake.lua",

@@ -202,6 +202,43 @@ function Target:add(kind, ...)
   end
   error("luamake: target:add('" .. tostring(kind) .. "') is not supported", 2)
 end
+-- Xmake vector-extension names mapped to compiler flags per architecture.
+local VECTOR_EXTENSIONS = {
+  x86_64 = {
+    mmx = "-mmmx", sse = "-msse", sse2 = "-msse2", sse3 = "-msse3",
+    ssse3 = "-mssse3", ["sse4.1"] = "-msse4.1", sse41 = "-msse4.1",
+    ["sse4.2"] = "-msse4.2", sse42 = "-msse4.2", avx = "-mavx", avx2 = "-mavx2",
+    fma = "-mfma", avx512f = "-mavx512f",
+  },
+  i386 = {
+    mmx = "-mmmx", sse = "-msse", sse2 = "-msse2", sse3 = "-msse3",
+    ssse3 = "-mssse3", ["sse4.1"] = "-msse4.1", sse41 = "-msse4.1",
+    ["sse4.2"] = "-msse4.2", sse42 = "-msse4.2", avx = "-mavx", avx2 = "-mavx2",
+  },
+  aarch64 = { neon = "" },
+  arm = { neon = "-mfpu=neon" },
+}
+
+function Target:add_vectorexts(...)
+  local arch = require("luamake.toolchain").arch()
+  local supported = VECTOR_EXTENSIONS[arch] or {}
+  for _, item in ipairs({ ... }) do
+    for _, name in ipairs(type(item) == "table" and item or { item }) do
+      local key = tostring(name):lower()
+      local flag = supported[key]
+      if flag == nil then
+        error("add_vectorexts: unsupported vector extension '" .. tostring(name)
+          .. "' for architecture " .. arch, 2)
+      end
+      if flag ~= "" then
+        self.cflags[#self.cflags + 1] = flag
+        self.cxxflags[#self.cxxflags + 1] = flag
+      end
+    end
+  end
+  return self
+end
+
 function Target:add_defines(...)
   append_flags(self, "defines", "public_defines", ...)
   return self
