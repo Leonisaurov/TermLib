@@ -63,6 +63,32 @@ library is read from a local directory channel, because source definitions
 are only discovered in local repositories. The C library's own source archive
 is still downloaded over HTTP.
 
+## Consumer acceptance (what the demo proves)
+
+1. **Framework + theme/widget + application, without the development
+   checkout.** Install TermLib into a prefix (`lua bin/luamake install
+   PREFIX termlib`), install `acme.solar`/`acme.gauge` and `dbexplorer` or
+   `logviewer` from a repository, then run with `LUA_PATH` pointing only at
+   the installed package directories:
+
+   ```sh
+   LUA_PATH='<pkgs>/termlib-0.4.0/src/?.lua;<pkgs>/termlib-0.4.0/src/?/init.lua;<pkgs>/logviewer-0.1.0/?.lua;;' \
+     lua <pkgs>/logviewer-0.1.0/main.lua app.log
+   ```
+
+   The demo constructs the installed applications on a headless terminal
+   and renders the widget through `termlib.plugin`, all from installed
+   packages.
+
+2. **Native library + luamake extension.** A project declares
+   `add_requires("acme.native")`; the package is a C library that luamake
+   builds during install (headers and `libacme_native.a` in the package
+   prefix), and `add_packages` supplies the include/link flags. A second
+   project installs `acme.rule` and `add_moduledirs()` the installed module
+   directory, so `on_config("acme.tools.configure")` runs from the package.
+   The demo builds the C program, executes it, and asserts the extension
+   output.
+
 ## Author tools
 
 ```sh
