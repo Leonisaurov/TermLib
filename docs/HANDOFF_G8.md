@@ -206,8 +206,11 @@ may be older than this file.
   stale; fixed in `1a630fb` by checking `/proc/<pid>` on Linux (fallback
   elsewhere) with a regression. The residual two-reclaimer race stays an
   open question, documented in `lock.lua`, not reproduced under stress.
-- Final six-family matrix: 618 passed on 5.1/5.2/5.3/5.4/5.5 and LuaJIT at
-  `c5be6d2`; one closing re-run after the EPERM fix.
+- Closing six-family matrix: **619 passed** on 5.1/5.2/5.3/5.4/5.5 and
+  LuaJIT at `1a630fb` (the last code commit).
+- Checkpoint `termlib-gen8-consolidated.tar.gz` regenerated at that state:
+  332 files, SHA-256 `16fed271b079b2f946a28e6d8db43ed6396914281ce6c9c5effab4f36f1f68c0`,
+  restored into an isolated directory and executed there: 619 passed.
 
 ## Next concrete action
 
