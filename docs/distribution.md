@@ -83,11 +83,12 @@ LUA_PATH="$PWD/rocks/share/lua/5.4/?.lua;$PWD/rocks/share/lua/5.4/?/init.lua;;" 
 luarocks --tree $PWD/rocks --lua-version 5.4 remove termlib
 ```
 
-The rock loads (including `document.indexed`, `commands`, `inspect` and
-`plugin`) and uninstalls cleanly (only LuaRocks' own manifest remains). The
-rockspec lists 51 modules; `tools/gen_rockspec.lua` regenerates it from the
-source tree. No repository is modified or published. LuaRocks covers TermLib
-only; luamake is distributed through `install`/the archive instead.
+The rock loads (including `document.indexed`, `commands`, `inspect`,
+`plugin`, `async`, the G8 widgets and `unicode.sanitize`) and uninstalls
+cleanly (only LuaRocks' own manifest remains). The rockspec lists 61 modules;
+`tools/gen_rockspec.lua` regenerates it from the source tree. No repository is
+modified or published. LuaRocks covers TermLib only; luamake is distributed
+through `install`/the archive instead.
 
 ## Distribution candidates (`tools/dist.lua`)
 
@@ -109,20 +110,22 @@ development checkout. The TermLib distribution contains the framework,
 luamake, Studio, apps, examples, tests, tools and docs; `lua tests/run.lua`
 passes inside it.
 
-## Candidate verification (generation 8)
+## Candidate verification (generation 8, latest round)
 
-At the G8 candidate, from the archives in `build/dist` and unpacked under an
-isolated directory:
+From the archives in `build/dist`, unpacked under an isolated directory
+(`~/Develop/.tmp/dist-g8`, outside the repository):
 
-- TermLib archive: `MANIFEST.sha256` verified (279 files); `lua5.4
-  tests/run.lua` -> 461 passed, 0 failed, 0 skipped; the rockspec installed
-  into an isolated LuaRocks tree, loaded from an unrelated directory and was
-  removed; the example widget and theme extensions loaded through
-  `termlib.plugin` and `dispose()` left 0 loaded extensions.
-- luamake archive: `MANIFEST.sha256` verified (50 files); installed under an
-  isolated prefix (26 files); the installed launcher built and ran a C project
-  in an unrelated directory; `uninstall` removed 26 files and left only the
-  prefix root.
+- TermLib archive: `MANIFEST.sha256` verified (349 files); `lua tests/run.lua`
+  inside the unpacked archive -> 604 passed, 0 failed, 0 skipped; the 61-module
+  rockspec installed into an isolated LuaRocks tree (`--lua-version 5.4`),
+  loaded from an unrelated directory (`termlib.async`, `unicode.sanitize`,
+  `diffview` present) and was removed cleanly.
+- luamake archive: `MANIFEST.sha256` verified (69 files); `tools/dist.lua
+  install` put 26 files under an isolated prefix; the installed launcher built
+  and ran a C project in an unrelated directory; `tools/dist.lua uninstall`
+  removed the 26 files and left only the prefix root.
+- The TermLib archive contains both applications (`apps/`) and the package
+  repository (`examples/repository`), including its 12-step demo.
 
 Both distributions are **internal candidates**: nothing is published.
 
