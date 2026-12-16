@@ -1,0 +1,6 @@
+return {
+  name = "acme.rule",
+  version = "1.0.0",
+  description = "luamake extension module delivered as a package",
+  includedirs = { "modules" },
+}

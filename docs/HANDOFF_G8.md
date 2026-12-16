@@ -188,17 +188,32 @@ may be older than this file.
 
 ## Next concrete action
 
-Local package repository (P0, `examples/repository`): finish the package set,
-the author tools (validate/deps/pack) and the automated 12-step demo over a
-local HTTP server. The app and distribution work before it is consolidated;
-the repository packages started in the previous relay are listed below.
+P1 fronts: the Clang C++ modules backend (`docs/pending.md`), then the external
+corpus expansion, Studio/document extensions, the accessibility matrix and the
+G7-vs-G8 benchmark comparison. The package repository is consolidated
+(`examples/repository/demo.lua`, 12/12 steps).
 
-## Repository packages in progress
+## Repository front (consolidated)
 
-- `acme.color` 1.1.0 (adds `names()`) and 2.0.0 (major: `ansi()` returns
-  `{ code = ... }`), `acme.solar` 1.1.0 (needs color >=2.0), `acme.plugin`
-  1.0.0 (TermLib plugin descriptor), `acme.gauge` 1.0.0 constraint tightened
-  to `>=1.0 <2.0` so a 1.x/2.x conflict is reproducible.
-- Still to add: the C library package, an archive package in `index.lua`, the
-  luamake extension package, and the DB Explorer / Log Viewer packages
-  generated from `apps/`.
+- `examples/repository/demo.lua` assembles a repository in
+  `build/repository-demo`, serves it over a local HTTP server and drives the
+  real CLI through 12 asserted steps: publication, download (with an
+  interrupted `.part` transfer), integrity (a tampered archive is rejected and
+  leaves no package), transitive resolution, installation (framework, both
+  apps, native C library, luamake extension, two concurrent clients on one
+  shared cache), lockfile reuse, update, controlled downgrade, optional
+  dependencies, version conflicts, offline reinstall, uninstall isolation.
+  All 12 pass.
+- Packages: acme.color 1.0/1.1/2.0, acme.solar 1.0/1.1, acme.gauge,
+  acme.plugin, acme.rule (luamake extension), acme.archive (tar.gz through
+  index.lua), acme.native (C library built by luamake during install), plus
+  termlib 0.4.0, dbexplorer 0.1.0 and logviewer 0.1.0 generated from the tree.
+- Author tools: `tools/validate.lua`, `tools/deps.lua` (real resolver, no
+  install) and `tools/pack.lua` (deterministic archives + SHA-256 index).
+- Defects found and fixed while wiring it: absolute module directories were
+  re-rooted under the project; module files returning a table were ignored;
+  `target:add("defines", ...)` (real Xmake API) was unsupported; acme.solar
+  1.0.0 accepted acme.color 2.0 despite using the 1.x API; the resolver's
+  conflict message never named the package whose constraints were impossible.
+- Security model documented in `examples/repository/README.md`: SHA-256 is
+  integrity, not authenticity; no signature exists; recipes are trusted code.

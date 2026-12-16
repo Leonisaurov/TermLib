@@ -175,11 +175,29 @@ function Target:add_generator(name, spec)
   return self
 end
 
---- xmake-style target:add("objectfiles", path, ...) for custom rules.
+-- xmake-style target:add(kind, value, ...) for the common value kinds.
+local ADD_FIELDS = {
+  defines = "defines", includedirs = "includedirs", linkdirs = "linkdirs",
+  links = "links", syslinks = "links", cflags = "cflags",
+  cxxflags = "cxxflags", ldflags = "ldflags",
+}
+
 function Target:add(kind, ...)
   if kind == "objectfiles" then
     self.extra_objects = self.extra_objects or {}
     append_all(self.extra_objects, ...)
+    return self
+  elseif kind == "files" then
+    return self:add_files(...)
+  elseif kind == "packages" then
+    return self:add_packages(...)
+  elseif kind == "deps" then
+    return self:add_deps(...)
+  end
+  local field = ADD_FIELDS[kind]
+  if field then
+    self[field] = self[field] or {}
+    append_all(self[field], ...)
     return self
   end
   error("luamake: target:add('" .. tostring(kind) .. "') is not supported", 2)

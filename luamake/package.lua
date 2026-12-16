@@ -1035,10 +1035,23 @@ function M.resolve_graph(project, requirements, lock, opts)
   local constraints = {} -- name -> { list = {constraint...}, configs = {}, optional = bool }
   local resolved = {}
   local order = {}
+  local conflict_notes, notes_seen = {}, {}
+  -- Every constraint ever pushed, never restored by backtracking: it explains
+  -- a failed resolution even when no single branch held all of them.
+  local constraint_history = {}
+
+  local function remember(name, constraint)
+    constraint = constraint or "*"
+    local list = constraint_history[name]
+    if not list then list = {}; constraint_history[name] = list end
+    for _, existing in ipairs(list) do if existing == constraint then return end end
+    list[#list + 1] = constraint
+  end
 
   local function push(req)
     local name = req.name
     if not name or name == "" then error("invalid requirement: " .. tostring(req), 0) end
+    remember(name, req.constraint)
     local entry = constraints[name]
     if not entry then
       entry = { list = {}, configs = {}, optional = req.optional }
@@ -1048,6 +1061,13 @@ function M.resolve_graph(project, requirements, lock, opts)
     for key, value in pairs(req.configs or {}) do entry.configs[key] = value end
     if req.optional then entry.optional = true end
     if resolved[name] and not satisfies_all(resolved[name].version, entry.list) then
+      -- Kept across backtracking: it explains why the search failed.
+      local note = string.format("%s %s is selected but %s is required",
+        name, resolved[name].version, table.concat(entry.list, " and "))
+      if not notes_seen[note] then
+        notes_seen[note] = true
+        conflict_notes[#conflict_notes + 1] = note
+      end
       return false
     end
     return true
@@ -1148,9 +1168,33 @@ function M.resolve_graph(project, requirements, lock, opts)
       end
     end
     table.sort(details)
+    -- Name the likely cause: a package whose seen constraints no available
+    -- version can satisfy (heuristic across attempts, only on failure).
+    local conflicts = {}
+    for name, list in pairs(constraint_history) do
+      if #list > 1 then
+        local versions = {}
+        for _, cand in ipairs(safe_candidates_for(project, name, opts)) do
+          versions[#versions + 1] = cand.version
+        end
+        local satisfiable = false
+        for _, version in ipairs(versions) do
+          if satisfies_all(version, list) then satisfiable = true; break end
+        end
+        if not satisfiable then
+          conflicts[#conflicts + 1] = string.format(
+            "version conflict for %s: constraints %s; available %s",
+            name, table.concat(list, " and "),
+            #versions > 0 and table.concat(versions, ", ") or "none")
+        end
+      end
+    end
+    for _, note in ipairs(conflict_notes) do conflicts[#conflicts + 1] = note end
+    table.sort(conflicts)
     return nil, "cannot resolve package "
       .. (#missing > 0 and table.concat(missing, "; ") or "graph")
       .. (#details > 0 and ("\n  " .. table.concat(details, "\n  ")) or "")
+      .. (#conflicts > 0 and ("\n  " .. table.concat(conflicts, "\n  ")) or "")
       .. (opts.offline and " in offline mode" or "")
   end
   local list = {}

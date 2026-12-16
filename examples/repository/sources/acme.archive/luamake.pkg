@@ -1,0 +1,6 @@
+return {
+  name = "acme.archive",
+  version = "1.0.0",
+  description = "Pure-Lua library distributed as a compressed archive",
+  includedirs = { "src" },
+}

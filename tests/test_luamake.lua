@@ -346,6 +346,29 @@ target("app")
     t.error_matches(function() Project.new(root, "xmake.lua"):load() end, "invalid kind")
   end)
 
+  t.it("loads modules from an absolute directory outside the project", function()
+    util.remove_all(root, ROOT)
+    local ext = fixture_dir("project-ext")
+    util.remove_all(ext, ROOT)
+    util.mkdir_p(ext .. "/modules/acme")
+    util.write_file(ext .. "/modules/acme/tools.lua",
+      "local M = {}\nfunction M.configure(target) target:add('defines', 'EXT_OK=1') end\nreturn M\n")
+    write(root, "xmake.lua", string.format([[
+add_moduledirs(%q)
+target("app")
+    set_kind("phony")
+    on_config("acme.tools.configure")
+]], util.absolute(ext .. "/modules")))
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    project:run_config_hooks()
+    local found = false
+    for _, define in ipairs(project.target_map.app.defines) do
+      if define == "EXT_OK=1" then found = true end
+    end
+    t.ok(found, "the external module did not configure the target")
+  end)
+
   t.it("builds, bundles, runs and rebuilds incrementally", function()
     local project = make_project()
     local build = require("luamake.build")

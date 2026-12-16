@@ -170,8 +170,11 @@ function Project:find_module(name)
   local parts = {}
   for part in tostring(name):gmatch("[^.]+") do parts[#parts + 1] = part end
   for _, dir in ipairs(self.moduledirs or {}) do
+    -- A module directory may live outside the project (an installed
+    -- extension): an absolute dir is not re-rooted under rootdir.
+    local base = util.is_absolute(dir) and dir or util.join(self.rootdir, dir)
     for count = #parts, 1, -1 do
-      local path = util.join(self.rootdir, dir, table.concat(parts, "/", 1, count) .. ".lua")
+      local path = util.join(base, table.concat(parts, "/", 1, count) .. ".lua")
       if util.exists(path) then
         local fields = {}
         for index = count + 1, #parts do fields[#fields + 1] = parts[index] end
@@ -203,9 +206,14 @@ function Project:load_module(name)
     if not chunk then error(err, 0) end
     local previous_dir = self._script_dir
     self._script_dir = util.dirname(path)
-    local ok, run_err = pcall(chunk)
+    local ok, result = pcall(chunk)
     self._script_dir = previous_dir
-    if not ok then error("module " .. name .. ": " .. tostring(run_err), 0) end
+    if not ok then error("module " .. name .. ": " .. tostring(result), 0) end
+    -- Both styles work: globals defined in the module, and `return M` (what
+    -- a Lua author expects). A returned table wins over the environment.
+    if type(result) == "table" then
+      for key, value in pairs(result) do env[key] = value end
+    end
     self.module_cache[path] = env
   end
   local value = env
