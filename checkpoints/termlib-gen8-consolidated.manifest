@@ -109,9 +109,9 @@ fce68b5acc075fff9e7999bd53c61009d475bd28ee4c8acbd6add18eaaac2c3e  ./docs/compati
 95e3fcd11ccbfbc9f27f3d0ced68f14f77ed6b25ea571ae78eb63f9317ef2772  ./docs/HANDOFF_G5.md
 5ba8d163c44d26b6af8b199a4d00fe75f3020aee2f84ba3691e362b5aabdee45  ./docs/HANDOFF_G6.md
 d67ec5dc902471b8db3dd8171dd370f00b0d0e6225d9b54f7968f126596bb416  ./docs/HANDOFF_G7.md
-32acdf6e0a7b7ffd741355b3290b31f0c5b0aa3794100a687d5c6ca9edd6eade  ./docs/HANDOFF_G8.md
+29bb724acf0aafa64f51deacd728738796cb46f090da0d86f12467cc691f5438  ./docs/HANDOFF_G8.md
 072fb36e4e4097130711fb9ce48d65e39bfa9e72e0946db1b948cdaa7ccafdd3  ./docs/luamake.md
-efd468c5c7038ca41432dcf1d3848ad01cdcf9f25e81d96aced5c526c30c9c18  ./docs/matrix.md
+31146e0e4bfb7ef7bf1433df758d5e734b428978259090720216ba4a253ce402  ./docs/matrix.md
 5debad0d0ebcf2f9d71a7114cb85de4535a45e7e4098eba63a16e3bbe9c8776d  ./docs/pending.md
 71f95b7c2d8448f91015f8c0ddd73ca5f3c686c284c861abef12d8cbb65c3836  ./docs/portability.md
 e753a3544e1d6e037288d57f62e98e08e0636bd659601df03a3d5c3f25353563  ./docs/process.md
@@ -156,7 +156,7 @@ f66370bda3cf370acbf609df59ba6ab702d2fd05419f42dc02c946d9b19ea9df  ./examples/rep
 eb52c310db7f5fe82fe716c02a0fb64261b6b5e2a5265c5358b52ac96e0903fd  ./examples/repository/packages/acme.solar/1.0.0/src/acme/solar.lua
 490deeba1a075fe341cb2fe7a1a9f68d61b4167c1ce1c944afa66636b6371e2e  ./examples/repository/packages/acme.solar/1.1.0/luamake.pkg
 d27640298195242eefa0e9f96f4bca170fe4109c21e8b62fb80dc86bce08e457  ./examples/repository/packages/acme.solar/1.1.0/src/acme/solar.lua
-c949084c73fbb8d1efe665f16e1e55a81b19328009b6abf563937d60ae6fc391  ./examples/repository/README.md
+31b9f3c381e32d62d6f03844d8b798c12e4a097cdbeb21defbf276db5ffb5864  ./examples/repository/README.md
 8906c01b9003370fc4135bbfa1b5102aae4f692f532aa977c44fe8bddb9a0000  ./examples/repository/sources/acme.archive/luamake.pkg
 adcaba284670a23bbe19d39145aa8a99e66149df3952263088be160a13642151  ./examples/repository/sources/acme.archive/src/acme/archive.lua
 f4b62f85144cb9c6aba3d34e383a5ca2f6f530d83b097e79447338533a82ee83  ./examples/repository/sources/acme.native/include/acme_native.h
@@ -180,7 +180,7 @@ fed72f50bb9e890e1285423052c49a7733a54c40a459a28cb390d8f877311b91  ./luamake/conf
 09cbf4e8f723c6efa84d8d8aea16cfe380b3cf9bde458704cf4c5500096fa980  ./luamake/graph.lua
 e391ce3c86f5ac71a0d00bf48c08a0fb302f688fed54dc449110ce128534c295  ./luamake/init.lua
 05ef1ea0dd148b4fa449ac6ce6f8d9c388c8e3d8e00a42ca677b23ab53a84f4c  ./luamake/inspect.lua
-59df1afdddc33d2fd8a5101c1a554a27e2f3bbb77241b53114d223967b6064f1  ./luamake/lock.lua
+e5cee746dbca4fc373964cce93e57c39d8818d2aa162e903ad046e4e9710ed0f  ./luamake/lock.lua
 bf2c27fdfba5efa8ae670450b8c6f274e5e7263598481c37108e8e8ef59b8874  ./luamake/log.lua
 67296bf1787fe54020122c56628322a5bb67234679ea225ea70e8f79a27fbaac  ./luamake/objcache.lua
 63fc1eb15eef411e4d97ec9cb9034794dc7c2a514660a7a5bc8ddb1558b0ee9b  ./luamake/package.lua
@@ -297,7 +297,7 @@ f0def721f40e589bb996dda4e8ec865a74c640b2f6b5f66d575de75d401d49f6  ./tests/test_d
 565e3dc1ac5a5caea14994c68ffc12f276800758070bb61175309bf7aee126e8  ./tests/test_input.lua
 2fbb8708dd478c6a2358b9130ae633ff85f2cea808e92b8b52cc3c3ac7fb93b9  ./tests/test_logviewer_app.lua
 05a441b00d75dd4b5681d89c960f55f4e8198f28dfa12f8ed1726b773ed577d9  ./tests/test_logviewer.lua
-a83a7b70c0929f07dcb2cab566692dbbcde764b97465597a4ec88916288f3497  ./tests/test_luamake.lua
+0bc8aa07dbb5ea5b25a2365fe72bc50d0a4466a70037b0c06c4c5e658b22afc5  ./tests/test_luamake.lua
 b70f81f9dcb00bbe881c9a4d1a258c17e24a28f72aa7515c06d111cc127cd6f5  ./tests/test_modules.lua
 8ba148534cc9e62d7f5b5079d5c9bf1dfb431872fad8c5fb5dfed17b988f6ff6  ./tests/test_native.lua
 5c1b74fcfcd65088e8ca141434acd62df025c9dc47bd9b3af96fc16b81834a34  ./tests/test_objcache.lua
