@@ -283,13 +283,31 @@ local function symbol_flags(list)
   return out
 end
 
+-- Standards the reference Xmake actually forwards to the compiler. Unknown
+-- names (a project asking for "gnu15", say) are ignored by Xmake, so passing
+-- them through would make luamake stricter than the reference and break a
+-- build Xmake accepts.
+local C_STANDARDS = {
+  c89 = true, c90 = true, c99 = true, c11 = true, c17 = true, c23 = true, c2x = true,
+  gnu89 = true, gnu90 = true, gnu99 = true, gnu11 = true, gnu17 = true,
+  gnu23 = true, gnu2x = true,
+}
+local CXX_STANDARDS = {
+  ["c++98"] = true, ["c++03"] = true, ["c++11"] = true, ["c++14"] = true,
+  ["c++17"] = true, ["c++20"] = true, ["c++23"] = true, ["c++26"] = true,
+  ["c++2a"] = true, ["c++2b"] = true,
+  ["gnu++98"] = true, ["gnu++11"] = true, ["gnu++14"] = true, ["gnu++17"] = true,
+  ["gnu++20"] = true, ["gnu++23"] = true, ["gnu++26"] = true,
+  ["gnu++2a"] = true, ["gnu++2b"] = true,
+}
+
 local function language_flag(project, target, lang)
   local std
   for _, l in ipairs(project.languages) do std = l end
   for _, l in ipairs(target.languages) do std = l end
   if not std then return nil end
-  if lang == "cc" and (std:match("^c%d") or std:match("^gnu%d")) then return "-std=" .. std end
-  if lang == "cxx" and (std:match("^c%+%+") or std:match("^gnu%+%+")) then return "-std=" .. std end
+  if lang == "cc" and C_STANDARDS[std] then return "-std=" .. std end
+  if lang == "cxx" and CXX_STANDARDS[std] then return "-std=" .. std end
   return nil
 end
 

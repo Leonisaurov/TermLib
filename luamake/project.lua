@@ -446,6 +446,13 @@ function Project:make_env(script_path)
     return target
   end
 
+  -- Xmake's scoped form: target("x") ... target_end(). The next target()
+  -- already switches scope; this only closes the current one.
+  env.target_end = function()
+    current = nil
+    return nil
+  end
+
   env.includes = function(...)
     for _, pattern in ipairs({ ... }) do
       -- _script_dir is the directory of the script currently being executed

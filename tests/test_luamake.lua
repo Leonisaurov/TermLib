@@ -333,6 +333,15 @@ target("app")
     end
   end)
 
+  t.it("accepts Xmake's scoped target_end", function()
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua",
+      'target("a")\n set_kind("phony")\ntarget_end()\ntarget("b")\n set_kind("phony")\n')
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    t.eq(#project.targets, 2)
+  end)
+
   t.it("rejects unknown dependency targets", function()
     util.remove_all(root, ROOT)
     write(root, "xmake.lua", 'target("a")\n set_kind("phony")\n add_deps("nope")\n')

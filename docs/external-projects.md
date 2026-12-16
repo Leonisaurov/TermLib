@@ -129,3 +129,34 @@ Honest attribution:
 The expansion toward 30 projects uses `--entries corpus.external_extra`
 (projects already cloned on this host, pinned at their present commit) and is
 recorded separately when that probe finishes.
+
+## Expansion probe (G8)
+
+`corpus/external_extra.lua` pins the 28 further authentic projects already
+cloned on this host (commit and origin recorded) and is run with
+`lua corpus/external_runner.lua --entries corpus.external_extra` plus the
+environment above. Every project is reported, none is dropped:
+
+| Classification | Count |
+| --- | ---: |
+| probed | 28 |
+| buildable with Xmake 3.1.3 here | 2 (`ctxco`, `ttp`) |
+| built with luamake | 1 (`ctxco`) |
+| equivalent build | 1 (`ctxco`) |
+| incompatible | 1 (`ttp`) |
+| both fail (Xmake itself fails) | 26 |
+
+Most of the 28 predate Xmake 3.x (they call `add_headers`, `on_test`,
+`is_host`, `on_package`, have no root `xmake.lua`, or no longer compile with
+this toolchain), so they cannot enter the denominator: the definition is
+"projects Xmake can build here". `ctxco` needed two generic fixes to build
+with luamake: Xmake's scoped `target_end()` and ignoring language-standard
+names that the reference Xmake does not forward (`gnu15`). `ttp` remains
+incompatible because it calls `add_vectorexts`, an Xmake API this pure-Lua
+tool does not implement (a clear diagnostic, not a crash).
+
+Combined corpus state: **16 Xmake-buildable projects** (14 original + 2
+probed), **14 equivalent**, 2 incompatible, 26 both-fail, 0 missing. The
+target of 30 Xmake-buildable projects is **not reached** in this session: it
+needs new authentic clones, and the remaining local clones do not build with
+Xmake 3.1.3 on this host.
