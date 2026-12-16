@@ -15,11 +15,48 @@ but keep independent versions in `src/termlib/init.lua` and
   path, and debug builds pass `-ffile-prefix-map` when the toolchain supports
   it. Independent checkouts can share artifacts without sharing a working
   directory. The conservative key stays the default.
+- C++ modules with two real backends selected by a compile probe: GCC
+  (`-fmodules-ts`) and Clang (explicit PCM per interface through
+  `--precompile`, objects from the PCM, transitive `-fmodule-file` closure,
+  partitions). Interface changes invalidate importers; corrupted PCMs are
+  rebuilt.
+- Package manager: per-entry locks for downloads and installs in a shared
+  cache (stale locks reclaimed safely), `install` honours the requested
+  targets and never installs test targets, optional requirements are per
+  requirement, `pkg update` no longer deletes the lockfile before resolving,
+  and failed resolutions name the package whose constraints conflict.
+- Xmake DSL: `target_end()`, `add_vectorexts()` with per-architecture flag
+  mapping, `target:add()` value kinds, and language-standard names are
+  filtered exactly like the reference Xmake.
+- Module directories may be absolute, extension modules may `return` a
+  table, and `import('core.project.config')`-style Xmake internals are still
+  rejected with a clear diagnostic.
 
 ### TermLib
 
-- Version 0.4.0 of the distribution candidate; no framework API change in
-  this entry.
+- Reusable components: `termlib.async` (background jobs, streaming output,
+  bounded capture, process-group cancellation), virtualized `DataGrid` and
+  `VirtualList`, lazy `TreeView` children, `Form`, `Dock`, `ContextMenu`,
+  `Notifications`, `FilePicker` and `DiffView`.
+- `unicode.sanitize`: the shared guard that makes terminal control
+  characters from untrusted text visible (VirtualList, DataGrid, List).
+- `theme.high_contrast()`: every role covered, focus and selection states
+  carry underline or reverse video instead of color alone.
+- Studio: per-project persistent session and settings (open files, active
+  tab, cursors, theme), stored safely and written atomically.
+
+### Applications (same distribution)
+
+- DB Explorer: SQLite through its CLI, exact value fidelity, read-only
+  enforced by SQLite (exports included), virtualized grid with on-demand
+  pages, filters, sorting, SQL editor with write confirmation, history,
+  schema, row inspector and exports.
+- Log Viewer: sparse on-demand index, incremental follow with
+  rotation/truncation detection, combinable filters, JSON Lines, search
+  highlight/navigation, bookmarks and consistent chunked exports, all
+  memory-bounded.
+- Package repository: author tools (validate, deps, pack) and an automated
+  12-step demonstration over a local HTTP repository.
 
 ## Generation 7
 
