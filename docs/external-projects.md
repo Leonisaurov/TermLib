@@ -93,3 +93,39 @@ it is documented instead of special-cased.
   headers for pybind11). They are labelled as system packages.
 - `xmake-template` is not counted as built: its package is a git source that
   its own recipe builds with Xmake, and the target uses C++ modules.
+
+## Generation 8 re-run (current tree)
+
+The same 14 pinned projects, on the G8 tree (after the Clang modules backend),
+with the corpus host environment made explicit (the local Xmake package
+repository and system packages, so package resolution is not the variable):
+
+```sh
+LUAMAKE_XMAKE_REPO=$PWD/build/xmake-home/.xmake/repositories/xmake-repo \
+LUAMAKE_PREFER_SYSTEM=1 LUAMAKE_PACKAGE_CACHE=$PWD/build/corpus/package-cache \
+PATH=$PWD/build/xmake-bin:$PATH XMAKE_GLOBALDIR=$PWD/build/xmake-home/.xmake \
+LD_LIBRARY_PATH=$PWD/build/deb-ncurses/data/usr/lib/x86_64-linux-gnu:$PWD/build/deb-tinfo/data/usr/lib/x86_64-linux-gnu \
+lua corpus/external_runner.lua
+```
+
+Result: Xmake 14/14, luamake 13/14, equivalent 13, incompatible 1
+(`xmake-template`), both-fail 0, divergent 0, missing 0.
+
+Honest attribution:
+
+- Without those environment hooks the same run is 11/14: `c-tour`
+  (cunit), `pybind11_xmake` (pybind11) and `xmake-template` (lbyte.stx) fail
+  on package resolution, which is an environment difference, not a luamake
+  incompatibility.
+- `xmake-template` now gets past C++ modules (the `lbyte.stx` package builds
+  once `xmake` is on `PATH` for its recipe) and stops at
+  `import('core.project.config')` from `xmake/modules/cfg/triple.lua`: the
+  project imports Xmake's own internals. That is not a generic build
+  capability; the exact incompatibility is documented instead of being
+  special-cased by project name.
+- The modules part of that project was the historical blocker and is now
+  implemented for both GCC and Clang.
+
+The expansion toward 30 projects uses `--entries corpus.external_extra`
+(projects already cloned on this host, pinned at their present commit) and is
+recorded separately when that probe finishes.
