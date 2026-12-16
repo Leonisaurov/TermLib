@@ -23,7 +23,7 @@ local XMAKE_LIBS = ROOT .. "/build/deb-ncurses/data/usr/lib/x86_64-linux-gnu:"
   .. ROOT .. "/build/deb-tinfo/data/usr/lib/x86_64-linux-gnu"
 local LUA = util.interpreter()
 
-local only, keep = nil, false
+local only, keep, entries_module = nil, false, "corpus.external_g5"
 local argi = 1
 while argi <= #arg do
   if arg[argi] == "--only" then
@@ -31,11 +31,14 @@ while argi <= #arg do
     only = arg[argi]
   elseif arg[argi] == "--keep" then
     keep = true
+  elseif arg[argi] == "--entries" then
+    argi = argi + 1
+    entries_module = arg[argi]
   end
   argi = argi + 1
 end
 
-local entries = require("corpus.external_g5")
+local entries = require(entries_module)
 local workdir = ROOT .. "/build/corpus/g5"
 
 local function run(cmd)
