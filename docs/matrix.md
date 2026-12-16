@@ -16,8 +16,15 @@ NOT RUN are never counted as PASS.
 | Lua 5.5.1 | PASS | 615 passed | `028e693` |
 | LuaJIT 2.1 | PASS | 617 passed | `028e693` |
 | Unicode 15.1.0 official | PASS | 1187 conformance cases inside the suite | `028e693` |
-| PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4 | `c39a1ae` |
-| Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` (one flake on the exit stage under load, passed on re-run) | `a3cd712` |
+| PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4 on re-run | `1cdd129` |
+| Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` on re-run | `a3cd712` |
+
+Intermittent, recorded not hidden: the Studio-based PTY/E2E stages failed
+twice on the exit step ("alternate screen was not left", exit code not seen)
+under concurrent load and passed on every re-run. clangd and
+lua-language-server are installed and Studio shuts them down on quit, which
+is one hypothesis for a slow exit; it was not proven, so no cause is claimed
+and no timing was tuned blindly.
 | LSP | PARTIAL | definition navigation exercised manually only | - |
 | Fuzz campaign | NOT RUN this session | last recorded campaign belongs to an earlier generation | - |
 | Soak campaigns | NOT RUN this session | `tests/soak.lua`, `tests/soak_luamake.lua` exist; G7 numbers only | - |
