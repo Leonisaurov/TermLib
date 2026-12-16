@@ -28,7 +28,7 @@ may be older than this file.
 | G8-L | Portable object-cache keys | in progress |
 | G8-LR | Optional remote object cache | pending |
 | G8-B | Clang C++ modules backend | pending |
-| G8-X | External corpus expansion to 30 projects | pending |
+| G8-X | External corpus expansion to 30 projects | expanded probe done: 16 Xmake-buildable, 14 equivalent; 30 needs new authentic clones |
 | G8-P | Package SDK and local demo repository | repository, author tools and 12-step demo done; final distribution packaging pending |
 | G8-T | TermLib framework and components | async, DataGrid, VirtualList, lazy TreeView, Form, Dock, ContextMenu, Notifications, FilePicker, DiffView done; more as the apps need them |
 | G8-D | Document engine extensions | pending |
@@ -185,6 +185,20 @@ may be older than this file.
   termux-nix lock from another session (not killed). See
   `docs/portability.md`.
 - ARM64/Bionic: CI-only; QEMU never runs on this host.
+
+## Round 2 state (this relay)
+
+- Six-family matrix: PASS on 5.1/5.2/5.3/5.4/5.5 (615 each) and LuaJIT (617)
+  at `028e693`; `docs/matrix.md` keeps the per-commit table.
+- External corpus: 14/14 Xmake-buildable and 13/14 equivalent on the original
+  set; the 28-project expansion probe found only 2 more Xmake-buildable
+  projects here. `ctxco` now builds with luamake (`target_end` and language
+  filtering), `ttp` needs `add_vectorexts`. Combined: 16 Xmake-buildable,
+  14 equivalent, 30 not reachable without new authentic clones.
+- Distribution candidates rebuilt and verified outside the tree; the
+  rockspec lists 61 modules (`8c378ba`).
+- A second critic round on the F1-F5 fixes was launched and its verdict is
+  not yet in this file: read its report from the session before closing.
 
 ## Next concrete action
 
