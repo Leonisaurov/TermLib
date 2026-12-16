@@ -218,6 +218,21 @@ modules backend are consolidated.
   `xmake-template` corpus project (blocked by a git package that itself
   builds with Xmake).
 
+## Studio front (partial)
+
+- Persistent settings and session restore (`studio/settings.lua`, wired in
+  `studio/app.lua`): stored per project in `.luamake/studio.lua` (or
+  `$STUDIO_SETTINGS`), restoring open files, active tab, cursor positions and
+  theme on start and saving them on exit. The file is loaded with an empty
+  environment and only well-typed known fields are accepted: a corrupted or
+  hostile file is an empty configuration, never executed code. Saves are
+  atomic (temp + rename). 6 regression blocks in `test_studio`.
+- `tests/studio_e2e.py` was re-run after the change: it passed on the second
+  run (the first run flaked on the final Ctrl-Q stage under the concurrent
+  corpus load; recorded as intermittent, not declared fixed).
+- Still open: dock panels, plugin management UI, symbol navigation,
+  configurable keybindings, formatters/analyzers.
+
 ## Accessibility front (partial)
 
 - `tui.theme.high_contrast()`: every role covered, focus/selection states carry

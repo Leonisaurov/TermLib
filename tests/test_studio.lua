@@ -64,3 +64,93 @@ t.describe("studio git", function()
     t.eq(commits[2].subject, "feat: two")
   end)
 end)
+
+t.describe("studio settings", function()
+  local settings = require("studio.settings")
+
+  local function temp()
+    local path = os.tmpname()
+    os.remove(path)
+    return path
+  end
+
+  t.it("round-trips a session", function()
+    local path = temp()
+    settings.save({
+      theme = 2, active = 1,
+      files = { "/tmp/a.lua", "/tmp/b.lua" },
+      cursors = { ["/tmp/a.lua"] = { 3, 4 } },
+    }, path)
+    local loaded = settings.load(path)
+    t.eq(loaded.theme, 2)
+    t.eq(loaded.active, 1)
+    t.eq(#loaded.files, 2)
+    t.eq(loaded.files[2], "/tmp/b.lua")
+    t.eq(loaded.cursors["/tmp/a.lua"][1], 3)
+    t.eq(loaded.cursors["/tmp/a.lua"][2], 4)
+    t.not_ok(io.open(path .. ".tmp", "rb"), "the temporary file was left behind")
+    os.remove(path)
+  end)
+
+  t.it("starts from defaults on a corrupted file", function()
+    local path = temp()
+    local file = assert(io.open(path, "wb"))
+    file:write("this is { not lua")
+    file:close()
+    local loaded = settings.load(path)
+    t.eq(loaded.theme, 1)
+    t.eq(#loaded.files, 0)
+    os.remove(path)
+  end)
+
+  t.it("drops unknown fields and wrong types", function()
+    local path = temp()
+    local file = assert(io.open(path, "wb"))
+    file:write([[return {
+      theme = "dark",
+      active = 2.7,
+      files = { 1, "ok.lua", {} },
+      cursors = { a = { 1 }, b = { "x", 2 }, c = { 5, 6 } },
+      injected = "dropped",
+    }]])
+    file:close()
+    local loaded = settings.load(path)
+    t.eq(loaded.theme, 1)
+    t.eq(loaded.active, 2)
+    t.eq(#loaded.files, 1)
+    t.eq(loaded.files[1], "ok.lua")
+    t.eq(loaded.cursors.a, nil)
+    t.eq(loaded.cursors.b, nil)
+    t.eq(loaded.cursors.c[2], 6)
+    t.eq(loaded.injected, nil)
+    os.remove(path)
+  end)
+
+  t.it("does not execute code found in the settings file", function()
+    local path = temp()
+    local marker = temp()
+    local file = assert(io.open(path, "wb"))
+    file:write("return { theme = os.execute('touch " .. marker .. "') }\n")
+    file:close()
+    local loaded = settings.load(path)
+    t.eq(loaded.theme, 1)
+    t.not_ok(io.open(marker, "rb"), "the settings file ran a command")
+    os.remove(path)
+  end)
+
+  t.it("survives a file that errors when loaded", function()
+    local path = temp()
+    local file = assert(io.open(path, "wb"))
+    file:write("error('boom')\n")
+    file:close()
+    local loaded = settings.load(path)
+    t.eq(loaded.theme, 1)
+    os.remove(path)
+  end)
+
+  t.it("serializes deterministically", function()
+    local a = settings.serialize({ theme = 1, files = { "x" } })
+    local b = settings.serialize({ files = { "x" }, theme = 1 })
+    t.eq(a, b)
+  end)
+end)

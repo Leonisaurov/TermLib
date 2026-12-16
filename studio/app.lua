@@ -78,12 +78,14 @@ local function write_file(path, data)
 end
 
 function M.run(root_dir, project_dir)
+  local settings = require("studio.settings")
+  local saved = settings.load(settings.path(project_dir or root_dir))
   local app = tui.app({ mouse = true })
   local state = {
     root = root_dir,
     project = project_dir or root_dir,
     files = {},   -- path -> { editor, tab, dirty, name }
-    theme = 1,
+    theme = math.max(1, math.min(#THEMES, saved.theme or 1)),
     lsp = {},             -- language -> client
     lsp_ready = {},       -- language -> initialized
     lsp_open = {},        -- path -> didOpen sent
@@ -1203,14 +1205,45 @@ function M.run(root_dir, project_dir)
 
   -- start -------------------------------------------------------------------
   app:set_root(root_box)
-  local initial = os.getenv("STUDIO_OPEN") or tui.util.join(state.project, "README.md")
-  if not tui.util.exists(initial) then
-    initial = tui.util.join(state.project, "xmake.lua")
+  app:set_theme(THEMES[state.theme].theme)
+  -- Restore the previous session (files that still exist) before falling back
+  -- to the default file.
+  local restored = false
+  for _, path in ipairs(saved.files) do
+    if tui.util.exists(path) then
+      open_file(path)
+      restored = true
+    end
   end
-  if tui.util.exists(initial) then open_file(initial) end
+  if restored then
+    tabs:set_active(math.max(1, math.min(#tabs.tabs, saved.active or 1)))
+    local tab = tabs:active_tab()
+    if tab and tab.page then app:focus_widget(tab.page) end
+    for path, position in pairs(saved.cursors) do
+      local info = state.files[path]
+      if info then info.editor:goto_line(position[1], position[2]) end
+    end
+  else
+    local initial = os.getenv("STUDIO_OPEN") or tui.util.join(state.project, "README.md")
+    if not tui.util.exists(initial) then
+      initial = tui.util.join(state.project, "xmake.lua")
+    end
+    if tui.util.exists(initial) then open_file(initial) end
+  end
   refresh_status()
   refresh_git()
   app:run()
+
+  -- persist the session for the next start
+  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {} }
+  local ordered = {}
+  for path, info in pairs(state.files) do
+    ordered[#ordered + 1] = { tab = info.tab, path = path }
+    session.cursors[path] = { info.editor.cursor.line, info.editor.cursor.col }
+  end
+  table.sort(ordered, function(a, b) return a.tab < b.tab end)
+  for _, item in ipairs(ordered) do session.files[#session.files + 1] = item.path end
+  settings.save(session, settings.path(state.project))
 end
 
 return M
