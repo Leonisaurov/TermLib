@@ -164,6 +164,16 @@ t.describe("list widget", function()
     list:on_key(key("down"))
     t.eq(list.selected, 1)
   end)
+
+  t.it("never emits control sequences from items", function()
+    local screen = tui.screen.new(20, 1)
+    local list = tui.list{ items = { "evil \27[31mred" } }
+    list:layout{ x = 1, y = 1, w = 20, h = 1 }
+    list:draw(screen)
+    local text = screen:to_string()
+    t.not_contains(text, "\27")
+    t.contains(text, "·[31mred")
+  end)
 end)
 
 t.describe("menu widget", function()

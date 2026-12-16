@@ -126,7 +126,9 @@ function List:draw(screen)
     end
     local st = self:item_style(item) or self:style_of(role)
     local prefix = is_sel and self.marker or string.rep(" ", #self.marker)
-    local text = unicode.fit(prefix .. self:item_text(item), self.w)
+    -- Items are one physical row: untrusted text is made visible, never
+    -- forwarded as terminal control sequences.
+    local text = unicode.fit(prefix .. unicode.sanitize(self:item_text(item)), self.w)
     screen:print(self.x, self.y + i, text, st)
   end
 end
