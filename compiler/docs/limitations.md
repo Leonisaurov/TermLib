@@ -23,8 +23,9 @@ evidence.
 
 - **L-005** No coroutines (`coroutine.*`, `__close` of suspended
   coroutines, yield across calls).
-- **L-006** No string pattern library (`string.find/match/gmatch/gsub`,
-  `%b`, captures) and no `string.dump`.
+- **L-006** (resolved) String patterns are implemented natively
+  (`string.find/match/gmatch/gsub`, `luanc_pattern.c`). The entry is kept
+  for numbering continuity. `string.dump` is still absent.
 - **L-007** Standard library subset: no file handles (`io.open`,
   `io.lines`, `io.read("*a")`, `io.output`), no `package`/`require`/`module`,
   no `load`/`loadfile`/`dofile`, no `debug` library, no `utf8` library.

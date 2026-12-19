@@ -68,6 +68,7 @@ struct lnc_gcobj {
 };
 
 typedef int (*lnc_cfn)(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
+typedef int (*lnc_cfn_up)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap);
 typedef int (*lnc_luafn)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap);
 
 struct lnc_upval {
@@ -80,6 +81,7 @@ struct lnc_closure {
   int is_c;
   union {
     lnc_cfn cfn;
+    lnc_cfn_up cfnup;
     lnc_luafn lfn;
   } f;
   int nup;
@@ -195,6 +197,7 @@ lnc_value lnc_newstr(lnc_state *S, const char *data, size_t len);
 lnc_value lnc_newtable(lnc_state *S);
 lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup);
 lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup);
+lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup);
 lnc_upval *lnc_newupval(lnc_state *S, lnc_value v);
 void lnc_checkgc(lnc_state *S);
 void lnc_fullgc(lnc_state *S);

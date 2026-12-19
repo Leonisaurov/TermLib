@@ -15,18 +15,19 @@ the delivered generation NC1+NC2 (vertical slice), not a promise.
 - Native runtime in C: tagged values, int64/double semantics, strings,
   tables, closures/cells, metatables, protected calls, mark-and-sweep GC.
 - Native executables on Linux x86-64 (gcc and clang).
-- Standard library subset: base, string (without patterns), table, math,
-  os (clock/time/date/getenv/exit), io.write/flush/read.
+- Standard library subset: base, string (including the full pattern
+  library: find/match/gmatch/gsub), table, math, os
+  (clock/time/date/getenv/exit), io.write/flush/read.
 
 ## Evidence (commands and results)
 
 - `lua5.4 compiler/tests/run_tests.lua` -> 59 passed, 0 failed.
 - Same suite on Lua 5.5 and LuaJIT -> 59 passed, 0 failed each.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 12 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 13 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results, goto,
-  closures.
+  closures, string patterns.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
 - GitHub Actions run 50464431841 (branch `feat/lua-native-compiler`,

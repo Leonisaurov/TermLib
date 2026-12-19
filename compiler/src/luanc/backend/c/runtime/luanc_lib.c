@@ -7,6 +7,7 @@
  * coroutines, utf8, debug, file handles, load/require.
  */
 #include "luanc_rt.h"
+#include "luanc_pattern.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -947,6 +948,10 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, strlib, "byte", lib_str_byte);
   lnc_setfunc(S, strlib, "char", lib_str_char);
   lnc_setfunc(S, strlib, "format", lib_str_format);
+  lnc_setfunc(S, strlib, "find", lnc_str_find);
+  lnc_setfunc(S, strlib, "match", lnc_str_match);
+  lnc_setfunc(S, strlib, "gmatch", lnc_str_gmatch);
+  lnc_setfunc(S, strlib, "gsub", lnc_str_gsub);
   /* strings index the string library */
   string_mt = lnc_newtable(S);
   lnc_pushroot(S, string_mt);

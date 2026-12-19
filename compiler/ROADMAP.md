@@ -40,11 +40,12 @@ upvalues, varargs, multiple results, proper tail calls (trampoline),
 metamethods (`__index`, `__newindex`, arithmetic, comparison, `__len`,
 `__concat`, `__call`, `__tostring`, `__eq`, `__lt`, `__le`, `__close`),
 `pcall`/`xpcall`, error propagation, mark-and-sweep GC with cycle
-collection, and the stdlib subset listed in README.
+collection, the string pattern library, and the stdlib subset listed in
+README.
 
 Missing, tracked in `docs/limitations.md`: coroutines, weak tables,
 finalizers, `__close` during error unwinding, debug information and stack
-traces, userdata, full pattern library.
+traces, userdata, file handles.
 
 ## NC4 - Whole projects: planned
 

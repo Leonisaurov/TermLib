@@ -561,6 +561,19 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup) {
   return lnc_closurev(c);
 }
 
+lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup) {
+  lnc_closure *c;
+  int i;
+  size_t sz = sizeof(lnc_closure) + (size_t)(nup > 0 ? nup - 1 : 0) * sizeof(lnc_upval *);
+  lnc_checkgc(S);
+  c = (lnc_closure *)lnc_gcnew(S, LNC_GCCLOSURE, sz);
+  c->is_c = 2;
+  c->f.cfnup = fn;
+  c->nup = nup;
+  for (i = 0; i < nup; i++) c->upvals[i] = NULL;
+  return lnc_closurev(c);
+}
+
 /* ------------------------------------------------------------------ */
 /* Frames and calls                                                   */
 /* ------------------------------------------------------------------ */
@@ -653,8 +666,10 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       continue;
     }
     cl = (lnc_closure *)f.u.gc;
-    if (cl->is_c) {
+    if (cl->is_c == 1) {
       n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
+    } else if (cl->is_c == 2) {
+      n = cl->f.cfnup(S, cl, base + 1, nargs, outbase, outcap);
     } else {
       n = cl->f.lfn(S, cl, base + 1, nargs, outbase, outcap);
       if (n == -1) {

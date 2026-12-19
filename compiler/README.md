@@ -23,7 +23,7 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | Backend: C emitter + native runtime | implemented (Linux/POSIX) |
 | Native executables without a Lua VM | implemented (mode C, strict) |
 | Differential tests against `lua5.4` | 12 programs passing |
-| Standard library | subset (base, string without patterns, table, math, os, io.write) |
+| Standard library | subset (base, string with patterns, table, math, os, io.write) |
 | Coroutines, patterns, `require`, `load`, file handles, weak tables | not yet |
 | Bundle / compat modes, LLVM/WASM backends, self-hosting | roadmap |
 
