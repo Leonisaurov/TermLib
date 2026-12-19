@@ -145,7 +145,7 @@ M.serialize = serialize
 
 --- Write the settings atomically: an interrupted save never leaves a
 -- half-written file that the next start would reject.
-function M.save(settings, path)
+function M.save(settings, path, header)
   path = path or M.path()
   local dir = util.dirname(path)
   if dir and dir ~= "" and dir ~= "." then
@@ -154,7 +154,8 @@ function M.save(settings, path)
   local tmp = path .. ".tmp"
   local file = io.open(tmp, "wb")
   if not file then return nil, "cannot write " .. tmp end
-  file:write("-- TermLib Studio settings (generated)\nreturn ", serialize(settings), "\n")
+  file:write("-- " .. (header or "TermLib Studio settings") .. " (generated)\nreturn ",
+    serialize(settings), "\n")
   file:close()
   local ok, err = os.rename(tmp, path)
   if not ok then
@@ -162,6 +163,14 @@ function M.save(settings, path)
     return nil, err
   end
   return path
+end
+
+--- Read a plain Lua data file without executing code (the settings rules).
+-- Returns a table or nil; a missing or hostile file is simply nil.
+function M.read_data(path)
+  local value = load_chunk(path)
+  if type(value) ~= "table" then return nil end
+  return value
 end
 
 return M

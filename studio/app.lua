@@ -90,6 +90,12 @@ end
 function M.run(root_dir, project_dir)
   local settings = require("studio.settings")
   local saved = settings.load(settings.path(project_dir or root_dir))
+  -- Unsaved buffers survive a crash: recovered in memory, never written to
+  -- disk without an explicit save.
+  local drafts_mod = require("studio.drafts")
+  local drafts_path = drafts_mod.path(project_dir or root_dir)
+  local drafts = drafts_mod.load(drafts_path)
+  local persist_drafts
   local app = tui.app({ mouse = true })
   local state = {
     root = root_dir,
@@ -105,6 +111,28 @@ function M.run(root_dir, project_dir)
       job = nil, pending = {},
     },
   }
+
+  -- Drafts: modified buffers of open files are persisted (timer and exit) so
+  -- a crash never loses them; saving or reloading a file clears its draft.
+  local last_drafts
+  persist_drafts = function()
+    for path, info in pairs(state.files) do
+      if info.dirty then drafts[path] = info.editor:text() end
+    end
+    local same = last_drafts ~= nil
+    if same then
+      for file, text in pairs(drafts) do
+        if last_drafts[file] ~= text then same = false; break end
+      end
+      for file in pairs(last_drafts or {}) do
+        if drafts[file] == nil then same = false; break end
+      end
+    end
+    if same then return end
+    drafts_mod.save(drafts, drafts_path)
+    last_drafts = {}
+    for file, text in pairs(drafts) do last_drafts[file] = text end
+  end
 
   -- Optional language servers: used only when the binary is installed.
   local LSP_SERVERS = {
@@ -201,6 +229,13 @@ function M.run(root_dir, project_dir)
     tabs:add_tab(name, editor)
     local index = #tabs.tabs
     state.files[path] = { editor = editor, tab = index, dirty = false, name = name }
+    local recovered = drafts_mod.recovered(drafts, path, content)
+    if recovered then
+      editor:set_text(recovered, true)
+      state.files[path].dirty = true
+      if tabs.tabs[index] then tabs.tabs[index].title = "● " .. name end
+      output:set_value("recovered unsaved changes of " .. path)
+    end
     tabs:set_active(index)
     if lsp_did_open then lsp_did_open(path, content) end
     app:focus_widget(editor)
@@ -453,6 +488,7 @@ function M.run(root_dir, project_dir)
     if ok then
       info.dirty = false
       info.disk_changed = false
+      drafts[path] = nil
       local tab = tabs.tabs[info.tab]
       if tab then tab.title = info.name end
       output:set_value("saved " .. path)
@@ -723,6 +759,7 @@ function M.run(root_dir, project_dir)
       info.editor:set_text(content)
       info.dirty = false
       info.disk_changed = false
+      drafts[path] = nil
       local tab = tabs.tabs[info.tab]
       if tab then tab.title = info.name end
       tabs:invalidate()
@@ -1305,6 +1342,8 @@ function M.run(root_dir, project_dir)
   end
 
   app:every(200, refresh_status)
+  -- Unsaved buffers are persisted every few seconds (crash recovery).
+  app:every(5000, function() persist_drafts() end)
   -- Git state is polled in the background (the editor stays responsive).
   app:every(3000, function() refresh_git() end)
   app:every(2000, function() check_disk_changes() end)
@@ -1359,7 +1398,8 @@ function M.run(root_dir, project_dir)
   refresh_git()
   app:run()
 
-  -- persist the session for the next start
+  -- keep the final unsaved buffers, then persist the session for the next start
+  persist_drafts()
   local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {},
     folds = {}, bookmarks = {}, keys = saved.keys,
     layout = { main = main.ratio, right = right.ratio } }
