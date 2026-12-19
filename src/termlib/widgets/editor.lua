@@ -54,6 +54,7 @@ function Editor:init(opts)
   self.max_segment_bytes = opts.max_segment_bytes or 4 * 1024 * 1024
   self._edits_since_compact = 0
   self.tab_width = opts.tab_width or 2
+  self.indent_width = opts.indent_width or self.tab_width
   self.tab_inserts = opts.tab_inserts or false
   self.show_numbers = opts.show_numbers or false
   self.wrap = opts.wrap or false
@@ -461,8 +462,53 @@ function Editor:_insert_one(text)
   self:_changed()
 end
 
+--- One indentation step: spaces only (tabs are expanded when text is loaded).
+function Editor:_indent_unit()
+  return string.rep(" ", self.indent_width or self.tab_width or 2)
+end
+
+--- Leading spaces of a line.
+function Editor:_indent_of(line_no)
+  return (self:_line_text(line_no):match("^[ ]*")) or ""
+end
+
+local AUTO_INDENT_OPENERS = { ["{"] = true, ["("] = true, ["["] = true, [":"] = true }
+
+function Editor:_newline_one()
+  local indent = self:_indent_of(self.cursor.line)
+  local before = self:_line_text(self.cursor.line)
+    :sub(1, self:_byte_col(self.cursor.line, self.cursor.col))
+  local extra = ""
+  local last = before:match("%S$")
+  if last and AUTO_INDENT_OPENERS[last] then extra = self:_indent_unit() end
+  self:_insert_one("\n" .. indent .. extra)
+end
+
 function Editor:newline()
-  self:insert("\n")
+  if self.readonly then return end
+  self:_run_multi(function() self:_newline_one() end, true)
+end
+
+--- Remove one indentation step from the current line of every cursor.
+function Editor:outdent()
+  if self.readonly then return end
+  self:_run_multi(function()
+    local line_no = self.cursor.line
+    local text = self:_line_text(line_no)
+    local width = #(text:match("^[ ]*") or "")
+    local remove = math.min(width, self.indent_width or self.tab_width or 2)
+    if remove > 0 then
+      self:_snapshot()
+      local offset = self.doc:line_offset(line_no) or 0
+      self.doc:delete(offset, remove)
+      local length = self:_line_len(line_no) + 1
+      self.cursor.col = math.max(1, math.min(self.cursor.col - remove, length))
+      if self.anchor then
+        self.anchor.col = math.max(1, math.min(self.anchor.col - remove, length))
+      end
+      self:_changed()
+    end
+  end, true)
 end
 
 function Editor:backspace()
@@ -776,6 +822,124 @@ function Editor:select_range(line1, col1, line2, col2)
   self:invalidate()
 end
 
+-- ---------------------------------------------------------------------------
+-- multiple cursors and column selection
+-- ---------------------------------------------------------------------------
+
+--- Add one cursor on the line `delta` away, keeping the column and, when a
+-- selection is active, the same selection shape (a vertical/column block as
+-- it grows). Returns true when a cursor was added.
+function Editor:add_cursor_vertical(delta)
+  local count = self:_line_count()
+  local line = self.cursor.line + delta
+  if line < 1 or line > count then return false end
+  local target = {
+    line = line,
+    col = math.min(self.cursor.col, self:_line_len(line) + 1),
+  }
+  if self.anchor then
+    local anchor_line = math.max(1, math.min(count, self.anchor.line + delta))
+    target.anchor = {
+      line = anchor_line,
+      col = math.min(self.anchor.col, self:_line_len(anchor_line) + 1),
+    }
+  end
+  self.secondary = self.secondary or {}
+  self.secondary[#self.secondary + 1] = target
+  self:_dedupe_cursors()
+  self:invalidate()
+  return true
+end
+
+--- Materialize a rectangular selection between a fixed corner and the
+-- current one: one selection per line, so edits, undo and rendering reuse the
+-- same multi-cursor machinery as any other cursor.
+function Editor:_rebuild_block(line, col)
+  local corner = self._block_anchor
+  if not corner then return end
+  local from, to = math.min(corner.line, line), math.max(corner.line, line)
+  local col_a, col_b = math.min(corner.col, col), math.max(corner.col, col)
+  self.secondary = {}
+  self.anchor, self.cursor = nil, nil
+  for line_no = from, to do
+    local limit = self:_line_len(line_no) + 1
+    local selection = {
+      line = line_no,
+      col = math.min(col_b, limit),
+      anchor = { line = line_no, col = math.min(col_a, limit) },
+    }
+    if line_no == line then
+      self.cursor = { line = selection.line, col = selection.col }
+      self.anchor = selection.anchor
+    else
+      self.secondary[#self.secondary + 1] = selection
+    end
+  end
+  self:_dedupe_cursors()
+  self:invalidate()
+end
+
+--- Find `needle` (plain text) from a position, wrapping around the document.
+-- Only single-line needles are searched line by line (no whole-document copy).
+function Editor:_find_occurrence(needle, from_line, from_col)
+  local count = self:_line_count()
+  for step = 0, count - 1 do
+    local line_no = ((from_line - 1 + step) % count) + 1
+    local text = self:_line_text(line_no)
+    local init = 1
+    if step == 0 then init = self:_byte_col(line_no, from_col) + 1 end
+    local found = text:find(needle, init, true)
+    if found then
+      return line_no, unicode.len(text:sub(1, found - 1)) + 1
+    end
+  end
+  return nil
+end
+
+--- Select the word under the cursor, or add the next occurrence of the
+-- current selection as another cursor (Ctrl+D in common editors).
+function Editor:select_next_occurrence()
+  local a, b = self:_selection()
+  if not a then
+    local clusters = self:_clusters(self.cursor.line)
+    local from = self.cursor.col
+    local function word_char(i) return clusters[i] and clusters[i]:match("[%w_]") end
+    if not word_char(from) then from = from - 1 end
+    if not word_char(from) then return false end
+    local first, last = from, from
+    while first > 1 and word_char(first - 1) do first = first - 1 end
+    while word_char(last + 1) do last = last + 1 end
+    self.anchor = { line = self.cursor.line, col = first }
+    self.cursor = { line = self.cursor.line, col = last + 1 }
+    self:invalidate()
+    return true
+  end
+  local needle = self:selected_text()
+  if needle == "" or needle:find("\n", 1, true) then return false end
+  -- Search after the furthest selection so repeated presses advance.
+  local last = b
+  for _, c in ipairs(self.secondary or {}) do
+    local stop = c.anchor and (c.line > c.anchor.line
+      or (c.line == c.anchor.line and c.col >= c.anchor.col)) and c or c.anchor
+    if stop and (stop.line > last.line
+      or (stop.line == last.line and stop.col > last.col)) then
+      last = stop
+    end
+  end
+  local line_no, col = self:_find_occurrence(needle, last.line, last.col)
+  if not line_no then return false end
+  local target = {
+    line = line_no,
+    col = col + unicode.len(needle),
+    anchor = { line = line_no, col = col },
+  }
+  self.secondary = self.secondary or {}
+  self.secondary[#self.secondary + 1] = target
+  self:_dedupe_cursors()
+  self:invalidate()
+  return true
+end
+
 function Editor:undo()
   local state = table.remove(self.undo_stack)
   if not state then return end
@@ -814,10 +978,15 @@ end
 function Editor:on_key(event)
   local key = event.key
   local shift = event.shift
+  if event.ctrl and event.alt then
+    if key == "up" then self:add_cursor_vertical(-1); return true end
+    if key == "down" then self:add_cursor_vertical(1); return true end
+  end
   if event.ctrl then
     if key == "z" then self:undo(); return true end
     if key == "y" then self:redo(); return true end
     if key == "a" then self:select_all(); return true end
+    if key == "d" then self:select_next_occurrence(); return true end
     if key == "home" then self:_move(1, 1, shift); return true end
     if key == "end" then
       local count = self:_line_count()
@@ -826,6 +995,15 @@ function Editor:on_key(event)
     end
     if key == "left" then self:move_word_left(shift); return true end
     if key == "right" then self:move_word_right(shift); return true end
+    return false
+  end
+  if key == "escape" then
+    if #(self.secondary or {}) > 0 or self.anchor then
+      self.secondary = {}
+      self.anchor = nil
+      self:invalidate()
+      return true
+    end
     return false
   end
   if key == "left" then self:move_left(shift)
@@ -840,8 +1018,9 @@ function Editor:on_key(event)
     for _ = 1, math.max(1, self.h - 1) do self:move_down(shift) end
   elseif key == "enter" then self:newline()
   elseif key == "tab" then
+    if shift then self:outdent(); return true end
     if not self.tab_inserts then return false end
-    self:insert(string.rep(" ", self.tab_width))
+    self:insert(self:_indent_unit())
   elseif key == "backspace" then self:backspace()
   elseif key == "delete" then self:delete_forward()
   elseif event.text and event.text ~= "" and not event.alt then
@@ -886,7 +1065,13 @@ function Editor:on_mouse(event)
     end
     if event.action == "press" then
       self.anchor = nil
-      if event.ctrl then
+      self._block_anchor = nil
+      if event.alt then
+        -- Alt+click/drag starts a rectangular (column) selection.
+        self._block_anchor = { line = line, col = col }
+        self.secondary = {}
+        self.cursor = { line = line, col = col }
+      elseif event.ctrl then
         -- Ctrl+click adds a cursor instead of moving the only one.
         self.secondary = self.secondary or {}
         self.secondary[#self.secondary + 1] = { line = line, col = col }
@@ -895,6 +1080,8 @@ function Editor:on_mouse(event)
         self.cursor = { line = line, col = col }
       end
       if self.app then self.app:capture_mouse(self) end
+    elseif self._block_anchor then
+      self:_rebuild_block(line, col)
     else
       self.anchor = self.anchor or copy_cursor(self.cursor)
       self.cursor = { line = line, col = col }

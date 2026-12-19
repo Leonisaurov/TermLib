@@ -353,6 +353,54 @@ t.describe("editor", function()
     t.eq(e:text(), "a\nc")
   end)
 
+  t.it("selects the next occurrence and edits every selection", function()
+    local e = editor("foo bar foo baz foo")
+    e.cursor = { line = 1, col = 2 }
+    t.ok(e:select_next_occurrence(), "the word was not selected")
+    t.eq(e:selected_text(), "foo")
+    t.ok(e:select_next_occurrence(), "no second occurrence")
+    t.eq(#e.secondary, 1)
+    e:insert("qux")
+    t.eq(e:text(), "qux bar qux baz foo")
+    e:undo()
+    t.eq(e:text(), "foo bar foo baz foo")
+  end)
+
+  t.it("adds a cursor above and below at the same column", function()
+    local e = editor("abcd\nefgh\nijkl")
+    e.cursor = { line = 2, col = 3 }
+    t.ok(e:add_cursor_vertical(-1), "above")
+    t.ok(e:add_cursor_vertical(1), "below")
+    e:insert("X")
+    t.eq(e:text(), "abXcd\nefXgh\nijXkl")
+    e:undo()
+    t.eq(e:text(), "abcd\nefgh\nijkl")
+  end)
+
+  t.it("materializes a column selection as one selection per line", function()
+    local e = editor("abcd\nefgh\nijkl")
+    e._block_anchor = { line = 1, col = 2 }
+    e:_rebuild_block(3, 4)
+    t.eq(#e.secondary, 2)
+    e:insert("X")
+    t.eq(e:text(), "aXd\neXh\niXl")
+  end)
+
+  t.it("auto-indents a newline and outdents", function()
+    local e = tui.editor{ text = "  if x then", indent_width = 4 }
+    e:layout{ x = 1, y = 1, w = 40, h = 10 }
+    e.cursor = { line = 1, col = 12 }
+    e:newline()
+    t.eq(e:text(), "  if x then\n  ")
+    e:insert("y")
+    e:outdent()
+    t.eq(e:text(), "  if x then\ny")
+    local block = editor("do {")
+    block.cursor = { line = 1, col = 5 }
+    block:newline()
+    t.eq(block:text(), "do {\n  ")
+  end)
+
   t.it("wraps long lines when wrap is enabled", function()
     local e = tui.editor{ text = "0123456789ABCDEF", wrap = true }
     e:layout{ x = 1, y = 1, w = 8, h = 6 }
