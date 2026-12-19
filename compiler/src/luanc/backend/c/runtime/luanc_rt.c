@@ -15,10 +15,17 @@
 #include <stdarg.h>
 #include <inttypes.h>
 #include <limits.h>
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
 
 #define LNC_INITIAL_GC ((size_t)1024 * 1024)
 #define LNC_MININT INT64_MIN
 #define LNC_MAXINT INT64_MAX
+/* Register windows live on one shared value stack; this is the same kind
+ * of hard limit the reference has (LUAI_MAXSTACK), so "all results" is
+ * bounded by resources, not by the static size of a frame. */
+#define LNC_MAXSTACK 1000000
 
 /* ------------------------------------------------------------------ */
 /* Memory and GC objects                                              */
@@ -106,7 +113,7 @@ void lnc_fullgc(lnc_state *S) {
   for (fr = S->frames; fr; fr = fr->prev) {
     for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
     if (fr->cells) {
-      for (i = 0; i < fr->n; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
+      for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
     }
   }
   for (rb = S->rootblocks; rb; rb = rb->next) {
@@ -183,6 +190,24 @@ lnc_state *lnc_newstate(void) {
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
   S->error_value = lnc_nilv();
+  S->stacksize = LNC_MAXSTACK;
+  S->stack = (lnc_value *)malloc((size_t)S->stacksize * sizeof(lnc_value));
+  if (!S->stack) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  S->stacktop = 0;
+  {
+    char here;
+    S->cstack_base = &here;
+    S->cstack_limit = (size_t)4 << 20;
+#if defined(__unix__) || defined(__APPLE__)
+    {
+      struct rlimit rl;
+      if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
+          rl.rlim_cur > ((size_t)1 << 20)) {
+        S->cstack_limit = (size_t)rl.rlim_cur / 5 * 4; /* keep 20% headroom */
+      }
+    }
+#endif
+  }
   S->globals = lnc_newtable_raw(S);
   S->registry = lnc_newtable_raw(S);
   return S;
@@ -209,6 +234,7 @@ void lnc_closestate(lnc_state *S) {
   free(S->markstack);
   free(S->tailbuf);
   free(S->temp_roots);
+  free(S->stack);
   free(S);
 }
 
@@ -591,16 +617,38 @@ void lnc_setparams(lnc_value *r, int nparams, lnc_value *args, int nargs) {
   for (i = 0; i < nparams; i++) r[i] = i < nargs ? args[i] : lnc_nilv();
 }
 
-void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval **cells) {
+void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval **cells, int ncells) {
   fr->r = r;
   fr->n = n;
+  fr->base = (int)(r - S->stack);
   fr->cells = cells;
+  fr->ncells = ncells;
   fr->prev = S->frames;
   S->frames = fr;
 }
 
 void lnc_popframe(lnc_state *S, lnc_frame *fr) {
   if (S->frames == fr) S->frames = fr->prev;
+  if (fr->base >= 0 && fr->base <= S->stacktop) S->stacktop = fr->base;
+}
+
+lnc_value *lnc_stack_alloc(lnc_state *S, int n) {
+  lnc_value *block;
+  if (n < 0) n = 0;
+  if (S->stacktop + n > S->stacksize) {
+    lnc_runtime_error(S, "stack overflow");
+  }
+  block = &S->stack[S->stacktop];
+  S->stacktop += n;
+  return block;
+}
+
+/* Is this pointer part of the shared value stack?  Results are expanded in
+ * place only when they live there; C helper arrays keep their own bound. */
+static int lnc_in_stack(lnc_state *S, lnc_value *p) {
+  uintptr_t a = (uintptr_t)p;
+  return a >= (uintptr_t)S->stack &&
+         a < (uintptr_t)(S->stack + S->stacksize);
 }
 
 int lnc_vararg(lnc_state *S, lnc_value *args, int nargs, int nparams, lnc_value *out, int n, int outcap) {
@@ -634,7 +682,8 @@ static void lnc_growtail(lnc_state *S, int need) {
 
 void lnc_tailcall(lnc_state *S, lnc_value *base, int nargs) {
   int i;
-  lnc_growtail(S, nargs + 2);
+  /* One spare slot: the trampoline may insert a __call function. */
+  lnc_growtail(S, nargs + 3);
   for (i = 0; i <= nargs; i++) S->tailbuf[i] = base[i];
   S->tailn = nargs + 1;
 }
@@ -642,9 +691,19 @@ void lnc_tailcall(lnc_state *S, lnc_value *base, int nargs) {
 int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   lnc_value *outbase = base;
   int outcap;
+  {
+    /* Lua calls are C calls: detect C stack exhaustion before it crashes. */
+    char here_;
+    ptrdiff_t used_ = S->cstack_base ? (S->cstack_base - &here_) : 0;
+    if (used_ < 0) used_ = -used_;
+    if ((size_t)used_ > S->cstack_limit) lnc_runtime_error(S, "stack overflow");
+  }
   lnc_checkgc(S);
   if (nres >= 0) {
     outcap = nres;
+  } else if (lnc_in_stack(S, outbase)) {
+    /* All results: the shared stack is the bound, not the frame. */
+    outcap = S->stacksize - (int)(outbase - S->stack);
   } else {
     lnc_frame *fr = S->frames;
     outcap = fr ? fr->n - (int)(outbase - fr->r) : 0;
@@ -656,12 +715,20 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     int n;
     if (f.tag != LNC_TFUNC) {
       lnc_value mm = lnc_metamethod(S, f, "__call");
-      lnc_frame *fr = S->frames;
       if (mm.tag == LNC_TNIL) {
         lnc_runtime_error(S, "attempt to call a %s value", lnc_typename(f));
       }
-      if (!fr || base + nargs + 2 > fr->r + fr->n) {
-        lnc_runtime_error(S, "stack overflow (call)");
+      if (lnc_in_stack(S, base)) {
+        /* Reserve the extra argument slot for the __call shift. */
+        int need = (int)(base - S->stack) + nargs + 2;
+        lnc_frame *fr = S->frames;
+        if (need > S->stacksize) {
+          lnc_runtime_error(S, "stack overflow (call)");
+        }
+        if (need > S->stacktop) {
+          S->stacktop = need;
+          if (fr != NULL && need > fr->base + fr->n) fr->n = need - fr->base;
+        }
       }
       for (n = nargs; n >= 0; n--) base[n + 1] = base[n];
       base[0] = mm;
@@ -686,7 +753,17 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       for (i = n; i < outcap; i++) outbase[i] = lnc_nilv();
       return nres;
     }
-    return n > outcap ? outcap : n;
+    /* Publish the results just written: the caller frame must keep them
+     * visible to the GC and the next nested call must not overlap them. */
+    if (lnc_in_stack(S, outbase)) {
+      lnc_frame *fr = S->frames;
+      int off = (int)(outbase - S->stack);
+      int end = off + n;
+      if (end > S->stacksize) end = S->stacksize;
+      if (fr != NULL && end > fr->base + fr->n) fr->n = end - fr->base;
+      if (end > S->stacktop) S->stacktop = end;
+    }
+    return n;
   }
 }
 
@@ -916,22 +993,24 @@ lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event) {
   return lnc_table_getcstr(lnc_getmetatable(S, v), event);
 }
 
+/* One spare slot in each local array: lnc_call shifts the arguments up by
+ * one when the callee is reached through a __call metamethod. */
 static lnc_value lnc_call1(lnc_state *S, lnc_value f, lnc_value a) {
-  lnc_value base[2];
+  lnc_value base[3];
   base[0] = f; base[1] = a;
   lnc_call(S, base, 1, 1);
   return base[0];
 }
 
 static lnc_value lnc_call2(lnc_state *S, lnc_value f, lnc_value a, lnc_value b) {
-  lnc_value base[3];
+  lnc_value base[4];
   base[0] = f; base[1] = a; base[2] = b;
   lnc_call(S, base, 2, 1);
   return base[0];
 }
 
 static lnc_value lnc_call3(lnc_state *S, lnc_value f, lnc_value a, lnc_value b, lnc_value c) {
-  lnc_value base[4];
+  lnc_value base[5];
   base[0] = f; base[1] = a; base[2] = b; base[3] = c;
   lnc_call(S, base, 3, 1);
   return base[0];
@@ -1477,7 +1556,7 @@ void lnc_close_value(lnc_state *S, lnc_value v) {
     lnc_runtime_error(S, "variable got a non-closable value");
   }
   {
-    lnc_value base[3];
+    lnc_value base[4];
     base[0] = mm;
     base[1] = v;
     base[2] = lnc_nilv();
@@ -1494,6 +1573,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   jmp_buf *olderr = S->errjmp;
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
+  int oldtop = S->stacktop;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
   }
@@ -1507,6 +1587,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   } else {
     int n = 0;
     S->frames = oldframes;
+    S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
@@ -1520,6 +1601,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   jmp_buf *olderr = S->errjmp;
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
+  int oldtop = S->stacktop;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
   }
@@ -1535,10 +1617,11 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     lnc_value handler = args[1];
     lnc_value err = S->error_value;
     S->frames = oldframes;
+    S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
-      lnc_value base[2];
+      lnc_value base[3];
       base[0] = handler;
       base[1] = err;
       lnc_call(S, base, 1, 1);

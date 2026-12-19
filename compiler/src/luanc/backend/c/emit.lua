@@ -89,22 +89,23 @@ local ARITH_RT = {
 
 local function emit_function(fn, out)
   local w = function(s) out[#out + 1] = s end
-  -- Extra slots at the end of every frame give all-results calls room to
-  -- expand.  Lua grows its stack on demand; the fixed frame keeps a margin
-  -- instead (documented in docs/limitations.md).
-  local FRAME_MARGIN = 32
-  local framesize = fn.nslots + FRAME_MARGIN
+  -- Register windows live on the runtime's shared value stack, so
+  -- all-results calls can expand beyond the static frame size.  The
+  -- trailing margin is therefore zero: nslots is the static bound, the
+  -- stack is the dynamic one.
+  local framesize = fn.nslots
   w(sig(fn) .. " {")
   if fn.is_vararg then
     w(string.format("  int extra_ = nargs - %d; if (extra_ < 0) extra_ = 0;", fn.params))
     w(string.format("  int fsize_ = %d + extra_;", framesize))
-    w("  lnc_value r[fsize_];")
+    w("  lnc_value *r = lnc_stack_alloc(S, fsize_);")
   else
-    w(string.format("  lnc_value r[%d];", framesize))
+    w(string.format("  lnc_value *r = lnc_stack_alloc(S, %d);", framesize))
   end
   if fn.has_cells then
-    if fn.is_vararg then w("  lnc_upval *cells[fsize_];")
-    else w(string.format("  lnc_upval *cells[%d];", framesize)) end
+    -- Cells are indexed by local slot only: the static size is exact
+    -- even for vararg functions (no VLA in generated code).
+    w(string.format("  lnc_upval *cells[%d];", framesize > 0 and framesize or 1))
   end
   w("  lnc_frame fr;")
   if fn.needs_top then w("  int top = 0;") end
@@ -117,11 +118,19 @@ local function emit_function(fn, out)
   end
   w(string.format("  lnc_setparams(r, %d, args, nargs);", fn.params))
   if fn.has_cells then w("  memset(cells, 0, sizeof(cells));") end
-  if fn.is_vararg then
-    w("  lnc_pushframe(S, &fr, r, fsize_, " .. (fn.has_cells and "cells" or "NULL") .. ");")
+  if fn.has_cells then
+    local ncell = framesize > 0 and framesize or 1
+    if fn.is_vararg then
+      w(string.format("  lnc_pushframe(S, &fr, r, fsize_, cells, %d);", ncell))
+    else
+      w(string.format("  lnc_pushframe(S, &fr, r, %d, cells, %d);", framesize, ncell))
+    end
   else
-    w(string.format("  lnc_pushframe(S, &fr, r, %d, %s);", framesize,
-      fn.has_cells and "cells" or "NULL"))
+    if fn.is_vararg then
+      w("  lnc_pushframe(S, &fr, r, fsize_, NULL, 0);")
+    else
+      w(string.format("  lnc_pushframe(S, &fr, r, %d, NULL, 0);", framesize))
+    end
   end
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
 
@@ -214,8 +223,10 @@ local function emit_function(fn, out)
         w("  return -1;")
       elseif op == "RETURN" then
         local count = instr.n >= 0 and tostring(instr.n) or string.format("top - %d", instr.base)
-        w(string.format("  { int n_ = lnc_return(out, outcap, &r[%d], %s);", instr.base, count))
-        w("    lnc_popframe(S, &fr); return n_; }")
+        -- Pop before copying: with all-results returns the destination
+        -- window can extend over this frame's own register area.
+        w("  lnc_popframe(S, &fr);")
+        w(string.format("  return lnc_return(out, outcap, &r[%d], %s);", instr.base, count))
       elseif op == "VARARG" then
         w(string.format("  { int n_ = lnc_vararg(S, args, nargs, %d, &r[%d], %d, (fsize_ - %d)); (void)n_;",
           fn.params, instr.dst, instr.n, instr.dst))
@@ -238,6 +249,7 @@ local function emit_function(fn, out)
       w(string.format("  goto L%d;", block.next.id))
     end
   end
+  w("  lnc_popframe(S, &fr);")
   w("  return 0;")
   w("}")
 end

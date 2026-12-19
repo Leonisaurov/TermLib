@@ -91,7 +91,9 @@ struct lnc_closure {
 struct lnc_frame {
   lnc_value *r;
   int n;
+  int base;            /* offset of r in S->stack; restored on pop */
   lnc_upval **cells;
+  int ncells;          /* static size of cells (n may grow past it) */
   lnc_frame *prev;
 };
 
@@ -151,6 +153,18 @@ struct lnc_state {
   lnc_value *tailbuf;
   int tailn;
   int tailcap;
+  /* Register windows live on one shared value stack (not on the C
+   * stack), so all-results calls can expand past any frame's static
+   * size up to the stack limit, exactly like the reference's stack. */
+  lnc_value *stack;
+  int stacktop;
+  int stacksize;
+  int calldepth;
+  /* C stack guard: Lua calls are C calls, so pathological recursion can
+   * exhaust the C stack before the value stack.  The runtime detects it
+   * and raises a normal Lua error instead of crashing. */
+  char *cstack_base;
+  size_t cstack_limit;
 };
 
 /* Values ------------------------------------------------------------- */
@@ -210,7 +224,8 @@ void lnc_fullgc(lnc_state *S);
 
 void lnc_initregs(lnc_value *r, int n);
 void lnc_setparams(lnc_value *r, int nparams, lnc_value *args, int nargs);
-void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval **cells);
+lnc_value *lnc_stack_alloc(lnc_state *S, int n);
+void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval **cells, int ncells);
 void lnc_popframe(lnc_state *S, lnc_frame *fr);
 int lnc_vararg(lnc_state *S, lnc_value *args, int nargs, int nparams, lnc_value *out, int n, int outcap);
 int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres);

@@ -102,9 +102,9 @@ static int lnc_fn3(lnc_state *S, lnc_closure *cl, lnc_value *args,
                    int nargs, lnc_value *out, int outcap);
 ```
 
-- The register file is `lnc_value r[fsize]` (a VLA for vararg functions,
-  sized `nslots + margin + extra_args`); the frame is registered with the
-  GC (`lnc_pushframe`).
+- The register file is `lnc_value *r`, a window carved from the runtime's
+  shared value stack; the frame is registered with the GC
+  (`lnc_pushframe`).
 - Blocks become C labels; terminators and fallthrough become `goto`.
 - Every IR operation becomes a concrete runtime call (`r[d] =
   lnc_add(S, r[a], r[b])`) - there is no opcode table and no dispatch
@@ -114,9 +114,11 @@ static int lnc_fn3(lnc_state *S, lnc_closure *cl, lnc_value *args,
   preserving their Lua type and exact literal text.
 - `S->where` is set to `file:line` before may-fail operations, so runtime
   errors carry the Lua source position.
-- A fixed frame margin (32 slots, plus the actual extra arguments in
-  vararg functions) bounds all-results expansions; the reference grows its
-  stack instead (documented limitation L-002).
+- Register windows live on a shared runtime value stack (`LNC_MAXSTACK`
+  slots): all-results calls expand in place up to that limit, exactly like
+  the reference's stack, instead of being capped by a fixed frame margin.
+  The frame's `n` and the stack top are extended after such a call so the
+  GC sees every result.
 - Tail calls copy the callee and arguments to a runtime trampoline buffer
   and return a sentinel; the call driver loops, so `return f()` does not
   grow the C stack.

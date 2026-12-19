@@ -57,14 +57,19 @@ normal scoping, and closures capture it like any upvalue. This reproduces
 the reference behavior without special-casing global access in the
 resolver.
 
-## D-007 - Multiple results follow the stack convention; frames keep a margin
+## D-007 - Multiple results follow the stack convention on a shared value stack
 
 Calls use the reference convention (function at `base`, results overwrite
 `base..base+nres-1`, `-1` means "all") with a `top` variable in functions
-that need it. The reference implementation grows its stack on demand;
-LuaNC frames are fixed C arrays (`nslots + 32` margin, plus the actual
-extra arguments of vararg functions). This bounds all-results expansions
-(limitation L-002) while keeping calls allocation-free.
+that need it. Register windows are carved from one shared value stack in
+the runtime (not from the C stack), so an all-results call expands in
+place up to the stack limit (`LNC_MAXSTACK`, the same kind of bound as
+`LUAI_MAXSTACK`) instead of being capped by a fixed frame margin. The
+stack is a fixed maximum allocated once at startup: growing it would move
+live register windows, and generated code holds direct pointers into it.
+Lua calls remain C calls, so recursion depth is additionally bounded by
+the C stack; the runtime detects exhaustion and raises a normal
+"stack overflow" error (L-033).
 
 ## D-008 - Own implementation; no compiler code reuse
 

@@ -7,12 +7,13 @@ evidence.
 
 ## Toolchain and platform
 
-- **L-001** The C backend needs a C99 compiler with variable-length
-  arrays (gcc/clang). MSVC is not supported yet.
-- **L-002** All-results calls are bounded by the frame margin (32 slots
-  plus the actual extra arguments of vararg functions). The reference
-  interpreter grows its stack instead; excess results are currently
-  truncated rather than raising an error.
+- **L-001** The C backend needs a C99 compiler (gcc/clang). MSVC is not
+  supported yet; the generated code no longer uses VLAs, but the runtime
+  has not been audited for MSVC.
+- **L-002** (resolved) All-results calls were bounded by the frame margin.
+  Register windows now live on a shared value stack and expand up to
+  `LNC_MAXSTACK` (1M slots), like the reference. The entry is kept for
+  numbering continuity.
 - **L-003** Module compilation covers static `require("literal")` only:
   no manifests for dynamic/included modules, no static assets, no
   separate compilation or incremental link cache (NC4 continues).
@@ -86,3 +87,9 @@ evidence.
   redirect.
 - **L-032** No PGO, no specialization or unboxing passes yet: every
   operation is the generic checked runtime path (NC5).
+- **L-033** Lua calls are C calls in the generated code, so non-tail
+  recursion depth is bounded by the C stack (roughly 40k levels with an
+  8 MB stack) instead of the reference's value-stack bound (~200k). The
+  runtime detects exhaustion and raises a catchable "stack overflow"
+  error; it does not crash. A fully iterative call architecture would
+  remove the gap.

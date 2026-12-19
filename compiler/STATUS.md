@@ -26,10 +26,11 @@ what is verified today, not a promise.
 - `lua5.4 compiler/tests/run_tests.lua` -> 64 passed, 0 failed.
 - Same suite on Lua 5.5 and LuaJIT -> 64 passed, 0 failed each.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 13 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 14 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
-  strings, metatables, errors, GC/cycles, multiple results, goto,
-  closures, string patterns.
+  strings, metatables, errors, GC/cycles, multiple results (including
+  thousands of results through calls, constructors, pcall and tail
+  chains), goto, closures, string patterns.
 - `lua5.4 compiler/tests/run_project_tests.lua` -> 2 passed, 0 failed:
   a five-module project (shared modules, module functions, closures kept
   across requires) and a circular-require project whose failure mode
@@ -68,7 +69,8 @@ promised before it is measured.
 Summarized in `docs/limitations.md` (tracked entries). The most important
 for real projects: no coroutines, no weak tables or finalizers, no file
 handles or `utf8` library, `<close>` not on error paths, no debug info,
-and all-results calls bounded by the frame margin.
+and non-tail recursion depth bounded by the C stack (a clean error, not a
+crash).
 
 ## Modes
 

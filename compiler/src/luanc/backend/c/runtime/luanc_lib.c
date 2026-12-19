@@ -645,7 +645,8 @@ static int lib_tbl_pack(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 
 static int lnc_sort_lt(lnc_state *S, lnc_value cmpfun, lnc_value a, lnc_value b) {
   if (cmpfun.tag != LNC_TNIL) {
-    lnc_value base[3];
+    /* One spare slot for __call insertion. */
+    lnc_value base[4];
     base[0] = cmpfun; base[1] = a; base[2] = b;
     lnc_call(S, base, 2, 1);
     return lnc_truthy(base[0]);
