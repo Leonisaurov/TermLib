@@ -128,8 +128,15 @@ function M.modules_probe(cxx)
   local quoted = util.shell_quote(cxx)
   local version = util.trim(util.exec_capture(quoted .. " --version 2>&1") or "")
   version = version:match("^[^\n]*") or version
-  local gcc_modules = util.exec(quoted .. " -std=c++23 -fmodules-ts -fsyntax-only "
-    .. util.shell_quote(source) .. " >/dev/null 2>&1")
+  -- GCC: a real BMI round trip, not just argument acceptance. The interface
+  -- is compiled to an object (which writes gcm.cache/luamake_probe.gcm) and
+  -- the consumer is compiled against it. The probe runs inside its own
+  -- directory so the implicit gcm.cache never lands in the project root.
+  local in_dir = "cd " .. util.shell_quote(dir) .. " && " .. quoted .. " -std=c++23 -fmodules-ts "
+  local gcc_modules = util.exec(in_dir .. "-c probe.cppm -o probe.o >/dev/null 2>&1")
+  if gcc_modules then
+    gcc_modules = util.exec(in_dir .. "-c use.cpp -o use.o >/dev/null 2>&1")
+  end
   local clang_modules = false
   if version:lower():find("clang", 1, true) then
     clang_modules = util.exec(quoted .. " -std=c++20 --precompile -x c++-module "
@@ -141,6 +148,9 @@ function M.modules_probe(cxx)
     end
   end
   for _, file in ipairs({ source, consumer, pcm, object }) do os.remove(file) end
+  util.remove_all(util.join(dir, "gcm.cache"), dir)
+  os.remove(util.join(dir, "probe.o"))
+  os.remove(util.join(dir, "use.o"))
   local backend
   if gcc_modules then backend = "gcc" elseif clang_modules then backend = "clang" end
   local result = {
@@ -857,8 +867,12 @@ function builders.binary(project, target)
   for _, dir in ipairs(target.includedirs) do dirs[#dirs + 1] = dir end
   if #dirs == 0 then dirs = { "." } end
 
+  -- Android has no /bin/sh (Termux included): the system shell lives in
+  -- /system/bin/sh. The launcher is generated on the machine that runs it,
+  -- so the shebang follows the build host.
+  local shell = util.exists("/bin/sh") and "/bin/sh" or "/system/bin/sh"
   local lines = {
-    "#!/bin/sh",
+    "#!" .. shell,
     "_=[[",
     'if [ -n "${LUA:-}" ]; then exec "$LUA" "$0" "$@"; fi',
     "for candidate in lua lua5.5 lua5.4 lua5.3 lua5.2 lua5.1 luajit; do",
@@ -1301,6 +1315,13 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
   if backend == "gcc" then
     for _, source in ipairs(order) do
       local obj = object_path(target, source)
+      -- GCC's BMI cache is implicit: every interface writes
+      -- gcm.cache/<module>.gcm (a partition math:ops becomes math-ops.gcm)
+      -- in the compiler's working directory, the project root. Treating it as
+      -- an output of the interface task makes a missing or corrupted BMI a
+      -- rebuild instead of an importer failing with "failed to read compiled
+      -- module".
+      local gcm = "gcm.cache/" .. name_of[source]:gsub(":", "-") .. ".gcm"
       if not ctx.opts.dry_run then util.mkdir_p(ctx.project:path(util.dirname(obj))) end
       local sig = source_signature(ctx, target, source, "cxx", obj)
       local key = "file:" .. target.name .. ":" .. source
@@ -1318,19 +1339,42 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
         if dep and ids[dep] then module_deps[#module_deps + 1] = ids[dep] end
       end
       info.module_deps[source] = module_deps
-      if not up_to_date(ctx, key, sig, { obj }) then
+      -- Old cache entries may only list the object; the BMI is checked
+      -- explicitly so an entry written before this change cannot authorize a
+      -- build with no BMI on disk.
+      if not up_to_date(ctx, key, sig, { obj, gcm })
+        or not util.exists(ctx.project:path(gcm)) then
         ids[source] = add_task(ctx, {
           name = "cxx-module " .. target.name .. " " .. source,
           cmd = object_command(ctx, target, source, obj, "cxx"),
           deps = concat_lists(dep_ids, module_deps),
           sig_key = key,
           sig = sig,
-          outputs = { obj },
+          outputs = { obj, gcm },
           on_success = function(task)
             local final_sig = source_signature(ctx, target, source, "cxx", obj)
-            ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+            local gcm_data = util.read_file(ctx.project:path(gcm))
+            ctx.cache:set(task.sig_key, {
+              sig = final_sig,
+              outputs = task.outputs,
+              digests = gcm_data and { [gcm] = cache.digest128(gcm_data) } or nil,
+            })
           end,
         })
+      end
+    end
+    -- Importers and implementation units must wait for every interface they
+    -- reach transitively: with the implicit GCC cache there is no command-line
+    -- file argument that would make the dependency visible otherwise.
+    for _, source in ipairs(sources) do
+      if not interfaces[source] and source_language(source) == "cxx" then
+        local closure = module_closure(imports, declared, source, implementations[source])
+        local deps = {}
+        for dep in pairs(closure) do
+          if ids[dep] then deps[#deps + 1] = ids[dep] end
+        end
+        table.sort(deps)
+        info.module_deps[source] = deps
       end
     end
     return info
