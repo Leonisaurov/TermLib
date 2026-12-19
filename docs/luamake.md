@@ -290,14 +290,33 @@ second source.
   metadata. A corrupt or misplaced object is rejected, never compiled.
 - Integrity is not authenticity: the digest proves the bytes are the ones
   the metadata describes, not who wrote them. A remote cache is trusted as
-  far as its server is; nothing is signed.
+  far as its server is; without a shared secret nothing is signed.
+- **Origin authentication** (opt-in): `--remote-cache-secret=SECRET`,
+  `--remote-cache-secret-file=FILE` or `LUAMAKE_REMOTE_CACHE_SECRET` makes
+  every envelope and every index line carry an HMAC-SHA256 tag over its
+  identity, lengths and payload. With a secret configured, unsigned legacy
+  envelopes, forged tags and untagged index lines are rejected and counted
+  as authentication failures; without it, entries are only integrity-checked.
+  The model is a symmetric shared secret: it authenticates the origin to
+  holders of the secret (so the secret must be distributed only to trusted
+  writers and readers) and it is not repudiable. Use the secret-file form to
+  keep it out of the process list and shell history.
 - Failures are counted, never fatal: an unreachable remote is a miss and the
   build continues locally. `--remote-cache-timeout=N` bounds each transfer
   (default 5 s), `--remote-cache-offline` configures it without contacting
   it, `--remote-cache-readonly` never publishes.
 - HTTP transfers go through `curl` (GET to fetch, PUT to publish); the
   directory transport publishes with an atomic rename. `--objcache-stats`
-  reports gets, hits, puts, errors, bytes and transfer seconds.
+  reports gets, hits, puts, errors, authentication failures, bytes and
+  transfer seconds.
+- A concurrent index update can lose a marker (a future miss, never a wrong
+  hit: identities are content hashes and every fetched entry is revalidated).
+- Directory remotes can be maintained: `luamake cache remote-stats
+  --remote-cache=DIR` prints objects, bytes and age; `luamake cache
+  remote-gc --remote-cache=DIR --remote-cache-max-age=DAYS
+  --remote-cache-budget=SIZE` removes expired objects and then the oldest
+  ones until the size fits the budget. HTTP remotes have no delete
+  operation, so maintenance is defined for directory remotes only.
 
 ## Packages
 

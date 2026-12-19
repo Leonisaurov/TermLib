@@ -202,4 +202,117 @@ http.server.HTTPServer(('127.0.0.1', int(sys.argv[2])), Handler).serve_forever()
     stop()
     if not ok then error(err) end
   end)
+
+  t.it("HMAC-SHA256 matches the RFC 4231 vectors", function()
+    local sha = require("luamake.sha256")
+    t.eq(sha.hmac_sha256(string.rep(string.char(0x0b), 20), "Hi There"),
+      "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
+    t.eq(sha.hmac_sha256("Jefe", "what do ya want for nothing?"),
+      "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
+  end)
+
+  t.it("authenticates entries when both sides share a secret", function()
+    local base = fixture("auth")
+    util.remove_all(base, ROOT)
+    local remote_dir = util.join(base, "remote")
+    local secret = "correct horse battery staple"
+    local cache_a = objcache.new{ root = util.join(base, "cache-a"),
+      remote = remote.new{ base = remote_dir, secret = secret } }
+    local cache_b = objcache.new{ root = util.join(base, "cache-b"),
+      remote = remote.new{ base = remote_dir, secret = secret } }
+    local identity = cache_a:identity({ "signed" })
+    local approx = cache_a:approx_identity({ "signed" })
+    make_entry(base, cache_a, identity, approx)
+    t.ok(cache_a:remote_publish(identity), "published")
+    t.ok(cache_a:remote_push_index(approx, identity), "index published")
+    t.eq(cache_b:remote_pull_index(approx), 1)
+    t.ok(cache_b:remote_fetch(identity, true), "authenticated fetch")
+    t.ok(cache_b:has(identity), "the authenticated entry is in the local cache")
+    local report = cache_b.remote:report()
+    t.ok(report:find("authenticated", 1, true) ~= nil, report)
+  end)
+
+  t.it("rejects an unsigned entry when a secret is configured", function()
+    local base = fixture("auth-unsigned")
+    util.remove_all(base, ROOT)
+    local remote_dir = util.join(base, "remote")
+    local unsigned = objcache.new{ root = util.join(base, "cache-a"),
+      remote = remote.new{ base = remote_dir } }
+    local signed = objcache.new{ root = util.join(base, "cache-b"),
+      remote = remote.new{ base = remote_dir, secret = "the secret" } }
+    local identity = unsigned:identity({ "legacy" })
+    make_entry(base, unsigned, identity, unsigned:approx_identity({ "legacy" }))
+    unsigned:remote_publish(identity)
+    t.not_ok(signed:remote_fetch(identity, true), "an unsigned entry was accepted")
+    t.eq(signed.remote.stats.auth_failures, 1)
+  end)
+
+  t.it("rejects a forged entry whose metadata is internally consistent", function()
+    local base = fixture("auth-forged")
+    util.remove_all(base, ROOT)
+    local remote_dir = util.join(base, "remote")
+    local secret = "the real secret"
+    local cache = objcache.new{ root = util.join(base, "cache-a"),
+      remote = remote.new{ base = remote_dir, secret = secret } }
+    local identity = cache:identity({ "forged" })
+    local approx = cache:approx_identity({ "forged" })
+    make_entry(base, cache, identity, approx)
+    cache:remote_publish(identity)
+    local path = util.join(remote_dir, remote.entry_path(identity))
+    local envelope = assert(remote.decode(util.read_file(path), secret))
+    -- The attacker controls data AND metadata hashes, but not the secret.
+    local forged_data = "evil object"
+    local meta = envelope.meta
+      :gsub("artifact%-size=%d+", "artifact-size=" .. #forged_data)
+      :gsub("artifact%-fast=[0-9a-f]+",
+        "artifact-fast=" .. require("luamake.cache").hash(forged_data))
+      :gsub("artifact%-sha256=[0-9a-f]+",
+        "artifact-sha256=" .. require("luamake.sha256").sha256(forged_data))
+    util.write_file(path, remote.encode(identity, meta, forged_data, envelope.dep, "guessed"))
+    local decoded, reason = remote.decode(util.read_file(path), secret)
+    t.eq(decoded, nil)
+    t.eq(reason, "bad mac")
+    t.not_ok(cache:remote_fetch(identity, true), "the forged entry was accepted")
+  end)
+
+  t.it("ignores forged index lines", function()
+    local approx = string.rep("a", 64)
+    local id_ok = string.rep("1", 64)
+    local id_bad = string.rep("2", 64)
+    local text = remote.index_encode(approx, id_ok, "s") .. "\n"
+      .. id_bad .. " " .. string.rep("3", 64) .. "\n" -- wrong tag
+      .. id_bad .. "\n" -- legacy untagged
+    local ids = remote.index_parse(approx, text, "s")
+    t.eq(#ids, 1)
+    t.eq(ids[1], id_ok)
+    -- Without a secret there is nothing to verify: every well-formed line is
+    -- read (this is the documented integrity-only mode).
+    t.eq(#remote.index_parse(approx, text, nil), 3)
+  end)
+
+  t.it("expires and budgets a directory remote", function()
+    local base = fixture("gc")
+    util.remove_all(base, ROOT)
+    local dir = util.join(base, "remote")
+    util.mkdir_p(util.join(dir, "entries/aa"))
+    util.write_file(util.join(dir, "entries/aa/old.entry"), string.rep("o", 100))
+    util.write_file(util.join(dir, "entries/aa/new.entry"), string.rep("n", 200))
+    local stamped = util.exec("touch -d '2020-01-01 00:00:00' "
+      .. util.shell_quote(util.join(dir, "entries/aa/old.entry")) .. " 2>/dev/null")
+    if not stamped then t.skip("touch -d is not available") end
+    local stats = remote.remote_stats(dir)
+    t.eq(stats.objects, 2)
+    t.eq(stats.bytes, 300)
+    -- Expiry: only the 2020 object is older than a day.
+    local result = assert(remote.gc_directory(dir, { max_age = 86400 }))
+    t.eq(result.removed, 1)
+    t.eq(result.freed, 100)
+    t.ok(util.exists(util.join(dir, "entries/aa/new.entry")), "the fresh object was removed")
+    t.not_ok(util.exists(util.join(dir, "entries/aa/old.entry")), "the expired object survived")
+    -- Budget: keep at most 50 bytes.
+    util.write_file(util.join(dir, "entries/aa/more.entry"), string.rep("m", 100))
+    local budgeted = assert(remote.gc_directory(dir, { budget = 50 }))
+    t.eq(budgeted.remaining <= 50, true, "budget remaining " .. tostring(budgeted.remaining))
+    t.eq(remote.remote_stats(dir).objects, 0)
+  end)
 end)

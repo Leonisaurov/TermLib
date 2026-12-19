@@ -336,8 +336,34 @@ function M.cache(project, args, opts)
   elseif sub == "prune" then
     local removed, freed = cache:enforce_budget()
     log.ok(string.format("pruned %d entr(ies), %d bytes", removed, freed))
+  elseif sub == "remote-stats" or sub == "remote-gc" then
+    local remote_mod = require("luamake.remote")
+    local base = opts.remote_cache or os.getenv("LUAMAKE_REMOTE_CACHE")
+    if not base or base == "" then
+      error("cache " .. sub .. " needs --remote-cache=DIR", 0)
+    end
+    if sub == "remote-stats" then
+      local stats = remote_mod.remote_stats(base)
+      print(string.format("remote: %s", base))
+      print(string.format("objects: %d", stats.objects))
+      print(string.format("size: %d bytes", stats.bytes))
+      if stats.oldest then
+        print(string.format("oldest: %s", os.date("%Y-%m-%d %H:%M:%S", stats.oldest)))
+        print(string.format("newest: %s", os.date("%Y-%m-%d %H:%M:%S", stats.newest)))
+      end
+    else
+      local max_age = opts.remote_cache_max_age and opts.remote_cache_max_age * 86400
+      local result, err = remote_mod.gc_directory(base, {
+        max_age = max_age,
+        budget = opts.remote_cache_budget or 0,
+      })
+      if not result then error(err, 0) end
+      log.ok(string.format("remote cache: %d object(s), removed %d, freed %d bytes, %d remaining",
+        result.objects, result.removed, result.freed, result.remaining))
+    end
   else
-    error("unknown cache subcommand '" .. sub .. "' (stats, list, verify, clean, prune)", 0)
+    error("unknown cache subcommand '" .. sub
+      .. "' (stats, list, verify, clean, prune, remote-stats, remote-gc)", 0)
   end
 end
 

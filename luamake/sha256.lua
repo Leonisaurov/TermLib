@@ -192,4 +192,36 @@ function M.sha256_file(path)
   return M.sha256(data)
 end
 
+local function xor_byte(a, b)
+  -- Portable byte XOR (no bitwise operators on Lua 5.1/LuaJIT).
+  local res, bit = 0, 1
+  for _ = 1, 8 do
+    if a % 2 ~= b % 2 then res = res + bit end
+    a, b, bit = math.floor(a / 2), math.floor(b / 2), bit * 2
+  end
+  return res
+end
+
+local function xor_bytes(a, b)
+  local out = {}
+  for i = 1, #a do
+    out[i] = string.char(xor_byte(a:byte(i), b:byte(i)))
+  end
+  return table.concat(out)
+end
+
+--- HMAC-SHA256 (RFC 2104), hex digest. Keyed authentication for the optional
+-- remote cache: a shared secret, so both sides must hold it.
+function M.hmac_sha256(key, message)
+  local block = 64
+  if #key > block then key = M.sha256(key) end
+  key = key .. string.rep("\0", block - #key)
+  local ipad = string.rep(string.char(0x36), block)
+  local opad = string.rep(string.char(0x5c), block)
+  local inner = M.sha256(xor_bytes(key, ipad) .. message)
+  -- sha256 returns hex; HMAC needs the inner digest bytes.
+  local raw = inner:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end)
+  return M.sha256(xor_bytes(key, opad) .. raw)
+end
+
 return M

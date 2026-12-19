@@ -1818,6 +1818,7 @@ function M.build(project, targets, opts)
               or os.getenv("LUAMAKE_REMOTE_CACHE_READONLY") == "1",
             max_bytes = opts.remote_cache_max_bytes
               or tonumber(os.getenv("LUAMAKE_REMOTE_CACHE_MAX_BYTES") or ""),
+            secret = opts.remote_cache_secret or os.getenv("LUAMAKE_REMOTE_CACHE_SECRET"),
             tmpdir = project:path("build/.remote-cache"),
           }
         end

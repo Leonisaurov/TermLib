@@ -157,18 +157,29 @@ end
 -- ---------------------------------------------------------------------------
 
 --- Merge the remote index markers of one approximate key into the local
--- index. A miss is free. Returns how many identities were added.
+-- index. A miss is free. With an authenticated remote only correctly tagged
+-- markers are accepted. Returns how many identities were added.
 function ObjCache:remote_pull_index(approx)
   local remote = self.remote
   if not remote then return 0 end
   local text = remote:get(require("luamake.remote").index_path(approx))
   if not text then return 0 end
   local added = 0
-  for id in text:gmatch("[0-9a-f]+") do
-    if #id == 64 and not util.exists(util.join(self:index_dir(approx), id)) then
+  local parsed = require("luamake.remote").index_parse(approx, text, remote.secret)
+  local seen = {}
+  for _, id in ipairs(parsed) do
+    seen[id] = true
+    if not util.exists(util.join(self:index_dir(approx), id)) then
       self:link_index(approx, id)
       added = added + 1
     end
+  end
+  -- A line that did not survive authentication is a rejected input, not a
+  -- silent miss.
+  local lines = 0
+  for _ in (text or ""):gmatch("[^\n]+") do lines = lines + 1 end
+  if lines > #parsed then
+    remote.stats.auth_failures = (remote.stats.auth_failures or 0) + (lines - #parsed)
   end
   return added
 end
@@ -179,11 +190,24 @@ end
 function ObjCache:remote_push_index(approx, identity)
   local remote = self.remote
   if not remote or remote.readonly or remote.offline then return false end
-  local path = require("luamake.remote").index_path(approx)
+  local mod = require("luamake.remote")
+  local path = mod.index_path(approx)
   local text = remote:get(path) or ""
-  if text:find(identity, 1, true) then return true end
-  if #text > 1024 * 1024 then text = "" end -- keep the index bounded
-  return remote:put(path, text .. identity .. "\n")
+  local kept, seen = {}, {}
+  for _, id in ipairs(mod.index_parse(approx, text, remote.secret)) do
+    if not seen[id] then
+      seen[id] = true
+      kept[#kept + 1] = mod.index_encode(approx, id, remote.secret)
+    end
+  end
+  if seen[identity] then return true end
+  kept[#kept + 1] = mod.index_encode(approx, identity, remote.secret)
+  local out = table.concat(kept, "\n") .. "\n"
+  if #out > 1024 * 1024 then
+    -- Keep the index bounded: drop the oldest half (misses only, never unsafe).
+    out = table.concat(kept, "\n", math.floor(#kept / 2) + 1) .. "\n"
+  end
+  return remote:put(path, out)
 end
 
 --- Fetch one entry from the remote and publish it locally when it validates:
@@ -194,8 +218,14 @@ function ObjCache:remote_fetch(identity, want_dep)
   if not remote or remote.offline then return false end
   local text = remote:get(require("luamake.remote").entry_path(identity))
   if not text then return false end
-  local envelope = require("luamake.remote").decode(text)
-  if not envelope or envelope.identity ~= identity then return false end
+  local envelope, reason = require("luamake.remote").decode(text, remote.secret)
+  if not envelope then
+    if reason == "unauthenticated" or reason == "bad mac" then
+      remote.stats.auth_failures = (remote.stats.auth_failures or 0) + 1
+    end
+    return false
+  end
+  if envelope.identity ~= identity then return false end
   local meta = decode_meta(envelope.meta)
   if not meta or meta.identity ~= identity then return false end
   if meta["artifact-size"] ~= #envelope.data then return false end
@@ -232,7 +262,7 @@ function ObjCache:remote_publish(identity)
   if not (meta and data) then return false end
   local dep = util.read_file(util.join(dir, "dep")) or ""
   return remote:put(require("luamake.remote").entry_path(identity),
-    require("luamake.remote").encode(identity, meta, data, dep))
+    require("luamake.remote").encode(identity, meta, data, dep, remote.secret))
 end
 
 --- The stored depfile of an entry (used to recompute its exact identity).
