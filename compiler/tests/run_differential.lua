@@ -87,14 +87,36 @@ for _, file in ipairs(files) do
         if T.killed(ac) then
           fail(name, "native executable terminated: exit " .. T.exit_label(ac)
             .. " (reference exit " .. T.exit_label(rc) .. ")")
-          -- Show how far it got: a signal gives no exit code, so the
-          -- captured output is the only evidence of where it stopped.
-          if ao and ao ~= "" then
-            local lines = {}
-            for line in ao:gmatch("[^\n]*\n?") do lines[#lines + 1] = line end
-            local from = #lines > 6 and #lines - 5 or 1
-            io.write("  last output before termination:\n")
-            for i = from, #lines do io.write("    " .. lines[i]:gsub("\n$", "") .. "\n") end
+          -- A signal gives no exit code, and buffered stdout is lost on the
+          -- way out.  Retry unbuffered (when stdbuf exists) to show how far
+          -- it got, and take a backtrace with gdb when it is installed.
+          local retryout = dir .. "/act-retry.out"
+          local retryerr = dir .. "/act-retry.err"
+          if T.run("command -v stdbuf >/dev/null 2>&1") then
+            T.capture("stdbuf -o0 -e0 " .. tmo .. runner .. T.shquote(exe),
+              retryout, retryerr, dir .. "/act-retry.code")
+            local r = T.readfile(retryout)
+            if r and r ~= "" then
+              local lines = {}
+              for line in r:gmatch("[^\n]*\n?") do lines[#lines + 1] = line end
+              local from = #lines > 6 and #lines - 5 or 1
+              io.write("  last output before termination:\n")
+              for i = from, #lines do io.write("    " .. lines[i]:gsub("\n$", "") .. "\n") end
+            end
+          end
+          if T.run("command -v gdb >/dev/null 2>&1") then
+            local gdbout = dir .. "/gdb.out"
+            T.capture(string.format("gdb -q -batch -ex run -ex 'bt 12' %s", T.shquote(exe)),
+              gdbout, dir .. "/gdb.err", dir .. "/gdb.code")
+            local g = T.readfile(gdbout)
+            if g then
+              io.write("  gdb:\n")
+              for line in g:gmatch("[^\n]+") do
+                if line:find("^#") or line:find("SIGSEGV") or line:find("signal") then
+                  io.write("    " .. line .. "\n")
+                end
+              end
+            end
           end
           if aerr and aerr ~= "" then io.write("  stderr: " .. aerr:gsub("\n$", "") .. "\n") end
         elseif san then

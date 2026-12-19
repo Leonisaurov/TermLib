@@ -163,9 +163,6 @@ if not pattern or pattern == "stage2" then
   else
     local stage2, stage3 = s2dir .. "/stage2", s2dir .. "/stage3"
     local c1, _, e1 = invoke(stage1, T.shquote(stage2) .. " exe", rebuild, "s1-to-s2")
-    if T.killed(c1) or T.readfile(stage2 .. "") == nil then
-      -- readfile on the executable checks it exists
-    end
     local f2 = io.open(stage2, "rb")
     if not f2 then
       fail2("stage1-rebuilds", "no stage2 executable (exit " .. T.exit_label(c1) .. "): " .. (e1 or ""))
