@@ -806,12 +806,25 @@ local function objcache_restore(ctx, target, source, lang, obj)
   if not possible then
     local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
     possible = #store:candidates(approx) > 0
+    if not possible and store.remote then
+      -- A cold checkout has no local index: ask the remote which identities
+      -- exist for this approximate key before paying for a compiler scan.
+      store:remote_pull_index(approx)
+      possible = #store:candidates(approx) > 0
+    end
   end
   if not possible then return false end
   local scanned = scan_deps(ctx, target, source, lang)
   if not scanned then return false end
   local exact = store:identity(source_material(ctx, target, source, lang, scanned))
-  return store:restore(exact, ctx.project:path(obj), ctx.project:path(obj .. ".d"))
+  local obj_path, dep_path = ctx.project:path(obj), ctx.project:path(obj .. ".d")
+  local restored = store:restore(exact, obj_path, dep_path)
+  if not restored and store.remote then
+    if store:remote_fetch(exact, true) then
+      restored = store:restore(exact, obj_path, dep_path)
+    end
+  end
+  return restored
 end
 
 local function objcache_store(ctx, target, source, lang, obj)
@@ -827,7 +840,14 @@ local function objcache_store(ctx, target, source, lang, obj)
     source = source,
   })
   if stored then
-    store:link_index(store:approx_identity(source_approx_material(ctx, target, source, lang)), identity)
+    local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
+    store:link_index(approx, identity)
+    if store.remote then
+      -- The object is published before its index marker, so a client never
+      -- sees an identity whose entry is not there yet.
+      store:remote_publish(identity)
+      store:remote_push_index(approx, identity)
+    end
   end
   return stored
 end
@@ -1785,10 +1805,27 @@ function M.build(project, targets, opts)
       if enabled then
         local root = opts.objcache_dir or os.getenv("LUAMAKE_OBJCACHE_DIR") or ".luamake/objcache"
         if not util.is_absolute(root) then root = project:path(root) end
+        -- Optional remote cache: explicit configuration only, never
+        -- required, and never allowed to fail the build.
+        local remote_base = opts.remote_cache or os.getenv("LUAMAKE_REMOTE_CACHE")
+        local remote
+        if remote_base and remote_base ~= "" and not opts.remote_cache_offline then
+          remote = require("luamake.remote").new{
+            base = remote_base,
+            timeout = opts.remote_cache_timeout
+              or tonumber(os.getenv("LUAMAKE_REMOTE_CACHE_TIMEOUT") or ""),
+            readonly = opts.remote_cache_readonly
+              or os.getenv("LUAMAKE_REMOTE_CACHE_READONLY") == "1",
+            max_bytes = opts.remote_cache_max_bytes
+              or tonumber(os.getenv("LUAMAKE_REMOTE_CACHE_MAX_BYTES") or ""),
+            tmpdir = project:path("build/.remote-cache"),
+          }
+        end
         objcache = require("luamake.objcache").new{
           root = root,
           verify = opts.objcache_verify or os.getenv("LUAMAKE_OBJCACHE_VERIFY") or "fast",
           budget = opts.objcache_budget or tonumber(os.getenv("LUAMAKE_OBJCACHE_BUDGET")) or 0,
+          remote = remote,
         }
       end
     end
@@ -1831,7 +1868,10 @@ function M.build(project, targets, opts)
   ctx.cache:save()
   if objcache then
     objcache:enforce_budget()
-    if opts.objcache_stats or opts.verbose then log.info(objcache:report()) end
+    if opts.objcache_stats or opts.verbose then
+      log.info(objcache:report())
+      if objcache.remote then log.info(objcache.remote:report()) end
+    end
   end
   if not opts.dry_run and not opts.no_compile_commands then
     M.write_compile_commands(project, ctx.compile_commands)

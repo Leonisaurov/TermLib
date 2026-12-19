@@ -41,6 +41,7 @@ local test_files = {
   "test_luamake",
   "test_native",
   "test_objcache",
+  "test_remote_cache",
   "test_package",
   "test_sdk",
   "test_plugin",

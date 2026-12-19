@@ -273,6 +273,32 @@ The default key is unchanged (conservative); portable mode is opt-in and its
 equivalence assumption is documented: two toolchains that report the same
 family, name, target and version are assumed to compile identically.
 
+### Remote cache (optional)
+
+`--remote-cache=URL` (or `LUAMAKE_REMOTE_CACHE`) shares the same entries
+between installations. The URL is either an `http(s)://` endpoint or a plain
+directory (a mounted share, `file:///path`). It never replaces the local
+cache: the local cache is always consulted first and the remote is only a
+second source.
+
+- Entries are stored as one immutable envelope per action identity, with an
+  index per approximate key. On a cold checkout the index is what makes a
+  remote lookup possible without a local entry.
+- Every downloaded envelope is validated before it enters the local cache:
+  the identity must match the request, and the declared size, rolling hash
+  and SHA-256 digest of the object (and the depfile hashes) must match the
+  metadata. A corrupt or misplaced object is rejected, never compiled.
+- Integrity is not authenticity: the digest proves the bytes are the ones
+  the metadata describes, not who wrote them. A remote cache is trusted as
+  far as its server is; nothing is signed.
+- Failures are counted, never fatal: an unreachable remote is a miss and the
+  build continues locally. `--remote-cache-timeout=N` bounds each transfer
+  (default 5 s), `--remote-cache-offline` configures it without contacting
+  it, `--remote-cache-readonly` never publishes.
+- HTTP transfers go through `curl` (GET to fetch, PUT to publish); the
+  directory transport publishes with an atomic rename. `--objcache-stats`
+  reports gets, hits, puts, errors, bytes and transfer seconds.
+
 ## Packages
 
 ```lua

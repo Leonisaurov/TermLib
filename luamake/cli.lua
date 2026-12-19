@@ -45,6 +45,10 @@ options:
   --objcache-budget=N storage budget in bytes (accepts 512M, 2G)
   --objcache-dir=DIR  cache directory (default .luamake/objcache)
   --objcache-stats   print cache hit/miss statistics
+  --remote-cache=URL  optional remote object cache (http(s):// or a directory)
+  --remote-cache-readonly  only read from the remote cache
+  --remote-cache-offline   configure the remote but do not contact it
+  --remote-cache-timeout=N seconds per remote transfer (default 5)
   --prefer-system     use an installed system package before building it
   --repo URL          add a package repository for this invocation
   -h, --help          show this help]]
@@ -105,6 +109,15 @@ function M.parse_args(argv)
       opts.objcache_budget = math.floor(tonumber(number) * scale)
     elseif a:match("^%-%-objcache%-dir=") then
       opts.objcache_dir = a:match("=(.*)$")
+    elseif a:match("^%-%-remote%-cache=") then
+      opts.remote_cache = a:match("=(.*)$")
+      opts.objcache = true
+    elseif a == "--remote-cache-readonly" then
+      opts.remote_cache_readonly = true
+    elseif a == "--remote-cache-offline" then
+      opts.remote_cache_offline = true
+    elseif a:match("^%-%-remote%-cache%-timeout=") then
+      opts.remote_cache_timeout = tonumber(a:match("=(.*)$"))
     elseif a == "--prefer-system" then
       opts.prefer_system = true
     elseif a == "-k" or a == "--keep-going" then

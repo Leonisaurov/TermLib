@@ -280,6 +280,32 @@ local function clean_outputs(root)
 end
 
 t.describe("objcache / build integration", function()
+  t.it("a second cache reuses objects through the remote", function()
+    local root = make_project("remote-reuse")
+    local remote_dir = fixture("remote-dir")
+    util.remove_all(remote_dir, ROOT)
+    local remote = require("luamake.remote")
+    local cache_a = objcache.new{
+      root = fixture("cache-remote-a"),
+      remote = remote.new{ base = remote_dir },
+    }
+    util.remove_all(fixture("cache-remote-a"), ROOT)
+    build_project(root, cache_a)
+    t.ok(cache_a.remote.stats.puts > 0, "nothing was published to the remote")
+    clean_outputs(root)
+    -- A different cache root, the same remote: the index and the entries
+    -- must come from the remote.
+    local cache_b = objcache.new{
+      root = fixture("cache-remote-b"),
+      remote = remote.new{ base = remote_dir },
+    }
+    util.remove_all(fixture("cache-remote-b"), ROOT)
+    build_project(root, cache_b)
+    t.ok(cache_b.remote.stats.hits > 0, "nothing was fetched from the remote")
+    t.ok(cache_b.stats.hits > 0, "no object was reused from the fetched entries")
+    t.eq(util.trim(util.exec_capture("cd " .. util.shell_quote(root) .. " && ./build/bin/app") or ""), "43")
+  end)
+
   t.it("reuses objects after the outputs and the incremental cache are gone", function()
     local root = make_project("reuse")
     local cache = new_cache("cache-reuse")

@@ -8,7 +8,11 @@ claimed as implemented elsewhere in the docs.
 - Object cache: the local content-addressed cache is implemented and audited
   (`luamake/objcache.lua`, opt-in with `--objcache`). Portable keys
   (`--objcache-portable`) are implemented and tested across independent
-  checkouts. Not done: the optional remote cache protocol (design only).
+  checkouts. The optional remote cache (`--remote-cache=URL`) is implemented
+  over a directory or HTTP (GET/PUT through curl) with validated downloads
+  and a remote index; it has no authentication (integrity, not
+  authenticity), and a concurrent index update can lose a marker (a miss,
+  never a wrong hit).
 - C++ modules: two backends exist, selected by a real compiler probe: GCC
   (`-fmodules-ts`, implicit BMI cache) and Clang (explicit PCM per interface
   through `--precompile`, objects from the PCM, transitive `-fmodule-file`
@@ -134,8 +138,11 @@ chart for the 60 s campaign is generated from the CSV samples with
   integrity checks, LRU budget and inspection commands. Cross-project reuse
   works when the relative layout and flags are identical (a shared
   `--objcache-dir`); `--objcache-portable` normalizes checkout paths and the
-  compiler identity so independent checkouts can share artifacts. A remote
-  cache protocol is still pending. The soak campaign (`tests/soak_luamake.lua`) covers
+  compiler identity so independent checkouts can share artifacts. An optional
+  remote cache (`--remote-cache=URL`, directory or HTTP) reuses entries
+  between installations with validated downloads and a remote index; it is
+  untrusted input (integrity, not authenticity) and never fails a build. The
+  soak campaign (`tests/soak_luamake.lua`) covers
   clean/incremental builds, header and flag changes, failed compiles, corrupt
   caches, interrupted builds, concurrent builds (same and independent
   projects) and special paths; install/uninstall stays covered by the package

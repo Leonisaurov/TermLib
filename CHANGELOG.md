@@ -15,6 +15,13 @@ but keep independent versions in `src/termlib/init.lua` and
   path, and debug builds pass `-ffile-prefix-map` when the toolchain supports
   it. Independent checkouts can share artifacts without sharing a working
   directory. The conservative key stays the default.
+- Optional remote object cache (`--remote-cache=URL`): immutable envelopes
+  keyed by the exact action identity, an index per approximate key, a
+  directory transport (atomic rename) and HTTP through curl (GET/PUT).
+  Downloads are validated (identity, sizes, rolling hash, SHA-256) before
+  entering the local cache; integrity is not authenticity; failures are
+  counted and never fail the build; offline, read-only, timeouts, size limits
+  and transfer metrics are supported.
 - C++ modules with two real backends selected by a compile probe: GCC
   (`-fmodules-ts`) and Clang (explicit PCM per interface through
   `--precompile`, objects from the PCM, transitive `-fmodule-file` closure,
