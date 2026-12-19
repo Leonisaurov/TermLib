@@ -6,8 +6,7 @@ the delivered generation NC1+NC2 (vertical slice), not a promise.
 
 ## What works today
 
-- Full Lua 5.4 syntax: lexer + parser + AST (all grammar constructs).
-- Scope resolution with `_ENV`, shadowing, upvalue capture chains,
+- Full Lua 5.4 syntax: lexer + parser + AST (all grammar constructs).- Scope resolution with `_ENV`, shadowing, upvalue capture chains,
   `<const>` enforcement and vararg rules.
 - IR: slot-based CFG per function, verifier (hard gate), deterministic
   dumps, type inference, `--explain`.
@@ -43,8 +42,15 @@ the delivered generation NC1+NC2 (vertical slice), not a promise.
   differential, and aarch64 cross execution under QEMU user emulation.
   The aarch64 result is emulated, not hardware.
 
-## Platforms
+## Performance
 
+Honest current numbers in `benchmarks/README.md`: the native executable is
+between 0.15x and 0.82x of PUC Lua on the sample benchmarks and below
+LuaJIT, because every operation is the generic checked runtime path.
+Closing that gap is NC5 (specialization/unboxing/inlining); no result is
+promised before it is measured.
+
+## Platforms
 | Platform | Compiled | Executed | Validated |
 | --- | --- | --- | --- |
 | Linux x86-64 (gcc, clang) | yes | yes | yes (differential corpus) |

@@ -643,7 +643,7 @@ static int lib_tbl_pack(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   return lnc_ret1(out, outcap, t);
 }
 
-static int lnc_sort_cmp(lnc_state *S, lnc_value cmpfun, lnc_value a, lnc_value b) {
+static int lnc_sort_lt(lnc_state *S, lnc_value cmpfun, lnc_value a, lnc_value b) {
   if (cmpfun.tag != LNC_TNIL) {
     lnc_value base[3];
     base[0] = cmpfun; base[1] = a; base[2] = b;
@@ -653,22 +653,38 @@ static int lnc_sort_cmp(lnc_state *S, lnc_value cmpfun, lnc_value a, lnc_value b
   return lnc_lt(S, a, b);
 }
 
+static void lnc_sort_sift(lnc_state *S, lnc_value t, int64_t root, int64_t end, lnc_value cmpfun) {
+  while (root * 2 + 1 <= end) {
+    int64_t child = root * 2 + 1;
+    lnc_value rc = lnc_rawget(S, t, lnc_intv(child + 1));
+    if (child + 1 <= end &&
+        lnc_sort_lt(S, cmpfun, rc, lnc_rawget(S, t, lnc_intv(child + 2)))) {
+      child++;
+      rc = lnc_rawget(S, t, lnc_intv(child + 1));
+    }
+    lnc_value rv = lnc_rawget(S, t, lnc_intv(root + 1));
+    if (!lnc_sort_lt(S, cmpfun, rv, rc)) return;
+    lnc_rawset(S, t, lnc_intv(root + 1), rc);
+    lnc_rawset(S, t, lnc_intv(child + 1), rv);
+    root = child;
+  }
+}
+
 static int lib_tbl_sort(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
   int64_t n = lnc_rawlen(S, t);
   lnc_value cmpfun = lnc_arg(args, nargs, 2);
-  int64_t i, j;
+  int64_t i;
   (void)out; (void)outcap;
   if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'sort' (table expected, got %s)", lnc_typename(t));
-  /* insertion sort: simple and stable; replacing it is an optimization */
-  for (i = 2; i <= n; i++) {
-    lnc_value v = lnc_rawget(S, t, lnc_intv(i));
-    j = i - 1;
-    while (j >= 1 && lnc_sort_cmp(S, cmpfun, v, lnc_rawget(S, t, lnc_intv(j)))) {
-      lnc_rawset(S, t, lnc_intv(j + 1), lnc_rawget(S, t, lnc_intv(j)));
-      j--;
-    }
-    lnc_rawset(S, t, lnc_intv(j + 1), v);
+  /* heapsort: O(n log n) worst case, no recursion */
+  for (i = n / 2 - 1; i >= 0; i--) lnc_sort_sift(S, t, i, n - 1, cmpfun);
+  for (i = n - 1; i > 0; i--) {
+    lnc_value a = lnc_rawget(S, t, lnc_intv(1));
+    lnc_value b = lnc_rawget(S, t, lnc_intv(i + 1));
+    lnc_rawset(S, t, lnc_intv(1), b);
+    lnc_rawset(S, t, lnc_intv(i + 1), a);
+    lnc_sort_sift(S, t, 0, i - 1, cmpfun);
   }
   return 0;
 }

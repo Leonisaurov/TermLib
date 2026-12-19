@@ -77,6 +77,7 @@ compiler/
     optimize/    (NC5, planned)
     backend/c/   C emitter, build driver, native runtime
   tests/         unit tests + differential corpus
+  benchmarks/    comparative measurement harness (not promises)
   examples/      small compilable programs
   tools/luanc.lua  CLI entry point
 ```
