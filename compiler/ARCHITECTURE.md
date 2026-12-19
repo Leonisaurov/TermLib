@@ -115,11 +115,11 @@ static int lnc_fn3(lnc_state *S, lnc_closure *cl, lnc_value *args,
   preserving their Lua type and exact literal text.
 - `S->where` is set to `file:line` before may-fail operations, so runtime
   errors carry the Lua source position.
-- Register windows live on a shared runtime value stack (`LNC_MAXSTACK`
-  slots): all-results calls expand in place up to that limit, exactly like
-  the reference's stack, instead of being capped by a fixed frame margin.
-  The frame's `n` and the stack top are extended after such a call so the
-  GC sees every result.
+- Register windows live on a runtime value stack (`LNC_MAXSTACK`
+  slots, one per thread): all-results calls expand in place up to that
+  limit, exactly like the reference's stack, instead of being capped by a
+  fixed frame margin. The frame's `n` and the stack top are extended after
+  such a call so the GC sees every result.
 - Tail calls copy the callee and arguments to a runtime trampoline buffer
   and return a sentinel; the call driver loops, so `return f()` does not
   grow the C stack.
@@ -148,6 +148,13 @@ static int lnc_fn3(lnc_state *S, lnc_closure *cl, lnc_value *args,
   `__close` replaces the error and the rest still close.
 - Weak tables (`__mode` keys/values) and ephemerons are integrated in the
   mark phase; dead entries are cleared after ephemeron convergence.
+- Threads: every coroutine is a GC object owning its execution state
+  (value stack, frames, error chain, to-be-closed list) and a C stack
+  (`ucontext` on POSIX, fibers on Windows; guard page, 1 MiB default).
+  `lnc_state` holds the running thread's state; resume/yield swap states
+  and switch stacks (D-013). The collector roots the running and main
+  threads and follows reachable threads, so unreachable coroutines and
+  cycles through them are collected.
 - The standard library is a native subset (see README/limitations).
 
 ## 7. Modes

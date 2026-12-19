@@ -519,7 +519,9 @@ static void add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc
     base[0] = repl;
     nargs = captures_to_array(ms, s, e, base + 1, LNC_MAXCAPTURES);
     for (i = 1; i <= nargs; i++) lnc_pushroot(S, base[i]);
+    lnc_inctny(S);   /* the replacement function cannot yield (reference rule) */
     lnc_call(S, base, nargs, 1);
+    lnc_dectny(S);
     for (i = 1; i <= nargs; i++) lnc_poproot(S);
     if (base[0].tag == LNC_TSTR || base[0].tag == LNC_TINT || base[0].tag == LNC_TNUM) {
       add_whole_or_error(b, base[0], s, e);

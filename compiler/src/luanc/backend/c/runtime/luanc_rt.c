@@ -22,10 +22,6 @@
 #define LNC_INITIAL_GC ((size_t)1024 * 1024)
 #define LNC_MININT INT64_MIN
 #define LNC_MAXINT INT64_MAX
-/* Register windows live on one shared value stack; this is the same kind
- * of hard limit the reference has (LUAI_MAXSTACK), so "all results" is
- * bounded by resources, not by the static size of a frame. */
-#define LNC_MAXSTACK 1000000
 
 /* ------------------------------------------------------------------ */
 /* Memory and GC objects                                              */
@@ -61,7 +57,7 @@ static void lnc_markobj(lnc_state *S, lnc_gcobj *o);
 
 static void lnc_markvalue(lnc_state *S, lnc_value v) {
   switch (v.tag) {
-    case LNC_TSTR: case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE:
+    case LNC_TSTR: case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
       lnc_markobj(S, v.u.gc);
       break;
     default: break;
@@ -134,11 +130,55 @@ static int lnc_cleared(lnc_state *S, lnc_value v) {
     case LNC_TSTR:
       ((lnc_gcobj *)v.u.gc)->marked = 1;
       return 0;
-    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE:
+    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
       return !v.u.gc->marked;
     default:
       return 0;
   }
+}
+
+/* Marks everything a thread holds: its entry, transferred values, the
+ * thread it is waiting for, and its execution state (value stack, frame
+ * cells, pending to-be-closed cells, error object, tail buffer and
+ * temporary roots).  The running thread's state lives in lnc_state; a
+ * suspended thread's in its own struct. */
+static void lnc_markthread(lnc_state *S, lnc_thread *t) {
+  lnc_frame *fr;
+  lnc_value *stack;
+  int stacktop, ntbc, tailn, ntemp, i;
+  lnc_tbc *tbc;
+  lnc_value error_value;
+  lnc_value *tailbuf, *temp_roots;
+
+  lnc_markvalue(S, t->entry);
+  for (i = 0; i < t->nxfer; i++) lnc_markvalue(S, t->xfer[i]);
+  if (t->resumer) lnc_markobj(S, &t->resumer->hdr);
+  if (t == S->current) {
+    fr = S->frames;
+    stack = S->stack; stacktop = S->stacktop;
+    tbc = S->tbc; ntbc = S->ntbc;
+    error_value = S->error_value;
+    tailbuf = S->tailbuf; tailn = S->tailn;
+    temp_roots = S->temp_roots; ntemp = S->ntemp;
+  } else {
+    fr = t->st.frames;
+    stack = t->st.stack; stacktop = t->st.stacktop;
+    tbc = t->st.tbc; ntbc = t->st.ntbc;
+    error_value = t->st.error_value;
+    tailbuf = t->st.tailbuf; tailn = t->st.tailn;
+    temp_roots = t->st.temp_roots; ntemp = t->st.ntemp;
+  }
+  for (i = 0; i < stacktop; i++) lnc_markvalue(S, stack[i]);
+  for (; fr; fr = fr->prev) {
+    for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
+    if (fr->cells) {
+      for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
+    }
+  }
+  for (i = 0; i < ntbc; i++) if (tbc[i].cell) lnc_markobj(S, &tbc[i].cell->hdr);
+  lnc_markvalue(S, error_value);
+  for (i = 0; i < tailn; i++) lnc_markvalue(S, tailbuf[i]);
+  for (i = 0; i < ntemp; i++) lnc_markvalue(S, temp_roots[i]);
 }
 
 static void lnc_propagate(lnc_state *S) {
@@ -176,6 +216,9 @@ static void lnc_propagate(lnc_state *S) {
         lnc_markvalue(S, u->v);
         break;
       }
+      case LNC_GCTHREAD:
+        lnc_markthread(S, (lnc_thread *)o);
+        break;
       default:
         break;
     }
@@ -257,6 +300,8 @@ void lnc_fullgc(lnc_state *S) {
   /* roots */
   lnc_markobj(S, (lnc_gcobj *)S->globals);
   lnc_markobj(S, (lnc_gcobj *)S->registry);
+  if (S->mainthread) lnc_markobj(S, (lnc_gcobj *)S->mainthread);
+  if (S->current && S->current != S->mainthread) lnc_markobj(S, (lnc_gcobj *)S->current);
   lnc_markobj(S, (lnc_gcobj *)S->string_meta);
   lnc_markobj(S, (lnc_gcobj *)S->file_meta);
   lnc_markvalue(S, S->io_input);
@@ -307,6 +352,12 @@ void lnc_fullgc(lnc_state *S) {
             lnc_memfree(S, o, sizeof(lnc_file));
             break;
           }
+          case LNC_GCTHREAD: {
+            lnc_thread *t = (lnc_thread *)o;
+            lnc_thread_free_contents(S, t);
+            lnc_memfree(S, o, sizeof(lnc_thread));
+            break;
+          }
           default: lnc_memfree(S, o, 0); break;
         }
       }
@@ -346,8 +397,7 @@ lnc_state *lnc_newstate(void) {
   if (!S->stack) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
   S->stacktop = 0;
   {
-    char here;
-    S->cstack_base = &here;
+    S->cstack_base = lnc_cstack_ptr();
     S->cstack_limit = (size_t)4 << 20;
 #if defined(__unix__) || defined(__APPLE__)
     {
@@ -361,6 +411,24 @@ lnc_state *lnc_newstate(void) {
   }
   S->globals = lnc_newtable_raw(S);
   S->registry = lnc_newtable_raw(S);
+  /* The main thread: its execution state is the one in lnc_state. */
+  {
+    /* Zero first, link after: memset over a linked object would erase
+     * its `next` pointer and cut the GC list. */
+    lnc_thread *main = (lnc_thread *)lnc_mem(S, sizeof(lnc_thread));
+    memset(main, 0, sizeof(lnc_thread));
+    main->hdr.type = LNC_GCTHREAD;
+    main->hdr.marked = 0;
+    main->hdr.next = S->objects;
+    S->objects = &main->hdr;
+    main->S = S;
+    main->ismain = 1;
+    main->started = 1;
+    main->status = LNC_CORUNNING;
+    main->entry = lnc_nilv();
+    S->mainthread = main;
+    S->current = main;
+  }
   return S;
 }
 
@@ -373,6 +441,10 @@ void lnc_closestate(lnc_state *S) {
       case LNC_GCTABLE: lnc_freetable(S, (lnc_table *)o); break;
       case LNC_GCCLOSURE: lnc_freeclosure(S, (lnc_closure *)o); break;
       case LNC_GCUPVAL: free(o); break;
+      case LNC_GCTHREAD:
+        lnc_thread_free_contents(S, (lnc_thread *)o);
+        free(o);
+        break;
       default: free(o); break;
     }
     o = next;
@@ -806,6 +878,7 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->cells = cells;
   fr->ncells = ncells;
   fr->tbc_base = S->ntbc;
+  fr->callwhere = S->where;
   fr->prev = S->frames;
   S->frames = fr;
 }
@@ -879,8 +952,8 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   int outcap;
   {
     /* Lua calls are C calls: detect C stack exhaustion before it crashes. */
-    char here_;
-    ptrdiff_t used_ = S->cstack_base ? (S->cstack_base - &here_) : 0;
+    char *here_ = lnc_cstack_ptr();
+    ptrdiff_t used_ = S->cstack_base ? (S->cstack_base - here_) : 0;
     if (used_ < 0) used_ = -used_;
     if ((size_t)used_ > S->cstack_limit) lnc_runtime_error(S, "stack overflow");
   }
@@ -993,6 +1066,7 @@ const char *lnc_typename(lnc_value v) {
     case LNC_TTABLE: return "table";
     case LNC_TFUNC: return "function";
     case LNC_TFILE: return "userdata";
+    case LNC_TTHREAD: return "thread";
     default: return "?";
   }
 }
@@ -1626,7 +1700,7 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
       return lnc_newstr(S, buf, len);
     }
     case LNC_TSTR: return v;
-    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: {
+    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD: {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
       if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
       {
@@ -1802,6 +1876,7 @@ void lnc_close_to(lnc_state *S, lnc_frame *fr, int level) {
 static void lnc_close_protected(lnc_state *S, lnc_value v, lnc_value *err) {
   jmp_buf jb;
   jmp_buf *old = S->errjmp;
+  int oldnny = S->nny;
   if (setjmp(jb) == 0) {
     S->errjmp = &jb;
     lnc_close_value_err(S, v, *err);
@@ -1810,6 +1885,7 @@ static void lnc_close_protected(lnc_state *S, lnc_value v, lnc_value *err) {
     S->errjmp = old;
     *err = S->error_value;
   }
+  S->nny = oldnny;
 }
 
 /* Error unwinding: close every pending variable of frames at or above
@@ -1840,6 +1916,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
+  int oldnny = S->nny;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
   }
@@ -1848,6 +1925,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->errjmp = &jb;
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
+    S->nny = oldnny;
     if (outcap >= 1) out[0] = lnc_boolv(1);
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
@@ -1857,6 +1935,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
+    S->nny = oldnny;
     lnc_unwind_tbc(S, oldtop, &err);
     S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
@@ -1871,6 +1950,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
+  int oldnny = S->nny;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
   }
@@ -1879,6 +1959,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errjmp = &jb;
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
+    S->nny = oldnny;
     if (outcap >= 1) out[0] = lnc_boolv(1);
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
@@ -1889,13 +1970,16 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
+    S->nny = oldnny;
     lnc_unwind_tbc(S, oldtop, &err);
     S->error_value = err;
     if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
       lnc_value base[3];
       base[0] = handler;
       base[1] = err;
+      lnc_inctny(S);   /* the message handler cannot yield (reference rule) */
       lnc_call(S, base, 1, 1);
+      lnc_dectny(S);
       err = base[0];
     }
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
@@ -1913,11 +1997,13 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
+  int oldnny = S->nny;
   if (setjmp(jb) == 0) {
     int n;
     S->errjmp = &jb;
     n = lnc_call(S, base, nargs, nres);
     S->errjmp = olderr;
+    S->nny = oldnny;
     return n;
   } else {
     lnc_value err = S->error_value;
@@ -1925,6 +2011,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
+    S->nny = oldnny;
     lnc_unwind_tbc(S, oldtop, &err);
     {
       lnc_value msg = lnc_tostring(S, err);

@@ -446,6 +446,7 @@ end
 function Lowering:declare_local(spec)
   self.local_count = self.local_count + 1
   self.local_names[#self.local_names + 1] = spec.name
+  self.local_slots[#self.local_slots + 1] = { slot = spec.decl.slot, captured = spec.decl.captured }
   if spec.attrib == "close" then
     self.close_stack[#self.close_stack + 1] = { slot = spec.decl.slot, depth = #self.label_scopes }
   end
@@ -764,13 +765,14 @@ end
 function Lowering:block_entry()
   return {
     local_count = self.local_count,
+    slot_count = #self.local_slots,
     temp_top = self.temp_top,
     close_base = #self.close_stack,
     local_names = #self.local_names,
   }
 end
 
-function Lowering:finish_block_scope(entry)
+function Lowering:finish_block_scope(entry, top)
   -- Normal-exit closing of <close> variables declared in this block.
   if self.current and #self.close_stack > entry.close_base then
     self:emit("CLOSE", { level = entry.close_base })
@@ -778,19 +780,31 @@ function Lowering:finish_block_scope(entry)
   for _ = #self.close_stack, entry.close_base + 1, -1 do
     self.close_stack[#self.close_stack] = nil
   end
+  -- Clear the slots of the block's locals on normal exit: the GC scans the
+  -- whole static frame, and the reference drops these values when its stack
+  -- top moves back.  Without this, weak tables would keep dead locals alive.
+  -- The function's outermost block is skipped: its frame is popped next.
+  if self.current and not top then
+    for i = #self.local_slots, entry.slot_count + 1, -1 do
+      local rec = self.local_slots[i]
+      if rec.captured then self:emit("SCRUBCELL", { slot = rec.slot }) end
+      self:emit("SCRUB", { base = rec.slot, count = 1 })
+    end
+  end
+  for i = #self.local_slots, entry.slot_count + 1, -1 do self.local_slots[i] = nil end
   self.local_count = entry.local_count
   for i = #self.local_names, entry.local_names + 1, -1 do self.local_names[i] = nil end
   self.temp_top = entry.temp_top
 end
 
-function Lowering:lower_block(block)
+function Lowering:lower_block(block, top)
   local entry = self:block_entry()
   local prev_entry_count = self.block_entry_count
   self.block_entry_count = entry.local_count
   self:enter_label_scope()
   self:lower_stats(block.stats)
   self:leave_label_scope()
-  self:finish_block_scope(entry)
+  self:finish_block_scope(entry, top)
   self.block_entry_count = prev_entry_count
 end
 
@@ -865,6 +879,7 @@ function Lowering:lower_function(fninfo)
   self.max_temp = 0
   self.local_count = 0
   self.local_names = {}
+  self.local_slots = {}
   self.close_stack = {}
   self.label_scopes = {}
   self.loops = {}
@@ -901,9 +916,9 @@ function Lowering:lower_function(fninfo)
   end
 
   if fninfo.ast.kind == "Chunk" then
-    self:lower_block(fninfo.ast.block)
+    self:lower_block(fninfo.ast.block, true)
   else
-    self:lower_block(fninfo.ast.body)
+    self:lower_block(fninfo.ast.body, true)
   end
   if self.current then
     self:emit("RETURN", { base = 0, n = 0 })

@@ -25,8 +25,18 @@ evidence.
 
 ## Language and runtime
 
-- **L-005** No coroutines (`coroutine.*`, `__close` of suspended
-  coroutines, yield across calls).
+- **L-005** (resolved) Coroutines are implemented (`coroutine.create/resume/
+  yield/wrap/running/status/isyieldable/close`) on separate C stacks with
+  per-thread execution state (D-013). The POSIX `ucontext` path is the one
+  validated (Linux x86-64, including ASan/UBSan); the Windows fiber path is
+  written but unvalidated. Each coroutine reserves its own value stack
+  (`LNC_MAXSTACK` slots) and a 1 MiB C stack (`LUANC_COSTACK` overrides);
+  virtual memory is committed lazily by the OS.
+- **L-034** `coroutine.isyieldable` and the "attempt to yield across a
+  C-call boundary" rule are enforced at the boundaries verified against
+  the reference (main thread, `table.sort` comparator, `gsub` replacement
+  function, xpcall handler). Other C library callbacks are not audited
+  one by one yet.
 - **L-006** (resolved) String patterns are implemented natively
   (`string.find/match/gmatch/gsub`, `luanc_pattern.c`). The entry is kept
   for numbering continuity. `string.dump` is still absent.

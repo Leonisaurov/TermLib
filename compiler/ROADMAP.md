@@ -40,11 +40,12 @@ upvalues, varargs, multiple results, proper tail calls (trampoline),
 metamethods (`__index`, `__newindex`, arithmetic, comparison, `__len`,
 `__concat`, `__call`, `__tostring`, `__eq`, `__lt`, `__le`, `__close`),
 `pcall`/`xpcall`, error propagation, mark-and-sweep GC with cycle
-collection, the string pattern library, and the stdlib subset listed in
+collection and weak tables/ephemerons, coroutines on separate C stacks
+(D-013), the string pattern library, and the stdlib subset listed in
 README.
 
-Missing, tracked in `docs/limitations.md`: coroutines, weak tables,
-finalizers, debug information and stack traces, userdata, file handles.
+Missing, tracked in `docs/limitations.md`: `__gc` finalizers, debug
+information and stack traces, userdata and C modules.
 
 ## NC4 - Whole projects: partial
 
@@ -89,11 +90,12 @@ Contract sketch in `docs/contracts.md`.
 - C backend implemented. LLVM IR, direct x86-64/ARM64, WebAssembly are
   future backends sharing the same IR.
 - Linux x86-64: compiled and executed locally.
-- Linux ARM64 / Android / Termux / Windows / macOS / WASM: cross-compiled
-  and emulated runs belong to CI (`.github/workflows/luanc.yml`); nothing
-  is claimed until it has run.
-- The C backend currently needs C99 with VLAs (gcc/clang); MSVC is a
-  known gap.
+- Linux ARM64: cross-compiled and executed under QEMU in CI. This is
+  GNU/Linux ARM64, not Android/Bionic.
+- Android / Termux, Windows, macOS, WASM: no validated run yet; anything
+  cross-compiled or emulated belongs to CI (`.github/workflows/luanc.yml`)
+  and nothing is claimed until it has run.
+- The C backend needs a C99 compiler (gcc/clang); MSVC is not audited yet.
 
 ## NC7 - Integration: partial
 
@@ -113,9 +115,12 @@ Contract sketch in `docs/contracts.md`.
   (frontend + resolver + lowering) and the whole frontend + optimizer + C
   generator into native executables, and their output is byte-identical
   to the interpreted run. No module is reimplemented in C.
-- Remaining before stage 2: run the compiler *driver* natively to compile
-  a program end to end (it needs the C runtime sources at run time and
-  invokes cc), coroutines for real applications, and then stage 2/3
-  equivalence and reproducibility checks. Self-hosting is not claimed
-  while the native compiler still needs a Lua interpreter to run its own
-  implementation.
+- `compile_exe.lua` closes stage 1 end to end: a natively compiled compiler
+  compiles a program (invoking the system C compiler through the real
+  driver), runs the result and prints its output, byte-identically to the
+  interpreted run.
+- Remaining before stage 2: the native compiler compiling the *complete*
+  compiler sources (including the CLI/driver) and rebuilding itself, then
+  stage 3 equivalence and reproducibility checks. Self-hosting is not
+  claimed while the native compiler still needs a Lua interpreter to run
+  its own implementation.

@@ -56,6 +56,7 @@ function M.build(code, opts)
   parts[#parts + 1] = shquote(gen)
   parts[#parts + 1] = shquote(runtime .. "/luanc_rt.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_lib.c")
+  parts[#parts + 1] = shquote(runtime .. "/luanc_co.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_pattern.c")
   parts[#parts + 1] = "-lm"
   local cmd = table.concat(parts, " ")

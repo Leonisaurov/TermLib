@@ -23,6 +23,10 @@
 #include <setjmp.h>
 #include <stdio.h>
 
+/* Hard limit of a thread's value stack, like the reference's LUAI_MAXSTACK:
+ * "all results" is bounded by resources, not by the static size of a frame. */
+#define LNC_MAXSTACK 1000000
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -35,6 +39,8 @@ typedef struct lnc_closure lnc_closure;
 typedef struct lnc_frame lnc_frame;
 typedef struct lnc_str lnc_str;
 typedef struct lnc_file lnc_file;
+typedef struct lnc_thread lnc_thread;
+typedef struct lnc_ctx lnc_ctx;
 
 typedef struct lnc_value {
   int tag;
@@ -54,7 +60,8 @@ enum {
   LNC_TSTR,
   LNC_TTABLE,
   LNC_TFUNC,
-  LNC_TFILE
+  LNC_TFILE,
+  LNC_TTHREAD
 };
 
 enum {
@@ -62,7 +69,8 @@ enum {
   LNC_GCTABLE,
   LNC_GCCLOSURE,
   LNC_GCUPVAL,
-  LNC_GCFILE
+  LNC_GCFILE,
+  LNC_GCTHREAD
 };
 
 struct lnc_gcobj {
@@ -105,7 +113,66 @@ struct lnc_frame {
   lnc_upval **cells;
   int ncells;          /* static size of cells (n may grow past it) */
   int tbc_base;        /* first entry in S->tbc belonging to this frame */
+  const char *callwhere; /* source position of the call that created it */
   lnc_frame *prev;
+};
+
+/* Per-thread execution state (D-013).  While a thread runs, these fields
+ * live in lnc_state (they are copied there when it is resumed and back
+ * here when it suspends); while it is suspended they live here.  Each
+ * thread owns its value stack, its error jump chain and its
+ * to-be-closed list, so suspended and running code never mix. */
+typedef struct lnc_threadstate {
+  lnc_frame *frames;
+  lnc_value *stack;
+  int stacktop;
+  int stacksize;
+  lnc_value error_value;
+  jmp_buf *errjmp;
+  const char *where;
+  lnc_tbc *tbc;
+  int ntbc;
+  int tbccap;
+  lnc_value *tailbuf;
+  int tailn;
+  int tailcap;
+  int calldepth;
+  lnc_value *temp_roots;
+  int ntemp;
+  int captemp;
+  char *cstack_base;
+  size_t cstack_limit;
+  int nny;             /* non-yieldable depth (C-call boundaries) */
+} lnc_threadstate;
+
+enum {
+  LNC_CORUNNING = 0,
+  LNC_COSUSPENDED,
+  LNC_CONORMAL,
+  LNC_CODEAD
+};
+
+struct lnc_thread {
+  lnc_gcobj hdr;
+  lnc_state *S;
+  lnc_threadstate st;      /* execution state while suspended */
+  int status;
+  int ismain;
+  int started;
+  int closing;             /* coroutine.close is unwinding this thread */
+  int failed;              /* last transfer was an error */
+  lnc_value entry;         /* function to run */
+  lnc_value *xfer;         /* values crossing resume/yield */
+  int nxfer;
+  int xfercap;
+  int nargs;               /* arguments of the entry call */
+  lnc_thread *resumer;     /* thread that resumed us */
+  lnc_ctx *ctx;            /* C stack context */
+  char *cstack;            /* owned C stack (NULL for the main thread) */
+  size_t cstack_size;
+  void *asan_fake_stack;    /* ASan fiber bookkeeping */
+  void *asan_bottom;       /* ASan stack bounds of this thread */
+  size_t asan_size;
 };
 
 typedef struct lnc_node {
@@ -151,6 +218,9 @@ struct lnc_state {
   lnc_gcobj *objects;
   lnc_table *globals;
   lnc_table *registry;
+  /* The running thread's execution state (see lnc_threadstate): these
+   * fields describe where the code running right now is.  A suspended
+   * thread keeps its copy in its own lnc_thread. */
   lnc_frame *frames;
   lnc_rootblock *rootblocks;
   lnc_value *temp_roots;
@@ -186,7 +256,8 @@ struct lnc_state {
   int tailcap;
   /* Register windows live on one shared value stack (not on the C
    * stack), so all-results calls can expand past any frame's static
-   * size up to the stack limit, exactly like the reference's stack. */
+   * size up to the stack limit, exactly like the reference's stack.
+   * Each thread owns one such stack (per-thread state above). */
   lnc_value *stack;
   int stacktop;
   int stacksize;
@@ -202,6 +273,9 @@ struct lnc_state {
    * and raises a normal Lua error instead of crashing. */
   char *cstack_base;
   size_t cstack_limit;
+  int nny;                 /* non-yieldable depth */
+  lnc_thread *current;     /* thread whose state is loaded above */
+  lnc_thread *mainthread;
 };
 
 /* Values ------------------------------------------------------------- */
@@ -224,6 +298,21 @@ static inline lnc_value lnc_gcv(int tag, void *p) {
 static inline lnc_value lnc_strv(lnc_str *s) { return lnc_gcv(LNC_TSTR, s); }
 static inline lnc_value lnc_tablev(lnc_table *t) { return lnc_gcv(LNC_TTABLE, t); }
 static inline lnc_value lnc_closurev(lnc_closure *c) { return lnc_gcv(LNC_TFUNC, c); }
+static inline lnc_value lnc_threadv(lnc_thread *t) { return lnc_gcv(LNC_TTHREAD, t); }
+
+/* Address of the real C stack pointer.  A local variable's address cannot
+ * be used when AddressSanitizer is active: with its fake stack the variable
+ * may live on the heap and the distance to the stack base becomes
+ * meaningless.  The asm paths read the actual stack pointer. */
+static inline char *lnc_cstack_ptr(void) {
+#if defined(__GNUC__) && defined(__x86_64__)
+  char *sp; __asm__ volatile ("movq %%rsp, %0" : "=r"(sp)); return sp;
+#elif defined(__GNUC__) && defined(__aarch64__)
+  char *sp; __asm__ volatile ("mov %0, sp" : "=r"(sp)); return sp;
+#else
+  char here; return &here;
+#endif
+}
 
 static inline int lnc_truthy(lnc_value v) {
   return v.tag != LNC_TNIL && !(v.tag == LNC_TBOOL && v.u.b == 0);
@@ -442,6 +531,29 @@ void lnc_tbc_register(lnc_state *S, lnc_frame *fr, int slot, int iscell);
 void lnc_close_to(lnc_state *S, lnc_frame *fr, int level);
 void lnc_unwind_tbc(lnc_state *S, int stacklevel, lnc_value *err);
 int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres);
+
+/* Threads and coroutines (D-013) ------------------------------------- */
+
+/* A thread is a GC object holding a suspended execution state: its own
+ * value stack, frame chain, error jump chain and to-be-closed list.  The
+ * running thread's state is loaded in lnc_state; resuming swaps them. */
+lnc_thread *lnc_newthread(lnc_state *S);
+void lnc_thread_save(lnc_state *S);
+void lnc_thread_load(lnc_state *S, lnc_thread *t);
+void lnc_thread_release_ctx(lnc_thread *t);
+/* Resume `co` with `args`.  Returns the number of values written to `out`
+ * (the yielded or returned values of `co`), or -1 when the coroutine
+ * raised: then out[0] is the error object. */
+int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_value *out, int outcap);
+int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap);
+void lnc_open_coroutine(lnc_state *S);
+void lnc_inctny(lnc_state *S);   /* enter a non-yieldable boundary */
+void lnc_dectny(lnc_state *S);
+void lnc_thread_free_contents(lnc_state *S, lnc_thread *t);
+
+/* Library registration helpers shared by luanc_lib.c and luanc_co.c */
+lnc_table *lnc_newlib(lnc_state *S, const char *name);
+void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn);
 
 /* Errors ------------------------------------------------------------- */
 

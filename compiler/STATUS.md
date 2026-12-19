@@ -26,20 +26,26 @@ what is verified today, not a promise.
   output/type and the standard streams), utf8.
 - Weak tables (`__mode` keys/values) and ephemerons in the GC;
   `LUANC_GCSTRESS=N` for root-stress testing.
+- Coroutines on separate C stacks with per-thread execution state
+  (D-013): create/resume/yield/wrap/running/status/isyieldable/close,
+  differentially tested (nested yields, pcall/xpcall, errors, closing,
+  GC of unreachable threads and cycles, non-yieldable boundaries).
 
 ## Evidence (commands and results)
 
 - `lua5.4 compiler/tests/run_tests.lua` -> 73 passed, 0 failed.
 - Same suite on LuaJIT -> 73 passed, 0 failed.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 19 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 20 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results (including
   thousands of results through calls, constructors, pcall and tail
   chains), goto, closures, string patterns, `<close>` (order, error
   unwinding, failing `__close`, xpcall, break/goto, generic for,
   captured variables, non-closable values), file handles + utf8 + os,
-  binary strings with embedded zeros, and weak tables/ephemerons.
+  binary strings with embedded zeros, weak tables/ephemerons, and
+  coroutines (nested suspension, pcall/xpcall, errors, close, states,
+  shared closures, GC of threads and cycles, yield limits).
 - `lua5.4 compiler/tests/run_selfhost.lua` -> 10 passed, 0 failed: the
   authentic lexer, parser, verifier (frontend + resolver + lowering), the
   whole frontend + optimizer + C generator, and a natively compiled
@@ -89,9 +95,9 @@ measured.
 ## Known gaps
 
 Summarized in `docs/limitations.md` (tracked entries). The most important
-for real projects: no coroutines, no `__gc` finalizers, no `load`, no
-debug info, and non-tail recursion depth bounded by the C stack (a clean
-error, not a crash).
+for real projects: no `__gc` finalizers, no `load`, no debug info, and
+non-tail recursion depth bounded by the C stack (a clean error, not a
+crash).
 
 ## Modes
 

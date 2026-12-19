@@ -4,9 +4,10 @@
  * table, math, os (clock, time, date, getenv, exit, remove, rename,
  * tmpname, difftime, execute), utf8 (char, len, codepoint, offset, codes,
  * charpattern), io (file handles with open/close/read/write/lines/seek/
- * flush/input/output/type, stdin/stdout/stderr).
- * Not implemented yet (see docs/limitations.md): coroutines, debug,
- * load/loadfile/dofile, package search paths, weak tables.
+ * flush/input/output/type, stdin/stdout/stderr) and coroutine (see
+ * luanc_co.c; threads run on separate C stacks).
+ * Not implemented yet (see docs/limitations.md): debug, load/loadfile/
+ * dofile, package search paths, __gc finalizers.
  */
 #include "luanc_rt.h"
 #include "luanc_pattern.h"
@@ -28,6 +29,8 @@ static int lnc_ret1(lnc_value *out, int outcap, lnc_value v) {
   out[0] = v;
   return 1;
 }
+
+static void lnc_error_at(lnc_state *S, lnc_value msg, int level);
 
 static lnc_value lnc_arg(lnc_value *args, int nargs, int i) {
   return i <= nargs ? args[i - 1] : lnc_nilv();
@@ -194,19 +197,56 @@ static int lib_ipairs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
 
 static int lib_assert(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   int i;
-  if (!lnc_truthy(lnc_arg(args, nargs, 1))) {
-    lnc_value msg = lnc_arg(args, nargs, 2);
+  if (nargs < 1 || !lnc_truthy(args[0])) {
+    lnc_value msg = nargs >= 2 ? args[1] : lnc_nilv();
     if (msg.tag == LNC_TNIL) msg = lnc_newstr_c(S, "assertion failed!");
-    lnc_error(S, msg);
+    lnc_error_at(S, msg, 1);
   }
   for (i = 1; i <= nargs && i <= outcap; i++) out[i - 1] = args[i - 1];
   return nargs < outcap ? nargs : outcap;
 }
 
+/* error(msg, level) prefixes position information like the reference:
+ * level 1 is the line of the error call (the running function), level 2
+ * the line where the current function was called, and so on up the frame
+ * chain.  Only strings are prefixed. */
+static void lnc_error_at(lnc_state *S, lnc_value msg, int level) {
+  if (msg.tag == LNC_TSTR && level > 0) {
+    const char *where = NULL;
+    if (level == 1) {
+      where = S->where;
+    } else {
+      lnc_frame *fr = S->frames;
+      int l = level - 1;
+      while (fr && l > 1) { fr = fr->prev; l--; }
+      if (fr && l == 1) where = fr->callwhere;
+    }
+    if (where) {
+      lnc_str *s = (lnc_str *)msg.u.gc;
+      size_t wl = strlen(where);
+      size_t total = wl + 2 + s->len;
+      char *buf = (char *)malloc(total + 1);
+      if (buf) {
+        memcpy(buf, where, wl);
+        buf[wl] = ':';
+        buf[wl + 1] = ' ';
+        memcpy(buf + wl + 2, s->data, s->len);
+        buf[total] = '\0';
+        lnc_pushroot(S, msg);
+        msg = lnc_newstr(S, buf, total);
+        lnc_poproot(S);
+        free(buf);
+      }
+    }
+  }
+  lnc_error(S, msg);
+}
+
 static int lib_error(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value msg = lnc_arg(args, nargs, 1);
+  int level = nargs >= 2 ? (int)lnc_checkint(S, args, nargs, 2) : 1;
   (void)out; (void)outcap;
-  lnc_error(S, msg);
+  lnc_error_at(S, msg, level);
   return 0;
 }
 
@@ -655,9 +695,13 @@ static int lnc_sort_lt(lnc_state *S, lnc_value cmpfun, lnc_value a, lnc_value b)
   if (cmpfun.tag != LNC_TNIL) {
     /* One spare slot for __call insertion. */
     lnc_value base[4];
+    int r;
     base[0] = cmpfun; base[1] = a; base[2] = b;
+    lnc_inctny(S);   /* the comparator cannot yield (reference rule) */
     lnc_call(S, base, 2, 1);
-    return lnc_truthy(base[0]);
+    lnc_dectny(S);
+    r = lnc_truthy(base[0]);
+    return r;
   }
   return lnc_lt(S, a, b);
 }
@@ -1541,7 +1585,8 @@ static int file_tostring(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 
 /* ---------------- registration ---------------- */
 
-static void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn) {
+/* Shared with luanc_co.c (declared in luanc_rt.h). */
+void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn) {
   lnc_value f = lnc_newcclosure(S, fn, 0);
   lnc_pushroot(S, f);
   {
@@ -1558,7 +1603,7 @@ static void lnc_setlibfield(lnc_state *S, lnc_table *t, const char *name, lnc_va
   lnc_poproot(S);
 }
 
-static lnc_table *lnc_newlib(lnc_state *S, const char *name) {
+lnc_table *lnc_newlib(lnc_state *S, const char *name) {
   lnc_value t = lnc_newtable(S);
   lnc_pushroot(S, t);
   lnc_setglobal(S, name, t);
@@ -1784,4 +1829,6 @@ void lnc_openlibs(lnc_state *S) {
     lnc_setlibfield(S, iolib, "stderr", er);
     lnc_poproot(S); lnc_poproot(S); lnc_poproot(S);
   }
+
+  lnc_open_coroutine(S);
 }

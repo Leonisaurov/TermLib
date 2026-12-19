@@ -94,6 +94,9 @@ local function transfer(fn, instr, types)
     if op == "FORPREP" then types[instr.base + 4] = "any" end
   elseif op == "SCRUB" then
     for s = instr.base, instr.base + instr.count - 1 do types[s] = "nil" end
+  elseif op == "SCRUBCELL" then
+    -- the frame's cell entry is cleared; the register was already scrubbed
+    types[instr.slot] = "any"
   end
 end
 

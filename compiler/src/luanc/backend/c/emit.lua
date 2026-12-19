@@ -294,6 +294,10 @@ local function emit_function(fn, out, opts)
           w(string.format("  { int i_; for (i_ = 0; i_ < %d; i_++) r[%d + i_] = lnc_nilv(); }",
             instr.count, instr.base))
         end
+      elseif op == "SCRUBCELL" then
+        -- The local left its scope: its cell must stop being a GC root from
+        -- this frame (closures that still capture it keep their reference).
+        w(string.format("  cells[%d] = NULL;", instr.slot))
       else
         error("C backend: unhandled IR opcode " .. tostring(op))
       end

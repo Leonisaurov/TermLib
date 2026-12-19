@@ -61,15 +61,15 @@ resolver.
 
 Calls use the reference convention (function at `base`, results overwrite
 `base..base+nres-1`, `-1` means "all") with a `top` variable in functions
-that need it. Register windows are carved from one shared value stack in
-the runtime (not from the C stack), so an all-results call expands in
-place up to the stack limit (`LNC_MAXSTACK`, the same kind of bound as
-`LUAI_MAXSTACK`) instead of being capped by a fixed frame margin. The
-stack is a fixed maximum allocated once at startup: growing it would move
-live register windows, and generated code holds direct pointers into it.
-Lua calls remain C calls, so recursion depth is additionally bounded by
-the C stack; the runtime detects exhaustion and raises a normal
-"stack overflow" error (L-033).
+that need it. Register windows are carved from a value stack in the
+runtime (not from the C stack), so an all-results call expands in place up
+to the stack limit (`LNC_MAXSTACK`, the same kind of bound as
+`LUAI_MAXSTACK`) instead of being capped by a fixed frame margin. Each
+thread owns one such stack (D-013). It is a fixed maximum allocated when
+the thread is created: growing it would move live register windows, and
+generated code holds direct pointers into it. Lua calls remain C calls, so
+recursion depth is additionally bounded by the C stack; the runtime
+detects exhaustion and raises a normal "stack overflow" error (L-033).
 
 ## D-008 - Own implementation; no compiler code reuse
 
@@ -78,12 +78,14 @@ from them is vendored or linked (see docs/research.md). The compiler is
 pure Lua; the only non-Lua component is the native runtime emitted
 programs need, written for LuaNC in C.
 
-## D-009 - Precise mark-and-sweep GC, no weak tables yet
+## D-009 - Precise mark-and-sweep GC with weak tables
 
-Precise roots (globals, registry, frames, constant pools, temp roots,
-error object, tail buffer) with a real cycle collector. Weak tables,
-finalizers and incremental stepping are future work; `collectgarbage`
-accepts the reference arguments but `step` performs a full collection.
+Precise roots (globals, registry, threads, frames, constant pools, temp
+roots, error object, tail buffer) with a real cycle collector. Weak
+tables (`__mode` keys/values) and ephemerons are integrated in the mark
+phase. Finalizers (`__gc`) and incremental stepping are future work;
+`collectgarbage` accepts the reference arguments but `step` performs a
+full collection.
 
 ## D-010 - Host portability separate from target language
 
@@ -112,20 +114,35 @@ Lua.
 
 Compiled Lua functions are ordinary C functions, so a `yield` deep inside
 nested calls cannot return through the C frames without losing them.
-LuaNC will therefore give every coroutine its own C stack (`ucontext` on
-POSIX, fibers on Windows, chosen at runtime setup) instead of turning
-compiled code into a resumable state machine or embedding a bytecode
-interpreter. A `yield` swaps back to the resumer and `resume` swaps in;
-the suspended C stack is untouched, so pcall boundaries, `<close>`
-variables and C library frames survive yields exactly as in the reference.
+LuaNC gives every coroutine its own C stack (`ucontext`/`swapcontext` on
+POSIX, fibers on Windows) instead of turning compiled code into a
+resumable state machine or embedding a bytecode interpreter. A `yield`
+swaps back to the resumer and `resume` swaps in; the suspended C stack is
+untouched, so pcall boundaries, `<close>` variables and C library frames
+survive yields exactly as in the reference.
 
-Consequence: the fields that describe "where the running Lua code is"
-move from `lnc_state` to a per-thread structure (a GC object):
-frame chain, value-stack top, error jump buffer and the to-be-closed
-list. `lnc_state` keeps the global parts (heap, GC lists, registry,
-module tables). The collector roots every thread - running, suspended or
-normal - by walking their frame chains and to-be-closed entries, and a
-coroutine is collected only when unreachable and dead (or when
-`coroutine.close` finishes it). This is a deliberate preparatory step:
-implementing coroutines without the thread split would mix the stacks of
-suspended and running code and corrupt the to-be-closed order.
+Implemented shape:
+
+- Every thread is a GC object (`lnc_thread`) holding its execution state:
+  frame chain, its own value stack (D-007), error jump chain,
+  to-be-closed list, tail buffer, temporary roots and C stack bounds.
+  While a thread runs, that state lives in `lnc_state` (the fields are
+  copied there on resume and back on suspend); `lnc_state` keeps the
+  global parts (heap, GC lists, registry, module tables, globals).
+- The collector marks the running thread and the main thread as roots and
+  follows reachable threads through values; marking a thread walks its
+  saved state. Unreachable coroutines are collected like any other
+  object, including cycles through closures and upvalues.
+- C stacks are mmap'ed with a guard page (POSIX), 1 MiB by default
+  (`LUANC_COSTACK`, in KiB, overrides it). The recursion guard measures
+  the real stack pointer, so ASan's fake stack cannot distort it, and the
+  ASan fiber hooks (`__sanitizer_start_switch_fiber`) annotate every
+  switch.
+- Semantics verified differentially against the reference: yield from
+  nested functions, through pcall/xpcall, resume arguments and multiple
+  results, errors (including that an uncaught error leaves pending
+  `<close>` variables for `coroutine.close`, as the reference does),
+  nested coroutines and the running/suspended/normal/dead states, closing
+  suspended threads, shared closures, GC of unreachable threads and
+  cycles, and non-yieldable boundaries (`table.sort` comparator, `gsub`
+  replacement; yields in `__close` are allowed like the reference).

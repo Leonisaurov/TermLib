@@ -22,10 +22,10 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | IR: slot CFG, verifier, dumper, type inference, `--explain` | implemented |
 | Backend: C emitter + native runtime | implemented (Linux/POSIX) |
 | Native executables without a Lua VM | implemented (mode C, strict) |
-| Differential tests against `lua5.4` | 19 programs passing |
+| Differential tests against `lua5.4` | 20 programs passing |
 | Multi-module projects (static `require`, manifests, assets) | implemented; 2 project tests passing |
-| Standard library | base, string (with patterns), table, math, os, io (file handles), utf8 |
-| Coroutines, `load`, `debug`, `__gc` finalizers | not yet |
+| Standard library | base, string (with patterns), table, math, os, io (file handles), utf8, coroutine |
+| `load`, `debug`, `__gc` finalizers | not yet |
 | Self-hosting | stage 1: a natively compiled compiler compiles and runs programs |
 | Bundle / compat modes, LLVM/WASM backends | roadmap |
 
