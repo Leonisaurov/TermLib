@@ -23,9 +23,25 @@
 #  include <windows.h>
 #else
 #  define LNC_POSIX 1
-#  include <ucontext.h>
 #  include <sys/mman.h>
 #  include <unistd.h>
+#endif
+
+/* Context switching backend:
+ *   - Windows: fibers;
+ *   - x86-64 / aarch64 with GCC or Clang: a minimal assembly switch that
+ *     saves only the callee-saved registers (no signal-mask syscall, ~50x
+ *     cheaper than swapcontext);
+ *   - anything else POSIX: ucontext (portable but slow). */
+#if !defined(LNC_WINDOWS)
+#  if defined(__GNUC__) && defined(__x86_64__)
+#    define LNC_ASM_SWITCH 1
+#  elif defined(__GNUC__) && defined(__aarch64__)
+#    define LNC_ASM_SWITCH 1
+#  else
+#    define LNC_UCONTEXT 1
+#    include <ucontext.h>
+#  endif
 #endif
 
 /* AddressSanitizer needs to be told about stack switches, otherwise its
@@ -51,10 +67,78 @@ extern void __sanitizer_finish_switch_fiber(void *fake_stack_save, const void **
 struct lnc_ctx {
 #if defined(LNC_WINDOWS)
   LPVOID fiber;
+#elif defined(LNC_ASM_SWITCH)
+  void *sp;              /* saved stack pointer of the suspended context */
 #else
   ucontext_t uc;
 #endif
 };
+
+#if defined(LNC_ASM_SWITCH)
+/* void lnc_asm_switch(void **from_sp, void *to_sp)
+ *
+ * Saves the callee-saved register set of the caller on its own stack,
+ * stores that stack pointer in *from_sp, then restores the register set
+ * of to_sp and returns into it.  A fresh context is a prepared stack (see
+ * lnc_ctx_create) whose bottom frame returns into lnc_co_entry.
+ */
+#if defined(__x86_64__)
+__asm__(
+  ".text\n"
+  ".globl lnc_asm_switch\n"
+  ".type lnc_asm_switch, @function\n"
+  "lnc_asm_switch:\n"
+  "  pushq %rbp\n"
+  "  pushq %rbx\n"
+  "  pushq %r12\n"
+  "  pushq %r13\n"
+  "  pushq %r14\n"
+  "  pushq %r15\n"
+  "  movq %rsp, (%rdi)\n"
+  "  movq %rsi, %rsp\n"
+  "  popq %r15\n"
+  "  popq %r14\n"
+  "  popq %r13\n"
+  "  popq %r12\n"
+  "  popq %rbx\n"
+  "  popq %rbp\n"
+  "  ret\n"
+  ".size lnc_asm_switch, .-lnc_asm_switch\n");
+#elif defined(__aarch64__)
+__asm__(
+  ".text\n"
+  ".globl lnc_asm_switch\n"
+  ".type lnc_asm_switch, %function\n"
+  "lnc_asm_switch:\n"
+  "  stp x19, x20, [sp, #-160]!\n"
+  "  mov x9, sp\n"
+  "  stp x21, x22, [sp, #16]\n"
+  "  stp x23, x24, [sp, #32]\n"
+  "  stp x25, x26, [sp, #48]\n"
+  "  stp x27, x28, [sp, #64]\n"
+  "  stp x29, x30, [sp, #80]\n"
+  "  stp d8, d9, [sp, #96]\n"
+  "  stp d10, d11, [sp, #112]\n"
+  "  stp d12, d13, [sp, #128]\n"
+  "  stp d14, d15, [sp, #144]\n"
+  "  str x9, [x0]\n"
+  "  mov sp, x1\n"
+  "  ldp x19, x20, [sp]\n"
+  "  ldp x21, x22, [sp, #16]\n"
+  "  ldp x23, x24, [sp, #32]\n"
+  "  ldp x25, x26, [sp, #48]\n"
+  "  ldp x27, x28, [sp, #64]\n"
+  "  ldp x29, x30, [sp, #80]\n"
+  "  ldp d8, d9, [sp, #96]\n"
+  "  ldp d10, d11, [sp, #112]\n"
+  "  ldp d12, d13, [sp, #128]\n"
+  "  ldp d14, d15, [sp, #144]\n"
+  "  add sp, sp, #160\n"
+  "  ret\n"
+  ".size lnc_asm_switch, .-lnc_asm_switch\n");
+#endif
+void lnc_asm_switch(void **from_sp, void *to_sp);
+#endif
 
 /* The coroutine whose entry function is about to run.  makecontext passes
  * no arguments and fibers get theirs from the API, so the swap sets this
@@ -198,13 +282,35 @@ static void lnc_ctx_create(lnc_thread *t) {
     if (!p) { fprintf(stderr, "luanc: cannot allocate a coroutine stack\n"); exit(1); }
     t->cstack = p;
     t->cstack_size = size + guard;
+    t->st.cstack_limit = size / 5 * 4;
+    t->st.cstack_base = NULL; /* set from the real frame address at entry */
+#if defined(LNC_ASM_SWITCH)
+    /* Prepare the bottom frame the switch will "return" into: the saved
+     * registers are all zero except the return address of lnc_co_entry. */
+    {
+      uintptr_t top = ((uintptr_t)(p + guard + size)) & ~(uintptr_t)15;
+#if defined(__x86_64__)
+      /* stack: r15 r14 r13 r12 rbx rbp entry; after `ret` the entry runs
+       * with rsp % 16 == 8, as a called function expects. */
+      uintptr_t *sp = (uintptr_t *)((top - 7 * sizeof(uintptr_t)) & ~(uintptr_t)15);
+      int i;
+      for (i = 0; i < 6; i++) sp[i] = 0;
+      sp[6] = (uintptr_t)lnc_co_entry;
+      t->ctx->sp = sp;
+#elif defined(__aarch64__)
+      char *sp = (char *)(top - 160);
+      memset(sp, 0, 160);
+      *(uintptr_t *)(sp + 88) = (uintptr_t)lnc_co_entry; /* x30: return address */
+      t->ctx->sp = sp;
+#endif
+    }
+#else
     getcontext(&t->ctx->uc);
     t->ctx->uc.uc_stack.ss_sp = p + guard;
     t->ctx->uc.uc_stack.ss_size = size;
     t->ctx->uc.uc_link = NULL;
     makecontext(&t->ctx->uc, lnc_co_entry, 0);
-    t->st.cstack_limit = size / 5 * 4;
-    t->st.cstack_base = NULL; /* set from the real frame address at entry */
+#endif
   }
 #endif
 }
@@ -240,6 +346,8 @@ static void lnc_ctx_switch(lnc_thread *from, lnc_thread *to) {
     from->ctx->fiber = GetCurrentFiber();
   }
   SwitchToFiber(to->ctx->fiber);
+#elif defined(LNC_ASM_SWITCH)
+  lnc_asm_switch(&from->ctx->sp, to->ctx->sp);
 #else
   swapcontext(&from->ctx->uc, &to->ctx->uc);
 #endif

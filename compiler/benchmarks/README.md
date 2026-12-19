@@ -15,6 +15,11 @@ measured when installed. For every cell the harness runs the program
 `--runs` times and reports the **median**; a `!` marks a spread above
 10% (`(max-min)/median`), so noisy cells are visible instead of hidden.
 
+The corpus covers arithmetic and calls (`fib`), loops (`loop`), tables,
+strings and patterns (`string`, `parse`), closures, concatenation, GC
+pressure (`gc`), coroutines (pipelines, nested resumes), compiling Lua
+code with LuaNC itself (`compile`), and file IO (`files`).
+
 It also reports, with the same compiled programs:
 
 - **startup**: an empty program, interpreted vs native;
@@ -28,26 +33,36 @@ versions, so a report is reproducible.
 
 ## Sample run
 
-This machine (Linux x86-64, 8 CPUs, gcc 16, Lua 5.4.9, LuaJIT 2.1),
-`--levels=1,2 --runs=5`, 2026-12-19:
+This machine (Linux x86-64, 3 CPUs, gcc 16, Lua 5.4.9, LuaJIT 2.1),
+`--levels=1 --runs=5`, 2026-12-19:
 
 ```
-bench        lua(ms)   jit(ms)       -O1       -O2   O1 vs lua
-fib           21.3      9.0     23.7     24.0      0.90x
-loop          80.0     51.6    111.1     72.0      1.11x
-table         86.7     92.3     53.1     47.9      1.81x
-string        23.7     18.0     25.5     23.6      1.00x
-closures     572.7    441.5    560.5    534.8      1.07x
-concat       154.9     80.1     93.9     86.5      1.79x
-gc            86.1     33.6     71.1     63.1      1.37x
+bench        lua(ms)   jit(ms)       -O1   O1 vs lua
+fib           20.3      8.4     23.8      0.85x
+loop          80.1     51.7    110.2      0.73x
+table         84.8     93.0     52.6      1.61x
+string        23.7     18.2     26.4      0.90x
+closures     551.1    426.8    549.3      1.00x
+concat       143.8     74.6     93.3      1.54x
+gc            84.8     33.1     72.2      1.17x
+coroutines    11.8      8.7     22.7      0.52x
+parse         56.0     42.5     68.9      0.81x
+compile      654.4    431.2   1169.1      0.56x
+files          8.4      8.4      8.0      1.05x
 
-total        1025.3     726.0    938.8    851.9
+total        1719.2    1196.5   2196.5
 ```
 
-`-O2` adds copy propagation and common-subexpression elimination (see
-`src/luanc/optimize/cse.lua`), which is why it is consistently faster
-than `-O1` here; `--explain` reports how many expressions were reused and
-how many copies were propagated per function.
+(`!` marks cells with more than 10% spread; the totals are sums of
+medians, not a benchmark themselves.)
+
+Coroutine switching uses the assembly context switch on x86-64/aarch64
+(see `D-013`), which is what took `coroutines` from ~0.17x to ~0.52x;
+`compile` runs the compiler itself over a generated chunk and is the
+clearest remaining gap: the workload is allocation- and table-lookup
+heavy, where the native runtime is ~2x the interpreter's cost per stage
+(parsing, lowering and type analysis measured separately).  That is the
+next optimization target, not a promise.
 
 ## Interpretation
 

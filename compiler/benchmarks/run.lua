@@ -110,7 +110,8 @@ local work = string.format("%s/luanc-bench-%d-%d", base:gsub("/$", ""), os.time(
 assert(os.execute("mkdir -p " .. shquote(work)) == true or true)
 
 local names = {}
-for _, name in ipairs({ "fib", "loop", "table", "string", "closures", "concat", "gc" }) do
+for _, name in ipairs({ "fib", "loop", "table", "string", "closures", "concat", "gc",
+                       "coroutines", "parse", "compile", "files" }) do
   if not filter or name:find(filter, 1, true) then names[#names + 1] = name end
 end
 
@@ -124,6 +125,23 @@ print("")
 -- compile every program at every level first
 local exe = {}
 local compile_ms, exe_bytes = {}, {}
+-- Some benchmark programs exercise the compiler itself: their requires of
+-- luanc.* modules are resolved from the source tree at compile time (the
+-- native executable then contains them; the reference run finds them via
+-- package.path).
+local srcroot = here .. "/../src"
+local function read_module(name)
+  local rel = name:gsub("%.", "/")
+  for _, cand in ipairs({ srcroot .. "/" .. rel .. ".lua", srcroot .. "/" .. rel .. "/init.lua" }) do
+    local f = io.open(cand, "rb")
+    if f then
+      local s = f:read("*a")
+      f:close()
+      return s, "@" .. cand
+    end
+  end
+  return nil
+end
 for _, name in ipairs(names) do
   local file = here .. "/" .. name .. ".lua"
   local source = assert(io.open(file, "rb")):read("*a")
@@ -133,7 +151,7 @@ for _, name in ipairs(names) do
     local t0 = now_ns()
     driver.compile_project(source, "@" .. file, {
       emit = "exe", output = path, optimize = level,
-      read_module = function() return nil end,
+      read_module = read_module,
       backend = function(lowered, o) return backend.compile(lowered, o) end,
     })
     local dt = (now_ns() - t0) / 1e6
