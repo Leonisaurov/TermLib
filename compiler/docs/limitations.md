@@ -62,8 +62,9 @@ evidence.
   or breakpoints.
 - **L-012** `#t` returns a valid border but can differ from the reference
   for tables with holes (the Lua specification allows any border).
-- **L-013** String library functions reject numbers; the reference
-  coerces them to strings.
+- **L-013** (resolved) String library functions coerce numbers to strings
+  like the reference; the converted value stays in the caller's argument
+  window so the GC keeps it alive.
 - **L-014** `math.random` uses a process-global xorshift generator whose
   sequence differs from Lua 5.4's xoshiro256**.
 - **L-015** (resolved) `os.exit(code, close)` runs pending finalizers when
@@ -87,10 +88,12 @@ evidence.
   no generational mode.
 - **L-024** `__name` is ignored by `tostring` and error messages.
 - **L-025** `string.format` supports `%d %i %u %o %x %X %c %f %F %e %E %g
-  %G %s %q %%`; `%a`, `%A`, `%p`, `%n` are absent and `%s` treats data as a
-  C string (embedded NULs truncate).  Conversions are rendered into a
-  growable buffer, so arbitrarily long values and widths work (the
-  reference rejects results that do not fit its fixed buffer).
+  %G %s %q %%`; `%a`, `%A`, `%p`, `%n` are absent.  A plain `%s` keeps the
+  whole byte string (embedded zeros included); with width or precision it
+  treats data as a C string and rejects embedded zeros like the reference.
+  Conversions are rendered into a growable buffer, so arbitrarily long
+  values work, and widths the reference rejects for not fitting its fixed
+  buffer are accepted.
 - **L-026** `load`, `loadfile` and `dofile` exist but cannot run code at
   run time in strict mode: `load`/`loadfile` return nil plus
   "dynamic code loading is not available in strict AOT mode" and

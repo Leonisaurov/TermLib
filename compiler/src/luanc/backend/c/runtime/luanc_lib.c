@@ -44,6 +44,13 @@ static lnc_table *lnc_checktable(lnc_state *S, lnc_value *args, int nargs, int i
 
 static lnc_str *lnc_checkstr(lnc_state *S, lnc_value *args, int nargs, int i) {
   lnc_value v = lnc_arg(args, nargs, i);
+  if (v.tag == LNC_TINT || v.tag == LNC_TNUM) {
+    /* The reference coerces numbers to strings (luaL_checklstring).
+     * Store the conversion back in the caller's argument window so it is
+     * GC-rooted while the library function uses it. */
+    v = lnc_tostring(S, v);
+    args[i - 1] = v;
+  }
   if (v.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_typename(v));
   return (lnc_str *)v.u.gc;
 }
@@ -588,6 +595,17 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         }
         slen = i - specstart + 1;
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
+        if (slen == 2) {
+          /* plain %s keeps the whole byte string, embedded zeros included */
+          ENSURE(ss->len);
+          memcpy(buf + len, ss->data, ss->len);
+          len += ss->len;
+          i++;
+          continue;
+        }
+        if (ss->len != strlen(ss->data)) {
+          lnc_runtime_error(S, "bad argument #%d to 'format' (string contains zeros)", argi);
+        }
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
         APPEND_FORMAT(spec, ss->data);

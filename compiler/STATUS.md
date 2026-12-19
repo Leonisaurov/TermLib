@@ -94,9 +94,9 @@ measured.
 | --- | --- | --- | --- |
 | Linux x86-64 (gcc, clang) | yes | yes | yes (differential corpus) |
 | Linux ARM64 (GNU) | CI workflow | CI (qemu) | yes, emulated (CI) |
-| Android / Termux (Bionic) ARM64 | cross toolchain | no | no - an ARM64 GNU/Linux run is not Android |
+| macOS (arm64, clang) | CI workflow | CI | yes (unit + differential, CI) |
+| Android / Termux (Bionic) ARM64 | CI (NDK) | no | no - compiled only; an ARM64 GNU/Linux run is not Android |
 | Windows x86-64 | no (runtime not audited for MSVC) | no | no |
-| macOS | expected (clang) | no | no |
 | WebAssembly | no backend yet | no | no |
 
 "Compiled" never implies "validated": emulated runs are labelled as such.

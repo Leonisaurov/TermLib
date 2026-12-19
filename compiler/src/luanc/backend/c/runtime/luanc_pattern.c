@@ -70,6 +70,12 @@ static lnc_value arg_at(lnc_value *args, int nargs, int i) {
 
 static lnc_str *check_str(lnc_state *S, lnc_value *args, int nargs, int i) {
   lnc_value v = arg_at(args, nargs, i);
+  if (v.tag == LNC_TINT || v.tag == LNC_TNUM) {
+    /* numbers are coerced like the reference; the converted value stays in
+     * the caller's argument window so the GC sees it */
+    v = lnc_tostring(S, v);
+    args[i - 1] = v;
+  }
   if (v.tag != LNC_TSTR) {
     lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_typename(v));
   }
