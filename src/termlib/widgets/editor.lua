@@ -65,6 +65,7 @@ function Editor:init(opts)
   self.redo_stack = {}
   self.anchor = nil
   self.secondary = {}
+  self.folds = {} -- start line -> last hidden line
   self.scroll = 1
   self.scroll_x = 0
   self.cursor = { line = 1, col = 1 }
@@ -525,7 +526,86 @@ function Editor:_delete_forward_one()
   self:_changed()
 end
 
+-- ---------------------------------------------------------------------------
+-- folding (view state, never part of the document or its history)
+-- ---------------------------------------------------------------------------
+
+--- Fold end for a line hidden by a fold, or nil: returns start, stop.
+function Editor:fold_containing(line)
+  for start, stop in pairs(self.folds) do
+    if line > start and line <= stop then return start, stop end
+  end
+  return nil
+end
+
+local function indent_width(text)
+  return #(text:match("^[ \t]*") or "")
+end
+
+--- Fold the block starting at `line` (default: cursor line): every following
+-- line indented deeper than it, blank lines included while the block
+-- continues. Returns the last hidden line, or nil when there is nothing to
+-- fold.
+function Editor:fold(line)
+  line = line or self.cursor.line
+  local count = self:_line_count()
+  if line >= count then return nil end
+  local base = indent_width(self:_line_text(line))
+  local last, index = line, line + 1
+  while index <= count do
+    local text = self:_line_text(index)
+    if text:match("^%s*$") then
+      index = index + 1 -- a blank line belongs to the block if it continues
+    elseif indent_width(text) > base then
+      last = index
+      index = index + 1
+    else
+      break
+    end
+  end
+  if last == line then return nil end
+  self.folds[line] = last
+  self:invalidate()
+  return last
+end
+
+--- Unfold the block starting at `line` (default: cursor line).
+function Editor:unfold(line)
+  line = line or self.cursor.line
+  local had = self.folds[line]
+  self.folds[line] = nil
+  if had then self:invalidate() end
+  return had
+end
+
+--- Fold when unfolded, unfold when folded. Returns true when now folded.
+function Editor:toggle_fold(line)
+  line = line or self.cursor.line
+  if self.folds[line] then
+    self:unfold(line)
+    return false
+  end
+  return self:fold(line) ~= nil
+end
+
+--- Sorted fold start lines.
+function Editor:folded_lines()
+  local list = {}
+  for start in pairs(self.folds) do list[#list + 1] = start end
+  table.sort(list)
+  return list
+end
+
+--- Drop every fold.
+function Editor:clear_folds()
+  self.folds = {}
+  self:invalidate()
+end
+
 function Editor:_move(line, col, extend)
+  -- A hidden line cannot hold the cursor: navigating to it unfolds the block.
+  local fold_start = self:fold_containing(line)
+  if fold_start then self.folds[fold_start] = nil end
   if extend then
     self.anchor = self.anchor or copy_cursor(self.cursor)
   else
@@ -629,7 +709,11 @@ function Editor:goto_line(line, col, extend)
   else
     self.anchor = nil
   end
-  self.cursor = { line = line or 1, col = col or 1 }
+  line = line or 1
+  -- A hidden line cannot hold the cursor: unfold the block that hides it.
+  local fold_start = self:fold_containing(line)
+  if fold_start then self.folds[fold_start] = nil end
+  self.cursor = { line = line, col = col or 1 }
   self:_clamp()
   self:invalidate()
 end
@@ -817,8 +901,16 @@ function Editor:_wrap_chunks(line_no, text_w)
 end
 
 function Editor:_move_vertical(delta, extend)
+  -- Vertical movement skips folded blocks: down enters after the fold, up
+  -- lands on its header.
+  local function skip_folds(target)
+    local start, stop = self:fold_containing(target)
+    if not start then return target end
+    if delta > 0 then return math.min(stop + 1, self:_line_count()) end
+    return start
+  end
   if not self.wrap then
-    return self:_move(self.cursor.line + delta, self.cursor.col, extend)
+    return self:_move(skip_folds(self.cursor.line + delta), self.cursor.col, extend)
   end
   local line, col = self.cursor.line, self.cursor.col
   local chunks = self:_wrap_chunks(line)
@@ -847,6 +939,12 @@ function Editor:_move_vertical(delta, extend)
   end
   if not target_line then
     return self:_move(line, col, extend)
+  end
+  local skipped = skip_folds(target_line)
+  if skipped ~= target_line then
+    target_line = skipped
+    local visible = self:_wrap_chunks(target_line)
+    target_chunk = delta > 0 and visible[1] or visible[#visible]
   end
   self:_move(target_line, math.min(target_chunk.from + offset, target_chunk.to), extend)
 end
@@ -900,7 +998,7 @@ function Editor:draw(screen)
         rows[#rows + 1] = { line = line_no, from = chunk.from, to = chunk.to }
         if #rows >= self.h then break end
       end
-      line_no = line_no + 1
+      line_no = (self.folds[line_no] or line_no) + 1
     end
     -- Keep the cursor line on screen even when earlier lines wrap a lot.
     local visible = false
@@ -914,14 +1012,16 @@ function Editor:draw(screen)
           rows[#rows + 1] = { line = current, from = chunk.from, to = chunk.to }
           if #rows >= self.h then break end
         end
-        current = current + 1
+        current = (self.folds[current] or current) + 1
       end
     end
   else
-    for i = 0, self.h - 1 do
-      local line_no = self.scroll + i
-      if line_no > count then break end
+    local line_no = self.scroll
+    local fold_start = self:fold_containing(line_no)
+    if fold_start then line_no = fold_start end
+    while #rows < self.h and line_no <= count do
       rows[#rows + 1] = { line = line_no, from = 1, to = math.huge }
+      line_no = (self.folds[line_no] or line_no) + 1
     end
   end
   self._visible_rows = rows
@@ -932,7 +1032,8 @@ function Editor:draw(screen)
     local line = self:_line_text(line_no)
     local y = self.y + index - 1
     if self.show_numbers and from_col == 1 then
-      screen:print(self.x, y, string.format("%" .. digits .. "d ", line_no), num_st)
+      screen:print(self.x, y, string.format("%" .. digits .. "d", line_no), num_st)
+      screen:print(self.x + digits, y, self.folds[line_no] and "▸" or " ", num_st)
     end
     local text_x = self.x + gutter - self.scroll_x
     local clusters = self:_clusters(line_no)

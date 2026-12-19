@@ -377,6 +377,37 @@ t.describe("editor", function()
     t.eq(lines[3], "world")
   end)
 
+  t.it("folds an indented block and skips it when navigating", function()
+    local e = tui.editor{ text = "head\n  a\n  b\ntail", show_numbers = true }
+    e:layout{ x = 1, y = 1, w = 20, h = 6 }
+    t.eq(e:fold(1), 3)
+    t.eq(select(2, e:fold_containing(2)), 3)
+    local s = tui.screen.new(20, 6)
+    e:draw(s)
+    local rendered = s:to_string()
+    t.contains(rendered, "head")
+    t.not_contains(rendered, "  a")
+    t.contains(rendered, "tail")
+    -- vertical movement skips the hidden block
+    e:goto_line(1, 1)
+    e:move_down()
+    t.eq(e.cursor.line, 4)
+    e:move_up()
+    t.eq(e.cursor.line, 1)
+    -- navigating into a hidden line unfolds it
+    e:goto_line(2, 1)
+    t.eq(e:fold_containing(2), nil)
+    t.eq(#e:folded_lines(), 0)
+  end)
+
+  t.it("includes blank lines only while a block continues", function()
+    local e = tui.editor{ text = "a\n  b\n\n  c\nd" }
+    t.eq(e:fold(1), 4)
+    t.eq(e:toggle_fold(1), false)
+    t.eq(#e:folded_lines(), 0)
+    e:clear_folds()
+  end)
+
   t.it("moves vertically between wrapped chunks", function()
     local e = tui.editor{ text = "0123456789ABCDEF", wrap = true }
     e:layout{ x = 1, y = 1, w = 8, h = 6 }
