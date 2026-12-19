@@ -127,6 +127,90 @@ for _, driverfile in ipairs(drivers) do
   end
 end
 
+-- Stage 2/3: a natively compiled compiler rebuilds itself.
+--
+-- stage 0  PUC Lua compiles rebuild.lua            -> stage1 executable
+-- stage 1  stage1 compiles rebuild.lua              -> stage2 executable
+-- stage 2  stage2 compiles rebuild.lua              -> stage3 executable
+-- Then stage2 and stage3 are compared: byte-identical executables, the
+-- same C for a fixed program, and the same behavior of the programs they
+-- compile.  Every compiler invoked here is a LuaNC artifact; only the
+-- host that starts stage 0 is the reference interpreter.
+if not pattern or pattern == "stage2" then
+  local rebuild = here .. "/selfhost/stage2/rebuild.lua"
+  local s2dir = workdir .. "/stage2"
+  T.run("mkdir -p " .. T.shquote(s2dir))
+  local function fail2(name, msg) fail("stage2/" .. name, msg) end
+  local function ok2(name) passed = passed + 1; io.write("ok   stage2/" .. name .. "\n") end
+  local envprefix = string.format("LUANC_SRC=%s LUANC_RUNTIME_DIR=%s ",
+    T.shquote(srcdir), T.shquote(srcdir .. "/luanc/backend/c/runtime"))
+  local function invoke(exe, args, input, tag)
+    return T.capture(envprefix .. string.format("%s%s %s < %s",
+      tmo, T.shquote(exe), args, T.shquote(input)),
+      s2dir .. "/" .. tag .. ".out", s2dir .. "/" .. tag .. ".err", s2dir .. "/" .. tag .. ".code")
+  end
+  local stage1 = s2dir .. "/stage1"
+  local okc, cerr = pcall(function()
+    local source = assert(T.readfile(rebuild))
+    local result = driver.compile_project(source, "@" .. rebuild, {
+      emit = "exe", output = stage1, optimize = 1, read_module = read_module,
+      backend = function(lowered, o) return backend.compile(lowered, o) end,
+    })
+    assert(result.stage == "exe", "stage 1 did not produce an executable")
+  end)
+  if not okc then
+    fail2("build-stage1", tostring(cerr):gsub("\n.*$", ""))
+  else
+    local stage2, stage3 = s2dir .. "/stage2", s2dir .. "/stage3"
+    local c1, _, e1 = invoke(stage1, T.shquote(stage2) .. " exe", rebuild, "s1-to-s2")
+    if T.killed(c1) or T.readfile(stage2 .. "") == nil then
+      -- readfile on the executable checks it exists
+    end
+    local f2 = io.open(stage2, "rb")
+    if not f2 then
+      fail2("stage1-rebuilds", "no stage2 executable (exit " .. T.exit_label(c1) .. "): " .. (e1 or ""))
+    else
+      f2:close()
+      local c2, _, e2 = invoke(stage2, T.shquote(stage3) .. " exe", rebuild, "s2-to-s3")
+      local f3 = io.open(stage3, "rb")
+      if not f3 then
+        fail2("stage2-rebuilds", "no stage3 executable (exit " .. T.exit_label(c2) .. "): " .. (e2 or ""))
+      else
+        f3:close()
+        -- (a) the two stages produce the same compiler binary
+        local same = T.run(string.format("cmp -s %s %s", T.shquote(stage2), T.shquote(stage3)))
+        if same then ok2("stage2 == stage3 (byte identical)")
+        else fail2("stage2 == stage3", "executables differ (see cmp)") end
+        -- (b) the same generated C for a fixed program
+        local prog = here .. "/differential/03_control.lua"
+        local _, c2out = invoke(stage2, "- c", prog, "c-stage2")
+        local _, c3out = invoke(stage3, "- c", prog, "c-stage3")
+        if c2out ~= nil and c2out == c3out then ok2("same C from stage2 and stage3")
+        else fail2("same C", "generated C differs") end
+        -- (c) both compile a working program
+        local exe2, exe3 = s2dir .. "/prog2", s2dir .. "/prog3"
+        local c3, _, e3 = invoke(stage2, T.shquote(exe2) .. " exe", prog, "prog-stage2")
+        local c4, _, e4 = invoke(stage3, T.shquote(exe3) .. " exe", prog, "prog-stage3")
+        local refc, refo = T.capture(string.format("%s %s",
+          ref, T.shquote(prog)), s2dir .. "/prog-ref.out", s2dir .. "/prog-ref.err", s2dir .. "/prog-ref.code")
+        local function run_exe(path)
+          return T.capture(T.shquote(path), s2dir .. "/run.out", s2dir .. "/run.err", s2dir .. "/run.code")
+        end
+        local r2c, r2o = run_exe(exe2)
+        local r3c, r3o = run_exe(exe3)
+        if T.killed(c3) or T.killed(c4) then
+          fail2("compiles", "compiler run failed: " .. (e3 or "") .. (e4 or ""))
+        elseif r2o == refo and r2c == refc and r3o == refo and r3c == refc then
+          ok2("stage2/stage3 compile a working program")
+        else
+          fail2("compiles", string.format("exit %s/%s/%s",
+            T.exit_label(refc), T.exit_label(r2c), T.exit_label(r3c)))
+        end
+      end
+    end
+  end
+end
+
 T.run("rm -rf " .. T.shquote(workdir))
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if passed + failed == 0 then

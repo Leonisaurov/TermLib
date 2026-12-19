@@ -87,6 +87,15 @@ for _, file in ipairs(files) do
         if T.killed(ac) then
           fail(name, "native executable terminated: exit " .. T.exit_label(ac)
             .. " (reference exit " .. T.exit_label(rc) .. ")")
+          -- Show how far it got: a signal gives no exit code, so the
+          -- captured output is the only evidence of where it stopped.
+          if ao and ao ~= "" then
+            local lines = {}
+            for line in ao:gmatch("[^\n]*\n?") do lines[#lines + 1] = line end
+            local from = #lines > 6 and #lines - 5 or 1
+            io.write("  last output before termination:\n")
+            for i = from, #lines do io.write("    " .. lines[i]:gsub("\n$", "") .. "\n") end
+          end
           if aerr and aerr ~= "" then io.write("  stderr: " .. aerr:gsub("\n$", "") .. "\n") end
         elseif san then
           fail(name, "sanitizer report: " .. san)
