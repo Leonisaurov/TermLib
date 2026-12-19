@@ -402,3 +402,28 @@ tried, 2 build with the reference Xmake (`AmelieHeinrich/Termina`,
 `build/corpus/probe8/results.tsv` with per-project Xmake logs. Continuing the
 probe and running the luamake differential on the new buildable ones is the
 next corpus step.
+
+### G8-Final continued (same relay)
+
+- **G8-LR remote object cache: implemented** (`luamake/remote.lua`, wired in
+  `objcache.lua`, `build.lua`, `cli.lua`; docs in `luamake.md`). Directory and
+  HTTP (curl GET/PUT) transports, immutable envelopes keyed by the exact
+  identity, an index per approximate key, validated downloads (identity,
+  sizes, rolling hash, SHA-256) before anything enters the local cache,
+  counted non-fatal failures, offline/read-only/timeout/size-limit options
+  and transfer metrics. Tests: `tests/test_remote_cache.lua` (7, including a
+  real HTTP round trip against a local PUT server) plus a build integration
+  in `test_objcache` where a second cache root reuses objects through the
+  remote. No authentication: integrity, not authenticity.
+- **G8-D**: word-aware wrapping, code folding and bookmarks in the editor
+  (`docs/api.md`), persisted per file by Studio with F11 / Ctrl-B / Ctrl-N.
+- **G8-Q**: fuzz campaign 60 seeds x 800 operations: 0 failures; luamake
+  soak 60 s: every scenario passed, heap growth 30 KB.
+- **G8-Port/CI**: run 50459188753 was green on 8 of 9 jobs (all six Lua
+  families, ARM64 glibc, real Termux/Bionic ARM64); the Studio E2E job was
+  fixed afterwards (clangd installed, output-synchronized stages) and awaits
+  the next run.
+- **Corpus**: probe stopped early to keep the host free; of 9 new authentic
+  projects, 2 build with the reference Xmake (Termina, Better-Inventory).
+  Continuing the probe and the luamake differential for the new ones is the
+  next corpus step; `build/corpus/probe8/results.tsv` has the data.
