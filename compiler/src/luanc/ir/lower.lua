@@ -437,6 +437,9 @@ function Lowering:lower_local(stat)
       self:emit("MOVE", { dst = decl.slot, src = val })
     end
     self:declare_local(spec)
+    if spec.attrib == "close" then
+      self:emit("TBC", { slot = decl.slot, iscell = decl.captured })
+    end
   end
 end
 
@@ -552,7 +555,7 @@ function Lowering:lower_while(stat)
   local cond = self:lower_expr(stat.cond)
   self:emit("JMPIFNOT", { cond = cond, target = exitb })
   self:start(bodyb)
-  self.loops[#self.loops + 1] = { breakb = exitb }
+  self.loops[#self.loops + 1] = { breakb = exitb, close_base = #self.close_stack }
   self:lower_block(stat.block)
   self.loops[#self.loops] = nil
   if self.current then self:emit("JMP", { target = condb }) end
@@ -564,7 +567,7 @@ function Lowering:lower_repeat(stat)
   local exitb = self:new_block()
   self:emit("JMP", { target = bodyb })
   self:start(bodyb)
-  self.loops[#self.loops + 1] = { breakb = exitb }
+  self.loops[#self.loops + 1] = { breakb = exitb, close_base = #self.close_stack }
   local entry = self:block_entry()
   local prev_entry_count = self.block_entry_count
   self.block_entry_count = entry.local_count
@@ -603,7 +606,7 @@ function Lowering:lower_numeric_for(stat)
   else
     self:emit("MOVE", { dst = decl.slot, src = base + 3 })
   end
-  self.loops[#self.loops + 1] = { breakb = exitb }
+  self.loops[#self.loops + 1] = { breakb = exitb, close_base = #self.close_stack }
   self:lower_block(stat.block)
   self.loops[#self.loops] = nil
   self:emit("FORLOOP", { base = base, target = bodyb })
@@ -615,6 +618,10 @@ function Lowering:lower_generic_for(stat)
   local it = self:alloc(4)
   self:ensure_slots(it, 4)
   self:lower_explist_fixed(stat.exprs, 4, it)
+  -- The fourth value of a generic for is a to-be-closed variable.
+  local close_base = #self.close_stack
+  self.close_stack[#self.close_stack + 1] = { slot = it + 3, depth = #self.label_scopes }
+  self:emit("TBC", { slot = it + 3 })
   local callbase = self:alloc(3 + nvars)
   self:ensure_slots(callbase, 3 + nvars)
   local checkb = self:new_block()
@@ -630,7 +637,7 @@ function Lowering:lower_generic_for(stat)
       self:emit("MOVE", { dst = spec.slot, src = val })
     end
   end
-  self.loops[#self.loops + 1] = { breakb = exitb }
+  self.loops[#self.loops + 1] = { breakb = exitb, close_base = close_base }
   self:lower_block(stat.block)
   self.loops[#self.loops] = nil
   self:emit("JMP", { target = checkb })
@@ -644,35 +651,38 @@ function Lowering:lower_generic_for(stat)
   self:emit("JMP", { target = bodyb })
   self:start(exitb)
   -- Lua 5.4 closes the fourth value when the loop ends.
-  self:emit("CLOSEONE", { slot = it + 3 })
+  self:emit("CLOSE", { level = close_base })
+  self.close_stack[#self.close_stack] = nil
 end
 
 function Lowering:lower_return(stat)
   local exprs = stat.exprs
-  -- Close to-be-closed variables on the normal return path (v1).
-  for i = #self.close_stack, 1, -1 do
-    self:emit("CLOSEONE", { slot = self.close_stack[i].slot })
-  end
+  local has_close = #self.close_stack > 0
   if #exprs == 0 then
+    if has_close then self:emit("CLOSE", { level = 0 }) end
     self:emit("RETURN", { base = 0, n = 0 })
     return
   end
   local base = self:alloc(#exprs)
   self:ensure_slots(base, #exprs)
   local last = exprs[#exprs]
-  if #exprs == 1 and last.kind == "Call" and #self.close_stack == 0 then
+  if #exprs == 1 and last.kind == "Call" and not has_close then
     self:lower_call(last, base, -1, "TAILCALL")
     return
   end
+  -- The return expressions are evaluated before <close> variables are
+  -- closed (their __close runs after the values exist).
   for i = 1, #exprs - 1 do
     self:lower_into(exprs[i], base + i - 1)
   end
   if is_multi(last) then
     self:lower_multi_at(last, base + #exprs - 1, -1)
+    if has_close then self:emit("CLOSE", { level = 0 }) end
     self:emit("RETURN", { base = base, n = -1 })
     self.irfn.needs_top = true
   else
     self:lower_into(last, base + #exprs - 1)
+    if has_close then self:emit("CLOSE", { level = 0 }) end
     self:emit("RETURN", { base = base, n = #exprs })
   end
 end
@@ -680,6 +690,9 @@ end
 function Lowering:lower_break(stat)
   local loop = self.loops[#self.loops]
   if not loop then self:error(stat, "break outside a loop") end
+  if #self.close_stack > loop.close_base then
+    self:emit("CLOSE", { level = loop.close_base })
+  end
   self:emit("JMP", { target = loop.breakb })
 end
 
@@ -708,6 +721,7 @@ function Lowering:bind_goto(g, label)
     self:error(g.ast, "goto jumps into the scope of local '" .. name .. "'")
   end
   g.instr.target = label.block
+  g.instr.close_to = label.close_count
 end
 
 function Lowering:lower_label(stat, is_last)
@@ -719,7 +733,7 @@ function Lowering:lower_label(stat, is_last)
   if self.current then self:emit("JMP", { target = block }) end
   self:start(block)
   local count = is_last and self.block_entry_count or self.local_count
-  local rec = { block = block, count = count, name = stat.name }
+  local rec = { block = block, count = count, name = stat.name, close_count = #self.close_stack }
   scope.labels[stat.name] = rec
   local list = scope.pending[stat.name]
   if list then
@@ -758,10 +772,8 @@ end
 
 function Lowering:finish_block_scope(entry)
   -- Normal-exit closing of <close> variables declared in this block.
-  if self.current then
-    for i = #self.close_stack, entry.close_base + 1, -1 do
-      self:emit("CLOSEONE", { slot = self.close_stack[i].slot })
-    end
+  if self.current and #self.close_stack > entry.close_base then
+    self:emit("CLOSE", { level = entry.close_base })
   end
   for _ = #self.close_stack, entry.close_base + 1, -1 do
     self.close_stack[#self.close_stack] = nil

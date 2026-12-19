@@ -68,7 +68,8 @@ M.OPS = {
   VARARG = { gc = true },
   FORPREP = { fail = true, branch = true },
   FORLOOP = { branch = true },
-  CLOSEONE = { fail = true, gc = true },
+  CLOSE = { fail = true, gc = true },
+  TBC = { fail = true, gc = true },
 }
 
 function M.is_terminator(op) return M.OPS[op] and M.OPS[op].term == true end

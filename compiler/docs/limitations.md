@@ -35,10 +35,11 @@ evidence.
   resolved modules (NC4); `package.path`-style search at run time does not.
 - **L-008** No weak tables, no `__gc` finalizers, no ephemerons; the GC is
   precise mark-and-sweep but stop-the-world and non-incremental.
-- **L-009** `<close>` runs `__close` on normal scope exits and explicit
-  `return`, but not during error unwinding; a non-closable value errors
-  when closed, not at declaration, and the close error object is always
-  nil.
+- **L-009** (resolved) `<close>` variables are now closed on normal exits,
+  returns, breaks, gotos and error unwinding, with `__close` receiving the
+  error object; a failing `__close` replaces the error and the remaining
+  variables are closed with the new one. The entry is kept for numbering
+  continuity.
 - **L-010** Runtime error messages lack the reference's variable details
   (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`), and
   there are no stack traces or `debug.traceback`.

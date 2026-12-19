@@ -88,12 +88,19 @@ struct lnc_closure {
   lnc_upval *upvals[1];
 };
 
+typedef struct lnc_tbc {
+  int base;        /* frame base offset in the value stack */
+  int slot;        /* register slot, for matching CLOSE requests */
+  lnc_upval *cell; /* snapshot of the value; heap-held so unwinding is safe */
+} lnc_tbc;
+
 struct lnc_frame {
   lnc_value *r;
   int n;
   int base;            /* offset of r in S->stack; restored on pop */
   lnc_upval **cells;
   int ncells;          /* static size of cells (n may grow past it) */
+  int tbc_base;        /* first entry in S->tbc belonging to this frame */
   lnc_frame *prev;
 };
 
@@ -160,6 +167,12 @@ struct lnc_state {
   int stacktop;
   int stacksize;
   int calldepth;
+  /* Pending to-be-closed variables, in declaration order across frames.
+   * Kept in the state (not in frames) so error unwinding can read them
+   * after a longjmp has invalidated the frames' C storage. */
+  lnc_tbc *tbc;
+  int ntbc;
+  int tbccap;
   /* C stack guard: Lua calls are C calls, so pathological recursion can
    * exhaust the C stack before the value stack.  The runtime detects it
    * and raises a normal Lua error instead of crashing. */
@@ -272,6 +285,11 @@ int lnc_forprep(lnc_state *S, lnc_value *base);
 int lnc_fornext(lnc_state *S, lnc_value *base);
 
 void lnc_close_value(lnc_state *S, lnc_value v);
+void lnc_close_value_err(lnc_state *S, lnc_value v, lnc_value err);
+void lnc_tbc_register(lnc_state *S, lnc_frame *fr, int slot, int iscell);
+void lnc_close_to(lnc_state *S, lnc_frame *fr, int level);
+void lnc_unwind_tbc(lnc_state *S, int stacklevel, lnc_value *err);
+int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres);
 
 /* Errors ------------------------------------------------------------- */
 

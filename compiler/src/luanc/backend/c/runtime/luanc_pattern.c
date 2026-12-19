@@ -358,11 +358,13 @@ static void match_init(LncMatch *ms, lnc_state *S, const char *src, size_t srcle
 
 static const char *mem_find(const char *s1, size_t l1, const char *s2, size_t l2) {
   if (l2 == 0) return s1;
-  if (l2 > l1) return NULL;
-  for (; l1 >= l2; s1++, l1--) {
-    s1 = (const char *)memchr(s1, *s2, l1);
-    if (!s1) return NULL;
-    if (memcmp(s1, s2, l2) == 0) return s1;
+  while (l1 >= l2) {
+    /* Only positions with l2 bytes left can match: never read past the end. */
+    const char *p = (const char *)memchr(s1, *s2, l1 - l2 + 1);
+    if (!p) return NULL;
+    if (memcmp(p, s2, l2) == 0) return p;
+    l1 -= (size_t)(p - s1) + 1;
+    s1 = p + 1;
   }
   return NULL;
 }

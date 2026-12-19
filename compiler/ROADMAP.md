@@ -44,8 +44,7 @@ collection, the string pattern library, and the stdlib subset listed in
 README.
 
 Missing, tracked in `docs/limitations.md`: coroutines, weak tables,
-finalizers, `__close` during error unwinding, debug information and stack
-traces, userdata, file handles.
+finalizers, debug information and stack traces, userdata, file handles.
 
 ## NC4 - Whole projects: partial
 

@@ -204,6 +204,10 @@ local function emit_function(fn, out)
       elseif op == "CONCAT" then
         w(string.format("  r[%d] = lnc_concat(S, r[%d], r[%d]);", instr.dst, instr.a, instr.b))
       elseif op == "JMP" then
+        if instr.close_to then
+          setwhere(instr)
+          w(string.format("  lnc_close_to(S, &fr, %d);", instr.close_to))
+        end
         w(string.format("  goto L%d;", instr.target.id))
       elseif op == "JMPIF" then
         w(string.format("  if (lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
@@ -239,8 +243,10 @@ local function emit_function(fn, out)
       elseif op == "SETLIST" then
         local count = instr.count >= 0 and tostring(instr.count) or string.format("top - %d", instr.base)
         w(string.format("  lnc_setlist(S, r[%d], %d, &r[%d], %s);", instr.table, instr.start, instr.base, count))
-      elseif op == "CLOSEONE" then
-        w(string.format("  lnc_close_value(S, r[%d]);", instr.slot))
+      elseif op == "TBC" then
+        w(string.format("  lnc_tbc_register(S, &fr, %d, %d);", instr.slot, instr.iscell and 1 or 0))
+      elseif op == "CLOSE" then
+        w(string.format("  lnc_close_to(S, &fr, %d);", instr.level))
       else
         error("C backend: unhandled IR opcode " .. tostring(op))
       end
@@ -302,7 +308,7 @@ function M.emit(lowered, opts)
   w("  {")
   w("    lnc_value base[2];")
   w(string.format("    base[0] = lnc_newclosure(S, %s, 0);", fnname(lowered.functions[1].id)))
-  w("    lnc_call(S, base, 0, 0);")
+  w("    lnc_callmain(S, base, 0, 0);")
   w("  }")
   w("  fflush(stdout);")
   w("  code = S->exit_code;")

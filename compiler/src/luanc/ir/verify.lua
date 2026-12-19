@@ -11,7 +11,7 @@ local diagnostics = require("luanc.frontend.diagnostics")
 local M = {}
 
 local SLOT_FIELDS = {
-  "dst", "a", "b", "c", "src", "obj", "key", "table", "value", "cond", "cell",
+  "dst", "a", "b", "c", "src", "obj", "key", "table", "value", "cond", "cell", "slot",
 }
 
 local function check_block_ref(errors, fn, target, what, instr)

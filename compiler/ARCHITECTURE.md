@@ -139,7 +139,12 @@ static int lnc_fn3(lnc_state *S, lnc_closure *cl, lnc_value *args,
 - Metamethods are looked up per the reference rules; `__eq` requires the
   same metamethod on both operands.
 - Errors use `setjmp`/`longjmp` per protected call; `pcall`/`xpcall`
-  restore the frame list on unwind. The runtime never interprets Lua.
+  restore the frame list and value stack on unwind. The runtime never
+  interprets Lua.
+- Pending `<close>` variables are tracked in the state (not in frames),
+  each value snapshotted in a heap cell, so error unwinding can close them
+  in reverse order with the error object even after a `longjmp`; a failing
+  `__close` replaces the error and the rest still close.
 - The standard library is a native subset (see README/limitations).
 
 ## 7. Modes

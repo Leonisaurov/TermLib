@@ -120,6 +120,7 @@ void lnc_fullgc(lnc_state *S) {
     for (i = 0; i < rb->n; i++) lnc_markvalue(S, rb->values[i]);
   }
   for (i = 0; i < S->ntemp; i++) lnc_markvalue(S, S->temp_roots[i]);
+  for (i = 0; i < S->ntbc; i++) if (S->tbc[i].cell) lnc_markobj(S, &S->tbc[i].cell->hdr);
   lnc_markvalue(S, S->error_value);
   for (i = 0; i < S->tailn; i++) lnc_markvalue(S, S->tailbuf[i]);
 
@@ -234,6 +235,7 @@ void lnc_closestate(lnc_state *S) {
   free(S->markstack);
   free(S->tailbuf);
   free(S->temp_roots);
+  free(S->tbc);
   free(S->stack);
   free(S);
 }
@@ -623,6 +625,7 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->base = (int)(r - S->stack);
   fr->cells = cells;
   fr->ncells = ncells;
+  fr->tbc_base = S->ntbc;
   fr->prev = S->frames;
   S->frames = fr;
 }
@@ -630,6 +633,9 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
 void lnc_popframe(lnc_state *S, lnc_frame *fr) {
   if (S->frames == fr) S->frames = fr->prev;
   if (fr->base >= 0 && fr->base <= S->stacktop) S->stacktop = fr->base;
+  /* Normal exits close their variables explicitly; anything left here
+   * belongs to a frame that is gone and must not leak into later calls. */
+  if (S->ntbc > fr->tbc_base) S->ntbc = fr->tbc_base;
 }
 
 lnc_value *lnc_stack_alloc(lnc_state *S, int n) {
@@ -1548,19 +1554,89 @@ int lnc_fornext(lnc_state *S, lnc_value *base) {
 /* To-be-closed variables                                             */
 /* ------------------------------------------------------------------ */
 
-void lnc_close_value(lnc_state *S, lnc_value v) {
+static void lnc_tbc_grow(lnc_state *S) {
+  if (S->ntbc >= S->tbccap) {
+    int newcap = S->tbccap ? S->tbccap * 2 : 8;
+    lnc_tbc *n = (lnc_tbc *)realloc(S->tbc, (size_t)newcap * sizeof(lnc_tbc));
+    if (!n) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    S->tbc = n;
+    S->tbccap = newcap;
+  }
+}
+
+/* A <close> variable became active: reject non-closable values now (like
+ * the reference) and snapshot the value in a heap cell so that error
+ * unwinding never reads dead C stack storage. */
+void lnc_tbc_register(lnc_state *S, lnc_frame *fr, int slot, int iscell) {
+  lnc_value v = iscell ? fr->cells[slot]->v : fr->r[slot];
+  if (!(v.tag == LNC_TNIL || (v.tag == LNC_TBOOL && v.u.b == 0))) {
+    if (lnc_metamethod(S, v, "__close").tag == LNC_TNIL) {
+      lnc_runtime_error(S, "variable got a non-closable value");
+    }
+  }
+  lnc_tbc_grow(S);
+  S->tbc[S->ntbc].base = fr->base;
+  S->tbc[S->ntbc].slot = slot;
+  S->tbc[S->ntbc].cell = lnc_newupval(S, v);
+  S->ntbc++;
+}
+
+void lnc_close_value_err(lnc_state *S, lnc_value v, lnc_value err) {
   lnc_value mm;
   if (v.tag == LNC_TNIL || (v.tag == LNC_TBOOL && v.u.b == 0)) return;
   mm = lnc_metamethod(S, v, "__close");
-  if (mm.tag == LNC_TNIL) {
-    lnc_runtime_error(S, "variable got a non-closable value");
-  }
+  if (mm.tag == LNC_TNIL) return; /* rejected at registration */
   {
+    /* One spare slot for __call insertion. */
     lnc_value base[4];
     base[0] = mm;
     base[1] = v;
-    base[2] = lnc_nilv();
+    base[2] = err;
     lnc_call(S, base, 2, 0);
+  }
+}
+
+void lnc_close_value(lnc_state *S, lnc_value v) {
+  lnc_close_value_err(S, v, lnc_nilv());
+}
+
+/* Normal scope exit: close this frame's pending variables until `level`
+ * entries remain.  Idempotent, like the reference's OP_CLOSE. */
+void lnc_close_to(lnc_state *S, lnc_frame *fr, int level) {
+  while (S->ntbc > fr->tbc_base + level) {
+    lnc_tbc e = S->tbc[--S->ntbc];
+    lnc_close_value(S, e.cell->v);
+  }
+}
+
+static void lnc_close_protected(lnc_state *S, lnc_value v, lnc_value *err) {
+  jmp_buf jb;
+  jmp_buf *old = S->errjmp;
+  if (setjmp(jb) == 0) {
+    S->errjmp = &jb;
+    lnc_close_value_err(S, v, *err);
+    S->errjmp = old;
+  } else {
+    S->errjmp = old;
+    *err = S->error_value;
+  }
+}
+
+/* Error unwinding: close every pending variable of frames at or above
+ * `stacklevel`, innermost first.  A failing __close replaces the error
+ * object and the remaining variables are still closed with it (the same
+ * behavior as luaD_closeprotected in the reference). */
+void lnc_unwind_tbc(lnc_state *S, int stacklevel, lnc_value *err) {
+  while (S->ntbc > 0 && S->tbc[S->ntbc - 1].base >= stacklevel) {
+    lnc_tbc e = S->tbc[--S->ntbc];
+    lnc_value v = e.cell->v;
+    lnc_frame *saved_frames = S->frames;
+    int saved_top = S->stacktop;
+    int saved_ntemp = S->ntemp;
+    lnc_close_protected(S, v, err);
+    S->frames = saved_frames;
+    S->stacktop = saved_top;
+    S->ntemp = saved_ntemp;
   }
 }
 
@@ -1586,12 +1662,15 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
     int n = 0;
+    lnc_value err = S->error_value;
     S->frames = oldframes;
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
+    lnc_unwind_tbc(S, oldtop, &err);
+    S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
-    if (outcap >= 2) { out[1] = S->error_value; n = 2; }
+    if (outcap >= 2) { out[1] = err; n = 2; }
     return n;
   }
 }
@@ -1620,6 +1699,8 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
+    lnc_unwind_tbc(S, oldtop, &err);
+    S->error_value = err;
     if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
       lnc_value base[3];
       base[0] = handler;
@@ -1630,5 +1711,37 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }
     return n;
+  }
+}
+
+/* Entry point for the generated main: a protected call that closes the
+ * whole to-be-closed chain on an uncaught error, prints the message and
+ * records the exit code, like the reference standalone interpreter. */
+int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
+  jmp_buf jb;
+  jmp_buf *olderr = S->errjmp;
+  lnc_frame *oldframes = S->frames;
+  int oldntemp = S->ntemp;
+  int oldtop = S->stacktop;
+  if (setjmp(jb) == 0) {
+    int n;
+    S->errjmp = &jb;
+    n = lnc_call(S, base, nargs, nres);
+    S->errjmp = olderr;
+    return n;
+  } else {
+    lnc_value err = S->error_value;
+    S->frames = oldframes;
+    S->stacktop = oldtop;
+    S->errjmp = olderr;
+    S->ntemp = oldntemp;
+    lnc_unwind_tbc(S, oldtop, &err);
+    {
+      lnc_value msg = lnc_tostring(S, err);
+      if (msg.tag == LNC_TSTR) fprintf(stderr, "lua: %s\n", lnc_strdata(msg));
+      else fprintf(stderr, "lua: (error object is a %s value)\n", lnc_typename(err));
+    }
+    S->exit_code = 1;
+    return 0;
   }
 }
