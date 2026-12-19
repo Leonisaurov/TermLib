@@ -61,7 +61,7 @@ static void lnc_markobj(lnc_state *S, lnc_gcobj *o);
 
 static void lnc_markvalue(lnc_state *S, lnc_value v) {
   switch (v.tag) {
-    case LNC_TSTR: case LNC_TTABLE: case LNC_TFUNC:
+    case LNC_TSTR: case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE:
       lnc_markobj(S, v.u.gc);
       break;
     default: break;
@@ -107,6 +107,9 @@ void lnc_fullgc(lnc_state *S) {
   lnc_markobj(S, (lnc_gcobj *)S->globals);
   lnc_markobj(S, (lnc_gcobj *)S->registry);
   lnc_markobj(S, (lnc_gcobj *)S->string_meta);
+  lnc_markobj(S, (lnc_gcobj *)S->file_meta);
+  lnc_markvalue(S, S->io_input);
+  lnc_markvalue(S, S->io_output);
   lnc_markobj(S, (lnc_gcobj *)S->modules);
   lnc_markobj(S, (lnc_gcobj *)S->loaded);
   lnc_markobj(S, (lnc_gcobj *)S->loading);
@@ -170,6 +173,12 @@ void lnc_fullgc(lnc_state *S) {
           case LNC_GCTABLE: lnc_freetable(S, (lnc_table *)o); break;
           case LNC_GCCLOSURE: lnc_freeclosure(S, (lnc_closure *)o); break;
           case LNC_GCUPVAL: lnc_memfree(S, o, sizeof(lnc_upval)); break;
+          case LNC_GCFILE: {
+            lnc_file *f = (lnc_file *)o;
+            if (!f->closed && !f->is_std && f->fp) fclose(f->fp);
+            lnc_memfree(S, o, sizeof(lnc_file));
+            break;
+          }
           default: lnc_memfree(S, o, 0); break;
         }
       }
@@ -566,6 +575,16 @@ lnc_upval *lnc_newupval(lnc_state *S, lnc_value v) {
   return u;
 }
 
+lnc_value lnc_newfile(lnc_state *S, FILE *fp, int is_std) {
+  lnc_file *f;
+  lnc_checkgc(S);
+  f = (lnc_file *)lnc_gcnew(S, LNC_GCFILE, sizeof(lnc_file));
+  f->fp = fp;
+  f->closed = 0;
+  f->is_std = is_std;
+  return lnc_gcv(LNC_TFILE, f);
+}
+
 lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   lnc_closure *c;
   int i;
@@ -812,6 +831,7 @@ const char *lnc_typename(lnc_value v) {
     case LNC_TSTR: return "string";
     case LNC_TTABLE: return "table";
     case LNC_TFUNC: return "function";
+    case LNC_TFILE: return "userdata";
     default: return "?";
   }
 }
@@ -992,6 +1012,7 @@ static lnc_value lnc_table_getcstr(lnc_table *t, const char *key) {
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v) {
   if (v.tag == LNC_TTABLE) return ((lnc_table *)v.u.gc)->metatable;
   if (v.tag == LNC_TSTR) return S->string_meta;
+  if (v.tag == LNC_TFILE) return S->file_meta;
   return NULL;
 }
 
@@ -1436,7 +1457,7 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
       return lnc_newstr(S, buf, len);
     }
     case LNC_TSTR: return v;
-    case LNC_TTABLE: case LNC_TFUNC: {
+    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
       if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
       {

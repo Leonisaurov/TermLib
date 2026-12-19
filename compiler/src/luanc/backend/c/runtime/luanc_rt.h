@@ -21,6 +21,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <setjmp.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,7 @@ typedef struct lnc_upval lnc_upval;
 typedef struct lnc_closure lnc_closure;
 typedef struct lnc_frame lnc_frame;
 typedef struct lnc_str lnc_str;
+typedef struct lnc_file lnc_file;
 
 typedef struct lnc_value {
   int tag;
@@ -51,14 +53,16 @@ enum {
   LNC_TNUM,
   LNC_TSTR,
   LNC_TTABLE,
-  LNC_TFUNC
+  LNC_TFUNC,
+  LNC_TFILE
 };
 
 enum {
   LNC_GCSTR = 1,
   LNC_GCTABLE,
   LNC_GCCLOSURE,
-  LNC_GCUPVAL
+  LNC_GCUPVAL,
+  LNC_GCFILE
 };
 
 struct lnc_gcobj {
@@ -128,6 +132,15 @@ struct lnc_str {
   char data[1];
 };
 
+/* File handle (io.open, io.stdin...).  type() is "userdata" and methods
+ * come from the shared file metatable. */
+struct lnc_file {
+  lnc_gcobj hdr;
+  FILE *fp;
+  int closed;
+  int is_std;
+};
+
 typedef struct lnc_rootblock {
   lnc_value *values;
   int n;
@@ -151,6 +164,9 @@ struct lnc_state {
   int gc_enabled;
   int exit_code;
   lnc_table *string_meta;
+  lnc_table *file_meta;
+  lnc_value io_input;
+  lnc_value io_output;
   lnc_table *modules;
   lnc_table *loaded;
   lnc_table *loading;
@@ -230,6 +246,7 @@ lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup);
 lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup);
 lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup);
 lnc_upval *lnc_newupval(lnc_state *S, lnc_value v);
+lnc_value lnc_newfile(lnc_state *S, FILE *fp, int is_std);
 void lnc_checkgc(lnc_state *S);
 void lnc_fullgc(lnc_state *S);
 

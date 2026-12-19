@@ -1,10 +1,12 @@
-/* LuaNC native standard library (subset).
+/* LuaNC native standard library.
  *
- * Implemented: base functions, string (len, sub, upper, lower, rep, byte,
- * char, format, reverse), table (insert, remove, concat, unpack, pack,
- * sort), math, os (clock, time, getenv, exit) and io.write.
- * Not implemented yet (see docs/limitations.md): pattern matching,
- * coroutines, utf8, debug, file handles, load/require.
+ * Implemented: base functions, string (including the pattern library),
+ * table, math, os (clock, time, date, getenv, exit, remove, rename,
+ * tmpname, difftime, execute), utf8 (char, len, codepoint, offset, codes,
+ * charpattern), io (file handles with open/close/read/write/lines/seek/
+ * flush/input/output/type, stdin/stdout/stderr).
+ * Not implemented yet (see docs/limitations.md): coroutines, debug,
+ * load/loadfile/dofile, package search paths, weak tables.
  */
 #include "luanc_rt.h"
 #include "luanc_pattern.h"
@@ -14,6 +16,12 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <ctype.h>
+#include <errno.h>
+#if defined(__unix__) || defined(__APPLE__)
+#include <unistd.h>
+#include <sys/wait.h>
+#endif
 
 static int lnc_ret1(lnc_value *out, int outcap, lnc_value v) {
   if (outcap < 1) return 0;
@@ -870,41 +878,620 @@ static int lib_os_date(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
     return lnc_ret1(out, outcap, lnc_newstr_c(S, buf));
 }
 
+/* ---------------- os library (extras) ---------------- */
+
+static int lib_os_remove(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *name = lnc_checkstr(S, args, nargs, 1);
+  if (remove(name->data) != 0) {
+    int e = errno;
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%s: %s", name->data, strerror(e));
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr_c(S, buf);
+    if (outcap >= 3) out[2] = lnc_intv(e);
+    return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
+  }
+  return lnc_ret1(out, outcap, lnc_boolv(1));
+}
+
+static int lib_os_rename(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *from = lnc_checkstr(S, args, nargs, 1);
+  lnc_str *to = lnc_checkstr(S, args, nargs, 2);
+  if (rename(from->data, to->data) != 0) {
+    int e = errno;
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%s: %s", from->data, strerror(e));
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr_c(S, buf);
+    if (outcap >= 3) out[2] = lnc_intv(e);
+    return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
+  }
+  return lnc_ret1(out, outcap, lnc_boolv(1));
+}
+
+static int lib_os_tmpname(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  char tmpl[] = "/tmp/lua_XXXXXX";
+  int fd;
+  (void)args; (void)nargs;
+#if defined(__unix__) || defined(__APPLE__)
+  fd = mkstemp(tmpl);
+  if (fd < 0) lnc_runtime_error(S, "unable to generate a unique filename");
+  close(fd);
+  return lnc_ret1(out, outcap, lnc_newstr_c(S, tmpl));
+#else
+  lnc_runtime_error(S, "os.tmpname is not supported on this platform");
+  return 0;
+#endif
+}
+
+static int lib_os_difftime(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  double t2 = lnc_checknum(S, args, nargs, 1);
+  double t1 = (nargs >= 2) ? lnc_checknum(S, args, nargs, 2) : 0;
+  return lnc_ret1(out, outcap, lnc_numv(difftime((time_t)t2, (time_t)t1)));
+}
+
+static int lib_os_execute(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value cmd = lnc_arg(args, nargs, 1);
+  int st;
+  if (cmd.tag == LNC_TNIL) {
+    return lnc_ret1(out, outcap, lnc_boolv(system(NULL) != 0));
+  }
+  if (cmd.tag != LNC_TSTR) {
+    lnc_runtime_error(S, "bad argument #1 to 'execute' (string expected, got %s)", lnc_typename(cmd));
+  }
+  st = system(((lnc_str *)cmd.u.gc)->data);
+#if defined(__unix__) || defined(__APPLE__)
+  if (st == -1) {
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr_c(S, "exit");
+    if (outcap >= 3) out[2] = lnc_intv(-1);
+    return outcap >= 3 ? 3 : outcap;
+  }
+  if (WIFEXITED(st)) {
+    int code = WEXITSTATUS(st);
+    if (outcap >= 1) out[0] = code == 0 ? lnc_boolv(1) : lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr_c(S, "exit");
+    if (outcap >= 3) out[2] = lnc_intv(code);
+    return outcap >= 3 ? 3 : outcap;
+  }
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, "signal");
+  if (outcap >= 3) out[2] = lnc_intv(WTERMSIG(st));
+  return outcap >= 3 ? 3 : outcap;
+#else
+  if (st == 0) return lnc_ret1(out, outcap, lnc_boolv(1));
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, "exit");
+  if (outcap >= 3) out[2] = lnc_intv(st);
+  return outcap >= 3 ? 3 : outcap;
+#endif
+}
+
+/* ---------------- utf8 library ---------------- */
+
+/* Decodes one UTF-8 sequence at *pos (0-based byte index).  Returns 0 on
+ * an invalid or truncated sequence; lax accepts surrogates and values
+ * above 0x10FFFF (like Lua 5.4's lax mode). */
+static int utf8_decode(const char *s, size_t len, size_t *pos, uint32_t *cp, int lax) {
+  const unsigned char *p = (const unsigned char *)s;
+  size_t i = *pos;
+  unsigned c;
+  int n, k;
+  uint32_t res;
+  if (i >= len) return 0;
+  c = p[i];
+  if (c < 0x80) { *cp = c; *pos = i + 1; return 1; }
+  if (c < 0xC2) return 0;
+  if (c < 0xE0) { n = 1; res = c & 0x1F; }
+  else if (c < 0xF0) { n = 2; res = c & 0x0F; }
+  else if (c < 0xF8) { n = 3; res = c & 0x07; }
+  else if (c < 0xFC) { n = 4; res = c & 0x03; }
+  else if (c < 0xFE) { n = 5; res = c & 0x01; }
+  else return 0;
+  if (i + (size_t)n >= len) return 0;
+  for (k = 1; k <= n; k++) {
+    unsigned cc = p[i + k];
+    if ((cc & 0xC0) != 0x80) return 0;
+    res = (res << 6) | (cc & 0x3F);
+  }
+  if (n == 2 && res < 0x800) return 0;
+  if (n == 3 && res < 0x10000) return 0;
+  if (n == 4 && res < 0x200000) return 0;
+  if (n == 5 && res < 0x4000000) return 0;
+  if (!lax) {
+    if (res > 0x10FFFF) return 0;
+    if (res >= 0xD800 && res <= 0xDFFF) return 0;
+  }
+  *cp = res;
+  *pos = i + (size_t)n + 1;
+  return 1;
+}
+
+/* 1-based Lua position -> 0-based byte index, clamped like the reference. */
+static size_t utf8_posrelat(int64_t pos, size_t len) {
+  if (pos >= 0) return (size_t)pos;
+  if (-pos > (int64_t)len + 1) return 0;
+  return len + (size_t)pos + 1;
+}
+
+static int64_t utf8_argpos(lnc_state *S, lnc_value *args, int nargs, int i, int64_t def) {
+  lnc_value v = lnc_arg(args, nargs, i);
+  if (v.tag == LNC_TNIL) return def;
+  return lnc_checkint(S, args, nargs, i);
+}
+
+static int lib_utf8_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  char buf[8];
+  size_t len = 0;
+  int i;
+  for (i = 1; i <= nargs; i++) {
+    int64_t cp = lnc_checkint(S, args, nargs, i);
+    unsigned v = (unsigned)cp;
+    if (cp < 0 || cp > 0x7FFFFFFF) lnc_runtime_error(S, "bad argument #%d to 'char' (value out of range)", i);
+    if (v < 0x80) buf[len++] = (char)v;
+    else if (v < 0x800) { buf[len++] = (char)(0xC0 | (v >> 6)); buf[len++] = (char)(0x80 | (v & 0x3F)); }
+    else if (v < 0x10000) { buf[len++] = (char)(0xE0 | (v >> 12)); buf[len++] = (char)(0x80 | ((v >> 6) & 0x3F)); buf[len++] = (char)(0x80 | (v & 0x3F)); }
+    else { buf[len++] = (char)(0xF0 | (v >> 18)); buf[len++] = (char)(0x80 | ((v >> 12) & 0x3F)); buf[len++] = (char)(0x80 | ((v >> 6) & 0x3F)); buf[len++] = (char)(0x80 | (v & 0x3F)); }
+  }
+  return lnc_ret1(out, outcap, lnc_newstr(S, buf, len));
+}
+
+static int lib_utf8_len(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *s = lnc_checkstr(S, args, nargs, 1);
+  int64_t n = 0;
+  size_t posi = utf8_posrelat(utf8_argpos(S, args, nargs, 2, 1), s->len);
+  size_t posj = utf8_posrelat(utf8_argpos(S, args, nargs, 3, -1), s->len);
+  int lax = lnc_truthy(lnc_arg(args, nargs, 4));
+  if (posi > 0) posi--; /* 1-based to 0-based */
+  if (posj > s->len) posj = s->len;
+  while (posi < posj) {
+    size_t start = posi;
+    uint32_t cp;
+    if (!utf8_decode(s->data, s->len, &posi, &cp, lax)) {
+      if (outcap >= 1) out[0] = lnc_nilv();
+      if (outcap >= 2) out[1] = lnc_intv((int64_t)start + 1);
+      return outcap >= 2 ? 2 : 1;
+    }
+    n++;
+  }
+  return lnc_ret1(out, outcap, lnc_intv(n));
+}
+
+static int lib_utf8_codepoint(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *s = lnc_checkstr(S, args, nargs, 1);
+  size_t posi = utf8_posrelat(utf8_argpos(S, args, nargs, 2, 1), s->len);
+  size_t posj = utf8_posrelat(utf8_argpos(S, args, nargs, 3, (int64_t)posi), s->len);
+  int lax = lnc_truthy(lnc_arg(args, nargs, 4));
+  int n = 0;
+  if (posi > 0) posi--;
+  if (posj > s->len) posj = s->len;
+  while (posi < posj && n < outcap) {
+    uint32_t cp;
+    if (!utf8_decode(s->data, s->len, &posi, &cp, lax)) {
+      lnc_runtime_error(S, "invalid UTF-8 code");
+    }
+    out[n++] = lnc_intv((int64_t)cp);
+  }
+  return n;
+}
+
+static int lib_utf8_offset(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *s = lnc_checkstr(S, args, nargs, 1);
+  int64_t n = lnc_checkint(S, args, nargs, 2);
+  size_t len = s->len;
+  size_t posi = utf8_posrelat(utf8_argpos(S, args, nargs, 3, (n >= 0) ? 1 : ((int64_t)len + 1)), len);
+  size_t pos = posi > 0 ? posi - 1 : 0;
+  if (pos > len) pos = len;
+  if (n == 0) {
+    while (pos > 0 && (((unsigned char)s->data[pos]) & 0xC0) == 0x80) pos--;
+    return lnc_ret1(out, outcap, lnc_intv((int64_t)pos + 1));
+  }
+  if (n > 0) {
+    n--;
+    while (n > 0 && pos < len) {
+      pos++;
+      while (pos < len && (((unsigned char)s->data[pos]) & 0xC0) == 0x80) pos++;
+      n--;
+    }
+    if (n > 0) return lnc_ret1(out, outcap, lnc_nilv());
+  } else {
+    while (n < 0 && pos > 0) {
+      pos--;
+      while (pos > 0 && (((unsigned char)s->data[pos]) & 0xC0) == 0x80) pos--;
+      n++;
+    }
+    if (n < 0) return lnc_ret1(out, outcap, lnc_nilv());
+  }
+  return lnc_ret1(out, outcap, lnc_intv((int64_t)pos + 1));
+}
+
+static int lib_utf8_iter(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *s = lnc_checkstr(S, args, nargs, 1);
+  int64_t prev = lnc_checkint(S, args, nargs, 2);
+  int lax = lnc_truthy(lnc_arg(args, nargs, 3));
+  size_t pos;
+  uint32_t cp;
+  if (prev == 0) {
+    pos = 0;
+  } else {
+    size_t p = (size_t)(prev - 1);
+    uint32_t ignored;
+    if (!utf8_decode(s->data, s->len, &p, &ignored, 1)) {
+      lnc_runtime_error(S, "invalid UTF-8 code");
+    }
+    pos = p;
+  }
+  if (pos >= s->len) return 0;
+  {
+    size_t start = pos;
+    if (!utf8_decode(s->data, s->len, &pos, &cp, lax)) {
+      lnc_runtime_error(S, "invalid UTF-8 code");
+    }
+    if (outcap >= 1) out[0] = lnc_intv((int64_t)start + 1);
+    if (outcap >= 2) out[1] = lnc_intv((int64_t)cp);
+  }
+  return outcap >= 2 ? 2 : outcap;
+}
+
+static int lib_utf8_codes(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value s = lnc_arg(args, nargs, 1);
+  lnc_value lax = lnc_arg(args, nargs, 2);
+  if (s.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #1 to 'codes' (string expected, got %s)", lnc_typename(s));
+  if (outcap >= 1) out[0] = lnc_newcclosure(S, lib_utf8_iter, 0);
+  if (outcap >= 2) out[1] = s;
+  if (outcap >= 3) out[2] = lnc_intv(0);
+  if (lax.tag != LNC_TNIL) {
+    if (outcap >= 4) out[3] = lax;
+    return outcap >= 4 ? 4 : outcap;
+  }
+  return outcap >= 3 ? 3 : outcap;
+}
+
 /* ---------------- io library ---------------- */
 
-static int lib_io_write(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+static lnc_file *check_file(lnc_state *S, lnc_value *args, int nargs, int i) {
+  lnc_value v = lnc_arg(args, nargs, i);
+  if (v.tag != LNC_TFILE) {
+    lnc_runtime_error(S, "bad argument #%d (FILE* expected, got %s)", i, lnc_typename(v));
+  }
+  return (lnc_file *)v.u.gc;
+}
+
+static FILE *check_open(lnc_state *S, lnc_file *f) {
+  if (f->closed || !f->fp) lnc_runtime_error(S, "attempt to use a closed file");
+  return f->fp;
+}
+
+static void close_file(lnc_state *S, lnc_file *f) {
+  (void)S;
+  if (f->is_std) return;
+  if (!f->closed && f->fp) fclose(f->fp);
+  f->closed = 1;
+  f->fp = NULL;
+}
+
+/* Reads one line: keeps the newline when `keepnl`, nil at EOF. */
+static void read_line(lnc_state *S, FILE *fp, int keepnl, lnc_value *res) {
+  size_t cap = 128, len = 0;
+  char *buf = (char *)malloc(cap);
+  int c = EOF;
+  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  while ((c = fgetc(fp)) != EOF) {
+    if (len + 2 > cap) {
+      char *nb = (char *)realloc(buf, cap * 2);
+      if (!nb) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+      buf = nb;
+      cap *= 2;
+    }
+    buf[len++] = (char)c;
+    if (c == '\n') break;
+  }
+  if (c == EOF && len == 0) { free(buf); *res = lnc_nilv(); return; }
+  if (!keepnl && len > 0 && buf[len - 1] == '\n') len--;
+  *res = lnc_newstr(S, buf, len);
+  free(buf);
+}
+
+static void read_all(lnc_state *S, FILE *fp, lnc_value *res) {
+  size_t cap = 4096, len = 0, n;
+  char *buf = (char *)malloc(cap);
+  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  while ((n = fread(buf + len, 1, cap - len, fp)) > 0) {
+    len += n;
+    if (len == cap) {
+      char *nb = (char *)realloc(buf, cap * 2);
+      if (!nb) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+      buf = nb;
+      cap *= 2;
+    }
+  }
+  *res = lnc_newstr(S, buf, len);
+  free(buf);
+}
+
+static void read_count(lnc_state *S, FILE *fp, size_t count, lnc_value *res) {
+  char *buf;
+  size_t n;
+  if (count == 0) { *res = lnc_newstr(S, "", 0); return; }
+  buf = (char *)malloc(count);
+  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  n = fread(buf, 1, count, fp);
+  if (n == 0) { free(buf); *res = lnc_nilv(); return; }
+  *res = lnc_newstr(S, buf, n);
+  free(buf);
+}
+
+/* Reads a numeral: skip spaces, take the longest plausible token and
+ * convert it.  Like the reference, an invalid token yields nil. */
+static void read_number(lnc_state *S, FILE *fp, lnc_value *res) {
+  char buf[256];
+  int len = 0, c, ok;
+  lnc_value v, n;
+  do { c = fgetc(fp); } while (c != EOF && isspace(c));
+  while (c != EOF && len < 255 &&
+         (isalnum(c) || c == '.' || c == '+' || c == '-' || c == 'x' || c == 'X')) {
+    buf[len++] = (char)c;
+    c = fgetc(fp);
+  }
+  if (c != EOF) ungetc(c, fp);
+  if (len == 0) { *res = lnc_nilv(); return; }
+  buf[len] = '\0';
+  v = lnc_newstr(S, buf, (size_t)len);
+  ok = lnc_tonumber(v, &n);
+  *res = ok ? n : lnc_nilv();
+}
+
+static int io_read_impl(lnc_state *S, FILE *fp, lnc_value *fmts, int nfmt,
+                        lnc_value *out, int outcap) {
+  int n = 0, i;
+  if (nfmt == 0) {
+    lnc_value v;
+    read_line(S, fp, 0, &v);
+    if (outcap >= 1) { out[0] = v; return 1; }
+    return 0;
+  }
+  for (i = 0; i < nfmt && n < outcap; i++) {
+    lnc_value fmt = fmts[i];
+    lnc_value v = lnc_nilv();
+    if (fmt.tag == LNC_TSTR) {
+      char spec = ((lnc_str *)fmt.u.gc)->data[0];
+      if (spec == 'l') read_line(S, fp, 0, &v);
+      else if (spec == 'L') read_line(S, fp, 1, &v);
+      else if (spec == 'a') read_all(S, fp, &v);
+      else if (spec == 'n') read_number(S, fp, &v);
+      else lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+    } else if (lnc_isnum(fmt)) {
+      int64_t count;
+      if (fmt.tag == LNC_TINT) count = fmt.u.i;
+      else {
+        double d = fmt.u.n;
+        if (!(d >= 0.0 && d < 9223372036854775808.0)) {
+          lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+        }
+        count = (int64_t)d;
+      }
+      if (count < 0) lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+      read_count(S, fp, (size_t)count, &v);
+    } else {
+      lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+    }
+    out[n++] = v;
+    if (v.tag == LNC_TNIL) break;
+  }
+  return n;
+}
+
+static int io_write_impl(lnc_state *S, FILE *fp, lnc_value *args, int nargs) {
   int i;
-  (void)out; (void)outcap;
   for (i = 0; i < nargs; i++) {
     lnc_value v = args[i];
-    if (v.tag == LNC_TSTR) fwrite(((lnc_str *)v.u.gc)->data, 1, ((lnc_str *)v.u.gc)->len, stdout);
-    else if (v.tag == LNC_TINT) fprintf(stdout, "%lld", (long long)v.u.i);
-    else if (v.tag == LNC_TNUM) fprintf(stdout, "%.14g", v.u.n);
+    if (v.tag == LNC_TSTR) fwrite(((lnc_str *)v.u.gc)->data, 1, ((lnc_str *)v.u.gc)->len, fp);
+    else if (v.tag == LNC_TINT) fprintf(fp, "%lld", (long long)v.u.i);
+    else if (v.tag == LNC_TNUM) fprintf(fp, "%.14g", v.u.n);
     else lnc_runtime_error(S, "bad argument #%d to 'write' (string expected, got %s)", i + 1, lnc_typename(v));
   }
   return 0;
 }
 
-static int lib_io_flush(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  (void)S; (void)args; (void)nargs;
-  fflush(stdout);
+static int lib_file_read(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = check_file(S, args, nargs, 1);
+  return io_read_impl(S, check_open(S, f), args + 1, nargs - 1, out, outcap);
+}
+
+static int lib_file_write(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = check_file(S, args, nargs, 1);
+  io_write_impl(S, check_open(S, f), args + 1, nargs - 1);
+  return lnc_ret1(out, outcap, args[0]);
+}
+
+static int lib_file_flush(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = check_file(S, args, nargs, 1);
+  fflush(check_open(S, f));
+  return lnc_ret1(out, outcap, args[0]);
+}
+
+static int lib_file_close(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = check_file(S, args, nargs, 1);
+  close_file(S, f);
   return lnc_ret1(out, outcap, lnc_boolv(1));
 }
 
+static int lib_file_seek(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = check_file(S, args, nargs, 1);
+  FILE *fp = check_open(S, f);
+  lnc_value w = lnc_arg(args, nargs, 2);
+  const char *whence = "cur";
+  int64_t off = 0;
+  int wc;
+  if (w.tag == LNC_TSTR) whence = ((lnc_str *)w.u.gc)->data;
+  else if (w.tag != LNC_TNIL) lnc_runtime_error(S, "bad argument #2 to 'seek' (string expected)");
+  if (nargs >= 3) off = lnc_checkint(S, args, nargs, 3);
+  wc = strcmp(whence, "set") == 0 ? SEEK_SET
+     : strcmp(whence, "end") == 0 ? SEEK_END
+     : strcmp(whence, "cur") == 0 ? SEEK_CUR : -1;
+  if (wc < 0) lnc_runtime_error(S, "bad argument #2 to 'seek' (invalid option '%s')", whence);
+  if (fseek(fp, (long)off, wc) != 0) {
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr_c(S, strerror(errno));
+    return outcap >= 2 ? 2 : 1;
+  }
+  return lnc_ret1(out, outcap, lnc_intv((int64_t)ftell(fp)));
+}
+
+/* Iterator shared by io.lines and file:lines: upvalues are the file, a
+ * table of formats and whether EOF must close the file. */
+static int io_lines_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs,
+                         lnc_value *out, int outcap) {
+  lnc_file *f = (lnc_file *)cl->upvals[0]->v.u.gc;
+  lnc_table *fmts = (lnc_table *)cl->upvals[1]->v.u.gc;
+  int closeeof = lnc_truthy(cl->upvals[2]->v);
+  FILE *fp;
+  int n;
+  (void)args; (void)nargs;
+  fp = check_open(S, f);
+  n = io_read_impl(S, fp, fmts->array, fmts->asize, out, outcap);
+  if (n == 0 || out[0].tag == LNC_TNIL) {
+    if (closeeof) close_file(S, f);
+    return 0;
+  }
+  return 1;
+}
+
+static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
+                            lnc_value *fmts, int nfmt) {
+  lnc_value clv = lnc_newcclosure_up(S, io_lines_iter, 3);
+  lnc_closure *cl;
+  lnc_value ft;
+  int i;
+  lnc_pushroot(S, clv);
+  cl = (lnc_closure *)clv.u.gc;
+  ft = lnc_newtable(S);
+  lnc_pushroot(S, ft);
+  for (i = 0; i < nfmt; i++) lnc_rawset(S, ft, lnc_intv(i + 1), fmts[i]);
+  cl->upvals[0] = lnc_newupval(S, file);
+  cl->upvals[1] = lnc_newupval(S, ft);
+  cl->upvals[2] = lnc_newupval(S, lnc_boolv(closeeof));
+  lnc_poproot(S);
+  lnc_poproot(S);
+  return clv;
+}
+
+static int lib_file_lines(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  check_file(S, args, nargs, 1);
+  return lnc_ret1(out, outcap, make_lines(S, args[0], 0, args + 1, nargs - 1));
+}
+
+static int lib_io_lines(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  if (v.tag == LNC_TNIL) {
+    return lnc_ret1(out, outcap, make_lines(S, S->io_input, 0, args + 1, nargs - 1));
+  }
+  if (v.tag == LNC_TSTR) {
+    FILE *fp = fopen(((lnc_str *)v.u.gc)->data, "r");
+    lnc_value fv;
+    if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
+    fv = lnc_newfile(S, fp, 0);
+    return lnc_ret1(out, outcap, make_lines(S, fv, 1, args + 2, nargs - 2));
+  }
+  lnc_runtime_error(S, "bad argument #1 to 'lines' (string expected, got %s)", lnc_typename(v));
+  return 0;
+}
+
+static int lib_io_open(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *name = lnc_checkstr(S, args, nargs, 1);
+  lnc_value mv = lnc_arg(args, nargs, 2);
+  const char *mode = "r";
+  FILE *fp;
+  if (mv.tag == LNC_TSTR) mode = ((lnc_str *)mv.u.gc)->data;
+  else if (mv.tag != LNC_TNIL) lnc_runtime_error(S, "bad argument #2 to 'open' (string expected)");
+  if (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a') {
+    lnc_runtime_error(S, "bad argument #2 to 'open' (invalid mode)");
+  }
+  fp = fopen(name->data, mode);
+  if (!fp) {
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr(S, "", 0);
+    if (outcap >= 2) {
+      int e = errno;
+      char buf[512];
+      snprintf(buf, sizeof(buf), "%s: %s", name->data, strerror(e));
+      out[1] = lnc_newstr_c(S, buf);
+      if (outcap >= 3) out[2] = lnc_intv(e);
+    }
+    return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
+  }
+  return lnc_ret1(out, outcap, lnc_newfile(S, fp, 0));
+}
+
+static int lib_io_close(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  lnc_file *f = (v.tag == LNC_TFILE) ? (lnc_file *)v.u.gc : (lnc_file *)S->io_output.u.gc;
+  close_file(S, f);
+  return lnc_ret1(out, outcap, lnc_boolv(1));
+}
+
+static int lib_io_flush(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = (lnc_file *)S->io_output.u.gc;
+  (void)args; (void)nargs;
+  fflush(check_open(S, f));
+  return lnc_ret1(out, outcap, lnc_boolv(1));
+}
+
+static int lib_io_write(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = (lnc_file *)S->io_output.u.gc;
+  io_write_impl(S, check_open(S, f), args, nargs);
+  return lnc_ret1(out, outcap, S->io_output);
+}
+
 static int lib_io_read(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  char buf[4096];
-  lnc_value fmt = lnc_arg(args, nargs, 1);
-  if (fmt.tag == LNC_TSTR && ((lnc_str *)fmt.u.gc)->data[0] == 'n') {
-    double d;
-    if (scanf("%lf", &d) != 1) return lnc_ret1(out, outcap, lnc_nilv());
-    return lnc_ret1(out, outcap, lnc_numv(d));
+  lnc_file *f = (lnc_file *)S->io_input.u.gc;
+  return io_read_impl(S, check_open(S, f), args, nargs, out, outcap);
+}
+
+static int lib_io_input(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  if (v.tag == LNC_TFILE) {
+    check_open(S, (lnc_file *)v.u.gc);
+    S->io_input = v;
+  } else if (v.tag == LNC_TSTR) {
+    FILE *fp = fopen(((lnc_str *)v.u.gc)->data, "r");
+    if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
+    S->io_input = lnc_newfile(S, fp, 0);
+  } else if (v.tag != LNC_TNIL) {
+    lnc_runtime_error(S, "bad argument #1 to 'input' (string or FILE* expected)");
   }
-  if (!fgets(buf, sizeof(buf), stdin)) return lnc_ret1(out, outcap, lnc_nilv());
-  {
-    size_t len = strlen(buf);
-    if (len > 0 && buf[len - 1] == '\n') len--;
-    return lnc_ret1(out, outcap, lnc_newstr(S, buf, len));
+  return lnc_ret1(out, outcap, S->io_input);
+}
+
+static int lib_io_output(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  if (v.tag == LNC_TFILE) {
+    check_open(S, (lnc_file *)v.u.gc);
+    S->io_output = v;
+  } else if (v.tag == LNC_TSTR) {
+    FILE *fp = fopen(((lnc_str *)v.u.gc)->data, "w");
+    if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
+    S->io_output = lnc_newfile(S, fp, 0);
+  } else if (v.tag != LNC_TNIL) {
+    lnc_runtime_error(S, "bad argument #1 to 'output' (string or FILE* expected)");
   }
+  return lnc_ret1(out, outcap, S->io_output);
+}
+
+static int lib_io_type(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  (void)S;
+  if (v.tag != LNC_TFILE) return lnc_ret1(out, outcap, lnc_nilv());
+  return lnc_ret1(out, outcap, lnc_newstr_c(S, ((lnc_file *)v.u.gc)->closed ? "closed file" : "file"));
+}
+
+/* __tostring for file handles; the address is informational only. */
+static int file_tostring(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_file *f = check_file(S, args, nargs, 1);
+  char buf[64];
+  if (f->closed) return lnc_ret1(out, outcap, lnc_newstr_c(S, "file (closed)"));
+  snprintf(buf, sizeof(buf), "file (%p)", (void *)f->fp);
+  return lnc_ret1(out, outcap, lnc_newstr_c(S, buf));
 }
 
 /* ---------------- registration ---------------- */
@@ -974,8 +1561,8 @@ int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int ou
 
 void lnc_openlibs(lnc_state *S) {
   lnc_table *G = S->globals;
-  lnc_table *strlib, *tbllib, *mathlib, *oslib, *iolib;
-  lnc_value string_mt;
+  lnc_table *strlib, *tbllib, *mathlib, *oslib, *iolib, *utf8lib, *filelib;
+  lnc_value string_mt, file_mt;
 
   /* module registry used by require */
   S->modules = lnc_newtable_raw(S);
@@ -1083,10 +1670,73 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, oslib, "date", lib_os_date);
   lnc_setfunc(S, oslib, "getenv", lib_os_getenv);
   lnc_setfunc(S, oslib, "exit", lib_os_exit);
+  lnc_setfunc(S, oslib, "remove", lib_os_remove);
+  lnc_setfunc(S, oslib, "rename", lib_os_rename);
+  lnc_setfunc(S, oslib, "tmpname", lib_os_tmpname);
+  lnc_setfunc(S, oslib, "difftime", lib_os_difftime);
+  lnc_setfunc(S, oslib, "execute", lib_os_execute);
 
-  /* io */
+  /* utf8 */
+  utf8lib = lnc_newlib(S, "utf8");
+  lnc_setfunc(S, utf8lib, "char", lib_utf8_char);
+  lnc_setfunc(S, utf8lib, "len", lib_utf8_len);
+  lnc_setfunc(S, utf8lib, "codepoint", lib_utf8_codepoint);
+  lnc_setfunc(S, utf8lib, "offset", lib_utf8_offset);
+  lnc_setfunc(S, utf8lib, "codes", lib_utf8_codes);
+  {
+    /* charpattern = "[\0-\x7F\xC2-\xFD][\x80-\xBF]*" */
+    static const char pat[] = "[\0-\x7F\xC2-\xFD][\x80-\xBF]*";
+    lnc_value v = lnc_newstr(S, pat, sizeof(pat) - 1);
+    lnc_pushroot(S, v);
+    lnc_rawset(S, lnc_tablev(utf8lib), lnc_newstr_c(S, "charpattern"), v);
+    lnc_poproot(S);
+  }
+
+  /* io: file handles share one metatable; methods are its __index */
+  filelib = (lnc_table *)lnc_newtable(S).u.gc;
+  {
+    lnc_value flv = lnc_tablev(filelib);
+    lnc_pushroot(S, flv);
+    lnc_setfunc(S, filelib, "read", lib_file_read);
+    lnc_setfunc(S, filelib, "write", lib_file_write);
+    lnc_setfunc(S, filelib, "lines", lib_file_lines);
+    lnc_setfunc(S, filelib, "seek", lib_file_seek);
+    lnc_setfunc(S, filelib, "close", lib_file_close);
+    lnc_setfunc(S, filelib, "flush", lib_file_flush);
+    file_mt = lnc_newtable(S);
+    lnc_pushroot(S, file_mt);
+    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__index"), flv);
+    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__name"), lnc_newstr_c(S, "FILE*"));
+    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__close"), lnc_newcclosure(S, lib_file_close, 0));
+    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__tostring"), lnc_newcclosure(S, file_tostring, 0));
+    lnc_poproot(S);
+    lnc_poproot(S);
+  }
+  S->file_meta = (lnc_table *)file_mt.u.gc;
+
   iolib = lnc_newlib(S, "io");
   lnc_setfunc(S, iolib, "write", lib_io_write);
   lnc_setfunc(S, iolib, "flush", lib_io_flush);
   lnc_setfunc(S, iolib, "read", lib_io_read);
+  lnc_setfunc(S, iolib, "open", lib_io_open);
+  lnc_setfunc(S, iolib, "close", lib_io_close);
+  lnc_setfunc(S, iolib, "lines", lib_io_lines);
+  lnc_setfunc(S, iolib, "input", lib_io_input);
+  lnc_setfunc(S, iolib, "output", lib_io_output);
+  lnc_setfunc(S, iolib, "type", lib_io_type);
+  {
+    lnc_value in = lnc_newfile(S, stdin, 1);
+    lnc_value ou, er;
+    lnc_pushroot(S, in);
+    ou = lnc_newfile(S, stdout, 1);
+    lnc_pushroot(S, ou);
+    er = lnc_newfile(S, stderr, 1);
+    lnc_pushroot(S, er);
+    S->io_input = in;
+    S->io_output = ou;
+    lnc_rawset(S, lnc_tablev(iolib), lnc_newstr_c(S, "stdin"), in);
+    lnc_rawset(S, lnc_tablev(iolib), lnc_newstr_c(S, "stdout"), ou);
+    lnc_rawset(S, lnc_tablev(iolib), lnc_newstr_c(S, "stderr"), er);
+    lnc_poproot(S); lnc_poproot(S); lnc_poproot(S);
+  }
 }

@@ -29,10 +29,12 @@ evidence.
 - **L-006** (resolved) String patterns are implemented natively
   (`string.find/match/gmatch/gsub`, `luanc_pattern.c`). The entry is kept
   for numbering continuity. `string.dump` is still absent.
-- **L-007** Standard library subset: no file handles (`io.open`,
-  `io.lines`, `io.read("*a")`, `io.output`), no `load`/`loadfile`/`dofile`,
-  no `debug` library, no `utf8` library. `require` exists for statically
-  resolved modules (NC4); `package.path`-style search at run time does not.
+- **L-007** Standard library subset: `io` covers file handles (open,
+  close, read, write, lines, seek, flush, input/output, type, stdin/stdout/
+  stderr), `utf8` is complete, and `require` exists for statically
+  resolved modules (NC4). Still absent: `load`/`loadfile`/`dofile`,
+  `package.path`-style search at run time, the `debug` library and
+  `io.popen`.
 - **L-008** No weak tables, no `__gc` finalizers, no ephemerons; the GC is
   precise mark-and-sweep but stop-the-world and non-incremental.
 - **L-009** (resolved) `<close>` variables are now closed on normal exits,
@@ -84,8 +86,9 @@ evidence.
 - **L-029** Numeric `for` follows Lua 5.4 semantics exactly by design;
   Lua 5.5's changes (const loop variables) are not part of the target.
 - **L-030** No incremental compilation cache; every build is from scratch.
-- **L-031** `print` writes to stdout; there is no `io.stdout` object to
-  redirect.
+- **L-031** (resolved) `io.stdin/stdout/stderr`, `io.input/output` and
+  `io.read/write` exist; `print` writes to C stdout like the reference.
+  The entry is kept for numbering continuity.
 - **L-032** No PGO, no specialization or unboxing passes yet: every
   operation is the generic checked runtime path (NC5).
 - **L-033** Lua calls are C calls in the generated code, so non-tail
