@@ -173,12 +173,12 @@ function Parser:ifstat()
   local clauses = {}
   local cond = self:exp()
   self:expect("then")
-  clauses[#clauses + 1] = { cond = cond, block = self:block() }
+  clauses[#clauses + 1] = { kind = "IfClause", cond = cond, block = self:block() }
   while self:check("elseif") do
     self:advance()
     local c = self:exp()
     self:expect("then")
-    clauses[#clauses + 1] = { cond = c, block = self:block() }
+    clauses[#clauses + 1] = { kind = "IfClause", cond = c, block = self:block() }
   end
   local elseblock
   if self:check("else") then

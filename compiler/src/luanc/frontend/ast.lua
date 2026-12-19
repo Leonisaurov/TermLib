@@ -42,30 +42,36 @@ function M.is(node, kind)
 end
 
 -- Depth-first pre-order walk.  `visit(node, parent)` may return false to
--- skip the node's children.
+-- skip the node's children.  Annotation keys added by later stages
+-- (binding, info, decl, ...) are never traversed, which keeps the walk
+-- acyclic after scope resolution.
+local SKIP = { binding = true, info = true, decl = true, decls = true, env = true, upvalue = true }
+
+local function collect_children(node)
+  local out = {}
+  local function add(v)
+    if type(v) ~= "table" then return end
+    if v.kind then
+      out[#out + 1] = v
+      return
+    end
+    -- A plain table is treated as a sequence of child nodes.  Metadata
+    -- tables (local specs, declarations) have no `kind` and are ignored.
+    for _, inner in ipairs(v) do
+      if type(inner) == "table" and inner.kind then out[#out + 1] = inner end
+    end
+  end
+  for k, v in pairs(node) do
+    if not SKIP[k] then add(v) end
+  end
+  return out
+end
+
 function M.walk(node, visit, parent)
   if type(node) ~= "table" then return end
   local descend = visit(node, parent)
   if descend == false then return end
-  local children = {}
-  for _, v in pairs(node) do
-    if type(v) == "table" and v.kind then
-      children[#children + 1] = v
-    elseif type(v) == "table" then
-      for _, inner in pairs(v) do
-        if type(inner) == "table" and inner.kind then
-          children[#children + 1] = inner
-        elseif type(inner) == "table" then
-          for _, deepest in pairs(inner) do
-            if type(deepest) == "table" and deepest.kind then
-              children[#children + 1] = deepest
-            end
-          end
-        end
-      end
-    end
-  end
-  for _, child in ipairs(children) do
+  for _, child in ipairs(collect_children(node)) do
     M.walk(child, visit, node)
   end
 end
