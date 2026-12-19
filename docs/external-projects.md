@@ -162,3 +162,18 @@ probed), **14 equivalent**, 2 incompatible, 26 both-fail, 0 missing. The
 target of 30 Xmake-buildable projects is **not reached** in this session: it
 needs new authentic clones, and the remaining local clones do not build with
 Xmake 3.1.3 on this host.
+
+### Probe 8 (2026-12-19, stopped early to keep the host free)
+
+Nine new authentic projects cloned from GitHub code search (repos containing
+`xmake.lua`) were built with the reference Xmake 3.1.3:
+
+| Outcome | Count | Projects |
+| --- | ---: | --- |
+| builds with Xmake | 2 | `AmelieHeinrich/Termina`, `AmethystAPI/Better-Inventory` |
+| Xmake build fails here | 7 | see `build/corpus/probe8/results.tsv` and each `xmake-build.log` |
+
+The probe was stopped after nine projects because the development host must
+stay free for lighter work; per-project logs are preserved. The luamake
+differential for the two new buildable projects and further clones are the
+next corpus step. Nothing from this probe is counted as equivalent yet.
