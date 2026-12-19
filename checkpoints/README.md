@@ -32,7 +32,7 @@ is kept as the accepted G6 checkpoint; the extra files are inert on restore.
 | `termlib-gen7-final.tar.gz` | 258 | 455 (restored and executed) | `c4c353ca5a1afffdad11953577f3868de811e5052d4748141b4403654a9dfd3b` |
 | `termlib-gen8-relay.tar.gz` | 265 | 478 (restored and executed) | `614974581f38cf40c1ffe207cf1686e22755ad0f7aa0c530ef2fdd6784a7513a` |
 | `termlib-gen8-consolidated.tar.gz` | 332 | 619 (restored and executed) | `16fed271b079b2f946a28e6d8db43ed6396914281ce6c9c5effab4f36f1f68c0` |
-| `termlib-g8-final.tar.gz` | 334 | 635 (restored and executed) | `55b8748280fd84649d9a7443828c2d4aea283ca9255d437dc56f097f60b69397` |
+| `termlib-g8-final.tar.gz` | 335 | 635 (restored and executed) | `c0723b27c1a01296b7ecc869692e62188ea041d4efa3217cacfe796537857f6d` |
 
 The gen4 archive also ships `termlib-gen4-baseline.manifest` (per-file
 SHA-256, 150 entries) and `termlib-gen4-baseline.tar.gz.sha256`.

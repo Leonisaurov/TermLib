@@ -26,17 +26,17 @@ may be older than this file.
 | --- | --- | --- |
 | G8-A | Recovery: HEAD, checkpoint, 455-test baseline, `HANDOFF_G8.md` | done |
 | G8-L | Portable object-cache keys | in progress |
-| G8-LR | Optional remote object cache | pending |
+| G8-LR | Optional remote object cache | implemented: directory + HTTP transports, remote index, validated downloads, circuit breaker, metrics (`luamake/remote.lua`) |
 | G8-B | Clang C++ modules backend | pending |
 | G8-X | External corpus expansion to 30 projects | expanded probe done: 16 Xmake-buildable, 14 equivalent; 30 needs new authentic clones |
 | G8-P | Package SDK and local demo repository | repository, author tools and 12-step demo done; final distribution packaging pending |
 | G8-T | TermLib framework and components | async, DataGrid, VirtualList, lazy TreeView, Form, Dock, ContextMenu, Notifications, FilePicker, DiffView done; more as the apps need them |
-| G8-D | Document engine extensions | pending |
-| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; accessibility matrix for the app consumers done (Studio partial, Notes uncovered); real kitty/foot/Termux runs pending |
-| G8-I | Studio workspace and LSP hardening | pending |
+| G8-D | Document engine extensions | in progress: word-aware wrap, code folding, bookmarks (persisted by Studio); multi-selection, column editing and incremental highlight pending |
+| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; accessibility matrix for the app consumers done (Studio partial, Notes uncovered); real tmux/kitty/foot checks in `tests/terminals.sh`, Termux/Bionic userland verified; physical device not attached |
+| G8-I | Studio workspace and LSP hardening | in progress: asynchronous global search, fold/bookmark session persistence, E2E green in CI; more panels and configurable keys pending |
 | G8-Apps | Two independent applications | DB Explorer done (independent run, README, 1k/100k/1M benchmark, stress, captures); Log Viewer done (data+UI tests, luamake build, independent PTY run, README, benchmark, captures) |
 | G8-SDK | External extension examples | pending |
-| G8-Port | Termux recovery and CI | pending |
+| G8-Port | Termux recovery and CI | Termux userland (Bionic) verified, GitHub Actions green on all jobs; physical device blocked (not attached); ARM64/Bionic CI only (QEMU never on this host) |
 | G8-Bench | Benchmarks | pending |
 | G8-Q | Soak and adversarial audits | continuous |
 | G8-Dist | Independent distribution candidates | candidates built and verified; publishing and apps pending |
