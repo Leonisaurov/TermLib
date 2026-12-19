@@ -56,10 +56,15 @@ compilation is what exists today.
 ## NC5 - Optimizer: partial
 
 - Type inference over the IR and `--explain` reporting are implemented.
-- Transformation passes (constant folding/propagation, DCE, CSE, inlining,
-  escape analysis, specialization, unboxing, loop optimization) are not.
+- Implemented pass: conservative constant folding (only exact integer
+  arithmetic on small operands, boolean/nil folding, small-integer
+  comparisons), MOVE-to-LOADK folding and jump threading. `-O0` disables
+  IR optimizations.
+- Not implemented: constant propagation across blocks, DCE, CSE, inlining,
+  escape analysis, specialization, unboxing, loop optimization.
 - Invariant already enforced by design: an unproven assumption keeps its
-  runtime check, and optimizations may never change observable results.
+  runtime check, and optimizations may never change observable results
+  (the differential corpus runs with optimizations enabled).
 
 ## NC6 - Backends and portability: partial
 

@@ -110,7 +110,7 @@ local function run(opts)
   end
 
   if emit == "ir" then
-    local result = driver.compile_string(source, chunkname, { emit = "ir", mode = opts.mode })
+    local result = driver.compile_string(source, chunkname, { emit = "ir", mode = opts.mode, optimize = opts.optimize })
     local text = driver.dump_ir(result.ir)
     if opts.output then
       local f = assert(io.open(opts.output, "wb")); f:write(text, "\n"); f:close()

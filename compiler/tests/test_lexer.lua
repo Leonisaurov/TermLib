@@ -63,6 +63,8 @@ H.test("lexer: numbers", function()
   H.eq(lexer.tokenize("0x10")[1].value.value, 16)
   H.eq(lexer.tokenize("0x1p4")[1].value.value, 16)
   H.eq(lexer.tokenize("0x1.8")[1].value.value, 1.5)
+  -- host independent: no 64-bit wrap on 5.3+ hosts
+  H.ok(lexer.tokenize("0xFFFFFFFFFFFFFFFF")[1].value.value > 1e18)
 end)
 
 H.test("lexer: malformed numbers", function()

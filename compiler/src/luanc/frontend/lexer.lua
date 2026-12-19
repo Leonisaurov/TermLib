@@ -91,7 +91,7 @@ local function parse_number(text)
     if exp == "" or exp == "+" or exp == "-" then return nil end
     local intpart, fracpart = mant:match("^([%x]*)%.?([%x]*)$")
     if not intpart or #intpart + #fracpart == 0 then return nil end
-    local v = 0
+    local v = 0.0 -- force float arithmetic: a 5.3+ host would wrap integers
     for i = 1, #intpart do
       v = v * 16 + tonumber(intpart:sub(i, i), 16)
     end
@@ -117,6 +117,7 @@ local function parse_number(text)
   -- so a second dot simply fails to match and is caught here)
   value = tonumber(text)
   if value == nil then return nil end
+  value = value + 0.0 -- normalize to float on every host
   if exp ~= "" then
     local edigits = exp:gsub("^[eE][%+%-]?", "")
     if edigits == "" then return nil end

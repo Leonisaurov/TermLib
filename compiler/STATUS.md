@@ -20,8 +20,8 @@ the delivered generation NC1+NC2 (vertical slice), not a promise.
 
 ## Evidence (commands and results)
 
-- `lua5.4 compiler/tests/run_tests.lua` -> 52 passed, 0 failed.
-- Same suite on Lua 5.5 and LuaJIT -> 52 passed, 0 failed each.
+- `lua5.4 compiler/tests/run_tests.lua` -> 59 passed, 0 failed.
+- Same suite on Lua 5.5 and LuaJIT -> 59 passed, 0 failed each.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
   compares stdout + exit code with lua5.4) -> 12 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
@@ -29,6 +29,12 @@ the delivered generation NC1+NC2 (vertical slice), not a promise.
   closures.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
+- GitHub Actions run 50464431841 (branch `feat/lua-native-compiler`,
+  `.github/workflows/luanc.yml`): all 10 jobs passed - unit tests on Lua
+  5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT, native differential with gcc and
+  clang, strict-artifact check (no Lua library or VM symbols), ASan+UBSan
+  differential, and aarch64 cross execution under QEMU user emulation.
+  The aarch64 result is emulated, not hardware.
 
 ## Platforms
 
