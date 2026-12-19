@@ -679,14 +679,56 @@ static void lnc_sort_sift(lnc_state *S, lnc_value t, int64_t root, int64_t end, 
   }
 }
 
+/* Heapsort on a plain C slice, used when no comparison can run user code
+ * (every element is a primitive value), so the table cannot change under
+ * the sort. */
+static void lnc_sort_sift_arr(lnc_state *S, lnc_value *a, int64_t root, int64_t end) {
+  while (root * 2 + 1 <= end) {
+    int64_t child = root * 2 + 1;
+    lnc_value rc = a[child];
+    if (child + 1 <= end && lnc_lt(S, rc, a[child + 1])) {
+      child++;
+      rc = a[child];
+    }
+    lnc_value rv = a[root];
+    if (!lnc_lt(S, rv, rc)) return;
+    a[root] = rc;
+    a[child] = rv;
+    root = child;
+  }
+}
+
+static int sortable_primitive(lnc_value v) {
+  return v.tag != LNC_TTABLE && v.tag != LNC_TFUNC && v.tag != LNC_TFILE;
+}
+
 static int lib_tbl_sort(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
   int64_t n = lnc_rawlen(S, t);
   lnc_value cmpfun = lnc_arg(args, nargs, 2);
   int64_t i;
+  lnc_table *tab;
   (void)out; (void)outcap;
   if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'sort' (table expected, got %s)", lnc_typename(t));
-  /* heapsort: O(n log n) worst case, no recursion */
+  tab = (lnc_table *)t.u.gc;
+  if (cmpfun.tag == LNC_TNIL && n <= tab->asize) {
+    int primitive = 1;
+    for (i = 0; i < n; i++) {
+      if (!sortable_primitive(tab->array[i])) { primitive = 0; break; }
+    }
+    if (primitive) {
+      lnc_value *a = tab->array;
+      for (i = n / 2 - 1; i >= 0; i--) lnc_sort_sift_arr(S, a, i, n - 1);
+      for (i = n - 1; i > 0; i--) {
+        lnc_value tmp = a[0];
+        a[0] = a[i];
+        a[i] = tmp;
+        lnc_sort_sift_arr(S, a, 0, i - 1);
+      }
+      return 0;
+    }
+  }
+  /* generic path: any comparison may run user code */
   for (i = n / 2 - 1; i >= 0; i--) lnc_sort_sift(S, t, i, n - 1, cmpfun);
   for (i = n - 1; i > 0; i--) {
     lnc_value a = lnc_rawget(S, t, lnc_intv(1));

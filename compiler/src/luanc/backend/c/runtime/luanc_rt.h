@@ -277,26 +277,114 @@ lnc_value lnc_getfield(lnc_state *S, lnc_value t, lnc_value k);
 void lnc_setfield(lnc_state *S, lnc_value t, lnc_value k, lnc_value v);
 void lnc_setlist(lnc_state *S, lnc_value t, int start, lnc_value *vals, int n);
 
-lnc_value lnc_add(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_sub(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_mul(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_div(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_idiv(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_pow(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_band(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_bor(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_bxor(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_shl(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_shr(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_unm(lnc_state *S, lnc_value a);
 lnc_value lnc_bnot(lnc_state *S, lnc_value a);
 lnc_value lnc_len(lnc_state *S, lnc_value a);
 lnc_value lnc_concat(lnc_state *S, lnc_value a, lnc_value b);
 
-int lnc_equal(lnc_state *S, lnc_value a, lnc_value b);
-int lnc_lt(lnc_state *S, lnc_value a, lnc_value b);
-int lnc_le(lnc_state *S, lnc_value a, lnc_value b);
+/* Fast paths for the frequent cases, inlined into generated code.  They
+ * duplicate no semantics: anything they do not handle goes to the exact
+ * generic implementation (coercions, metamethods, error messages). */
+lnc_value lnc_add_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_sub_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_mul_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_div_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_band_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_bor_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_bxor_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_unm_slow(lnc_state *S, lnc_value a);
+int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b);
+int lnc_lt_slow(lnc_state *S, lnc_value a, lnc_value b);
+int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b);
+
+static inline lnc_value lnc_add(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_intv((int64_t)((uint64_t)a.u.i + (uint64_t)b.u.i));
+  }
+  if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return lnc_numv(a.u.n + b.u.n);
+  return lnc_add_slow(S, a, b);
+}
+
+static inline lnc_value lnc_sub(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_intv((int64_t)((uint64_t)a.u.i - (uint64_t)b.u.i));
+  }
+  if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return lnc_numv(a.u.n - b.u.n);
+  return lnc_sub_slow(S, a, b);
+}
+
+static inline lnc_value lnc_mul(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_intv((int64_t)((uint64_t)a.u.i * (uint64_t)b.u.i));
+  }
+  if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return lnc_numv(a.u.n * b.u.n);
+  return lnc_mul_slow(S, a, b);
+}
+
+static inline lnc_value lnc_div(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_numv((double)a.u.i / (double)b.u.i);
+  }
+  if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return lnc_numv(a.u.n / b.u.n);
+  return lnc_div_slow(S, a, b);
+}
+
+static inline lnc_value lnc_band(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_intv((int64_t)((uint64_t)a.u.i & (uint64_t)b.u.i));
+  }
+  return lnc_band_slow(S, a, b);
+}
+
+static inline lnc_value lnc_bor(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_intv((int64_t)((uint64_t)a.u.i | (uint64_t)b.u.i));
+  }
+  return lnc_bor_slow(S, a, b);
+}
+
+static inline lnc_value lnc_bxor(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
+    return lnc_intv((int64_t)((uint64_t)a.u.i ^ (uint64_t)b.u.i));
+  }
+  return lnc_bxor_slow(S, a, b);
+}
+
+static inline lnc_value lnc_unm(lnc_state *S, lnc_value a) {
+  if (a.tag == LNC_TINT) return lnc_intv((int64_t)(0 - (uint64_t)a.u.i));
+  if (a.tag == LNC_TNUM) return lnc_numv(-a.u.n);
+  return lnc_unm_slow(S, a);
+}
+
+static inline int lnc_equal(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == b.tag) {
+    switch (a.tag) {
+      case LNC_TNIL: return 1;
+      case LNC_TBOOL: return a.u.b == b.u.b;
+      case LNC_TINT: return a.u.i == b.u.i;
+      case LNC_TNUM: return a.u.n == b.u.n;
+      case LNC_TSTR: if (a.u.gc == b.u.gc) return 1; break;
+      default: break;
+    }
+  }
+  return lnc_equal_slow(S, a, b);
+}
+
+static inline int lnc_lt(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) return a.u.i < b.u.i;
+  if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return a.u.n < b.u.n;
+  return lnc_lt_slow(S, a, b);
+}
+
+static inline int lnc_le(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT) return a.u.i <= b.u.i;
+  if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return a.u.n <= b.u.n;
+  return lnc_le_slow(S, a, b);
+}
 
 int lnc_forprep(lnc_state *S, lnc_value *base);
 int lnc_fornext(lnc_state *S, lnc_value *base);

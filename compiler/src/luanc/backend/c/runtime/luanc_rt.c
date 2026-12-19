@@ -496,11 +496,20 @@ void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   if (k.tag == LNC_TNUM && k.u.n != k.u.n) lnc_runtime_error(S, "table index is NaN");
   if (k.tag == LNC_TINT && k.u.i >= 1 && k.u.i <= t->asize) {
     t->array[k.u.i - 1] = vv;
-    lnc_table_hashdelete(t, k);
+    if (t->hcount + t->hdead > 0) lnc_table_hashdelete(t, k);
     return;
   }
   if (vv.tag == LNC_TNIL) {
     lnc_table_hashdelete(t, k);
+    return;
+  }
+  if (k.tag == LNC_TINT && k.u.i == (int64_t)t->asize + 1) {
+    /* Sequential integer keys stay in the array part and grow it
+     * geometrically: t[#t+1] = v is O(1) amortized, not hash-bound. */
+    int newsize = t->asize < 4 ? 4 : t->asize * 2;
+    if (newsize < (int)k.u.i) newsize = (int)k.u.i;
+    lnc_table_growarray(S, t, newsize);
+    t->array[k.u.i - 1] = vv;
     return;
   }
   lnc_table_hashset(S, t, k, vv);
@@ -1258,19 +1267,19 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
   }
 }
 
-lnc_value lnc_add(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_ADD, a, b); }
-lnc_value lnc_sub(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_SUB, a, b); }
-lnc_value lnc_mul(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_MUL, a, b); }
-lnc_value lnc_div(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_DIV, a, b); }
+lnc_value lnc_add_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_ADD, a, b); }
+lnc_value lnc_sub_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_SUB, a, b); }
+lnc_value lnc_mul_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_MUL, a, b); }
+lnc_value lnc_div_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_DIV, a, b); }
 lnc_value lnc_idiv(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_IDIV, a, b); }
 lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_MOD, a, b); }
 lnc_value lnc_pow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_POW, a, b); }
-lnc_value lnc_band(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BAND, a, b); }
-lnc_value lnc_bor(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BOR, a, b); }
-lnc_value lnc_bxor(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BXOR, a, b); }
+lnc_value lnc_band_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BAND, a, b); }
+lnc_value lnc_bor_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BOR, a, b); }
+lnc_value lnc_bxor_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BXOR, a, b); }
 lnc_value lnc_shl(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_SHL, a, b); }
 lnc_value lnc_shr(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_SHR, a, b); }
-lnc_value lnc_unm(lnc_state *S, lnc_value a) { return lnc_arith(S, LNC_A_UNM, a, a); }
+lnc_value lnc_unm_slow(lnc_state *S, lnc_value a) { return lnc_arith(S, LNC_A_UNM, a, a); }
 lnc_value lnc_bnot(lnc_state *S, lnc_value a) { return lnc_arith(S, LNC_A_BNOT, a, a); }
 
 /* ------------------------------------------------------------------ */
@@ -1324,7 +1333,7 @@ static int lnc_strcompare(lnc_value a, lnc_value b) {
   return x->len < y->len ? -1 : 1;
 }
 
-int lnc_lt(lnc_state *S, lnc_value a, lnc_value b) {
+int lnc_lt_slow(lnc_state *S, lnc_value a, lnc_value b) {
   if (a.tag == LNC_TINT && b.tag == LNC_TINT) return a.u.i < b.u.i;
   if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return a.u.n < b.u.n;
   if (a.tag == LNC_TINT && b.tag == LNC_TNUM) return lnc_lt_int_float(a.u.i, b.u.n);
@@ -1343,7 +1352,7 @@ int lnc_lt(lnc_state *S, lnc_value a, lnc_value b) {
   }
 }
 
-int lnc_le(lnc_state *S, lnc_value a, lnc_value b) {
+int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
   if (a.tag == LNC_TINT && b.tag == LNC_TINT) return a.u.i <= b.u.i;
   if (a.tag == LNC_TNUM && b.tag == LNC_TNUM) return a.u.n <= b.u.n;
   if (a.tag == LNC_TINT && b.tag == LNC_TNUM) return lnc_le_int_float(a.u.i, b.u.n);
@@ -1362,7 +1371,7 @@ int lnc_le(lnc_state *S, lnc_value a, lnc_value b) {
   }
 }
 
-int lnc_equal(lnc_state *S, lnc_value a, lnc_value b) {
+int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
   if (a.tag != b.tag) {
     if (a.tag == LNC_TINT && b.tag == LNC_TNUM) {
       int64_t i;
