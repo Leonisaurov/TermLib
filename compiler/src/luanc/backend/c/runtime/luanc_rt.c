@@ -100,6 +100,9 @@ void lnc_fullgc(lnc_state *S) {
   lnc_markobj(S, (lnc_gcobj *)S->globals);
   lnc_markobj(S, (lnc_gcobj *)S->registry);
   lnc_markobj(S, (lnc_gcobj *)S->string_meta);
+  lnc_markobj(S, (lnc_gcobj *)S->modules);
+  lnc_markobj(S, (lnc_gcobj *)S->loaded);
+  lnc_markobj(S, (lnc_gcobj *)S->loading);
   for (fr = S->frames; fr; fr = fr->prev) {
     for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
     if (fr->cells) {

@@ -60,6 +60,8 @@ local function parse_args(argv, start)
         opts.mode = val
       elseif key == "--output" then
         opts.output = val
+      elseif key == "--root" then
+        opts.root = val
       else
         return nil, "unknown option '" .. key .. "'"
       end
@@ -69,6 +71,8 @@ local function parse_args(argv, start)
       opts.mode = argv[i + 1]; i = i + 1
     elseif a == "-o" or a == "--output" then
       opts.output = argv[i + 1]; i = i + 1
+    elseif a == "--root" then
+      opts.root = argv[i + 1]; i = i + 1
     elseif a == "--explain" then
       opts.explain = true
     elseif a == "--keep" then
@@ -92,11 +96,29 @@ local function parse_args(argv, start)
   return opts
 end
 
+local function dirname(path)
+  return path:match("^(.*)[/\\][^/\\]*$") or "."
+end
+
+local function make_module_reader(root)
+  return function(name)
+    local rel = name:gsub("%.", "/")
+    local candidates = { root .. "/" .. rel .. ".lua", root .. "/" .. rel .. "/init.lua" }
+    for _, path in ipairs(candidates) do
+      local src = read_file(path)
+      if src then return src, "@" .. path end
+    end
+    return nil
+  end
+end
+
 local function run(opts)
   local source, err = read_file(opts.input)
   if not source then fail(err) end
   local chunkname = "@" .. opts.input
   local emit = opts.emit
+  local root = opts.root or dirname(opts.input)
+  opts.read_module = make_module_reader(root)
 
   if emit == "ast" then
     local chunk = driver.parse(source, chunkname)
@@ -110,7 +132,9 @@ local function run(opts)
   end
 
   if emit == "ir" then
-    local result = driver.compile_string(source, chunkname, { emit = "ir", mode = opts.mode, optimize = opts.optimize })
+    local result = driver.compile_project(source, chunkname, {
+      emit = "ir", mode = opts.mode, optimize = opts.optimize, read_module = opts.read_module,
+    })
     local text = driver.dump_ir(result.ir)
     if opts.output then
       local f = assert(io.open(opts.output, "wb")); f:write(text, "\n"); f:close()
@@ -131,7 +155,7 @@ local function run(opts)
     opts.output = name
   end
   opts.backend = function(lowered, o) return backend.compile(lowered, o) end
-  local result = driver.compile_string(source, chunkname, opts)
+  local result = driver.compile_project(source, chunkname, opts)
   if result.stage == "c" then
     local out = opts.output or "-"
     if out == "-" then

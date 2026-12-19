@@ -283,6 +283,10 @@ function M.emit(lowered, opts)
   w("  lnc_openlibs(S);")
   w("  lnc_setargs(S, argc, argv);")
   w("  lnc_init_constants(S);")
+  for _, mod in ipairs(lowered.modules or {}) do
+    w(string.format("  lnc_register_module(S, %s, lnc_newclosure(S, %s, 0));",
+      cstring(mod.name), fnname(mod.fnid)))
+  end
   w("  {")
   w("    lnc_value base[2];")
   w(string.format("    base[0] = lnc_newclosure(S, %s, 0);", fnname(lowered.functions[1].id)))

@@ -910,10 +910,60 @@ static lnc_table *lnc_newlib(lnc_state *S, const char *name) {
   return (lnc_table *)t.u.gc;
 }
 
+void lnc_register_module(lnc_state *S, const char *name, lnc_value loader) {
+  lnc_pushroot(S, loader);
+  {
+    lnc_value k = lnc_newstr_c(S, name);
+    lnc_rawset(S, lnc_tablev(S->modules), k, loader);
+  }
+  lnc_poproot(S);
+}
+
+int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value name = lnc_arg(args, nargs, 1);
+  lnc_value v, loader;
+  if (name.tag != LNC_TSTR) {
+    lnc_runtime_error(S, "bad argument #1 to 'require' (string expected, got %s)", lnc_typename(name));
+  }
+  v = lnc_rawget(S, lnc_tablev(S->loaded), name);
+  if (v.tag != LNC_TNIL) {
+    if (v.tag == LNC_TTABLE && v.u.gc == (lnc_gcobj *)S->loading) {
+      lnc_runtime_error(S, "loop or previous error loading module '%s'", lnc_strdata(name));
+    }
+    return lnc_ret1(out, outcap, v);
+  }
+  loader = lnc_rawget(S, lnc_tablev(S->modules), name);
+  if (loader.tag == LNC_TNIL) {
+    lnc_runtime_error(S, "module '%s' not found", lnc_strdata(name));
+  }
+  lnc_rawset(S, lnc_tablev(S->loaded), name, lnc_tablev(S->loading));
+  {
+    lnc_value base[3];
+    base[0] = loader;
+    base[1] = name;
+    base[2] = lnc_nilv();
+    lnc_call(S, base, 2, 1);
+    if (base[0].tag != LNC_TNIL) {
+      lnc_rawset(S, lnc_tablev(S->loaded), name, base[0]);
+    } else {
+      lnc_value cur = lnc_rawget(S, lnc_tablev(S->loaded), name);
+      if (cur.tag == LNC_TTABLE && cur.u.gc == (lnc_gcobj *)S->loading) {
+        lnc_rawset(S, lnc_tablev(S->loaded), name, lnc_boolv(1));
+      }
+    }
+  }
+  return lnc_ret1(out, outcap, lnc_rawget(S, lnc_tablev(S->loaded), name));
+}
+
 void lnc_openlibs(lnc_state *S) {
   lnc_table *G = S->globals;
   lnc_table *strlib, *tbllib, *mathlib, *oslib, *iolib;
   lnc_value string_mt;
+
+  /* module registry used by require */
+  S->modules = lnc_newtable_raw(S);
+  S->loaded = lnc_newtable_raw(S);
+  S->loading = lnc_newtable_raw(S);
 
   /* base */
   lnc_setfunc(S, G, "print", lib_print);
@@ -935,7 +985,21 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, G, "setmetatable", lib_setmetatable);
   lnc_setfunc(S, G, "getmetatable", lib_getmetatable);
   lnc_setfunc(S, G, "collectgarbage", lib_collectgarbage);
+  lnc_setfunc(S, G, "require", lnc_require);
   lnc_setglobal(S, "_VERSION", lnc_newstr_c(S, "Lua 5.4"));
+  lnc_setglobal(S, "_G", lnc_tablev(G));
+  {
+    lnc_value pkg = lnc_newtable(S);
+    lnc_pushroot(S, pkg);
+    {
+      lnc_value k = lnc_newstr_c(S, "loaded");
+      lnc_rawset(S, pkg, k, lnc_tablev(S->loaded));
+      k = lnc_newstr_c(S, "preload");
+      lnc_rawset(S, pkg, k, lnc_tablev(S->modules));
+    }
+    lnc_setglobal(S, "package", pkg);
+    lnc_poproot(S);
+  }
 
   /* string */
   strlib = lnc_newlib(S, "string");

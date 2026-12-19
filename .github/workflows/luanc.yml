@@ -52,6 +52,11 @@ jobs:
           LUA: lua
           CC: ${{ matrix.cc }}
         run: lua compiler/tests/run_differential.lua
+      - name: Multi-module projects
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_project_tests.lua
       - name: Strict artifact links no Lua interpreter
         run: |
           lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello

@@ -13,8 +13,10 @@ evidence.
   plus the actual extra arguments of vararg functions). The reference
   interpreter grows its stack instead; excess results are currently
   truncated rather than raising an error.
-- **L-003** Only single-file compilation exists. No module graph,
-  `require`, `package.loaded`, separate compilation or link cache (NC4).
+- **L-003** Module compilation covers static `require("literal")` only:
+  no manifests for dynamic/included modules, no static assets, no
+  separate compilation or incremental link cache (NC4 continues).
+  Modules written in C are not supported.
 - **L-004** Only the C backend exists. Linux x86-64 is the only platform
   executed locally; ARM64/QEMU and sanitizer runs belong to CI and are not
   claimed before they are observed.

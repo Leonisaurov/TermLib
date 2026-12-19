@@ -142,6 +142,9 @@ struct lnc_state {
   int gc_enabled;
   int exit_code;
   lnc_table *string_meta;
+  lnc_table *modules;
+  lnc_table *loaded;
+  lnc_table *loading;
   lnc_gcobj **markstack;
   int marktop;
   int markcap;
@@ -188,6 +191,7 @@ void lnc_closestate(lnc_state *S);
 void lnc_openlibs(lnc_state *S);
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
 void lnc_setargs(lnc_state *S, int argc, char **argv);
+void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);
 void lnc_pushroot(lnc_state *S, lnc_value v);
 void lnc_poproot(lnc_state *S);
 
@@ -273,6 +277,7 @@ lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event);
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v);
 int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
+int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 
 #ifdef __cplusplus
 }

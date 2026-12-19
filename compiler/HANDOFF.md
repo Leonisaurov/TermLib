@@ -52,12 +52,12 @@ the compatibility oracle: add a program to
 
 1. Push the branch and read the CI results; fix what fails there before
    claiming any cross-platform result.
-2. NC4: module graph, `require`, `package.loaded`, project manifests,
-   incremental cache. Use luamake's package system, do not build a second
-   one.
-3. Runtime completeness needed by real applications: string patterns,
-   coroutines, weak tables, io file handles, `load`.
-4. NC5: constant folding, DCE, then type-driven specialization with
-   `--explain` as the feedback loop.
+2. NC4 continuation: manifests for dynamic modules, project configuration,
+   separate compilation and an incremental link cache. Use luamake's
+   package system, do not build a second one.
+3. Runtime completeness needed by real applications: coroutines, weak
+   tables, io file handles, `load`.
+4. NC5: DCE, then type-driven specialization with `--explain` as the
+   feedback loop.
 5. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and commit
    small verified steps.

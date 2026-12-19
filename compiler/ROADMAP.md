@@ -47,12 +47,18 @@ Missing, tracked in `docs/limitations.md`: coroutines, weak tables,
 finalizers, `__close` during error unwinding, debug information and stack
 traces, userdata, file handles.
 
-## NC4 - Whole projects: planned
+## NC4 - Whole projects: partial
 
-Module graph, `require`, `package.loaded`, circular dependencies,
-static assets, project manifests, separate compilation, linking, module
-cache, distribution. Contract sketch in `docs/contracts.md`. Single-file
-compilation is what exists today.
+Implemented: static module graph resolution for `require("literal")`
+(transitively, deduplicated), each module compiled as an independent root
+chunk with globally remapped function ids, one executable containing all
+modules, a runtime module registry with `package.loaded`/`package.preload`
+semantics, cached modules, circular-require detection, and a strict-mode
+diagnostic for dynamic `require(...)`.
+
+Pending: manifests for dynamic/included modules, static assets, project
+configuration files, separate compilation, link cache, distribution of
+libraries, C modules. Contract sketch in `docs/contracts.md`.
 
 ## NC5 - Optimizer: partial
 

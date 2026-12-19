@@ -15,19 +15,25 @@ the delivered generation NC1+NC2 (vertical slice), not a promise.
 - Native runtime in C: tagged values, int64/double semantics, strings,
   tables, closures/cells, metatables, protected calls, mark-and-sweep GC.
 - Native executables on Linux x86-64 (gcc and clang).
+- Multi-module projects: static `require("literal")` graph, `package.loaded`,
+  cached modules and circular-require detection.
 - Standard library subset: base, string (including the full pattern
   library: find/match/gmatch/gsub), table, math, os
   (clock/time/date/getenv/exit), io.write/flush/read.
 
 ## Evidence (commands and results)
 
-- `lua5.4 compiler/tests/run_tests.lua` -> 59 passed, 0 failed.
-- Same suite on Lua 5.5 and LuaJIT -> 59 passed, 0 failed each.
+- `lua5.4 compiler/tests/run_tests.lua` -> 64 passed, 0 failed.
+- Same suite on Lua 5.5 and LuaJIT -> 64 passed, 0 failed each.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
   compares stdout + exit code with lua5.4) -> 13 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results, goto,
   closures, string patterns.
+- `lua5.4 compiler/tests/run_project_tests.lua` -> 2 passed, 0 failed:
+  a five-module project (shared modules, module functions, closures kept
+  across requires) and a circular-require project whose failure mode
+  matches the reference on stdout and exit code.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
 - GitHub Actions run 50464431841 (branch `feat/lua-native-compiler`,
@@ -64,9 +70,11 @@ no debug info, and all-results calls bounded by the frame margin.
 
 ## Next concrete action
 
-1. Push `feat/lua-native-compiler` and let `.github/workflows/luanc.yml`
-   run (multi-Lua unit matrix, gcc/clang differential, ASan/UBSan,
+1. Push and let `.github/workflows/luanc.yml` validate the module work
+   (multi-Lua unit matrix, gcc/clang differential + projects, ASan/UBSan,
    aarch64 under QEMU).
-2. Then NC4: module graph + `require` resolution, and the pattern library
-   in the runtime (needed by real programs).
-3. Then NC5 transformation passes on top of the verified IR.
+2. NC4 continuation: manifests for dynamic modules, project configuration,
+   separate compilation and an incremental link cache.
+3. Runtime completeness needed by real applications: coroutines, weak
+   tables, io file handles, `load`.
+4. NC5: DCE and type-driven specialization with `--explain` as feedback.
