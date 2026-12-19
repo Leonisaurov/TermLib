@@ -53,11 +53,18 @@ Implemented: static module graph resolution for `require("literal")`
 chunk with globally remapped function ids, one executable containing all
 modules, a runtime module registry with `package.loaded`/`package.preload`
 semantics, cached modules, circular-require detection, and a strict-mode
-diagnostic for dynamic `require(...)`.
+diagnostic for dynamic `require(...)` without a manifest.
 
-Pending: manifests for dynamic/included modules, static assets, project
-configuration files, separate compilation, link cache, distribution of
-libraries, C modules. Contract sketch in `docs/contracts.md`.
+Project manifests (`luanc.project.lua`, `luanc build`) add: explicit
+inclusion of modules selected dynamically at run time (the set is closed
+and fully compiled - no code generation at run time), static assets as
+modules with byte-exact content, build configuration (main, root, output,
+optimize, mode) and a reproducible whole-artifact cache keyed by the
+compiler, flags, runtime sources and every module source.
+
+Pending: per-module separate compilation and incremental linking (the
+cache is at artifact level), distribution of libraries, C modules.
+Contract sketch in `docs/contracts.md`.
 
 ## NC5 - Optimizer: partial
 

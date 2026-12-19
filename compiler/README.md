@@ -46,6 +46,9 @@ lua tools/luanc.lua compile examples/hello.lua --emit=ast
 lua tools/luanc.lua compile examples/hello.lua --emit=ir
 lua tools/luanc.lua compile examples/hello.lua --emit=c -o hello.c
 
+# build a project from a manifest (modules, assets, reproducible cache)
+lua tools/luanc.lua build luanc.project.lua
+
 # what stayed dynamic and why
 lua tools/luanc.lua compile examples/hello.lua --emit=c --explain
 ```

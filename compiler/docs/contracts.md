@@ -72,6 +72,33 @@ parsing the text.
 - IR dumps are deterministic for the same input and stable enough for
   snapshot tests within a compiler version.
 
+## Manifest contract (NC4)
+
+`luanc build [manifest]` reads a Lua file (default `luanc.project.lua`)
+returning a table:
+
+| Field | Meaning |
+| --- | --- |
+| `main` | entry file relative to the manifest (default `main.lua`) |
+| `root` | module root (default: manifest directory) |
+| `modules` | extra modules compiled and registered for run-time `require` |
+| `assets` | files embedded as modules (`require(name)` returns the bytes) |
+| `output` | executable path (default `name` or `app`) |
+| `optimize` | optimization level |
+| `mode` | `strict` (default), `compat`, `bundle` |
+
+Dynamic `require(variable)` is a strict-mode diagnostic *unless* a
+manifest is used: then the manifest closes the set of modules and the
+lookup happens at run time in the compiled registry (a missing name is a
+runtime error, never code generation). `load`/`loadfile`/`dofile` are
+absent from the runtime: strict mode has no contract for them yet, and
+`--explain` reports references to them.
+
+The artifact cache (`LUANC_CACHE`, default `$XDG_CACHE_HOME/luanc` or
+`~/.cache/luanc`) is keyed by compiler version, mode, level, C compiler,
+flags, runtime sources and every module source: the same inputs restore
+the same executable, and no timestamp or absolute path enters the key.
+
 ## luamake contract (proposed, NC7)
 
 `luamake compile <file> -o <app>` delegates to the LuaNC library (not by

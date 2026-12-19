@@ -13,6 +13,7 @@ local function usage()
     "",
     "commands:",
     "  compile   compile a Lua file",
+    "  build     compile a project described by a manifest",
     "  check     parse, resolve and verify without generating code",
     "  version   print the version",
     "  help      this message",
@@ -30,6 +31,7 @@ local function usage()
     "  luanc compile main.lua --emit=c",
     "  luanc compile main.lua --emit=ir",
     "  luanc compile main.lua --aot=strict --explain",
+    "  luanc build luanc.project.lua",
   }, "\n")
 end
 
@@ -197,6 +199,19 @@ function M.main(argv)
       end
       io.stderr:write("luanc: " .. tostring(cerr) .. "\n")
       return 1
+    end
+    return 0
+  elseif cmd == "build" then
+    local path = argv[2] or "luanc.project.lua"
+    local ok, result = pcall(driver.compile_manifest, path, {})
+    if not ok then
+      io.stderr:write("luanc: " .. tostring(result) .. "\n")
+      return 1
+    end
+    if result.stage == "exe" then
+      io.stderr:write("luanc: wrote " .. result.path .. (result.cached and " (cached)" or "") .. "\n")
+    elseif result.stage == "c" then
+      io.write(result.code)
     end
     return 0
   end

@@ -105,6 +105,21 @@ function M.compile_project(entry_source, entry_name, opts)
   end
 
   add(ENTRY, entry_source, entry_name or "=(source)")
+  -- Extra modules (manifest): compiled and registered even when no static
+  -- require reaches them, so run-time require can select them.
+  for _, m in ipairs(opts.extra_modules or {}) do
+    if not seen[m.name] then
+      local source, chunkname = m.source, m.chunkname
+      if not source and m.from_root and read_module then
+        source, chunkname = read_module(m.name)
+      end
+      if not source then
+        diagnostics.raise("semantic", entry_name or "=(source)", 1, 1,
+          "module '" .. m.name .. "' listed in the manifest was not found")
+      end
+      add(m.name, source, chunkname or ("@" .. m.name))
+    end
+  end
   local qi = 1
   while qi <= #queue do
     local m = queue[qi]
@@ -126,7 +141,7 @@ function M.compile_project(entry_source, entry_name, opts)
               end
               add(first.value, source, chunkname or ("@" .. first.value))
             end
-          elseif first and mode == "strict" then
+          elseif first and mode == "strict" and not opts.manifest then
             diagnostics.raise("semantic", m.chunkname, first.line, first.col,
               "dynamic require(...) cannot be resolved in strict AOT mode; use a manifest")
           end
@@ -139,6 +154,40 @@ function M.compile_project(entry_source, entry_name, opts)
   for _, m in ipairs(modules) do
     m.offset = offset
     offset = offset + #m.resolved.functions
+  end
+
+  -- Reproducible artifact cache: the key covers everything that can
+  -- change the executable, and the module graph is fully known here.
+  local cache, cachekey
+  if opts.cache then
+    cache = require("luanc.cache")
+    local optimize = opts.optimize or 1
+    local parts = { "luanc", M.VERSION, mode, optimize, os.getenv("CC") or "cc",
+      os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe" }
+    local ok, emitmod = pcall(require, "luanc.backend.c.emit")
+    if ok then
+      for _, rf in ipairs({ "luanc_rt.h", "luanc_rt.c", "luanc_lib.c",
+                            "luanc_pattern.c", "luanc_pattern.h" }) do
+        local f = io.open(emitmod.runtime_dir .. "/" .. rf, "rb")
+        if f then
+          local s = f:read("*a")
+          f:close()
+          parts[#parts + 1] = rf
+          parts[#parts + 1] = s
+        end
+      end
+    end
+    for _, m in ipairs(modules) do
+      parts[#parts + 1] = m.name
+      parts[#parts + 1] = m.source
+    end
+    cachekey = cache.key(parts)
+    if opts.output and (opts.emit or "exe") == "exe" then
+      local hit = cache.fetch(cachekey)
+      if hit and cache.restore(hit, opts.output) then
+        return { stage = "exe", path = opts.output, cached = true }
+      end
+    end
   end
 
   local all = {}
@@ -173,8 +222,68 @@ function M.compile_project(entry_source, entry_name, opts)
   types.analyze(merged)
   if optimize > 0 then dce.run(merged) end
   merged.warnings = warnings
-  if opts.backend then return opts.backend(merged, opts) end
+  if opts.backend then
+    local result = opts.backend(merged, opts)
+    if cache and cachekey and result.stage == "exe" and result.path then
+      cache.store(cachekey, result.path)
+    end
+    return result
+  end
   return { stage = "ir", ir = merged, warnings = warnings }
+end
+
+-- Build a project described by a manifest file (see luanc.manifest).
+-- opts may override optimize/mode/output/emit; opts.cache (default true
+-- for executables) enables the reproducible artifact cache.
+function M.compile_manifest(path, opts)
+  opts = opts or {}
+  local manifest = require("luanc.manifest")
+  local tbl, err = manifest.load(path)
+  if not tbl then error(err, 0) end
+  if opts.optimize then tbl.optimize = opts.optimize end
+  if opts.mode then tbl.mode = opts.mode end
+  if opts.output then tbl.output = opts.output end
+  local root = tbl.root
+  local function read_file(p)
+    local f = io.open(p, "rb")
+    if not f then return nil end
+    local s = f:read("*a")
+    f:close()
+    return s
+  end
+  local function read_module(name)
+    local rel = name:gsub("%.", "/")
+    for _, cand in ipairs({ root .. "/" .. rel .. ".lua", root .. "/" .. rel .. "/init.lua" }) do
+      local src = read_file(cand)
+      if src then return src, "@" .. cand end
+    end
+    return nil
+  end
+  local main_source = read_file(tbl.dir .. "/" .. tbl.main)
+  if not main_source then
+    error("cannot read main '" .. tbl.dir .. "/" .. tbl.main .. "'", 0)
+  end
+  local extras = manifest.asset_modules(tbl, read_file)
+  local o = {
+    emit = opts.emit or "exe",
+    output = tbl.output,
+    optimize = tbl.optimize or opts.optimize or 1,
+    mode = tbl.mode or opts.mode,
+    explain = opts.explain,
+    cache = opts.cache ~= false,
+    manifest = true,
+    read_module = read_module,
+    extra_modules = extras,
+  }
+  if o.emit == "exe" and not o.cache then o.cache = false end
+  if o.emit ~= "exe" then o.cache = false end
+  if opts.backend then
+    o.backend = opts.backend
+  elseif o.emit == "exe" or o.emit == "c" then
+    local backend = require("luanc.backend.c")
+    o.backend = function(lowered, lopts) return backend.compile(lowered, lopts) end
+  end
+  return M.compile_project(main_source, "@" .. tbl.dir .. "/" .. tbl.main, o)
 end
 
 function M.dump_ir(lowered)
