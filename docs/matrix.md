@@ -17,7 +17,7 @@ NOT RUN are never counted as PASS.
 | LuaJIT 2.1 | PASS | 627 passed | `56276c1` |
 | Unicode 15.1.0 official | PASS | 1187 conformance cases inside the suite | `028e693` |
 | PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4; 12 consecutive runs without a failure after the Studio search fix | `7ecf122` |
-| Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` exit 0, clean Ctrl-Q exit | `7cdd498` |
+| Studio E2E (real PTY) | PASS | run 50464146581 (CI, all 9 jobs green) and locally | `232a9f6` |
 | LSP | PARTIAL | definition navigation exercised manually only | - |
 | Fuzz campaign | NOT RUN this session | last recorded campaign belongs to an earlier generation | - |
 | Soak campaigns | PASS | `tests/soak.lua 20` on 5.2: 1.42 MB growth (limit 2); 60 s: 1.45 MB with a plateau (last-quarter median 3.23 MB vs last 3.21 MB) | `0e5e137` |
@@ -31,8 +31,8 @@ NOT RUN are never counted as PASS.
 | Distribution candidates | PASS | 349-file TermLib archive (604 tests inside), 61-module rock, 69-file luamake archive; see `distribution.md` | `8c378ba` |
 | Termux (Bionic userland) | PASS | Termux Docker userland, `lua5.4 tests/run.lua`: 620 passed, 0 failed, 3 skipped (rustc absent; GCC modules backend absent because Termux's g++ is Clang) at `7cdd498`; re-run pending after the editor additions | `7cdd498` |
 | Termux (real device) | BLOCKED | `adb devices` empty in this relay; historical run in `portability.md` | - |
-| ARM64 glibc CI | PASS | run 50459188753: `arm64v8/ubuntu:22.04` under QEMU, full suite | `c55599e` push |
-| ARM64 Bionic CI | PASS | run 50459188753: `termux/termux-docker:aarch64` under QEMU, full suite | `c55599e` push |
+| ARM64 glibc CI | PASS | run 50464146581: `arm64v8/ubuntu:22.04` under QEMU, full suite | `232a9f6` |
+| ARM64 Bionic CI | PASS | run 50464146581: `termux/termux-docker:aarch64` under QEMU, full suite | `232a9f6` |
 
 Every earlier row stays attributed to the commit it ran on; `1a630fb`
 recorded 619 per family before this relay's additions.
@@ -56,6 +56,10 @@ after those fixes: **8 of 9 jobs green** - all six Lua families, ARM64 glibc
 and ARM64 Termux/Bionic. Run 50463032859 repeated the result (ARM64 glibc
 green again, confirming the earlier apt segfault was emulator flakiness);
 the only red job was still Studio E2E, on three checks:
+
+Run **50464146581** at `232a9f6` was the first fully green run: all nine
+jobs, Studio E2E included (clangd and lua-language-server installed,
+output-synchronized stages).
 
 - "completion dialog opened" and "diagnostics dialog opened" need a language
   server; the job installed none. `clangd` is now installed.

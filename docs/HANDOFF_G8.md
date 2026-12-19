@@ -448,3 +448,6 @@ next corpus step.
 | 50459188753 | `c55599e` | 8/9 green; Studio E2E red (missing language server, build race) |
 | 50463032859 | `59dc856` | 8/9 green; ARM64 glibc green again; Studio E2E red only on the completion dialog (lua-language-server was not installed yet) |
 | next | `232a9f6` | installs lua-language-server and clangd; watches the final tree |
+
+**Run 50464146581 at `232a9f6`: all nine jobs green** - the first fully green
+CI run (six Lua families, ARM64 glibc, Termux/Bionic ARM64, Studio E2E).
