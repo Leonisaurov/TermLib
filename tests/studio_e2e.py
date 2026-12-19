@@ -104,9 +104,9 @@ return M
 
 
 def make_project():
-    base = os.path.expanduser("~/Develop/.tmp")
-    os.makedirs(base, exist_ok=True)
-    project = tempfile.mkdtemp(prefix="termlib-studio-e2e-", dir=base)
+    # The system temporary directory (honours TMPDIR); no developer-specific
+    # checkout layout is assumed.
+    project = tempfile.mkdtemp(prefix="termlib-studio-e2e-")
     files = {
         "xmake.lua": XMAKE,
         "src/hello.c": HELLO_C,
@@ -279,7 +279,9 @@ def main():
         ]
         out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=38)
         transcript = out.decode("utf-8", "replace")
-        with open(os.path.join(ROOT, "build", "studio-e2e.log"), "w") as handle:
+        logdir = os.path.join(ROOT, "build")
+        os.makedirs(logdir, exist_ok=True)
+        with open(os.path.join(logdir, "studio-e2e.log"), "w") as handle:
             handle.write(transcript)
         # The PTY stream interleaves text with cursor moves, so assertions on
         # rendered sentences use a whitespace/ANSI-free projection.

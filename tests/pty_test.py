@@ -84,6 +84,19 @@ def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
     if code is None:
         proc.kill()
         proc.wait()
+    # Drain what arrived before the kill: a late "leave alternate screen"
+    # is still evidence of what the app did and must not be lost.
+    while True:
+        ready, _, _ = select.select([master], [], [], 0.1)
+        if not ready:
+            break
+        try:
+            data = os.read(master, 65536)
+        except OSError:
+            data = b""
+        if not data:
+            break
+        output += data
     os.close(master)
     return output, code
 

@@ -72,18 +72,31 @@ editor.compact = function(self, ...)
   return result
 end
 
-local samples = {}
+-- The campaign keeps only what the report needs: scalar aggregates, one
+-- number per heap sample (for the last-quarter median) and, when requested,
+-- CSV rows written as they are taken. Retaining one table per sample used to
+-- add about a megabyte of harness memory to the very heap being measured.
+local csv = csv_path and assert(io.open(csv_path, "w"))
+if csv then csv:write("seconds,operations,heap_kb,rss_kb\n") end
+local heaps = {}
+local first, last
+local peak_heap, peak_rss = 0, 0
 local ops = 0
 local started = os.clock()
 
 local function sample()
   collectgarbage("collect")
-  samples[#samples + 1] = {
-    t = os.clock() - started,
-    ops = ops,
-    heap = collectgarbage("count"),
-    rss = rss_kb(),
-  }
+  local t = os.clock() - started
+  local heap = collectgarbage("count")
+  local rss = rss_kb()
+  heaps[#heaps + 1] = heap
+  if not first then first = { heap = heap, rss = rss } end
+  last = { heap = heap, rss = rss }
+  if heap > peak_heap then peak_heap = heap end
+  if (rss or 0) > peak_rss then peak_rss = rss or 0 end
+  if csv then
+    csv:write(string.format("%.3f,%d,%.2f,%d\n", t, ops, heap, rss or 0))
+  end
 end
 
 sample()
@@ -112,25 +125,19 @@ while os.clock() - started < seconds do
   sample()
 end
 
-local first = samples[1]
-local last = samples[#samples]
-local peak_heap, peak_rss = 0, 0
-for _, s in ipairs(samples) do
-  if s.heap > peak_heap then peak_heap = s.heap end
-  if (s.rss or 0) > peak_rss then peak_rss = s.rss or 0 end
-end
+if csv then csv:close() end
 
 -- Median heap of the last quarter: a plateau shows up here even when the
 -- endpoint is noisy.
 local quarter = {}
-for index = math.max(1, #samples - math.floor(#samples / 4) + 1), #samples do
-  quarter[#quarter + 1] = samples[index].heap
+for index = math.max(1, #heaps - math.floor(#heaps / 4) + 1), #heaps do
+  quarter[#quarter + 1] = heaps[index]
 end
 table.sort(quarter)
 local median = quarter[math.floor(#quarter / 2) + 1] or last.heap
 
 print(string.format("soak: %.1f s real, %d operations, %d samples, %d lines, compaction %s",
-  seconds, ops, #samples, line_count, auto_compact and "on" or "off"))
+  seconds, ops, #heaps, line_count, auto_compact and "on" or "off"))
 print(string.format("heap MB: first %.2f last %.2f peak %.2f last-quarter median %.2f",
   first.heap / 1024, last.heap / 1024, peak_heap / 1024, median / 1024))
 print(string.format("RSS MB:  first %.1f last %.1f peak %.1f", (first.rss or 0) / 1024,
@@ -152,12 +159,6 @@ else
 end
 
 if csv_path then
-  local f = assert(io.open(csv_path, "w"))
-  f:write("seconds,operations,heap_kb,rss_kb\n")
-  for _, s in ipairs(samples) do
-    f:write(string.format("%.3f,%d,%.2f,%d\n", s.t, s.ops, s.heap, s.rss or 0))
-  end
-  f:close()
   print("samples written to " .. csv_path)
 end
 
