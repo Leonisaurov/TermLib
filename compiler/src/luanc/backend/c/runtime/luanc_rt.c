@@ -520,8 +520,18 @@ int64_t lnc_rawlen(lnc_state *S, lnc_value tv) {
   int64_t n;
   if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
   n = t->asize;
-  while (n > 0 && t->array[n - 1].tag == LNC_TNIL) n--;
-  for (;;) {
+  if (n > 0 && t->array[n - 1].tag == LNC_TNIL) {
+    /* Binary search for a border: array[lo-1] ~= nil (or lo == 0) and
+     * array[hi-1] == nil.  A linear scan here is O(asize - #t) per call. */
+    int64_t lo = 0, hi = n;
+    while (hi - lo > 1) {
+      int64_t mid = lo + (hi - lo) / 2;
+      if (t->array[mid - 1].tag == LNC_TNIL) hi = mid;
+      else lo = mid;
+    }
+    n = lo;
+  }
+  while (t->hcount > 0) {
     if (lnc_table_rawget(t, lnc_intv(n + 1)).tag == LNC_TNIL) break;
     n++;
   }
@@ -1412,14 +1422,22 @@ lnc_value lnc_concat(lnc_state *S, lnc_value a, lnc_value b) {
   if (b.tag == LNC_TSTR) { bp = ((lnc_str *)b.u.gc)->data; blen = ((lnc_str *)b.u.gc)->len; }
   else if (b.tag == LNC_TINT || b.tag == LNC_TNUM) lnc_num2buf(b, bbuf, sizeof(bbuf), &blen), bp = bbuf;
   if (ap && bp) {
-    char *buf = (char *)malloc(alen + blen);
-    lnc_value r;
-    if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
-    memcpy(buf, ap, alen);
-    memcpy(buf + alen, bp, blen);
-    r = lnc_newstr(S, buf, alen + blen);
-    free(buf);
-    return r;
+    /* Build the result in one allocation: no temporary C buffer and no
+     * second copy.  a and b are rooted because the GC may run here. */
+    lnc_str *s;
+    size_t total = alen + blen;
+    lnc_pushroot(S, a);
+    lnc_pushroot(S, b);
+    lnc_checkgc(S);
+    s = (lnc_str *)lnc_gcnew(S, LNC_GCSTR, offsetof(lnc_str, data) + total + 1);
+    memcpy(s->data, ap, alen);
+    memcpy(s->data + alen, bp, blen);
+    s->data[total] = '\0';
+    s->len = total;
+    s->hash = lnc_hashbytes(s->data, total);
+    lnc_poproot(S);
+    lnc_poproot(S);
+    return lnc_strv(s);
   }
   {
     lnc_value mm = lnc_metamethod(S, a, "__concat");

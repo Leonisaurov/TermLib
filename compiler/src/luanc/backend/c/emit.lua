@@ -88,8 +88,11 @@ local ARITH_RT = {
   UNM = "lnc_unm", BNOT = "lnc_bnot", LEN = "lnc_len",
 }
 
-local function emit_function(fn, out)
+local function emit_function(fn, out, opts)
   local w = function(s) out[#out + 1] = s end
+  -- Type-proven specializations are optimizations: -O0 emits the generic
+  -- checked path for every operation.
+  local specialize = (opts.optimize or 1) >= 1
   -- Register windows live on the runtime's shared value stack, so
   -- all-results calls can expand beyond the static frame size.  The
   -- trailing margin is therefore zero: nslots is the static bound, the
@@ -189,7 +192,7 @@ local function emit_function(fn, out)
         end
         w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
       elseif ARITH_RT[op] then
-        local spec = types.classify(instr)
+        local spec = specialize and types.classify(instr) or nil
         if spec == "int-arithmetic" and (op == "ADD" or op == "SUB" or op == "MUL") then
           local sym = op == "ADD" and "+" or op == "SUB" and "-" or "*"
           w(string.format("  r[%d] = lnc_intv((int64_t)((uint64_t)r[%d].u.i %s (uint64_t)r[%d].u.i));",
@@ -208,19 +211,19 @@ local function emit_function(fn, out)
       elseif op == "NOT" then
         w(string.format("  r[%d] = lnc_boolv(!lnc_truthy(r[%d]));", instr.dst, instr.a))
       elseif op == "EQ" then
-        if types.classify(instr) == "int-comparison" then
+        if specialize and types.classify(instr) == "int-comparison" then
           w(string.format("  r[%d] = lnc_boolv(r[%d].u.i == r[%d].u.i);", instr.dst, instr.a, instr.b))
         else
           w(string.format("  r[%d] = lnc_boolv(lnc_equal(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
         end
       elseif op == "LT" then
-        if types.classify(instr) == "int-comparison" then
+        if specialize and types.classify(instr) == "int-comparison" then
           w(string.format("  r[%d] = lnc_boolv(r[%d].u.i < r[%d].u.i);", instr.dst, instr.a, instr.b))
         else
           w(string.format("  r[%d] = lnc_boolv(lnc_lt(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
         end
       elseif op == "LE" then
-        if types.classify(instr) == "int-comparison" then
+        if specialize and types.classify(instr) == "int-comparison" then
           w(string.format("  r[%d] = lnc_boolv(r[%d].u.i <= r[%d].u.i);", instr.dst, instr.a, instr.b))
         else
           w(string.format("  r[%d] = lnc_boolv(lnc_le(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
@@ -316,7 +319,7 @@ function M.emit(lowered, opts)
   w("}")
   w("")
   for _, fn in ipairs(lowered.functions) do
-    emit_function(fn, out)
+    emit_function(fn, out, opts)
     w("")
   end
   w("int main(int argc, char **argv) {")
