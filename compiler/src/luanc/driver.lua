@@ -9,6 +9,7 @@ local resolver = require("luanc.semantic.resolve")
 local lower = require("luanc.ir.lower")
 local verify = require("luanc.ir.verify")
 local dump = require("luanc.ir.dump")
+local types = require("luanc.analysis.types")
 
 local M = {}
 
@@ -48,6 +49,7 @@ function M.compile_string(source, chunkname, opts)
 
   local lowered = lower.lower(resolved, { source = chunkname })
   local warnings = verify.verify_all(lowered)
+  types.analyze(lowered)
   lowered.warnings = warnings
   lowered.mode = mode
 

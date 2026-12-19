@@ -1,0 +1,153 @@
+-- Abstract type inference over the IR.
+--
+-- A forward dataflow analysis with a small lattice:
+--   any > num > int, any > bool, any > str, any > table, any > func, any > nil
+-- The result is advisory: it feeds --explain and future specializations.
+-- It is never used to remove a runtime check that has not been proven.
+--
+-- Each function gets `fn.slottypes` (joined type per slot) and every block
+-- keeps its computed `intypes` for inspection.
+
+local M = {}
+
+local function join(a, b)
+  if a == nil then return b end
+  if b == nil then return a end
+  if a == b then return a end
+  if (a == "int" and b == "num") or (a == "num" and b == "int") then return "num" end
+  if a == "nil" then return b end
+  if b == "nil" then return a end
+  return "any"
+end
+M.join = join
+
+local function const_type(c)
+  if c.kind == "nil" then return "nil" end
+  if c.kind == "bool" then return "bool" end
+  if c.kind == "int" then return "int" end
+  if c.kind == "num" then return "num" end
+  if c.kind == "str" then return "str" end
+  return "any"
+end
+
+local ARITH_RESULT = {
+  ADD = true, SUB = true, MUL = true, IDIV = true, MOD = true,
+  BAND = true, BOR = true, BXOR = true, SHL = true, SHR = true,
+}
+local FLOAT_ONLY = { DIV = true, POW = true }
+
+local function transfer(fn, instr, types)
+  local function get(slot) return types[slot] or "any" end
+  local op = instr.op
+  local dst = instr.dst
+  if op == "LOADK" then
+    types[dst] = const_type(fn.consts[instr.k])
+  elseif op == "MOVE" then
+    types[dst] = get(instr.src)
+  elseif op == "NEWTABLE" then
+    types[dst] = "table"
+  elseif op == "CLOSURE" then
+    types[dst] = "func"
+  elseif ARITH_RESULT[op] then
+    local a, b = get(instr.a), get(instr.b)
+    if a == "int" and b == "int" then types[dst] = "int"
+    elseif (a == "int" or a == "num") and (b == "int" or b == "num") then types[dst] = "num"
+    else types[dst] = "any" end
+  elseif FLOAT_ONLY[op] then
+    types[dst] = ((get(instr.a) == "int" or get(instr.a) == "num") and
+                  (get(instr.b) == "int" or get(instr.b) == "num")) and "num" or "any"
+  elseif op == "UNM" then
+    local a = get(instr.a)
+    types[dst] = (a == "int" or a == "num") and a or "any"
+  elseif op == "BNOT" then
+    types[dst] = get(instr.a) == "int" and "int" or "any"
+  elseif op == "NOT" or op == "EQ" or op == "LT" or op == "LE" then
+    types[dst] = "bool"
+  elseif op == "LEN" then
+    types[dst] = get(instr.a) == "str" and "int" or "any"
+  elseif op == "CONCAT" then
+    local a, b = get(instr.a), get(instr.b)
+    local function catable(x) return x == "str" or x == "int" or x == "num" end
+    types[dst] = (catable(a) and catable(b)) and "str" or "any"
+  elseif op == "VARARG" then
+    types[dst] = "any"
+  elseif op == "GETUPVAL" or op == "GETCELL" or op == "GETTABLE" or op == "GETFIELD" then
+    types[dst] = "any"
+  elseif op == "CALL" then
+    for i = 0, 1 do types[instr.base + i] = "any" end
+    -- dynamic result count: everything above may be clobbered
+    if instr.nres == -1 then
+      for i = instr.base, 1 + instr.base do types[i] = "any" end
+    else
+      for i = instr.base, instr.base + instr.nres - 1 do types[i] = "any" end
+    end
+  elseif op == "FORPREP" then
+    types[instr.base + 3] = get(instr.base)
+    types[instr.base + 4] = "any"
+  end
+end
+
+local function block_successors(block)
+  local out = {}
+  if block.next then out[#out + 1] = block.next end
+  for _, instr in ipairs(block.instrs) do
+    if instr.target then out[#out + 1] = instr.target end
+  end
+  return out
+end
+
+function M.analyze_function(fn)
+  for _, block in ipairs(fn.blocks) do
+    block.intypes = nil
+  end
+  local worklist = { fn.blocks[1] }
+  local queued = { [fn.blocks[1]] = true }
+  fn.blocks[1].intypes = {}
+  while #worklist > 0 do
+    local block = table.remove(worklist, 1)
+    queued[block] = nil
+    local types = {}
+    for k, v in pairs(block.intypes or {}) do types[k] = v end
+    for _, instr in ipairs(block.instrs) do
+      transfer(fn, instr, types)
+    end
+    block.outtypes = {}
+    for k, v in pairs(types) do block.outtypes[k] = v end
+    for _, succ in ipairs(block_successors(block)) do
+      local changed = false
+      local succtypes = succ.intypes or {}
+      for slot, ty in pairs(types) do
+        local old = succtypes[slot]
+        local new = join(old, ty)
+        if new ~= old then
+          succtypes[slot] = new
+          changed = true
+        end
+      end
+      succ.intypes = succtypes
+      if changed and not queued[succ] then
+        queued[succ] = true
+        worklist[#worklist + 1] = succ
+      end
+    end
+  end
+  local joined = {}
+  for _, block in ipairs(fn.blocks) do
+    for _, types in ipairs({ block.intypes or {}, block.outtypes or {} }) do
+      for slot, ty in pairs(types) do
+        joined[slot] = join(joined[slot], ty)
+      end
+    end
+  end
+  fn.slottypes = joined
+  return joined
+end
+
+function M.analyze(lowered)
+  for _, fn in ipairs(lowered.functions) do
+    M.analyze_function(fn)
+  end
+  return lowered
+end
+
+return M

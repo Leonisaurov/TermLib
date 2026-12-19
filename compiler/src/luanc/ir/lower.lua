@@ -832,6 +832,7 @@ end
 function Lowering:lower_function(fninfo)
   self.fninfo = fninfo
   self.irfn = ir.new_function(fninfo.id)
+  self.irfn.is_main = fninfo.is_main
   self.irfn.parent = fninfo.parent and fninfo.parent.id or nil
   self.irfn.params = #fninfo.params
   self.irfn.is_vararg = fninfo.is_vararg

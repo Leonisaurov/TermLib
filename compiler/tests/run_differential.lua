@@ -21,6 +21,10 @@ local keep = false
 for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
 
 local ref = os.getenv("LUA") or "lua5.4"
+-- Prefix used to run the produced executable (cross-compilation in CI:
+-- LUANC_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu").
+local runner = os.getenv("LUANC_RUNNER") or ""
+if runner ~= "" then runner = runner .. " " end
 
 local function shquote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
@@ -82,8 +86,8 @@ for _, file in ipairs(files) do
       failed = failed + 1
       io.write(string.format("FAIL %-24s compile: %s\n", name, tostring(err):gsub("\n.*$", "")))
     else
-      run(string.format("%s > %s 2> %s; echo $? > %s",
-        shquote(exe), shquote(actout), shquote(acterr), shquote(actcode)))
+      run(string.format("%s%s > %s 2> %s; echo $? > %s",
+        runner, shquote(exe), shquote(actout), shquote(acterr), shquote(actcode)))
       local ro, ao = readfile(refout) or "", readfile(actout) or ""
       local rc = (readfile(refcode) or ""):gsub("%s+$", "")
       local ac = (readfile(actcode) or ""):gsub("%s+$", "")

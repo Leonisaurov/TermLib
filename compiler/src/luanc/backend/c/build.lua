@@ -48,8 +48,9 @@ function M.build(code, opts)
   local cc = opts.cc or os.getenv("CC") or "cc"
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
+  local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
   local parts = { cc, opt }
-  if opts.cflags then parts[#parts + 1] = opts.cflags end
+  if cflags then parts[#parts + 1] = cflags end
   parts[#parts + 1] = "-I" .. shquote(runtime)
   parts[#parts + 1] = "-o " .. shquote(output)
   parts[#parts + 1] = shquote(gen)
