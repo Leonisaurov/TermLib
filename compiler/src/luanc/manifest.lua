@@ -45,7 +45,10 @@ function M.parse(source, path, loader)
   tbl.main = tbl.main or "main.lua"
   if not tbl.main then return nil, "manifest has no 'main'" end
   if tbl.root then
-    tbl.root = dir .. "/" .. tbl.root
+    -- Relative roots are resolved against the manifest; absolute ones
+    -- (POSIX, Windows drive or UNC) name a directory directly.
+    local absolute = tostring(tbl.root):match("^[/\\]") or tostring(tbl.root):match("^%a:[/\\]")
+    if not absolute then tbl.root = dir .. "/" .. tbl.root end
   else
     tbl.root = dir
   end

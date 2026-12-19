@@ -37,3 +37,11 @@ print(("abc"):gsub("b", function() return 42 end))
 print(("abc"):gsub("b", "%%"))
 print(pcall(function() return ("x"):match("[") end) and "pattern error handled")
 print(("x"):match("[") ~= nil)
+-- complement classes (%S %A %D %W ...) are the negation of the lowercase ones
+for _, s in ipairs({ "a b\tc", "  x  ", "12ab34", "!?" }) do
+  print(("[" .. s .. "]"), (s:gsub("%S+", "<%0>")))
+  print(s:gsub("%A+", "."))
+  print(s:gsub("%D+", "#"))
+  print(s:gsub("%W+", "_"))
+end
+print(("abc"):match("%S+"), (" abc"):match("^%S+"), ("abc"):find("%S+"))

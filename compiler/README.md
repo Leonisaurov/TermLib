@@ -25,7 +25,7 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | Differential tests against `lua5.4` | 20 programs passing |
 | Multi-module projects (static `require`, manifests, assets) | implemented; 2 project tests passing |
 | Standard library | base, string (with patterns), table, math, os, io (file handles), utf8, coroutine |
-| `load`, `debug`, `__gc` finalizers | not yet |
+| `load`, `debug` | not yet (a strict-mode contract exists for `load`) |
 | Self-hosting | stage 1: a natively compiled compiler compiles and runs programs |
 | Bundle / compat modes, LLVM/WASM backends | roadmap |
 
@@ -62,6 +62,7 @@ Any Lua host works: `lua`, `lua5.4`, `lua5.5`, `luajit`.
 lua5.4 tests/run_tests.lua          # unit tests (frontend, IR, codegen)
 lua5.4 tests/run_differential.lua   # compile + compare against lua5.4
 lua5.4 tests/run_project_tests.lua  # multi-module projects
+lua5.4 tests/run_ecosystem_tests.lua # genuine TermLib modules, compiled
 lua5.4 tests/run_selfhost.lua       # the compiler's own modules, compiled
 lua5.4 tests/fuzz.lua --seed=1 --count=20   # deterministic differential fuzzing
 lua5.4 tools/aot_audit.lua          # strict-AOT artifact audit

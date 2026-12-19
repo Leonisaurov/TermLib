@@ -46,9 +46,10 @@ evidence.
   resolved modules (NC4). Still absent: `load`/`loadfile`/`dofile`,
   `package.path`-style search at run time, the `debug` library and
   `io.popen`.
-- **L-008** Weak tables (keys, values and ephemerons) are implemented;
-  `__gc` finalizers are not, and the GC is precise mark-and-sweep but
-  stop-the-world and non-incremental.
+- **L-008** (resolved) Weak tables (keys, values and ephemerons) and
+  `__gc` finalizers (order, resurrection, weak interaction, close of the
+  state, errors swallowed) are implemented.  The GC is precise
+  mark-and-sweep but stop-the-world and non-incremental.
 - **L-009** (resolved) `<close>` variables are now closed on normal exits,
   returns, breaks, gotos and error unwinding, with `__close` receiving the
   error object; a failing `__close` replaces the error and the remaining
@@ -65,8 +66,10 @@ evidence.
   coerces them to strings.
 - **L-014** `math.random` uses a process-global xorshift generator whose
   sequence differs from Lua 5.4's xoshiro256**.
-- **L-015** `os.exit` terminates immediately: pending `__close` handlers
-  and GC finalization do not run.
+- **L-015** (resolved) `os.exit(code, close)` runs pending finalizers when
+  `close` is true (the default is false, so nothing runs), like the
+  reference.  `<close>` variables of the running chunk are not unwound by
+  `os.exit`, matching the reference.
 - **L-016** An error inside an `xpcall` message handler propagates to the
   outer protected call instead of Lua's handler-retry behavior.
 - **L-017** `error(msg)` does not prefix position information (level
@@ -85,10 +88,16 @@ evidence.
 - **L-024** `__name` is ignored by `tostring` and error messages.
 - **L-025** `string.format` supports `%d %i %u %o %x %X %c %f %F %e %E %g
   %G %s %q %%`; `%a`, `%A`, `%p`, `%n` are absent and `%s` treats data as a
-  C string (embedded NULs truncate).
-- **L-026** `load`/`dofile` do not exist, so strict mode cannot yet reject
-  dynamic code at run time; `--explain` reports references to those
-  globals in the IR.
+  C string (embedded NULs truncate).  Conversions are rendered into a
+  growable buffer, so arbitrarily long values and widths work (the
+  reference rejects results that do not fit its fixed buffer).
+- **L-026** `load`, `loadfile` and `dofile` exist but cannot run code at
+  run time in strict mode: `load`/`loadfile` return nil plus
+  "dynamic code loading is not available in strict AOT mode" and
+  `dofile` raises it (the strict contract, see docs/contracts.md).
+  `string.dump` raises "unable to dump given function" because every
+  function is native.  Statically resolvable loads are a future compiler
+  feature.
 - **L-027** The table array part only grows through constructors and raw
   integer writes; `t[#t+1] = v` is correct but may use the hash part and
   be slower.

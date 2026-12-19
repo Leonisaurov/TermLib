@@ -290,10 +290,55 @@ static void lnc_clearweak(lnc_state *S) {
   }
 }
 
+/* Finalizers ------------------------------------------------------- */
+
+void lnc_mark_finalizable(lnc_state *S, lnc_gcobj *o) {
+  int i;
+  for (i = 0; i < S->nfin; i++) if (S->finobj[i] == o) return;
+  if (S->nfin >= S->fincap) {
+    int newcap = S->fincap ? S->fincap * 2 : 8;
+    lnc_gcobj **n = (lnc_gcobj **)realloc(S->finobj, (size_t)newcap * sizeof(lnc_gcobj *));
+    if (!n) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    S->finobj = n;
+    S->fincap = newcap;
+  }
+  S->finobj[S->nfin++] = o;
+}
+
+static void lnc_finobj_remove(lnc_state *S, lnc_gcobj *o) {
+  int i;
+  for (i = 0; i < S->nfin; i++) {
+    if (S->finobj[i] == o) {
+      S->finobj[i] = S->finobj[--S->nfin];
+      return;
+    }
+  }
+}
+
+/* Runs the __gc metamethod of `o` once, protected: errors in finalizers are
+ * ignored (the reference only warns, and warnings are off by default).
+ * Only tables can carry metatables in this runtime. */
+static void lnc_call_finalizer(lnc_state *S, lnc_gcobj *o) {
+  lnc_value v, mm;
+  lnc_value base[3];
+  if (o->type != LNC_GCTABLE) return;
+  v = lnc_tablev((lnc_table *)o);
+  mm = lnc_metamethod(S, v, "__gc");
+  if (mm.tag == LNC_TNIL) return;
+  base[0] = mm;
+  base[1] = v;
+  lnc_pcall(S, base, 2, NULL, 0);
+}
+
 void lnc_fullgc(lnc_state *S) {
   int i;
   lnc_rootblock *rb;
   lnc_frame *fr;
+  lnc_gcobj **pending = NULL;
+  int npending = 0;
+
+  if (S->gc_running) return;
+  S->gc_running = 1;
 
   S->nweak = 0;
 
@@ -326,9 +371,30 @@ void lnc_fullgc(lnc_state *S) {
   /* propagate */
   lnc_propagate(S);
 
-  /* weak tables: ephemeron fixed point, then clear dead entries */
+  /* weak tables: ephemeron fixed point, then clear dead entries.  This
+   * runs before finalizable objects are resurrected: like the reference, a
+   * weak reference to an object with a pending finalizer is cleared in the
+   * same cycle that runs the finalizer. */
   lnc_converge_ephemerons(S);
   lnc_clearweak(S);
+
+  /* Resurrect unreachable objects that still owe a finalizer: they (and
+   * everything they reference) survive this cycle and the finalizers run
+   * after the sweep in reverse order of registration. */
+  if (S->nfin > 0) {
+    int np = 0;
+    pending = (lnc_gcobj **)malloc((size_t)S->nfin * sizeof(lnc_gcobj *));
+    if (!pending) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    for (i = 0; i < S->nfin; i++) {
+      lnc_gcobj *o = S->finobj[i];
+      if (!o->marked) {
+        lnc_markobj(S, o);
+        pending[np++] = o;
+      }
+    }
+    npending = np;
+    lnc_propagate(S);
+  }
 
   /* sweep */
   {
@@ -364,12 +430,22 @@ void lnc_fullgc(lnc_state *S) {
     }
   }
 
+  /* Run the finalizers queued above; the object was already unlinked from
+   * the finalizable list so a resurrection cannot finalize it twice. */
+  for (i = npending - 1; i >= 0; i--) {
+    lnc_finobj_remove(S, pending[i]);
+    lnc_call_finalizer(S, pending[i]);
+  }
+  free(pending);
+
+  S->gc_running = 0;
   S->gc_threshold = S->bytes * 2;
   if (S->gc_threshold < LNC_INITIAL_GC) S->gc_threshold = LNC_INITIAL_GC;
 }
 
 void lnc_checkgc(lnc_state *S) {
   if (!S->gc_enabled) return;
+  if (S->gc_running) return;
   if (S->gc_stress > 0) {
     S->gc_stress_count++;
     if (S->gc_stress_count % S->gc_stress == 0) lnc_fullgc(S);
@@ -433,7 +509,18 @@ lnc_state *lnc_newstate(void) {
 }
 
 void lnc_closestate(lnc_state *S) {
-  lnc_gcobj *o = S->objects;
+  lnc_gcobj *o;
+  /* Closing the state runs every pending finalizer, reachable or not, in
+   * reverse registration order (like lua_close).  A finalizer may register
+   * new ones, so drain the list; the guard bounds pathological re-registration. */
+  {
+    int guard = 0;
+    while (S->nfin > 0 && guard++ < 100000) {
+      lnc_gcobj *fin = S->finobj[--S->nfin];
+      lnc_call_finalizer(S, fin);
+    }
+  }
+  o = S->objects;
   while (o) {
     lnc_gcobj *next = o->next;
     switch (o->type) {
@@ -460,6 +547,7 @@ void lnc_closestate(lnc_state *S) {
   free(S->temp_roots);
   free(S->tbc);
   free(S->stack);
+  free(S->finobj);
   free(S);
 }
 

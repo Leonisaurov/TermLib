@@ -335,6 +335,10 @@ static int lib_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value 
     if (protected.tag != LNC_TNIL) lnc_runtime_error(S, "cannot change a protected metatable");
   }
   ((lnc_table *)t.u.gc)->metatable = mt.tag == LNC_TTABLE ? (lnc_table *)mt.u.gc : NULL;
+  if (mt.tag == LNC_TTABLE) {
+    lnc_value gcm = lnc_getfield_c(S, (lnc_table *)mt.u.gc, "__gc");
+    if (gcm.tag != LNC_TNIL) lnc_mark_finalizable(S, (lnc_gcobj *)t.u.gc);
+  }
   return lnc_ret1(out, outcap, t);
 }
 
@@ -940,13 +944,64 @@ static int lib_os_getenv(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 
 static int lib_os_exit(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   int code = 0;
+  int close = 0;
   lnc_value v = lnc_arg(args, nargs, 1);
   (void)out; (void)outcap;
-  if (v.tag == LNC_TBOOL) code = v.u.b ? 0 : 1;
+  if (v.tag == LNC_TBOOL) { close = v.u.b; code = v.u.b ? 0 : 1; }
   else if (v.tag == LNC_TINT) code = (int)v.u.i;
   else if (v.tag == LNC_TNUM) code = (int)v.u.n;
-  fflush(stdout);
+  if (nargs >= 2) close = lnc_truthy(lnc_arg(args, nargs, 2));
+  if (close) {
+    /* Runs pending finalizers; the state is gone afterwards. */
+    lnc_closestate(S);
+  } else {
+    fflush(stdout);
+  }
   exit(code);
+  return 0;
+}
+
+/* Dynamic code loading in strict mode (G3.4 contract).
+ *
+ * A strict-AOT artifact contains no interpreter and no compiler, so it
+ * cannot execute code produced at run time.  load/loadfile follow their
+ * reference contract (nil plus a message for unusable code) instead of
+ * being absent - a program that probes for them gets an explanation, not
+ * "attempt to call a nil value" - and dofile, which raises in the
+ * reference, raises here too.  Statically resolvable loads are a future
+ * compiler feature (compile the literal chunk ahead of time), documented
+ * in docs/contracts.md. */
+#define LNC_NOLOAD "dynamic code loading is not available in strict AOT mode"
+
+static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
+{
+  (void)args; (void)nargs;
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, LNC_NOLOAD);
+  return outcap >= 2 ? 2 : outcap;
+}
+
+static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
+{
+  (void)args; (void)nargs;
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, LNC_NOLOAD);
+  return outcap >= 2 ? 2 : outcap;
+}
+
+static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
+{
+  (void)args; (void)nargs; (void)out; (void)outcap;
+  lnc_runtime_error(S, "%s", LNC_NOLOAD);
+  return 0;
+}
+
+static int lib_str_dump(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
+{
+  (void)args; (void)nargs; (void)out; (void)outcap;
+  /* Every function in a strict artifact is native code, so there is
+   * nothing portable to dump (the reference also refuses C functions). */
+  lnc_runtime_error(S, "unable to dump given function");
   return 0;
 }
 
@@ -1681,6 +1736,9 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, G, "error", lib_error);
   lnc_setfunc(S, G, "pcall", lib_pcall);
   lnc_setfunc(S, G, "xpcall", lib_xpcall);
+  lnc_setfunc(S, G, "load", lib_load);
+  lnc_setfunc(S, G, "loadfile", lib_loadfile);
+  lnc_setfunc(S, G, "dofile", lib_dofile);
   lnc_setfunc(S, G, "select", lib_select);
   lnc_setfunc(S, G, "rawget", lib_rawget);
   lnc_setfunc(S, G, "rawset", lib_rawset);
@@ -1716,6 +1774,7 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, strlib, "byte", lib_str_byte);
   lnc_setfunc(S, strlib, "char", lib_str_char);
   lnc_setfunc(S, strlib, "format", lib_str_format);
+  lnc_setfunc(S, strlib, "dump", lib_str_dump);
   lnc_setfunc(S, strlib, "find", lnc_str_find);
   lnc_setfunc(S, strlib, "match", lnc_str_match);
   lnc_setfunc(S, strlib, "gmatch", lnc_str_gmatch);
@@ -1834,4 +1893,19 @@ void lnc_openlibs(lnc_state *S) {
   }
 
   lnc_open_coroutine(S);
+
+  /* package: config is plain data; loaded/preload are the very tables
+   * require uses, so user code that inspects or edits them sees the real
+   * module state.  path/cpath are deliberately absent: in strict AOT mode
+   * modules are compiled in, there is no run-time search path (L-007). */
+  {
+    lnc_table *pkg = lnc_newlib(S, "package");
+#if defined(_WIN32)
+    lnc_setlibfield(S, pkg, "config", lnc_newstr_c(S, "\\\n;\n?\n!\n-\n"));
+#else
+    lnc_setlibfield(S, pkg, "config", lnc_newstr_c(S, "/\n;\n?\n!\n-\n"));
+#endif
+    lnc_setlibfield(S, pkg, "loaded", lnc_tablev(S->loaded));
+    lnc_setlibfield(S, pkg, "preload", lnc_tablev(S->modules));
+  }
 }

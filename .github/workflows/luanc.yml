@@ -57,6 +57,12 @@ jobs:
           LUA: lua
           CC: ${{ matrix.cc }}
         run: lua compiler/tests/run_project_tests.lua
+      - name: Real TermLib modules (ecosystem snapshots)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_ecosystem_tests.lua
       - name: Self-compilation stage 1 (lexer, parser, verifier, codegen)
         if: matrix.cc == 'gcc'
         env:

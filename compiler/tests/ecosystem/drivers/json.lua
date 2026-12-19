@@ -1,0 +1,10 @@
+-- termlib.json (real module): decoding documents and encoding arrays.
+local json = require("termlib.json")
+local doc = json.decode('{"name":"luanc","nums":[1,2,3],"nested":{"ok":true,"none":null},"f":-1.5e2,"s":"a\\u00e9b"}')
+print(doc.name, #doc.nums, doc.nums[2], doc.nested.ok, doc.nested.none == json.null, doc.f, doc.s)
+print(json.encode({ 1, 2, 3 }))
+print(json.encode({ "a", true, json.null }))
+print(json.encode(json.array({ 1, 2 })))
+print(json.encode({ {} }))
+print(pcall(json.decode, '{"broken":}'))
+print(pcall(json.decode, "not json"))

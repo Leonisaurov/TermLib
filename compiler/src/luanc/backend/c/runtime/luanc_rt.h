@@ -276,6 +276,13 @@ struct lnc_state {
   int nny;                 /* non-yieldable depth */
   lnc_thread *current;     /* thread whose state is loaded above */
   lnc_thread *mainthread;
+  /* Objects whose metatable has __gc and whose finalizer has not run
+   * yet, in marking order (finalizers run in reverse order).  They are
+   * resurrected for one cycle when they become unreachable. */
+  lnc_gcobj **finobj;
+  int nfin;
+  int fincap;
+  int gc_running;          /* a collection is in progress (no reentry) */
 };
 
 /* Values ------------------------------------------------------------- */
@@ -550,6 +557,11 @@ void lnc_open_coroutine(lnc_state *S);
 void lnc_inctny(lnc_state *S);   /* enter a non-yieldable boundary */
 void lnc_dectny(lnc_state *S);
 void lnc_thread_free_contents(lnc_state *S, lnc_thread *t);
+
+/* Finalizers: register an object whose metatable has __gc (the finalizer
+ * runs once, in reverse registration order, when it becomes unreachable or
+ * when the state is closed). */
+void lnc_mark_finalizable(lnc_state *S, lnc_gcobj *o);
 
 /* Library registration helpers shared by luanc_lib.c and luanc_co.c */
 lnc_table *lnc_newlib(lnc_state *S, const char *name);

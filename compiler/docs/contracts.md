@@ -72,8 +72,26 @@ parsing the text.
 - IR dumps are deterministic for the same input and stable enough for
   snapshot tests within a compiler version.
 
-## Manifest contract (NC4)
+## Dynamic code in strict mode (G3.4 contract)
 
+A strict-AOT artifact carries no interpreter and no compiler, so code
+produced at run time cannot be executed.  The runtime is explicit about
+it instead of leaving the names absent:
+
+| Name | Behavior in a strict artifact |
+| --- | --- |
+| `load(chunk, name, mode, env)` | returns `nil, "dynamic code loading is not available in strict AOT mode"` |
+| `loadfile(path, mode, env)` | same |
+| `dofile(path)` | raises the same message (like any dofile error) |
+| `string.dump(f)` | raises "unable to dump given function" (every function is native) |
+
+`--explain` still reports references to these globals in the IR.
+Statically resolvable loads (`load("literal")`) can be compiled ahead of
+time by a future compiler pass; until that exists they follow the table
+above.  Bundle/compat modes, which may carry an interpreter, are separate
+and not implemented yet.
+
+## Manifest contract (NC4)
 `luanc build [manifest]` reads a Lua file (default `luanc.project.lua`)
 returning a table:
 

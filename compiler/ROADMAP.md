@@ -41,11 +41,11 @@ metamethods (`__index`, `__newindex`, arithmetic, comparison, `__len`,
 `__concat`, `__call`, `__tostring`, `__eq`, `__lt`, `__le`, `__close`),
 `pcall`/`xpcall`, error propagation, mark-and-sweep GC with cycle
 collection and weak tables/ephemerons, coroutines on separate C stacks
-(D-013), the string pattern library, and the stdlib subset listed in
-README.
+(D-013), `__gc` finalizers, the string pattern library, and the stdlib
+subset listed in README.
 
-Missing, tracked in `docs/limitations.md`: `__gc` finalizers, debug
-information and stack traces, userdata and C modules.
+Missing, tracked in `docs/limitations.md`: debug information and stack
+traces, userdata and C modules, run-time code loading (strict contract).
 
 ## NC4 - Whole projects: partial
 

@@ -94,20 +94,22 @@ static int64_t opt_int(lnc_state *S, lnc_value *args, int nargs, int i, int64_t 
 
 static int match_class(int c, int cl) {
   int res;
-  switch (cl) {
-    case 'a': res = isalpha(c); break;
-    case 'c': res = iscntrl(c); break;
-    case 'd': res = isdigit(c); break;
-    case 'g': res = isgraph(c); break;
-    case 'l': res = islower(c); break;
-    case 'p': res = ispunct(c); break;
-    case 's': res = isspace(c); break;
-    case 'u': res = isupper(c); break;
-    case 'w': res = isalnum(c); break;
-    case 'x': res = isxdigit(c); break;
-    case 'z': res = (c == 0); break;
+  unsigned char uc = (unsigned char)c;
+  switch (tolower(cl)) {
+    case 'a': res = isalpha(uc); break;
+    case 'c': res = iscntrl(uc); break;
+    case 'd': res = isdigit(uc); break;
+    case 'g': res = isgraph(uc); break;
+    case 'l': res = islower(uc); break;
+    case 'p': res = ispunct(uc); break;
+    case 's': res = isspace(uc); break;
+    case 'u': res = isupper(uc); break;
+    case 'w': res = isalnum(uc); break;
+    case 'x': res = isxdigit(uc); break;
+    case 'z': res = (uc == 0); break;
     default: return cl == c;
   }
+  if (isupper(cl)) res = !res;   /* uppercase classes are the complement */
   return res;
 }
 

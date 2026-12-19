@@ -75,7 +75,8 @@ end
 
 -- Capabilities of the native runtime, derived from its sources ---------
 
-local libtext = readfile(root .. "/src/luanc/backend/c/runtime/luanc_lib.c") or ""
+local libtext = (readfile(root .. "/src/luanc/backend/c/runtime/luanc_lib.c") or "")
+  .. "\n" .. (readfile(root .. "/src/luanc/backend/c/runtime/luanc_co.c") or "")
 local rttext = readfile(root .. "/src/luanc/backend/c/runtime/luanc_rt.c") or ""
 local provided = {}
 local libvar = {}
