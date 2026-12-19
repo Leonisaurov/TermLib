@@ -81,6 +81,36 @@ This validates TermLib and luamake on Android's libc (Bionic), headers and
 ARM64 code generation. It does not validate the Termux app, the Android
 runtime sandbox, SELinux, permissions or a real device.
 
+### Termux userland in Docker - real Bionic, 2026-12-19
+
+A genuine Termux userland from `termux/termux-docker` runs the full suite
+against Bionic. It is executed natively as x86_64 on the development host
+(no emulation) and as aarch64 under QEMU in GitHub Actions, which is the only
+place QEMU is allowed:
+
+```sh
+docker run --rm -v "$PWD:/work" -w /work termux/termux-docker:x86_64 \
+  bash -c 'pkg install -y lua54 make clang sqlite git && lua5.4 tests/run.lua'
+# 620 passed, 0 failed, 3 skipped (rustc absent; GCC modules backend absent
+# because Termux's g++ is Clang)
+```
+
+This environment found and drove real portability fixes, all with
+regressions:
+
+- generated Lua launchers used `#!/bin/sh`, which does not exist on Android;
+  the shebang is now `/system/bin/sh` when `/bin/sh` is absent;
+- test wrappers had the same `/bin/sh` assumption (a `harness.shell_shebang`
+  helper);
+- SQLite 3.55 prints strings with control characters as `unistr('...')` in
+  `-quote` mode; the DB Explorer parser now decodes those escapes;
+- the GCC-modules test assumed a `gcm.cache` BMI even when the real backend
+  is Clang (Termux ships `g++` as a link to `clang++`), and the modules probe
+  now requires a real BMI round trip.
+
+The physical device was not available in this relay (`adb devices` empty), so
+the historical Termux-app evidence below is still the only device run.
+
 ### Termux - real device (historical evidence)
 
 > **Not revalidated at the final G6 candidate nor in G7.** The device is

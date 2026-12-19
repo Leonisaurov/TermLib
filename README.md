@@ -24,8 +24,9 @@ no C modules, no FFI, no embedded runtime.
   and a metrics dashboard.
 
 Runs on Lua 5.1 (LuaJIT) through Lua 5.5. Verified on PUC Lua 5.1, 5.2, 5.3,
-5.4, 5.5 and LuaJIT (328 tests each, plus 4 real pty scenarios and a
-differential corpus against real Xmake 3.1.3). See
+5.4, 5.5 and LuaJIT (the full suite on each; the current count and the
+per-commit matrix live in [matrix.md](docs/matrix.md)), plus real pty
+scenarios and a differential corpus against real Xmake 3.1.3. See
 [compatibility.md](docs/compatibility.md).
 
 ## Quick start
