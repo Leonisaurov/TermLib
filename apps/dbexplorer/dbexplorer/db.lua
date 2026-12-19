@@ -13,6 +13,7 @@
 -- The callback form of every method is `done(err, result)`.
 
 local util = require("termlib.util")
+local utf8 = require("termlib.utf8")
 
 local M = {}
 
@@ -36,10 +37,48 @@ local function unhex(hex)
 end
 M.unhex = unhex
 
+--- Decode the escapes of SQLite's unistr('...') SQL literal: modern sqlite3
+-- prints strings that contain control characters this way in -quote mode
+-- (\uXXXX, \UXXXXXXXX, \+XXXXXX, \XXXX and \\). Unknown escapes keep the
+-- escaped character, like SQLite.
+local function unistr_decode(body)
+  local out = {}
+  local i, n = 1, #body
+  while i <= n do
+    local ch = body:sub(i, i)
+    if ch == "\\" and i < n then
+      local kind = body:sub(i + 1, i + 1)
+      local length = (kind == "U" and 8) or (kind == "+" and 6) or 4
+      local offset = (kind == "u" or kind == "U" or kind == "+") and 2 or 1
+      local hex = body:sub(i + offset, i + offset + length - 1)
+      if #hex == length and hex:match("^%x+$") then
+        out[#out + 1] = utf8.encode(tonumber(hex, 16))
+        i = i + offset + length
+      else
+        out[#out + 1] = kind
+        i = i + 2
+      end
+    else
+      out[#out + 1] = ch
+      i = i + 1
+    end
+  end
+  return table.concat(out)
+end
+
 -- Parse one SQL-quoted field at position i; returns field, next position.
 local function parse_field(text, i)
   local n = #text
   local c = text:sub(i, i)
+  if text:sub(i, i + 6):lower() == "unistr(" then
+    local quote = i + 7
+    if text:sub(quote, quote) == "'" then
+      local field, after = parse_field(text, quote)
+      if text:sub(after, after) == ")" then
+        return { type = "text", value = unistr_decode(field.value) }, after + 1
+      end
+    end
+  end
   if c == "'" then
     local buf = {}
     i = i + 1

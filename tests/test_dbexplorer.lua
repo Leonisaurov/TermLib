@@ -28,6 +28,17 @@ t.describe("dbexplorer.db", function()
     t.eq(rows[1][5].value, -1.5)
   end)
 
+  t.it("parses unistr() literals from modern sqlite -quote output", function()
+    -- SQLite 3.47+ prints strings with control characters as unistr():
+    --   unistr('line1\u000aline2')  and a literal backslash as \\
+    local columns, rows = dbmod.parse_records(
+      "'note','path'\nunistr('line1\\u000aline2'),unistr('back\\\\slash')\n")
+    t.eq(columns[1], "note")
+    t.eq(rows[1][1].type, "text")
+    t.eq(rows[1][1].value, "line1\nline2")
+    t.eq(rows[1][2].value, "back\\slash")
+  end)
+
   t.it("parses empty output and headerless records", function()
     local columns, rows = dbmod.parse_records("")
     t.eq(#columns, 0)
@@ -278,9 +289,17 @@ t.describe("dbexplorer.db", function()
   end)
 
   t.it("reports a missing sqlite3 CLI", function()
-    local db = dbmod.new{ path = fixture_db.shared(), sqlite = "sqlite3-not-installed-xyz" }
+    -- No fixture database: an empty readable file is enough, since the CLI
+    -- check fails before any SQL runs. Requiring the fixture would make this
+    -- test fail on hosts where sqlite3 is genuinely absent (the case it
+    -- describes).
+    local bogus = os.tmpname()
+    local handle = assert(io.open(bogus, "w"))
+    handle:close()
+    local db = dbmod.new{ path = bogus, sqlite = "sqlite3-not-installed-xyz" }
     local err
     db:open(function(e) err = e end)
+    os.remove(bogus)
     t.ok(err)
     t.contains(err, "sqlite3 CLI not found")
   end)
