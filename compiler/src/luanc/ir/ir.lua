@@ -70,6 +70,7 @@ M.OPS = {
   FORLOOP = { branch = true },
   CLOSE = { fail = true, gc = true },
   TBC = { fail = true, gc = true },
+  SCRUB = {},
 }
 
 function M.is_terminator(op) return M.OPS[op] and M.OPS[op].term == true end

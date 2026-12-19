@@ -1,0 +1,110 @@
+-- Weak tables and ephemerons.  Values are created inside functions so a
+-- collection after the return sees exactly the intended reachability
+-- (dead register slots are not part of the language contract).
+local wk = setmetatable({}, { __mode = "k" })
+local wv = setmetatable({}, { __mode = "v" })
+local wa = setmetatable({}, { __mode = "kv" })
+local strong = {}
+
+local function fill()
+  local k = {}
+  wk[k] = "kept while k lives"
+  wv[1] = k
+  local k2 = {}
+  wa[k2] = strong
+  strong[k2] = true
+end
+fill()
+collectgarbage()
+print("wk", next(wk) == nil)
+print("wv", next(wv) == nil)
+print("wa", next(wa) ~= nil) -- value is strongly reachable
+
+-- keys that stay reachable keep their entries
+local live = {}
+wk[live] = 10
+collectgarbage()
+print("live", wk[live])
+live = nil
+collectgarbage()
+print("gone", next(wk) == nil)
+
+-- ephemeron: a value that references a reachable key stays
+local keep = {}
+local eph = setmetatable({}, { __mode = "k" })
+local function fill_eph() eph[keep] = { ref = keep } end
+fill_eph()
+collectgarbage()
+print("eph converged", eph[keep] ~= nil)
+
+-- and disappears with its key
+local eph2 = setmetatable({}, { __mode = "k" })
+local function fill_eph2()
+  local key = {}
+  eph2[key] = { ref = key }
+end
+fill_eph2()
+collectgarbage()
+print("eph gone", next(eph2) == nil)
+
+-- weak keys keep strong values while the key is alive
+local wkv = setmetatable({}, { __mode = "k" })
+local keeper = {}
+local function fill_wkv() wkv[keeper] = { 1, 2 } end
+fill_wkv()
+collectgarbage()
+print("weak key strong value", #wkv[keeper])
+
+-- ephemeron chains converge: e2's key is only reachable through e1's value
+local e1 = setmetatable({}, { __mode = "k" })
+local e2 = setmetatable({}, { __mode = "k" })
+local root = {}
+local function fill_chain()
+  local mid = {}
+  e1[root] = mid
+  e2[mid] = { tag = "leaf" }
+end
+fill_chain()
+collectgarbage()
+print("chained ephemeron", next(e2) ~= nil)
+
+-- strings are not removed by weakness
+local ws = setmetatable({}, { __mode = "v" })
+ws[1] = "a string"
+collectgarbage()
+print("string kept", ws[1])
+
+-- weak array values
+local warr = setmetatable({}, { __mode = "v" })
+local function fill_arr() warr[1] = {} end
+fill_arr()
+collectgarbage()
+print("array cleared", warr[1] == nil)
+
+-- numbers and booleans are never removed
+local wnum = setmetatable({}, { __mode = "v" })
+wnum[1] = 42
+wnum[2] = true
+collectgarbage()
+print("numbers kept", wnum[1], wnum[2])
+
+-- a cycle through a weak value is collected
+local cyc = setmetatable({}, { __mode = "v" })
+local function fill_cyc()
+  local c = {}
+  c.self = c
+  cyc[1] = c
+end
+fill_cyc()
+collectgarbage()
+print("cycle cleared", cyc[1] == nil)
+
+-- __mode is read at collection time
+local mode = setmetatable({}, {})
+local function fill_mode() mode[1] = {} end
+fill_mode()
+collectgarbage()
+print("strong first", mode[1] ~= nil)
+getmetatable(mode).__mode = "v"
+collectgarbage()
+print("weak after mode change", mode[1] == nil)

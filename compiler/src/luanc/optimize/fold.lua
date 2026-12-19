@@ -44,6 +44,8 @@ local function kill_defs(instr, const)
     for s = instr.dst, instr.dst + n - 1 do const[s] = nil end
   elseif op == "FORPREP" or op == "FORLOOP" then
     for s = instr.base, instr.base + 4 do const[s] = nil end
+  elseif op == "SCRUB" then
+    for s = instr.base, instr.base + instr.count - 1 do const[s] = nil end
   end
 end
 

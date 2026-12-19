@@ -97,11 +97,162 @@ static void lnc_freeclosure(lnc_state *S, lnc_closure *c) {
   lnc_memfree(S, c, sz);
 }
 
+/* Weak tables ------------------------------------------------------- */
+
+static lnc_value lnc_table_getcstr(lnc_table *t, const char *key);
+
+/* 0 = strong, 1 = weak keys, 2 = weak values, 3 = ephemeron. */
+static int lnc_table_weakness(lnc_table *t) {
+  lnc_value mode;
+  int w = 0;
+  if (!t->metatable) return 0;
+  mode = lnc_table_getcstr(t->metatable, "__mode");
+  if (mode.tag == LNC_TSTR) {
+    lnc_str *s = (lnc_str *)mode.u.gc;
+    if (memchr(s->data, 'k', s->len)) w |= 1;
+    if (memchr(s->data, 'v', s->len)) w |= 2;
+  }
+  return w;
+}
+
+static void lnc_addweak(lnc_state *S, lnc_table *t) {
+  if (S->nweak >= S->weakcap) {
+    int newcap = S->weakcap ? S->weakcap * 2 : 8;
+    lnc_table **n = (lnc_table **)realloc(S->weaklist, (size_t)newcap * sizeof(lnc_table *));
+    if (!n) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    S->weaklist = n;
+    S->weakcap = newcap;
+  }
+  S->weaklist[S->nweak++] = t;
+}
+
+/* A value that vanishes from a weak table unless it is reachable
+ * elsewhere.  Strings are never removed (they are values for weakness in
+ * the reference) and are marked so they stay alive while referenced. */
+static int lnc_cleared(lnc_state *S, lnc_value v) {
+  switch (v.tag) {
+    case LNC_TSTR:
+      ((lnc_gcobj *)v.u.gc)->marked = 1;
+      return 0;
+    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE:
+      return !v.u.gc->marked;
+    default:
+      return 0;
+  }
+}
+
+static void lnc_propagate(lnc_state *S) {
+  int i;
+  while (S->marktop > 0) {
+    lnc_gcobj *o = S->markstack[--S->marktop];
+    switch (o->type) {
+      case LNC_GCSTR:
+        break;
+      case LNC_GCTABLE: {
+        lnc_table *t = (lnc_table *)o;
+        int weak = lnc_table_weakness(t);
+        lnc_markobj(S, (lnc_gcobj *)t->metatable);
+        if (weak != 0) lnc_addweak(S, t);
+        if ((weak & 2) == 0) {
+          for (i = 0; i < t->asize; i++) lnc_markvalue(S, t->array[i]);
+        }
+        for (i = 0; i < t->hcap; i++) {
+          if ((weak & 1) == 0) lnc_markvalue(S, t->nodes[i].key);
+          /* With weak keys the value is an ephemeron: it is marked later
+           * only if the key turns out to be reachable. */
+          if (!t->nodes[i].dead && weak == 0) lnc_markvalue(S, t->nodes[i].value);
+        }
+        break;
+      }
+      case LNC_GCCLOSURE: {
+        lnc_closure *c = (lnc_closure *)o;
+        for (i = 0; i < c->nup; i++) {
+          if (c->upvals[i]) lnc_markobj(S, &c->upvals[i]->hdr);
+        }
+        break;
+      }
+      case LNC_GCUPVAL: {
+        lnc_upval *u = (lnc_upval *)o;
+        lnc_markvalue(S, u->v);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+/* Ephemerons: a value is reachable when its key is.  Iterate to a fixed
+ * point because marking one value can mark another ephemeron's key. */
+static void lnc_converge_ephemerons(lnc_state *S) {
+  int changed = 1;
+  while (changed) {
+    int i;
+    changed = 0;
+    for (i = 0; i < S->nweak; i++) {
+      lnc_table *t = S->weaklist[i];
+      int j;
+      if ((lnc_table_weakness(t) & 1) == 0) continue;
+      for (j = 0; j < t->hcap; j++) {
+        lnc_node *n = &t->nodes[j];
+        if (n->dead || n->key.tag == LNC_TNIL) continue;
+        if (!lnc_cleared(S, n->key) && n->value.tag != LNC_TNIL) {
+          if (n->value.tag == LNC_TSTR) {
+            lnc_markobj(S, n->value.u.gc);
+          } else if ((n->value.tag == LNC_TTABLE || n->value.tag == LNC_TFUNC ||
+                      n->value.tag == LNC_TFILE) && !n->value.u.gc->marked) {
+            lnc_markobj(S, n->value.u.gc);
+            changed = 1;
+          }
+        }
+      }
+    }
+    if (changed) lnc_propagate(S);
+  }
+}
+
+static void lnc_clearweak(lnc_state *S) {
+  int i;
+  for (i = 0; i < S->nweak; i++) {
+    lnc_table *t = S->weaklist[i];
+    int w = lnc_table_weakness(t);
+    int j;
+    if (w & 2) {
+      for (j = 0; j < t->asize; j++) {
+        if (t->array[j].tag != LNC_TNIL && lnc_cleared(S, t->array[j])) {
+          t->array[j] = lnc_nilv();
+        }
+      }
+      for (j = 0; j < t->hcap; j++) {
+        lnc_node *n = &t->nodes[j];
+        if (!n->dead && n->key.tag != LNC_TNIL && lnc_cleared(S, n->value)) {
+          n->dead = 1;
+          n->value = lnc_nilv();
+          t->hcount--;
+          t->hdead++;
+        }
+      }
+    }
+    if (w & 1) {
+      for (j = 0; j < t->hcap; j++) {
+        lnc_node *n = &t->nodes[j];
+        if (!n->dead && n->key.tag != LNC_TNIL && lnc_cleared(S, n->key)) {
+          n->dead = 1;
+          n->value = lnc_nilv();
+          t->hcount--;
+          t->hdead++;
+        }
+      }
+    }
+  }
+}
+
 void lnc_fullgc(lnc_state *S) {
   int i;
-  lnc_gcobj *o;
   lnc_rootblock *rb;
   lnc_frame *fr;
+
+  S->nweak = 0;
 
   /* roots */
   lnc_markobj(S, (lnc_gcobj *)S->globals);
@@ -128,38 +279,15 @@ void lnc_fullgc(lnc_state *S) {
   for (i = 0; i < S->tailn; i++) lnc_markvalue(S, S->tailbuf[i]);
 
   /* propagate */
-  while (S->marktop > 0) {
-    o = S->markstack[--S->marktop];
-    switch (o->type) {
-      case LNC_GCSTR:
-        break;
-      case LNC_GCTABLE: {
-        lnc_table *t = (lnc_table *)o;
-        lnc_markobj(S, (lnc_gcobj *)t->metatable);
-        for (i = 0; i < t->asize; i++) lnc_markvalue(S, t->array[i]);
-        for (i = 0; i < t->hcap; i++) {
-          lnc_markvalue(S, t->nodes[i].key);
-          if (!t->nodes[i].dead) lnc_markvalue(S, t->nodes[i].value);
-        }
-        break;
-      }
-      case LNC_GCCLOSURE: {
-        lnc_closure *c = (lnc_closure *)o;
-        for (i = 0; i < c->nup; i++) {
-          if (c->upvals[i]) lnc_markobj(S, &c->upvals[i]->hdr);
-        }
-        break;
-      }
-      case LNC_GCUPVAL: {
-        lnc_upval *u = (lnc_upval *)o;
-        lnc_markvalue(S, u->v);
-        break;
-      }
-    }
-  }
+  lnc_propagate(S);
+
+  /* weak tables: ephemeron fixed point, then clear dead entries */
+  lnc_converge_ephemerons(S);
+  lnc_clearweak(S);
 
   /* sweep */
   {
+    lnc_gcobj *o;
     lnc_gcobj **p = &S->objects;
     while (*p) {
       o = *p;
@@ -190,7 +318,13 @@ void lnc_fullgc(lnc_state *S) {
 }
 
 void lnc_checkgc(lnc_state *S) {
-  if (S->gc_enabled && S->bytes > S->gc_threshold) lnc_fullgc(S);
+  if (!S->gc_enabled) return;
+  if (S->gc_stress > 0) {
+    S->gc_stress_count++;
+    if (S->gc_stress_count % S->gc_stress == 0) lnc_fullgc(S);
+    return;
+  }
+  if (S->bytes > S->gc_threshold) lnc_fullgc(S);
 }
 
 lnc_state *lnc_newstate(void) {
@@ -199,6 +333,13 @@ lnc_state *lnc_newstate(void) {
   S->bytes = sizeof(lnc_state);
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
+  {
+    const char *stress = getenv("LUANC_GCSTRESS");
+    if (stress && stress[0]) {
+      int n = atoi(stress);
+      S->gc_stress = n > 0 ? n : 1;
+    }
+  }
   S->error_value = lnc_nilv();
   S->stacksize = LNC_MAXSTACK;
   S->stack = (lnc_value *)malloc((size_t)S->stacksize * sizeof(lnc_value));
@@ -242,6 +383,7 @@ void lnc_closestate(lnc_state *S) {
     free(n);
   }
   free(S->markstack);
+  free(S->weaklist);
   free(S->tailbuf);
   free(S->temp_roots);
   free(S->tbc);

@@ -92,6 +92,8 @@ local function transfer(fn, instr, types)
   elseif op == "FORPREP" or op == "FORLOOP" then
     types[instr.base + 3] = get(instr.base)
     if op == "FORPREP" then types[instr.base + 4] = "any" end
+  elseif op == "SCRUB" then
+    for s = instr.base, instr.base + instr.count - 1 do types[s] = "nil" end
   end
 end
 

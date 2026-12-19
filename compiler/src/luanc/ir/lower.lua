@@ -813,6 +813,17 @@ function Lowering:lower_stat_scoped(stat)
   local mark = self.temp_top
   self.line = stat.line
   self:lower_stat(stat)
+  -- Dead temporaries are cleared so the GC (which scans the whole static
+  -- frame) does not retain values the reference implementation would drop
+  -- when its stack top moves back.  Locals live below temp_base and are
+  -- never touched.
+  if self.current then
+    local from = self.temp_base + mark
+    local to = self.temp_base + self.temp_top
+    if to > from then
+      self:emit("SCRUB", { base = from, count = to - from })
+    end
+  end
   self.temp_top = mark
 end
 

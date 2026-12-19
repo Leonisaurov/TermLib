@@ -22,6 +22,9 @@ Read this first if you continue the work in a new session.
 - C toolchains: `gcc`, `clang`, `make`.
 - Target language of the compiler: Lua 5.4 semantics.
 - Prefer `TMPDIR=/tmp/opencode` for local builds.
+- `LUANC_OPTIMIZE` selects the optimization level of the test runners,
+  `LUANC_GCSTRESS=N` forces a full GC every N allocations (root bugs),
+  `LUANC_RUNTIME_DIR` overrides the C runtime location.
 - Heavy work (full architecture matrix, QEMU, sanitizer campaigns,
   long fuzzing) belongs to CI, not the local machine: no QEMU locally.
 

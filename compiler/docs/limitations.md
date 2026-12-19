@@ -35,8 +35,9 @@ evidence.
   resolved modules (NC4). Still absent: `load`/`loadfile`/`dofile`,
   `package.path`-style search at run time, the `debug` library and
   `io.popen`.
-- **L-008** No weak tables, no `__gc` finalizers, no ephemerons; the GC is
-  precise mark-and-sweep but stop-the-world and non-incremental.
+- **L-008** Weak tables (keys, values and ephemerons) are implemented;
+  `__gc` finalizers are not, and the GC is precise mark-and-sweep but
+  stop-the-world and non-incremental.
 - **L-009** (resolved) `<close>` variables are now closed on normal exits,
   returns, breaks, gotos and error unwinding, with `__close` receiving the
   error object; a failing `__close` replaces the error and the remaining

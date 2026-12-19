@@ -162,6 +162,10 @@ struct lnc_state {
   size_t bytes;
   size_t gc_threshold;
   int gc_enabled;
+  /* LUANC_GCSTRESS=N: run a full collection every N allocations, to
+   * surface missing GC roots (N=1 is the harshest setting). */
+  int gc_stress;
+  int gc_stress_count;
   int exit_code;
   lnc_table *string_meta;
   lnc_table *file_meta;
@@ -173,6 +177,10 @@ struct lnc_state {
   lnc_gcobj **markstack;
   int marktop;
   int markcap;
+  /* weak tables found in the current collection (keys/values/ephemerons) */
+  lnc_table **weaklist;
+  int nweak;
+  int weakcap;
   lnc_value *tailbuf;
   int tailn;
   int tailcap;

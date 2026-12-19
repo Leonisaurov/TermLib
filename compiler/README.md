@@ -57,7 +57,16 @@ Any Lua host works: `lua`, `lua5.4`, `lua5.5`, `luajit`.
 ```sh
 lua5.4 tests/run_tests.lua          # unit tests (frontend, IR, codegen)
 lua5.4 tests/run_differential.lua   # compile + compare against lua5.4
+lua5.4 tests/run_project_tests.lua  # multi-module projects
+lua5.4 tests/run_selfhost.lua       # the compiler's own modules, compiled
+lua5.4 tests/fuzz.lua --seed=1 --count=20   # deterministic differential fuzzing
+lua5.4 tools/aot_audit.lua          # strict-AOT artifact audit
+lua5.4 tools/selfhost_audit.lua     # self-compilation inventory
 ```
+
+`LUANC_OPTIMIZE=0|1|2` runs the corpus at another optimization level and
+`LUANC_GCSTRESS=N` forces a full collection every N allocations to
+surface missing GC roots.
 
 The differential runner needs a reference interpreter (`LUA` env var,
 default `lua5.4`) and a C compiler (`CC`, default `cc`). Cross-execution in

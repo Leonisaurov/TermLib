@@ -34,7 +34,11 @@ error. Diagnostics go to stderr with `file:line:col: stage: message`.
 
 Environment: `CC` (C compiler), `LUANC_CFLAGS` (extra flags),
 `LUANC_RUNNER` (prefix to execute produced binaries, used by the
-differential runner for QEMU cross runs), `TMPDIR` (build directory).
+differential runner for QEMU cross runs), `TMPDIR` (build directory),
+`LUANC_OPTIMIZE` (optimization level for the test runners, default 1),
+`LUANC_GCSTRESS` (full GC every N allocations, for root-correctness
+testing), `LUANC_RUNTIME_DIR` (where the C runtime sources live, for
+embedding).
 
 ## Library contract
 

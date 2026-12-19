@@ -287,6 +287,13 @@ local function emit_function(fn, out, opts)
         w(string.format("  lnc_tbc_register(S, &fr, %d, %d);", instr.slot, instr.iscell and 1 or 0))
       elseif op == "CLOSE" then
         w(string.format("  lnc_close_to(S, &fr, %d);", instr.level))
+      elseif op == "SCRUB" then
+        if instr.count == 1 then
+          w(string.format("  r[%d] = lnc_nilv();", instr.base))
+        else
+          w(string.format("  { int i_; for (i_ = 0; i_ < %d; i_++) r[%d + i_] = lnc_nilv(); }",
+            instr.count, instr.base))
+        end
       else
         error("C backend: unhandled IR opcode " .. tostring(op))
       end
