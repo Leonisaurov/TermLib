@@ -1,0 +1,36 @@
+local t = { 1, 2, 3 }
+print(#t, t[1], t[3], t[4])
+t[4] = 4
+print(#t)
+local m = { a = 1, b = 2 }
+m.c = 3
+print(m.a + m.b + m.c)
+local nested = { x = { y = { z = 42 } } }
+print(nested.x.y.z)
+local arr = {}
+for i = 1, 10 do arr[i] = i * i end
+print(#arr, arr[10])
+local t2 = {}
+table.insert(t2, "a")
+table.insert(t2, "b")
+table.insert(t2, 1, "c")
+print(table.concat(t2, "-"))
+print(table.remove(t2), table.concat(t2, "-"))
+print(table.remove(t2, 1), table.concat(t2, "-"))
+local pack = table.pack(1, nil, 3)
+print(pack.n, pack[1], pack[3])
+print(table.unpack({ 10, 20, 30 }))
+local sorted = { 5, 2, 9, 1, 7 }
+table.sort(sorted)
+print(table.concat(sorted, ","))
+table.sort(sorted, function(a, b) return a > b end)
+print(table.concat(sorted, ","))
+local shared = {}
+local x = shared
+x.k = "v"
+print(shared.k)
+local holes = {}
+holes[1] = "a"
+holes[3] = "c"
+print(type(#holes), holes[3])
+print(rawget(t2, 1), rawlen({ 1, 2, 3 }))

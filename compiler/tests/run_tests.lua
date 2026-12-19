@@ -1,7 +1,7 @@
 -- Test runner: lua5.4 compiler/tests/run_tests.lua [pattern]
 -- Discovers every tests/test_*.lua next to this file and runs them.
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
-package.path = here .. "/?.lua;" .. here .. "/../src/?.lua;" .. package.path
+package.path = here .. "/?.lua;" .. here .. "/../src/?.lua;" .. here .. "/../src/?/init.lua;" .. package.path
 
 local H = require("harness")
 

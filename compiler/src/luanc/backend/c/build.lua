@@ -1,0 +1,71 @@
+-- Build orchestration for the C backend: writes the generated unit to a
+-- temporary directory and invokes the C compiler.  The compiler is a
+-- normal external toolchain (cc/gcc/clang); nothing is bundled.
+local M = {}
+
+local function shquote(s)
+  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function run(cmd)
+  local ok, why, code = os.execute(cmd)
+  local success = ok == true or ok == 0
+  return success, code or why
+end
+
+local function mkdir(path)
+  local ok = run("mkdir -p " .. shquote(path))
+  if not ok then error("cannot create build directory " .. path, 0) end
+end
+
+local function write_file(path, data)
+  local f, err = io.open(path, "wb")
+  if not f then error(err, 0) end
+  f:write(data)
+  f:close()
+end
+
+local function tempdir()
+  local base = os.getenv("TMPDIR") or "/tmp"
+  local name = string.format("luanc-%d-%d-%d", os.time(), math.random(1, 1000000),
+    (os.clock() * 1000000) % 1000000)
+  return base:gsub("/$", "") .. "/" .. name
+end
+
+local OPT_FLAGS = { [0] = "-O0", [1] = "-O1", [2] = "-O2", [3] = "-O3" }
+
+-- Compile generated C to a native executable.
+-- opts: output (required), optimize (0..3), keep, cc, cflags, target
+function M.build(code, opts)
+  opts = opts or {}
+  local emit = require("luanc.backend.c.emit")
+  local runtime = emit.runtime_dir
+  local dir = tempdir()
+  mkdir(dir)
+  local gen = dir .. "/gen.c"
+  write_file(gen, code)
+
+  local cc = opts.cc or os.getenv("CC") or "cc"
+  local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
+  local output = opts.output or "a.out"
+  local parts = { cc, opt }
+  if opts.cflags then parts[#parts + 1] = opts.cflags end
+  parts[#parts + 1] = "-I" .. shquote(runtime)
+  parts[#parts + 1] = "-o " .. shquote(output)
+  parts[#parts + 1] = shquote(gen)
+  parts[#parts + 1] = shquote(runtime .. "/luanc_rt.c")
+  parts[#parts + 1] = shquote(runtime .. "/luanc_lib.c")
+  parts[#parts + 1] = "-lm"
+  local cmd = table.concat(parts, " ")
+  local ok, code2 = run(cmd)
+  if not ok then
+    error("C compilation failed (exit " .. tostring(code2) .. ")\n  command: " .. cmd ..
+      "\n  generated C kept at: " .. gen, 0)
+  end
+  if not opts.keep then
+    run("rm -rf " .. shquote(dir))
+  end
+  return { stage = "exe", path = output, build_dir = opts.keep and dir or nil }
+end
+
+return M

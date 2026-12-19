@@ -1,0 +1,296 @@
+-- C backend for LuaNC.
+--
+-- Lowers each verified IR function to a C function with direct control
+-- flow (labels/gotos mirror the CFG), real C arithmetic calls into the
+-- runtime, and no opcode dispatch loop.  The generated translation unit
+-- includes luanc_rt.h and is linked against luanc_rt.c + luanc_lib.c.
+
+local ir = require("luanc.ir.ir")
+
+local M = {}
+
+local thisfile = debug.getinfo(1, "S").source:sub(2)
+M.runtime_dir = thisfile:match("^(.*)[/\\]emit%.lua$") .. "/runtime"
+
+-- C string literal for arbitrary bytes.  Octal escapes are used for
+-- anything non-printable: they are exact (three digits) and avoid the
+-- greedy \x problem and trigraphs.
+local function cstring(bytes)
+  local out = { '"' }
+  for i = 1, #bytes do
+    local b = bytes:byte(i)
+    if b == 34 then out[#out + 1] = '\\"'
+    elseif b == 92 then out[#out + 1] = "\\\\"
+    elseif b == 10 then out[#out + 1] = "\\n"
+    elseif b == 13 then out[#out + 1] = "\\r"
+    elseif b == 9 then out[#out + 1] = "\\t"
+    elseif b >= 32 and b < 127 and b ~= 63 then out[#out + 1] = string.char(b)
+    else out[#out + 1] = string.format("\\%03o", b) end
+  end
+  out[#out + 1] = '"'
+  return table.concat(out)
+end
+
+local function c_int(text)
+  if text:match("^0[xX]") then
+    local digits = text:sub(3):gsub("[^%x]", "")
+    if #digits > 16 then digits = digits:sub(-16) end
+    digits = digits:gsub("^0+", "")
+    if digits == "" then digits = "0" end
+    return "(int64_t)UINT64_C(0x" .. digits:upper() .. ")"
+  end
+  local digits = text:gsub("^0+", "")
+  if digits == "" then digits = "0" end
+  return "INT64_C(" .. digits .. ")"
+end
+
+local function c_num(entry)
+  local t = entry.text
+  local v = entry.value
+  if v == math.huge then return "(double)INFINITY" end
+  if v ~= v then return "(double)NAN" end
+  if v == 0 then return "0.0" end
+  if t:match("^%.") then t = "0" .. t end
+  if t:match("%.$") then t = t .. "0" end
+  if t:match("^0[xX]") then
+    if not t:find("[pP]") then t = t .. "p0" end
+  elseif not t:find("[%.eE]") then
+    t = t .. ".0"
+  end
+  return t
+end
+
+local function constexpr(c, fnid)
+  if c.kind == "nil" then return "lnc_nilv()" end
+  if c.kind == "bool" then return "lnc_boolv(" .. (c.value and 1 or 0) .. ")" end
+  if c.kind == "int" then return "lnc_intv(" .. c_int(c.text) .. ")" end
+  if c.kind == "num" then return "lnc_numv(" .. c_num(c) .. ")" end
+  if c.kind == "str" then
+    return string.format("lnc_newstr(S, %s, %d)", cstring(c.value), #c.value)
+  end
+  error("unknown constant kind " .. tostring(c.kind))
+end
+
+local function fnname(id) return "lnc_fn" .. id end
+local function kname(id) return "lnc_k" .. id end
+
+local function sig(fn)
+  return string.format(
+    "static int %s(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap)",
+    fnname(fn.id))
+end
+
+local ARITH_RT = {
+  ADD = "lnc_add", SUB = "lnc_sub", MUL = "lnc_mul", DIV = "lnc_div",
+  IDIV = "lnc_idiv", MOD = "lnc_mod", POW = "lnc_pow", BAND = "lnc_band",
+  BOR = "lnc_bor", BXOR = "lnc_bxor", SHL = "lnc_shl", SHR = "lnc_shr",
+  UNM = "lnc_unm", BNOT = "lnc_bnot", LEN = "lnc_len",
+}
+
+local function emit_function(fn, out)
+  local w = function(s) out[#out + 1] = s end
+  -- Extra slots at the end of every frame give all-results calls room to
+  -- expand.  Lua grows its stack on demand; the fixed frame keeps a margin
+  -- instead (documented in docs/limitations.md).
+  local FRAME_MARGIN = 32
+  local framesize = fn.nslots + FRAME_MARGIN
+  w(sig(fn) .. " {")
+  if fn.is_vararg then
+    w(string.format("  int extra_ = nargs - %d; if (extra_ < 0) extra_ = 0;", fn.params))
+    w(string.format("  int fsize_ = %d + extra_;", framesize))
+    w("  lnc_value r[fsize_];")
+  else
+    w(string.format("  lnc_value r[%d];", framesize))
+  end
+  if fn.has_cells then w(string.format("  lnc_upval *cells[%d];", fn.nslots)) end
+  w("  lnc_frame fr;")
+  if fn.needs_top then w("  int top = 0;") end
+  w("  (void)cl; (void)args; (void)nargs; (void)out; (void)outcap;")
+  if fn.needs_top then w("  (void)top;") end
+  if fn.is_vararg then
+    w("  lnc_initregs(r, fsize_);")
+  else
+    w(string.format("  lnc_initregs(r, %d);", framesize))
+  end
+  w(string.format("  lnc_setparams(r, %d, args, nargs);", fn.params))
+  if fn.has_cells then w("  memset(cells, 0, sizeof(cells));") end
+  if fn.is_vararg then
+    w("  lnc_pushframe(S, &fr, r, fsize_, " .. (fn.has_cells and "cells" or "NULL") .. ");")
+  else
+    w(string.format("  lnc_pushframe(S, &fr, r, %d, %s);", framesize,
+      fn.has_cells and "cells" or "NULL"))
+  end
+  if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
+
+  local lastline = nil
+  local function setwhere(instr)
+    if instr.line and instr.line ~= lastline then
+      lastline = instr.line
+      w(string.format("  S->where = %s;", cstring(fn.source:gsub("^@", "") .. ":" .. instr.line)))
+    end
+  end
+
+  for _, block in ipairs(fn.blocks) do
+    w(string.format("L%d: ;", block.id))
+    for _, instr in ipairs(block.instrs) do
+      local op = instr.op
+      if ir.may_fail(op) then setwhere(instr) end
+      if op == "MOVE" then
+        w(string.format("  r[%d] = r[%d];", instr.dst, instr.src))
+      elseif op == "LOADK" then
+        w(string.format("  r[%d] = %s[%d];", instr.dst, kname(fn.id), instr.k))
+      elseif op == "LOADNIL" then
+        w(string.format("  r[%d] = lnc_nilv();", instr.dst))
+      elseif op == "NEWTABLE" then
+        w(string.format("  r[%d] = lnc_newtable(S);", instr.dst))
+      elseif op == "GETTABLE" then
+        w(string.format("  r[%d] = lnc_gettable(S, r[%d], r[%d]);", instr.dst, instr.obj, instr.key))
+      elseif op == "SETTABLE" then
+        w(string.format("  lnc_settable(S, r[%d], r[%d], r[%d]);", instr.table, instr.key, instr.value))
+      elseif op == "GETFIELD" then
+        w(string.format("  r[%d] = lnc_getfield(S, r[%d], %s[%d]);", instr.dst, instr.obj, kname(fn.id), instr.k))
+      elseif op == "SETFIELD" then
+        w(string.format("  lnc_setfield(S, r[%d], %s[%d], r[%d]);", instr.obj, kname(fn.id), instr.k, instr.src))
+      elseif op == "GETUPVAL" then
+        w(string.format("  r[%d] = cl->upvals[%d]->v;", instr.dst, instr.index - 1))
+      elseif op == "SETUPVAL" then
+        w(string.format("  cl->upvals[%d]->v = r[%d];", instr.index - 1, instr.src))
+      elseif op == "NEWCELL" then
+        local src = instr.src and string.format("r[%d]", instr.src) or "lnc_nilv()"
+        w(string.format("  cells[%d] = lnc_newupval(S, %s);", instr.dst, src))
+      elseif op == "GETCELL" then
+        w(string.format("  r[%d] = cells[%d]->v;", instr.dst, instr.cell))
+      elseif op == "SETCELL" then
+        w(string.format("  cells[%d]->v = r[%d];", instr.cell, instr.src))
+      elseif op == "CLOSURE" then
+        local target = M._functions[instr.fid + 1]
+        local nup = target and #target.upvalues or 0
+        w(string.format("  { lnc_closure *nc = (lnc_closure *)lnc_newclosure(S, %s, %d).u.gc;",
+          fnname(instr.fid), nup))
+        for i, uv in ipairs(target.upvalues) do
+          if uv.from_local ~= nil then
+            w(string.format("    nc->upvals[%d] = cells[%d];", i - 1, uv.from_local))
+          else
+            w(string.format("    nc->upvals[%d] = cl->upvals[%d];", i - 1, uv.from_upvalue - 1))
+          end
+        end
+        w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
+      elseif ARITH_RT[op] then
+        if op == "UNM" or op == "BNOT" or op == "LEN" then
+          w(string.format("  r[%d] = %s(S, r[%d]);", instr.dst, ARITH_RT[op], instr.a))
+        else
+          w(string.format("  r[%d] = %s(S, r[%d], r[%d]);", instr.dst, ARITH_RT[op], instr.a, instr.b))
+        end
+      elseif op == "NOT" then
+        w(string.format("  r[%d] = lnc_boolv(!lnc_truthy(r[%d]));", instr.dst, instr.a))
+      elseif op == "EQ" then
+        w(string.format("  r[%d] = lnc_boolv(lnc_equal(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+      elseif op == "LT" then
+        w(string.format("  r[%d] = lnc_boolv(lnc_lt(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+      elseif op == "LE" then
+        w(string.format("  r[%d] = lnc_boolv(lnc_le(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+      elseif op == "CONCAT" then
+        w(string.format("  r[%d] = lnc_concat(S, r[%d], r[%d]);", instr.dst, instr.a, instr.b))
+      elseif op == "JMP" then
+        w(string.format("  goto L%d;", instr.target.id))
+      elseif op == "JMPIF" then
+        w(string.format("  if (lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
+      elseif op == "JMPIFNOT" then
+        w(string.format("  if (!lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
+      elseif op == "CALL" then
+        local nargs = instr.nargs >= 0 and tostring(instr.nargs)
+          or string.format("top - %d - 1", instr.base)
+        w(string.format("  { int n_ = lnc_call(S, &r[%d], %s, %d); (void)n_;", instr.base, nargs, instr.nres))
+        if instr.nres == -1 then w(string.format("    top = %d + n_;", instr.base)) end
+        w("  }")
+      elseif op == "TAILCALL" then
+        local nargs = instr.nargs >= 0 and tostring(instr.nargs)
+          or string.format("top - %d - 1", instr.base)
+        w(string.format("  lnc_tailcall(S, &r[%d], %s);", instr.base, nargs))
+        w("  lnc_popframe(S, &fr);")
+        w("  return -1;")
+      elseif op == "RETURN" then
+        local count = instr.n >= 0 and tostring(instr.n) or string.format("top - %d", instr.base)
+        w(string.format("  { int n_ = lnc_return(out, outcap, &r[%d], %s);", instr.base, count))
+        w("    lnc_popframe(S, &fr); return n_; }")
+      elseif op == "VARARG" then
+        w(string.format("  { int n_ = lnc_vararg(S, args, nargs, %d, &r[%d], %d, (fsize_ - %d)); (void)n_;",
+          fn.params, instr.dst, instr.n, instr.dst))
+        if instr.n == -1 then w(string.format("    top = %d + n_;", instr.dst)) end
+        w("  }")
+      elseif op == "FORPREP" then
+        w(string.format("  if (!lnc_forprep(S, &r[%d])) goto L%d;", instr.base, instr.target.id))
+      elseif op == "FORLOOP" then
+        w(string.format("  if (lnc_fornext(S, &r[%d])) goto L%d;", instr.base, instr.target.id))
+      elseif op == "SETLIST" then
+        local count = instr.count >= 0 and tostring(instr.count) or string.format("top - %d", instr.base)
+        w(string.format("  lnc_setlist(S, r[%d], %d, &r[%d], %s);", instr.table, instr.start, instr.base, count))
+      elseif op == "CLOSEONE" then
+        w(string.format("  lnc_close_value(S, r[%d]);", instr.slot))
+      else
+        error("C backend: unhandled IR opcode " .. tostring(op))
+      end
+    end
+    if block.next and block.next.id ~= block.id + 1 then
+      w(string.format("  goto L%d;", block.next.id))
+    end
+  end
+  w("  return 0;")
+  w("}")
+end
+
+function M.emit(lowered, opts)
+  opts = opts or {}
+  M._functions = lowered.functions
+  local out = {}
+  local w = function(s) out[#out + 1] = s end
+  w("/* Generated by LuaNC (Lua Native Compiler). Do not edit. */")
+  w("/* source: " .. tostring(lowered.source) .. " */")
+  w('#include "luanc_rt.h"')
+  w("#include <string.h>")
+  w("#include <stdio.h>")
+  w("#include <math.h>")
+  w("")
+  for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
+  w("")
+  for _, fn in ipairs(lowered.functions) do
+    if #fn.consts > 0 then
+      w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))
+    end
+  end
+  w("")
+  w("static void lnc_init_constants(lnc_state *S) {")
+  for _, fn in ipairs(lowered.functions) do
+    if #fn.consts > 0 then
+      w(string.format("  lnc_addroot(S, %s, %d);", kname(fn.id), #fn.consts + 1))
+      for i, c in ipairs(fn.consts) do
+        w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
+      end
+    end
+  end
+  w("}")
+  w("")
+  for _, fn in ipairs(lowered.functions) do
+    emit_function(fn, out)
+    w("")
+  end
+  w("int main(int argc, char **argv) {")
+  w("  lnc_state *S = lnc_newstate();")
+  w("  int code;")
+  w("  lnc_openlibs(S);")
+  w("  lnc_setargs(S, argc, argv);")
+  w("  lnc_init_constants(S);")
+  w("  {")
+  w("    lnc_value base[2];")
+  w(string.format("    base[0] = lnc_newclosure(S, %s, 0);", fnname(lowered.functions[1].id)))
+  w("    lnc_call(S, base, 0, 0);")
+  w("  }")
+  w("  fflush(stdout);")
+  w("  code = S->exit_code;")
+  w("  lnc_closestate(S);")
+  w("  return code;")
+  w("}")
+  return table.concat(out, "\n") .. "\n"
+end
+
+return M

@@ -307,6 +307,7 @@ function Lowering:lower_explist_fixed(exprs, nwant, base)
           self:emit("LOADK", { dst = base + i - 1 + j, k = self:const({ kind = "nil" }) })
         end
       end
+      break
     end
   end
   for i = nwant + 1, #exprs do
@@ -622,7 +623,7 @@ function Lowering:lower_generic_for(stat)
   self:emit("JMP", { target = checkb })
   self:start(bodyb)
   for i, spec in ipairs(stat.decls) do
-    local val = callbase + i
+    local val = callbase + i - 1
     if spec.captured then
       self:emit("NEWCELL", { dst = spec.slot, src = val })
     else
@@ -867,6 +868,12 @@ function Lowering:lower_function(fninfo)
   -- before writing the cell, so dst == src is safe.
   for _, p in ipairs(fninfo.params) do
     if p.captured then self:emit("NEWCELL", { dst = p.slot, src = p.slot }) end
+  end
+  -- The implicit _ENV of the main chunk is a local like any other; when a
+  -- nested function captures it, it must be boxed.  The C prologue has
+  -- already stored the globals table in its slot.
+  if fninfo.env and fninfo.env.captured then
+    self:emit("NEWCELL", { dst = fninfo.env.slot, src = fninfo.env.slot })
   end
 
   if fninfo.ast.kind == "Chunk" then

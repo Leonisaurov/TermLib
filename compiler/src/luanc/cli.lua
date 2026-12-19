@@ -121,10 +121,16 @@ local function run(opts)
     return
   end
 
-  local ok, backend = pcall(require, "luanc.backend.c.emit")
+  local ok, backend = pcall(require, "luanc.backend.c")
   if not ok then
     fail("the C backend is not available in this build")
   end
+  if not opts.output then
+    local name = opts.input:match("([^/\\]+)$") or opts.input
+    name = name:gsub("%.lua$", "")
+    opts.output = name
+  end
+  opts.backend = function(lowered, o) return backend.compile(lowered, o) end
   local result = driver.compile_string(source, chunkname, opts)
   if result.stage == "c" then
     local out = opts.output or "-"
@@ -161,7 +167,8 @@ function M.main(argv)
         io.stderr:write("luanc: " .. tostring(cerr) .. "\n")
         return 1
       end
-      error(cerr, 0)
+      io.stderr:write("luanc: " .. tostring(cerr) .. "\n")
+      return 1
     end
     return 0
   end

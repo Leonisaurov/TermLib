@@ -1,0 +1,277 @@
+/* LuaNC native runtime: public interface used by generated C code.
+ *
+ * The runtime provides Lua value semantics (tagged values, tables,
+ * closures, metatables, errors, coroutine-free multiple results and a
+ * mark-and-sweep GC).  It contains no bytecode interpreter and no
+ * instruction dispatch loop: generated code drives all control flow.
+ *
+ * ABI summary for generated code:
+ *   - every Lua function compiles to
+ *       int f(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs,
+ *             lnc_value *out, int outcap);
+ *     returning the number of results (clamped to outcap);
+ *   - a frame holds the register window `r` and, when captured locals
+ *     exist, the boxed `cells`;
+ *   - CALL uses the stack convention: function at base, arguments after
+ *     it, results overwrite base..base+nres-1.
+ */
+#ifndef LUANC_RT_H
+#define LUANC_RT_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <setjmp.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct lnc_state lnc_state;
+typedef struct lnc_gcobj lnc_gcobj;
+typedef struct lnc_table lnc_table;
+typedef struct lnc_upval lnc_upval;
+typedef struct lnc_closure lnc_closure;
+typedef struct lnc_frame lnc_frame;
+typedef struct lnc_str lnc_str;
+
+typedef struct lnc_value {
+  int tag;
+  union {
+    int b;
+    int64_t i;
+    double n;
+    lnc_gcobj *gc;
+  } u;
+} lnc_value;
+
+enum {
+  LNC_TNIL = 0,
+  LNC_TBOOL,
+  LNC_TINT,
+  LNC_TNUM,
+  LNC_TSTR,
+  LNC_TTABLE,
+  LNC_TFUNC
+};
+
+enum {
+  LNC_GCSTR = 1,
+  LNC_GCTABLE,
+  LNC_GCCLOSURE,
+  LNC_GCUPVAL
+};
+
+struct lnc_gcobj {
+  lnc_gcobj *next;
+  unsigned char type;
+  unsigned char marked;
+};
+
+typedef int (*lnc_cfn)(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
+typedef int (*lnc_luafn)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap);
+
+struct lnc_upval {
+  lnc_gcobj hdr;
+  lnc_value v;
+};
+
+struct lnc_closure {
+  lnc_gcobj hdr;
+  int is_c;
+  union {
+    lnc_cfn cfn;
+    lnc_luafn lfn;
+  } f;
+  int nup;
+  lnc_upval *upvals[1];
+};
+
+struct lnc_frame {
+  lnc_value *r;
+  int n;
+  lnc_upval **cells;
+  lnc_frame *prev;
+};
+
+typedef struct lnc_node {
+  lnc_value key;
+  lnc_value value;
+  int dead;
+} lnc_node;
+
+struct lnc_table {
+  lnc_gcobj hdr;
+  lnc_table *metatable;
+  int asize;
+  lnc_value *array;
+  int hcap;
+  lnc_node *nodes;
+  int hcount;
+  int hdead;
+};
+
+struct lnc_str {
+  lnc_gcobj hdr;
+  size_t len;
+  uint32_t hash;
+  char data[1];
+};
+
+typedef struct lnc_rootblock {
+  lnc_value *values;
+  int n;
+  struct lnc_rootblock *next;
+} lnc_rootblock;
+
+struct lnc_state {
+  lnc_gcobj *objects;
+  lnc_table *globals;
+  lnc_table *registry;
+  lnc_frame *frames;
+  lnc_rootblock *rootblocks;
+  lnc_value *temp_roots;
+  int ntemp;
+  int captemp;
+  lnc_value error_value;
+  jmp_buf *errjmp;
+  const char *where;
+  size_t bytes;
+  size_t gc_threshold;
+  int gc_enabled;
+  int exit_code;
+  lnc_table *string_meta;
+  lnc_gcobj **markstack;
+  int marktop;
+  int markcap;
+  lnc_value *tailbuf;
+  int tailn;
+  int tailcap;
+};
+
+/* Values ------------------------------------------------------------- */
+
+static inline lnc_value lnc_nilv(void) {
+  lnc_value v; v.tag = LNC_TNIL; v.u.i = 0; return v;
+}
+static inline lnc_value lnc_boolv(int b) {
+  lnc_value v; v.tag = LNC_TBOOL; v.u.b = b ? 1 : 0; return v;
+}
+static inline lnc_value lnc_intv(int64_t i) {
+  lnc_value v; v.tag = LNC_TINT; v.u.i = i; return v;
+}
+static inline lnc_value lnc_numv(double n) {
+  lnc_value v; v.tag = LNC_TNUM; v.u.n = n; return v;
+}
+static inline lnc_value lnc_gcv(int tag, void *p) {
+  lnc_value v; v.tag = tag; v.u.gc = (lnc_gcobj *)p; return v;
+}
+static inline lnc_value lnc_strv(lnc_str *s) { return lnc_gcv(LNC_TSTR, s); }
+static inline lnc_value lnc_tablev(lnc_table *t) { return lnc_gcv(LNC_TTABLE, t); }
+static inline lnc_value lnc_closurev(lnc_closure *c) { return lnc_gcv(LNC_TFUNC, c); }
+
+static inline int lnc_truthy(lnc_value v) {
+  return v.tag != LNC_TNIL && !(v.tag == LNC_TBOOL && v.u.b == 0);
+}
+static inline int lnc_isnil(lnc_value v) { return v.tag == LNC_TNIL; }
+static inline int lnc_isnum(lnc_value v) { return v.tag == LNC_TINT || v.tag == LNC_TNUM; }
+static inline int lnc_isstr(lnc_value v) { return v.tag == LNC_TSTR; }
+static inline int lnc_istable(lnc_value v) { return v.tag == LNC_TTABLE; }
+static inline const char *lnc_strdata(lnc_value v) { return ((lnc_str *)v.u.gc)->data; }
+static inline size_t lnc_strlen(lnc_value v) { return ((lnc_str *)v.u.gc)->len; }
+
+/* State -------------------------------------------------------------- */
+
+lnc_state *lnc_newstate(void);
+void lnc_closestate(lnc_state *S);
+void lnc_openlibs(lnc_state *S);
+void lnc_addroot(lnc_state *S, lnc_value *values, int n);
+void lnc_setargs(lnc_state *S, int argc, char **argv);
+void lnc_pushroot(lnc_state *S, lnc_value v);
+void lnc_poproot(lnc_state *S);
+
+/* Allocation (may trigger the GC) ------------------------------------ */
+
+lnc_value lnc_newstr(lnc_state *S, const char *data, size_t len);
+lnc_value lnc_newtable(lnc_state *S);
+lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup);
+lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup);
+lnc_upval *lnc_newupval(lnc_state *S, lnc_value v);
+void lnc_checkgc(lnc_state *S);
+void lnc_fullgc(lnc_state *S);
+
+/* Frames and calls --------------------------------------------------- */
+
+void lnc_initregs(lnc_value *r, int n);
+void lnc_setparams(lnc_value *r, int nparams, lnc_value *args, int nargs);
+void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval **cells);
+void lnc_popframe(lnc_state *S, lnc_frame *fr);
+int lnc_vararg(lnc_state *S, lnc_value *args, int nargs, int nparams, lnc_value *out, int n, int outcap);
+int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres);
+void lnc_tailcall(lnc_state *S, lnc_value *base, int nargs);
+int lnc_return(lnc_value *out, int outcap, lnc_value *vals, int n);
+
+/* Raw table access --------------------------------------------------- */
+
+lnc_value lnc_rawget(lnc_state *S, lnc_value t, lnc_value k);
+void lnc_rawset(lnc_state *S, lnc_value t, lnc_value k, lnc_value v);
+int64_t lnc_rawlen(lnc_state *S, lnc_value t);
+lnc_value lnc_next(lnc_state *S, lnc_value t, lnc_value k);
+
+/* Operations used by generated code ---------------------------------- */
+
+lnc_value lnc_gettable(lnc_state *S, lnc_value t, lnc_value k);
+void lnc_settable(lnc_state *S, lnc_value t, lnc_value k, lnc_value v);
+lnc_value lnc_getfield(lnc_state *S, lnc_value t, lnc_value k);
+void lnc_setfield(lnc_state *S, lnc_value t, lnc_value k, lnc_value v);
+void lnc_setlist(lnc_state *S, lnc_value t, int start, lnc_value *vals, int n);
+
+lnc_value lnc_add(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_sub(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_mul(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_div(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_idiv(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_pow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_band(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_bor(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_bxor(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_shl(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_shr(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_unm(lnc_state *S, lnc_value a);
+lnc_value lnc_bnot(lnc_state *S, lnc_value a);
+lnc_value lnc_len(lnc_state *S, lnc_value a);
+lnc_value lnc_concat(lnc_state *S, lnc_value a, lnc_value b);
+
+int lnc_equal(lnc_state *S, lnc_value a, lnc_value b);
+int lnc_lt(lnc_state *S, lnc_value a, lnc_value b);
+int lnc_le(lnc_state *S, lnc_value a, lnc_value b);
+
+int lnc_forprep(lnc_state *S, lnc_value *base);
+int lnc_fornext(lnc_state *S, lnc_value *base);
+
+void lnc_close_value(lnc_state *S, lnc_value v);
+
+/* Errors ------------------------------------------------------------- */
+
+void lnc_error(lnc_state *S, lnc_value err);
+void lnc_runtime_error(lnc_state *S, const char *fmt, ...);
+
+/* Helpers shared with the standard library --------------------------- */
+
+const char *lnc_typename(lnc_value v);
+lnc_value lnc_tostring(lnc_state *S, lnc_value v);
+int lnc_tonumber(lnc_value v, lnc_value *out); /* 1 on success */
+lnc_table *lnc_as_table(lnc_value v);
+lnc_value lnc_getglobal(lnc_state *S, const char *name);
+void lnc_setglobal(lnc_state *S, const char *name, lnc_value v);
+lnc_table *lnc_newtable_raw(lnc_state *S);
+lnc_value lnc_newstr_c(lnc_state *S, const char *s);
+lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event);
+lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v);
+int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
+int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

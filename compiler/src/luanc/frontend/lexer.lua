@@ -39,7 +39,7 @@ local function is_hexdigit(b)
   return is_digit(b) or (b >= 97 and b <= 102) or (b >= 65 and b <= 70)
 end
 local function is_alpha(b)
-  return (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
+  return (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 95
 end
 local function is_alnum(b) return is_alpha(b) or is_digit(b) end
 local function is_space(b)
