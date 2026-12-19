@@ -26,8 +26,11 @@ local HELP = [[
 - **F7** change the project directory
 - **Ctrl-Space** LSP completion
 - **F10** LSP hover
+- **F11** fold / unfold the block at the cursor
 - **F12 / Shift-F12** LSP definition / references
 - **Ctrl-R** restart the language server
+- **Ctrl-B** bookmark the current line
+- **Ctrl-N / Ctrl-Shift-N** next / previous bookmark
 - **Ctrl-Q** quit (Ctrl-C also quits)
 
 ## Navigation
@@ -1236,10 +1239,28 @@ function M.run(root_dir, project_dir)
       open_completion()
     elseif event.key == "f10" then
       open_hover()
+    elseif event.key == "f11" then
+      local editor = current_editor()
+      if editor then
+        editor:toggle_fold()
+        refresh_status()
+      end
     elseif event.key == "f12" then
       if event.shift then open_references() else open_definition() end
     elseif event.ctrl and event.key == "r" then
       lsp_restart()
+    elseif event.ctrl and event.key == "b" then
+      local editor = current_editor()
+      if editor then
+        editor:toggle_bookmark()
+        refresh_status()
+      end
+    elseif event.ctrl and event.key == "n" then
+      local editor = current_editor()
+      if editor then
+        editor:goto_bookmark(event.shift and -1 or 1)
+        refresh_status()
+      end
     elseif event.ctrl and event.key == "q" then
       app:quit()
     end
@@ -1273,6 +1294,18 @@ function M.run(root_dir, project_dir)
     tabs:set_active(math.max(1, math.min(#tabs.tabs, saved.active or 1)))
     local tab = tabs:active_tab()
     if tab and tab.page then app:focus_widget(tab.page) end
+    -- Restore folds after the files and before the cursor: a folded block is
+    -- view state that belongs to its file, and goto_line never lands inside it.
+    for path, folds in pairs(saved.folds or {}) do
+      local info = state.files[path]
+      if info then info.editor.folds = folds end
+    end
+    for path, lines in pairs(saved.bookmarks or {}) do
+      local info = state.files[path]
+      if info then
+        for _, line in ipairs(lines) do info.editor.bookmarks[line] = true end
+      end
+    end
     for path, position in pairs(saved.cursors) do
       local info = state.files[path]
       if info then info.editor:goto_line(position[1], position[2]) end
@@ -1289,11 +1322,17 @@ function M.run(root_dir, project_dir)
   app:run()
 
   -- persist the session for the next start
-  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {} }
+  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {},
+    folds = {}, bookmarks = {} }
   local ordered = {}
   for path, info in pairs(state.files) do
     ordered[#ordered + 1] = { tab = info.tab, path = path }
     session.cursors[path] = { info.editor.cursor.line, info.editor.cursor.col }
+    local folds = {}
+    for start, stop in pairs(info.editor.folds or {}) do folds[start] = stop end
+    if next(folds) then session.folds[path] = folds end
+    local marks = info.editor:bookmark_lines()
+    if #marks > 0 then session.bookmarks[path] = marks end
   end
   table.sort(ordered, function(a, b) return a.tab < b.tab end)
   for _, item in ipairs(ordered) do session.files[#session.files + 1] = item.path end

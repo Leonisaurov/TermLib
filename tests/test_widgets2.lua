@@ -400,6 +400,27 @@ t.describe("editor", function()
     t.eq(#e:folded_lines(), 0)
   end)
 
+  t.it("toggles bookmarks and navigates them", function()
+    local e = tui.editor{ text = "one\ntwo\nthree\nfour", show_numbers = true }
+    e:layout{ x = 1, y = 1, w = 20, h = 6 }
+    e:goto_line(2, 1)
+    t.eq(e:toggle_bookmark(), true)
+    e:goto_line(4, 1)
+    e:toggle_bookmark()
+    t.eq(table.concat(e:bookmark_lines(), ","), "2,4")
+    e:goto_line(1, 1)
+    t.eq(e:goto_bookmark(1), 2)
+    t.eq(e:goto_bookmark(1), 4)
+    t.eq(e:goto_bookmark(1), 2) -- wraps forward
+    t.eq(e:goto_bookmark(-1), 4) -- wraps backward
+    e:goto_line(2, 1)
+    e:toggle_bookmark()
+    t.eq(table.concat(e:bookmark_lines(), ","), "4")
+    local s = tui.screen.new(20, 6)
+    e:draw(s)
+    t.contains(s:to_string(), "*four")
+  end)
+
   t.it("includes blank lines only while a block continues", function()
     local e = tui.editor{ text = "a\n  b\n\n  c\nd" }
     t.eq(e:fold(1), 4)

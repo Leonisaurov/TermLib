@@ -80,6 +80,8 @@ t.describe("studio settings", function()
       theme = 2, active = 1,
       files = { "/tmp/a.lua", "/tmp/b.lua" },
       cursors = { ["/tmp/a.lua"] = { 3, 4 } },
+      folds = { ["/tmp/a.lua"] = { [5] = 9, [12] = 14 } },
+      bookmarks = { ["/tmp/a.lua"] = { 2, 7 } },
     }, path)
     local loaded = settings.load(path)
     t.eq(loaded.theme, 2)
@@ -88,6 +90,10 @@ t.describe("studio settings", function()
     t.eq(loaded.files[2], "/tmp/b.lua")
     t.eq(loaded.cursors["/tmp/a.lua"][1], 3)
     t.eq(loaded.cursors["/tmp/a.lua"][2], 4)
+    t.eq(loaded.folds["/tmp/a.lua"][5], 9)
+    t.eq(loaded.folds["/tmp/a.lua"][12], 14)
+    t.eq(loaded.bookmarks["/tmp/a.lua"][1], 2)
+    t.eq(loaded.bookmarks["/tmp/a.lua"][2], 7)
     t.not_ok(io.open(path .. ".tmp", "rb"), "the temporary file was left behind")
     os.remove(path)
   end)

@@ -35,7 +35,7 @@ end
 
 --- Read the settings; defaults plus only well-typed known fields.
 function M.load(path)
-  local out = { theme = 1, active = 1, files = {}, cursors = {} }
+  local out = { theme = 1, active = 1, files = {}, cursors = {}, folds = {} }
   local value = load_chunk(path or M.path())
   if type(value) ~= "table" then return out end
   if type(value.theme) == "number" then out.theme = math.floor(value.theme) end
@@ -53,6 +53,35 @@ function M.load(path)
           math.max(1, math.floor(position[1])),
           math.max(1, math.floor(position[2])),
         }
+      end
+    end
+  end
+  -- Folds are per file: start line -> last hidden line, both positive and
+  -- ordered. Anything else is dropped like every other unknown field.
+  if type(value.folds) == "table" then
+    for file, folds in pairs(value.folds) do
+      if type(file) == "string" and type(folds) == "table" then
+        local clean = {}
+        for start, stop in pairs(folds) do
+          if type(start) == "number" and type(stop) == "number"
+            and start >= 1 and stop > start then
+            clean[math.floor(start)] = math.floor(stop)
+          end
+        end
+        if next(clean) then out.folds[file] = clean end
+      end
+    end
+  end
+  -- Bookmarks are per file: a sorted list of positive line numbers.
+  out.bookmarks = {}
+  if type(value.bookmarks) == "table" then
+    for file, lines in pairs(value.bookmarks) do
+      if type(file) == "string" and type(lines) == "table" then
+        local clean = {}
+        for _, line in ipairs(lines) do
+          if type(line) == "number" and line >= 1 then clean[#clean + 1] = math.floor(line) end
+        end
+        if #clean > 0 then out.bookmarks[file] = clean end
       end
     end
   end

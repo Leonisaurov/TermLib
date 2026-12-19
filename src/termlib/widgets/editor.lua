@@ -66,6 +66,7 @@ function Editor:init(opts)
   self.anchor = nil
   self.secondary = {}
   self.folds = {} -- start line -> last hidden line
+  self.bookmarks = {} -- line -> true
   self.scroll = 1
   self.scroll_x = 0
   self.cursor = { line = 1, col = 1 }
@@ -602,6 +603,55 @@ function Editor:clear_folds()
   self:invalidate()
 end
 
+--- Toggle a bookmark on `line` (default: cursor line). Returns true when set.
+function Editor:toggle_bookmark(line)
+  line = line or self.cursor.line
+  if self.bookmarks[line] then
+    self.bookmarks[line] = nil
+    self:invalidate()
+    return false
+  end
+  self.bookmarks[line] = true
+  self:invalidate()
+  return true
+end
+
+--- Sorted bookmarked lines.
+function Editor:bookmark_lines()
+  local list = {}
+  for line in pairs(self.bookmarks) do list[#list + 1] = line end
+  table.sort(list)
+  return list
+end
+
+--- Move the cursor to the next (direction 1) or previous (-1) bookmark,
+-- wrapping around. Returns the target line or nil when there is none.
+function Editor:goto_bookmark(direction)
+  local list = self:bookmark_lines()
+  if #list == 0 then return nil end
+  local line = self.cursor.line
+  local target
+  if (direction or 1) > 0 then
+    for _, candidate in ipairs(list) do
+      if candidate > line then target = candidate; break end
+    end
+    target = target or list[1]
+  else
+    for index = #list, 1, -1 do
+      if list[index] < line then target = list[index]; break end
+    end
+    target = target or list[#list]
+  end
+  self:goto_line(target, 1)
+  return target
+end
+
+--- Drop every bookmark.
+function Editor:clear_bookmarks()
+  self.bookmarks = {}
+  self:invalidate()
+end
+
 function Editor:_move(line, col, extend)
   -- A hidden line cannot hold the cursor: navigating to it unfolds the block.
   local fold_start = self:fold_containing(line)
@@ -1033,7 +1083,8 @@ function Editor:draw(screen)
     local y = self.y + index - 1
     if self.show_numbers and from_col == 1 then
       screen:print(self.x, y, string.format("%" .. digits .. "d", line_no), num_st)
-      screen:print(self.x + digits, y, self.folds[line_no] and "▸" or " ", num_st)
+      local marker = self.folds[line_no] and "▸" or (self.bookmarks[line_no] and "*" or " ")
+      screen:print(self.x + digits, y, marker, num_st)
     end
     local text_x = self.x + gutter - self.scroll_x
     local clusters = self:_clusters(line_no)
