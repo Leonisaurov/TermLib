@@ -1793,8 +1793,19 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
       if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
       {
         char buf[64];
-        int n = snprintf(buf, sizeof(buf), "%s: %p", lnc_typename(v), (void *)v.u.gc);
-        return lnc_newstr(S, buf, (size_t)n);
+        const char *name = lnc_typename(v);
+        if (v.tag == LNC_TTABLE) {
+          /* tostring honors a metatable __name (type() does not). */
+          lnc_table *t = (lnc_table *)v.u.gc;
+          if (t->metatable) {
+            lnc_value nm = lnc_table_getcstr(t->metatable, "__name");
+            if (nm.tag == LNC_TSTR) name = ((lnc_str *)nm.u.gc)->data;
+          }
+        }
+        {
+          int n = snprintf(buf, sizeof(buf), "%s: %p", name, (void *)v.u.gc);
+          return lnc_newstr(S, buf, (size_t)n);
+        }
       }
     }
     default: return lnc_newstr_c(S, "?");

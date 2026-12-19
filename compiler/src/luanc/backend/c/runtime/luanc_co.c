@@ -83,11 +83,19 @@ struct lnc_ctx {
  * lnc_ctx_create) whose bottom frame returns into lnc_co_entry.
  */
 #if defined(__x86_64__)
+#if defined(__APPLE__)
+#  define LNC_ASM_PROLOGUE_X64 ".globl _lnc_asm_switch\n_lnc_asm_switch:\n"
+#  define LNC_ASM_EPILOGUE_X64 ""
+#else
+#  define LNC_ASM_PROLOGUE_X64 \
+    ".globl lnc_asm_switch\n" \
+    ".type lnc_asm_switch, @function\n" \
+    "lnc_asm_switch:\n"
+#  define LNC_ASM_EPILOGUE_X64 ".size lnc_asm_switch, .-lnc_asm_switch\n"
+#endif
 __asm__(
   ".text\n"
-  ".globl lnc_asm_switch\n"
-  ".type lnc_asm_switch, @function\n"
-  "lnc_asm_switch:\n"
+  LNC_ASM_PROLOGUE_X64
   "  pushq %rbp\n"
   "  pushq %rbx\n"
   "  pushq %r12\n"
@@ -103,13 +111,21 @@ __asm__(
   "  popq %rbx\n"
   "  popq %rbp\n"
   "  ret\n"
-  ".size lnc_asm_switch, .-lnc_asm_switch\n");
+  LNC_ASM_EPILOGUE_X64);
 #elif defined(__aarch64__)
+#if defined(__APPLE__)
+#  define LNC_ASM_PROLOGUE_ARM64 ".globl _lnc_asm_switch\n_lnc_asm_switch:\n"
+#  define LNC_ASM_EPILOGUE_ARM64 ""
+#else
+#  define LNC_ASM_PROLOGUE_ARM64 \
+    ".globl lnc_asm_switch\n" \
+    ".type lnc_asm_switch, %function\n" \
+    "lnc_asm_switch:\n"
+#  define LNC_ASM_EPILOGUE_ARM64 ".size lnc_asm_switch, .-lnc_asm_switch\n"
+#endif
 __asm__(
   ".text\n"
-  ".globl lnc_asm_switch\n"
-  ".type lnc_asm_switch, %function\n"
-  "lnc_asm_switch:\n"
+  LNC_ASM_PROLOGUE_ARM64
   "  stp x19, x20, [sp, #-160]!\n"
   "  mov x9, sp\n"
   "  stp x21, x22, [sp, #16]\n"
@@ -135,7 +151,7 @@ __asm__(
   "  ldp d14, d15, [sp, #144]\n"
   "  add sp, sp, #160\n"
   "  ret\n"
-  ".size lnc_asm_switch, .-lnc_asm_switch\n");
+  LNC_ASM_EPILOGUE_ARM64);
 #endif
 void lnc_asm_switch(void **from_sp, void *to_sp);
 #endif

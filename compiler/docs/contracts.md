@@ -117,14 +117,71 @@ The artifact cache (`LUANC_CACHE`, default `$XDG_CACHE_HOME/luanc` or
 flags, runtime sources and every module source: the same inputs restore
 the same executable, and no timestamp or absolute path enters the key.
 
-## luamake contract (proposed, NC7)
+## luamake contract (G3.8, versioned)
 
-`luamake compile <file> -o <app>` delegates to the LuaNC library (not by
-shelling out), reusing luamake's package resolution for modules (NC4).
-LuaNC never introduces its own package manager and luamake never depends
-on TermLib. The two projects are coupled only through this documented
-API; changes to shared luamake sources are coordinated with the main
-TermLib agent through Git and handoff documents.
+LuaMake is the only package manager and repository build system of the
+ecosystem; LuaNC is a toolchain it can drive.  Neither project embeds the
+other: luamake resolves packages and dependencies, LuaNC compiles a closed
+module graph, and they meet through this contract (the CLI and the Lua
+library API below).  Changes to shared luamake sources are coordinated
+with the main TermLib agent through Git and handoff documents; nothing
+here breaks the standalone `luanc` CLI.
+
+**Detection.**
+- `luanc` on `PATH`, or the library through `package.path`
+  (`require("luanc")` -> `{ version, modes, compile_string, compile_file,
+  dump_ir }`; `luanc.backend.c.compile` is the C backend).
+- Capability probe: `luanc version` prints `luanc <version>` on stdout,
+  exit 0.  Consumers must not parse file layout, only this contract.
+
+**Compilation profiles.**  A profile is `{ aot: "strict", optimize:
+0..3, target: <cc triple or nil>, emit: "exe"|"c"|"ir" }`.  Strict is the
+only implemented AOT mode today; a consumer asking for compat/bundle gets
+a clear error, never a silent downgrade.  The same profile maps 1:1 to
+`LUANC_OPTIMIZE`/`--aot`/`-O` on the CLI.
+
+**Modules and resolution.**  The module graph is closed by the caller:
+- statically reachable `require("literal")` modules are resolved by the
+  `read_module(name)` callback the consumer supplies (luamake answers it
+  from its package tree; the CLI answers it from the manifest root);
+- modules selected at run time are listed in the manifest (`modules`),
+  and assets are embedded as modules (`assets`);
+- dynamic `require(variable)` is a strict-mode diagnostic unless the
+  manifest closes the set.
+LuaNC never searches `package.path` at run time in a strict artifact.
+
+**Artifacts.**
+- `--emit=exe`: the executable at `-o` (default: input basename).
+- `--emit=c`: one C translation unit on stdout, for inspection or an
+  external build; with separate compilation the per-module units are an
+  internal detail unless requested.
+- `--emit=ir`/`ast`: deterministic text dumps for tooling.
+- Exit codes: 0 success, 1 compilation or diagnostics, 2 usage.
+
+**Diagnostics.**  Errors are `luanc: <chunkname>:<line>:<col>: <stage>:
+<message>` on stderr (`stage` = lexical|syntax|semantic|internal);
+warnings and `--explain` notes go to stdout.  Consumers may parse the
+`file:line:col` prefix only.
+
+**Cache.**  `LUANC_CACHE` (default `$XDG_CACHE_HOME/luanc` or
+`~/.cache/luanc`) holds content-addressed artifacts: whole executables and,
+for projects, one object per module plus runtime objects.  Keys contain
+compiler version, mode, level, C compiler and flags, runtime sources and
+every module source - never timestamps or absolute paths - so a cache is
+shareable and a clean rebuild is byte-identical.  A corrupt entry is
+rejected by magic number, never used.  The library enables the cache per
+call (`opts.cache`), so a consumer that wants no cache simply does not
+enable it.
+
+**Cross compilation.**  `CC=<target>-gcc` plus `LUANC_RUNNER` (for tests,
+e.g. `qemu-aarch64 -L /usr/aarch64-linux-gnu`) is the whole mechanism; an
+ARM64 GNU/Linux run is not an Android/Bionic validation and must be
+labelled separately.
+
+**Distribution.**  A strict executable is self-contained (no Lua
+interpreter, no bytecode, no source); the C toolchain is needed only to
+build it.  Luamake packages the executable like any other built
+artifact; LuaNC does not define a second package format.
 
 ## Studio contract (proposed, NC7)
 

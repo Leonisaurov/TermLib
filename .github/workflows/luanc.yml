@@ -152,3 +152,50 @@ jobs:
           CC: aarch64-linux-gnu-gcc
           LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
         run: lua compiler/tests/run_differential.lua
+
+  # Android/Bionic: compile only.  Executing the artifact would need an
+  # Android device or emulator, and an ARM64 GNU/Linux QEMU run is NOT an
+  # Android validation - so this job only proves the runtime builds
+  # against the NDK sysroot and never claims execution.
+  cross-android:
+    name: cross Android (NDK, compile only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Cross-compile a program and the coroutine corpus for Bionic
+        run: |
+          NDK=""
+          for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+            [ -n "$base" ] || continue
+            if [ -d "$base" ]; then NDK=$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1); fi
+            [ -n "$NDK" ] && [ -d "$NDK/toolchains" ] && break
+          done
+          if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
+          echo "NDK: $NDK"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TC/aarch64-linux-android21-clang" \
+            lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello-android
+          CC="$TC/aarch64-linux-android21-clang" \
+            lua compiler/tools/luanc.lua compile compiler/tests/differential/20_coroutines.lua -o coroutines-android
+          file hello-android coroutines-android
+          # compiled, not executed - see the job comment
+
+  # A second real operating system: executes the corpus on macOS (Mach-O,
+  # arm64 on recent runners, so it validates the assembly switch there too).
+  macos:
+    name: macOS (clang)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Frontend, IR and codegen unit tests
+        run: lua compiler/tests/run_tests.lua
+      - name: Compile and compare against the reference interpreter
+        env:
+          LUA: lua
+        run: lua compiler/tests/run_differential.lua
