@@ -451,3 +451,10 @@ next corpus step.
 
 **Run 50464146581 at `232a9f6`: all nine jobs green** - the first fully green
 CI run (six Lua families, ARM64 glibc, Termux/Bionic ARM64, Studio E2E).
+
+**Run 50468690267 at `c3b53eb`: all ten jobs green**, including the real
+terminal job (tmux headless, kitty under its own Xvfb, foot through Weston on
+that Xvfb). The tracked checkpoint `termlib-g8-final.tar.gz`
+(`37cf91619abc3f37cf8944a93a8cefb2c3166ca7c20cc9f57b9482f07862381a`, 335
+files, 635 tests restored and executed) was taken at `c3b53eb`; this closing
+note is the only later commit, and git history is authoritative.

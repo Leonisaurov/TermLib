@@ -12,7 +12,7 @@ validation unless it says so.
 | Linux ARM64 (glibc) under QEMU | verified in CI (emulation only) | run 50463032859: full suite in `arm64v8/ubuntu:22.04` under QEMU; QEMU never runs on the development host |
 | Android ARM64 (Bionic) | verified | Termux Docker userland (Bionic libc): 620 passed, 0 failed, 3 documented skips locally at `7cdd498`; the same userland runs the suite under QEMU in CI (run 50463032859) |
 | Termux (Android app, real device) | historical | Samsung SM-G781U, Android 13, Termux 0.119.0-beta.3, Lua 5.4.9: 349 passed, 4 documented skips; not revalidated in this relay (`adb devices` empty) |
-| Real terminal emulators | verified, isolated | `sh tests/terminals.sh`: tmux (headless), kitty (own Xvfb) and foot (Weston on that Xvfb) render Studio or run the app loop and exit cleanly on Ctrl-Q |
+| Real terminal emulators | verified, isolated | `sh tests/terminals.sh`: tmux (headless), kitty (own Xvfb) and foot (Weston on that Xvfb) render Studio or run the app loop and exit cleanly on Ctrl-Q; also green in CI (run 50468690267) |
 | macOS / Windows / BSD | untested | POSIX backend expected to work on macOS/BSD; Windows is a plain-text fallback for TermLib and unsupported for luamake |
 
 ## ARM64 (Linux, glibc)

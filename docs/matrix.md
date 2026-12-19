@@ -59,7 +59,9 @@ the only red job was still Studio E2E, on three checks:
 
 Run **50464146581** at `232a9f6` was the first fully green run: all nine
 jobs, Studio E2E included (clangd and lua-language-server installed,
-output-synchronized stages).
+output-synchronized stages). Run **50468690267** at `c3b53eb` is green on all
+ten jobs, adding the real-terminal job (tmux, kitty and foot, isolated under
+Xvfb).
 
 - "completion dialog opened" and "diagnostics dialog opened" need a language
   server; the job installed none. `clangd` is now installed.
