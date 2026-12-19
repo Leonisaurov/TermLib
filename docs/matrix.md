@@ -9,12 +9,12 @@ NOT RUN are never counted as PASS.
 
 | Item | Status | Evidence | Commit |
 | --- | --- | --- | --- |
-| Lua 5.1.5 | PASS | `tests/run.lua`: 622 passed, 0 failed | `0e5e137` |
-| Lua 5.2.4 | PASS | 622 passed | `0e5e137` |
-| Lua 5.3.6 | PASS | 622 passed | `0e5e137` |
-| Lua 5.4.9 | PASS | 622 passed | `0e5e137` |
-| Lua 5.5.1 | PASS | 626 passed, 0 failed | `7cdd498` |
-| LuaJIT 2.1 | PASS | 622 passed | `0e5e137` |
+| Lua 5.1.5 | PASS | `tests/run.lua`: 627 passed, 0 failed | `56276c1` |
+| Lua 5.2.4 | PASS | 627 passed | `56276c1` |
+| Lua 5.3.6 | PASS | 627 passed | `56276c1` |
+| Lua 5.4.9 | PASS | 627 passed | `56276c1` |
+| Lua 5.5.1 | PASS | 627 passed | `56276c1` |
+| LuaJIT 2.1 | PASS | 627 passed | `56276c1` |
 | Unicode 15.1.0 official | PASS | 1187 conformance cases inside the suite | `028e693` |
 | PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4; 12 consecutive runs without a failure after the Studio search fix | `7ecf122` |
 | Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` exit 0, clean Ctrl-Q exit | `7cdd498` |
