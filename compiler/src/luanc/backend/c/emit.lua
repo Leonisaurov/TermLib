@@ -10,8 +10,21 @@ local types = require("luanc.analysis.types")
 
 local M = {}
 
-local thisfile = debug.getinfo(1, "S").source:sub(2)
-M.runtime_dir = thisfile:match("^(.*)[/\\]emit%.lua$") .. "/runtime"
+-- Location of the C runtime sources that generated executables link
+-- against.  Resolved without the `debug` library so a self-hosted
+-- (compiled) compiler works: LUANC_RUNTIME_DIR overrides, then the
+-- directory of arg[0] (the repo layout tools/, tests/, benchmarks/ all
+-- sit one level below src/).
+local function find_runtime_dir()
+  local env = os.getenv("LUANC_RUNTIME_DIR")
+  if env and env ~= "" then return env end
+  local self = arg and arg[0]
+  if self then
+    return (self:match("^(.*)[/\\][^/\\]*$") or ".") .. "/../src/luanc/backend/c/runtime"
+  end
+  return "src/luanc/backend/c/runtime"
+end
+M.runtime_dir = find_runtime_dir()
 
 -- C string literal for arbitrary bytes.  Octal escapes are used for
 -- anything non-printable: they are exact (three digits) and avoid the

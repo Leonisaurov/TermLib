@@ -1296,7 +1296,10 @@ static int io_read_impl(lnc_state *S, FILE *fp, lnc_value *fmts, int nfmt,
     lnc_value fmt = fmts[i];
     lnc_value v = lnc_nilv();
     if (fmt.tag == LNC_TSTR) {
-      char spec = ((lnc_str *)fmt.u.gc)->data[0];
+      const char *fdata = ((lnc_str *)fmt.u.gc)->data;
+      size_t flen = ((lnc_str *)fmt.u.gc)->len;
+      char spec = fdata[0];
+      if (spec == '*' && flen > 1) spec = fdata[1]; /* "*a" is "a" */
       if (spec == 'l') read_line(S, fp, 0, &v);
       else if (spec == 'L') read_line(S, fp, 1, &v);
       else if (spec == 'a') read_all(S, fp, &v);
@@ -1548,6 +1551,13 @@ static void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn
   lnc_poproot(S);
 }
 
+/* Registers a plain field; the audit tool recognizes this shape. */
+static void lnc_setlibfield(lnc_state *S, lnc_table *t, const char *name, lnc_value v) {
+  lnc_pushroot(S, v);
+  lnc_rawset(S, lnc_tablev(t), lnc_newstr_c(S, name), v);
+  lnc_poproot(S);
+}
+
 static lnc_table *lnc_newlib(lnc_state *S, const char *name) {
   lnc_value t = lnc_newtable(S);
   lnc_pushroot(S, t);
@@ -1695,14 +1705,10 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, mathlib, "random", lib_math_random);
   lnc_setfunc(S, mathlib, "randomseed", lib_math_randomseed);
   {
-    lnc_value k = lnc_newstr_c(S, "pi");
-    lnc_rawset(S, lnc_tablev(mathlib), k, lnc_numv(3.141592653589793));
-    k = lnc_newstr_c(S, "huge");
-    lnc_rawset(S, lnc_tablev(mathlib), k, lnc_numv(HUGE_VAL));
-    k = lnc_newstr_c(S, "maxinteger");
-    lnc_rawset(S, lnc_tablev(mathlib), k, lnc_intv(INT64_MAX));
-    k = lnc_newstr_c(S, "mininteger");
-    lnc_rawset(S, lnc_tablev(mathlib), k, lnc_intv(INT64_MIN));
+    lnc_setlibfield(S, mathlib, "pi", lnc_numv(3.141592653589793));
+    lnc_setlibfield(S, mathlib, "huge", lnc_numv(HUGE_VAL));
+    lnc_setlibfield(S, mathlib, "maxinteger", lnc_intv(INT64_MAX));
+    lnc_setlibfield(S, mathlib, "mininteger", lnc_intv(INT64_MIN));
   }
 
   /* os */
@@ -1728,10 +1734,7 @@ void lnc_openlibs(lnc_state *S) {
   {
     /* charpattern = "[\0-\x7F\xC2-\xFD][\x80-\xBF]*" */
     static const char pat[] = "[\0-\x7F\xC2-\xFD][\x80-\xBF]*";
-    lnc_value v = lnc_newstr(S, pat, sizeof(pat) - 1);
-    lnc_pushroot(S, v);
-    lnc_rawset(S, lnc_tablev(utf8lib), lnc_newstr_c(S, "charpattern"), v);
-    lnc_poproot(S);
+    lnc_setlibfield(S, utf8lib, "charpattern", lnc_newstr(S, pat, sizeof(pat) - 1));
   }
 
   /* io: file handles share one metatable; methods are its __index */
@@ -1776,9 +1779,9 @@ void lnc_openlibs(lnc_state *S) {
     lnc_pushroot(S, er);
     S->io_input = in;
     S->io_output = ou;
-    lnc_rawset(S, lnc_tablev(iolib), lnc_newstr_c(S, "stdin"), in);
-    lnc_rawset(S, lnc_tablev(iolib), lnc_newstr_c(S, "stdout"), ou);
-    lnc_rawset(S, lnc_tablev(iolib), lnc_newstr_c(S, "stderr"), er);
+    lnc_setlibfield(S, iolib, "stdin", in);
+    lnc_setlibfield(S, iolib, "stdout", ou);
+    lnc_setlibfield(S, iolib, "stderr", er);
     lnc_poproot(S); lnc_poproot(S); lnc_poproot(S);
   }
 }

@@ -905,6 +905,35 @@ function Lowering:lower_function(fninfo)
   return self.irfn
 end
 
+-- Remove empty blocks: an empty block just forwards control to its
+-- fallthrough, so every reference to it is redirected there.  Short-circuit
+-- lowering can leave such blocks, and the verifier requires non-empty ones.
+-- This is normalization, not an optimization: it runs at every -O level.
+local function normalize_blocks(fn)
+  local changed = true
+  while changed do
+    changed = false
+    local empty
+    for _, b in ipairs(fn.blocks) do
+      if #b.instrs == 0 and b.next and b.next ~= b then empty = b; break end
+    end
+    if empty then
+      local repl = empty.next
+      for _, b in ipairs(fn.blocks) do
+        if b.next == empty then b.next = repl end
+        for _, ins in ipairs(b.instrs) do
+          if ins.target == empty then ins.target = repl end
+        end
+      end
+      for i, b in ipairs(fn.blocks) do
+        if b == empty then table.remove(fn.blocks, i); break end
+      end
+      changed = true
+    end
+  end
+end
+M.normalize_blocks = normalize_blocks
+
 function M.lower(resolved, opts)  opts = opts or {}
   local functions = {}
   for _, fninfo in ipairs(resolved.functions) do
@@ -912,6 +941,7 @@ function M.lower(resolved, opts)  opts = opts or {}
       source = opts.source or resolved.chunk.source or "=(source)",
     }, Lowering)
     functions[fninfo.id + 1] = lw:lower_function(fninfo)
+    normalize_blocks(functions[fninfo.id + 1])
   end
   return { source = opts.source, functions = functions, root = functions[1] }
 end
