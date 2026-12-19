@@ -1,0 +1,84 @@
+# Known limitations
+
+Nothing here is silent: each entry is a deliberate, tracked gap. A
+capability not listed as implemented in README/STATUS must be assumed
+missing. Entries are removed only with a differential test or a CI run as
+evidence.
+
+## Toolchain and platform
+
+- **L-001** The C backend needs a C99 compiler with variable-length
+  arrays (gcc/clang). MSVC is not supported yet.
+- **L-002** All-results calls are bounded by the frame margin (32 slots
+  plus the actual extra arguments of vararg functions). The reference
+  interpreter grows its stack instead; excess results are currently
+  truncated rather than raising an error.
+- **L-003** Only single-file compilation exists. No module graph,
+  `require`, `package.loaded`, separate compilation or link cache (NC4).
+- **L-004** Only the C backend exists. Linux x86-64 is the only platform
+  executed locally; ARM64/QEMU and sanitizer runs belong to CI and are not
+  claimed before they are observed.
+
+## Language and runtime
+
+- **L-005** No coroutines (`coroutine.*`, `__close` of suspended
+  coroutines, yield across calls).
+- **L-006** No string pattern library (`string.find/match/gmatch/gsub`,
+  `%b`, captures) and no `string.dump`.
+- **L-007** Standard library subset: no file handles (`io.open`,
+  `io.lines`, `io.read("*a")`, `io.output`), no `package`/`require`/`module`,
+  no `load`/`loadfile`/`dofile`, no `debug` library, no `utf8` library.
+- **L-008** No weak tables, no `__gc` finalizers, no ephemerons; the GC is
+  precise mark-and-sweep but stop-the-world and non-incremental.
+- **L-009** `<close>` runs `__close` on normal scope exits and explicit
+  `return`, but not during error unwinding; a non-closable value errors
+  when closed, not at declaration, and the close error object is always
+  nil.
+- **L-010** Runtime error messages lack the reference's variable details
+  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`), and
+  there are no stack traces or `debug.traceback`.
+- **L-011** No debug information in executables: no source maps, line hooks
+  or breakpoints.
+- **L-012** `#t` returns a valid border but can differ from the reference
+  for tables with holes (the Lua specification allows any border).
+- **L-013** String library functions reject numbers; the reference
+  coerces them to strings.
+- **L-014** `math.random` uses a process-global xorshift generator whose
+  sequence differs from Lua 5.4's xoshiro256**.
+- **L-015** `os.exit` terminates immediately: pending `__close` handlers
+  and GC finalization do not run.
+- **L-016** An error inside an `xpcall` message handler propagates to the
+  outer protected call instead of Lua's handler-retry behavior.
+- **L-017** `error(msg)` does not prefix position information (level
+  argument is ignored beyond raising the value).
+- **L-018** Metatables only apply to tables and strings (no number,
+  boolean, function or nil metatables; no `debug.setmetatable`).
+- **L-019** `arg` has no negative indices; `arg[0]` is the executable
+  path (`arg[-1]` etc. of the reference are absent).
+- **L-020** No userdata and no C modules (`package.loadlib`).
+- **L-021** NaN formatting depends on the platform (`-nan` here), as in C.
+- **L-022** Only `return f()` becomes a tail call; that matches the
+  reference, and it is trampolined so it does not grow the C stack.
+- **L-023** The GC is triggered by allocation thresholds only; there is no
+  `collectgarbage("step")` granularity (it performs a full collection) and
+  no generational mode.
+- **L-024** `__name` is ignored by `tostring` and error messages.
+- **L-025** `string.format` supports `%d %i %u %o %x %X %c %f %F %e %E %g
+  %G %s %q %%`; `%a`, `%A`, `%p`, `%n` are absent and `%s` treats data as a
+  C string (embedded NULs truncate).
+- **L-026** `load`/`dofile` do not exist, so strict mode cannot yet reject
+  dynamic code at run time; `--explain` reports references to those
+  globals in the IR.
+- **L-027** The table array part only grows through constructors and raw
+  integer writes; `t[#t+1] = v` is correct but may use the hash part and
+  be slower.
+- **L-028** `goto`/label visibility follows the reference rules (including
+  the end-of-block rule); exotic nestings are covered by tests but are an
+  area to keep fuzzing.
+- **L-029** Numeric `for` follows Lua 5.4 semantics exactly by design;
+  Lua 5.5's changes (const loop variables) are not part of the target.
+- **L-030** No incremental compilation cache; every build is from scratch.
+- **L-031** `print` writes to stdout; there is no `io.stdout` object to
+  redirect.
+- **L-032** No PGO, no specialization or unboxing passes yet: every
+  operation is the generic checked runtime path (NC5).

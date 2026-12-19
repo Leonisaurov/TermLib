@@ -1,0 +1,104 @@
+# Technical decisions
+
+Every entry records the decision, the reason and the consequence.
+Numbers are stable: code comments reference them (D-004, D-005).
+
+## D-001 - Namespace the compiler under `luanc.*`
+
+The mission proposed `compiler/src/frontend`, `compiler/src/backend`, ...
+LuaNC instead uses `compiler/src/luanc/<stage>/...` so that `require`
+names are unambiguous when the library is embedded in luamake, Studio or
+another build system (`require("luanc.frontend.parser")`, never a generic
+`frontend.parser` that could collide). The CLI lives in
+`compiler/tools/luanc.lua`.
+
+## D-002 - Slot-based CFG IR with named operands
+
+A register/slot IR with one basic-block CFG per function, operands stored
+by name (`dst`, `a`, `b`, `base`, `nargs`, `nres`, `target`, ...). Reasons:
+it maps cleanly from the Lua semantics already modelled by the reference
+stack convention, it is target independent, and named operands keep dumps
+and passes readable. Opcode metadata carries may-fail/may-GC/branch/
+terminator properties for the verifier and `--explain`.
+
+## D-003 - C backend first
+
+C was chosen before LLVM/x86-64/ARM64/WASM because it is portable,
+inspectable, uses the toolchains luamake already knows, enables cross
+compilation in CI, and lets the C compiler perform register allocation and
+optimization while we focus on semantics. The IR does not depend on C.
+
+## D-004 - Numeric literals keep their source text
+
+The compiler must run on Lua 5.1-5.5 hosts, and 5.1/LuaJIT have no 64-bit
+integer type. Instead of implementing big integers in the compiler, a
+numeric literal carries `{kind = "int"|"float", text = <source text>,
+value = <double approximation>}`. The C backend emits the exact literal
+(wrapping hex through `UINT64_C`, decimal through `INT64_C`), and constant
+folding only uses the approximation when it is provably exact. Lua 5.4
+integer semantics are preserved for the full 64-bit range without
+depending on the host's number type.
+
+## D-005 - Captured locals are boxed heap cells
+
+Lua upvalues are shared and survive their stack frame. Rather than
+implementing open upvalues that point into the stack, every *captured*
+local is stored in a heap cell (`lnc_upval`) from its declaration; reads
+and writes go through `GETCELL`/`SETCELL`, and closures capture the cell.
+Non-captured locals stay in plain slots. Consequences: correct sharing,
+fresh cells per loop iteration, no stack-closing opcodes, and a small cost
+only for captured variables.
+
+## D-006 - `_ENV` is an ordinary variable in the main chunk
+
+The main chunk starts with an implicit local `_ENV` bound to the global
+table, so globals are `_ENV.name`, user `local _ENV = t` shadows it by
+normal scoping, and closures capture it like any upvalue. This reproduces
+the reference behavior without special-casing global access in the
+resolver.
+
+## D-007 - Multiple results follow the stack convention; frames keep a margin
+
+Calls use the reference convention (function at `base`, results overwrite
+`base..base+nres-1`, `-1` means "all") with a `top` variable in functions
+that need it. The reference implementation grows its stack on demand;
+LuaNC frames are fixed C arrays (`nslots + 32` margin, plus the actual
+extra arguments of vararg functions). This bounds all-results expansions
+(limitation L-002) while keeping calls allocation-free.
+
+## D-008 - Own implementation; no compiler code reuse
+
+LuaAOT, Pallene, LuaJIT and Bun were studied as references only. No code
+from them is vendored or linked (see docs/research.md). The compiler is
+pure Lua; the only non-Lua component is the native runtime emitted
+programs need, written for LuaNC in C.
+
+## D-009 - Precise mark-and-sweep GC, no weak tables yet
+
+Precise roots (globals, registry, frames, constant pools, temp roots,
+error object, tail buffer) with a real cycle collector. Weak tables,
+finalizers and incremental stepping are future work; `collectgarbage`
+accepts the reference arguments but `step` performs a full collection.
+
+## D-010 - Host portability separate from target language
+
+The compiler sources avoid 5.4-only features (no `goto`, integer division
+or bitwise operators in the compiler itself) so it runs on the Lua 5.1-5.5
+families supported by TermLib. The *compiled language* is Lua 5.4; the
+host version never changes language semantics. Other Lua versions will be
+explicit targets later, never an accident of the host.
+
+## D-011 - Strict mode first
+
+Mode C (strict AOT) is the goal, so it is implemented first: no
+interpreter in the artifact, no bytecode VM, no source at runtime. Bundle
+and compat modes are designed but not implemented; the CLI accepts their
+names and never silently downgrades a request.
+
+## D-012 - The verifier is a hard gate
+
+Every IR consumer runs `luanc.ir.verify` first. Structural bugs (bad slot,
+missing terminator, dangling target, bad upvalue reference) abort the
+compilation with an internal diagnostic instead of generating wrong C.
+Unreachable blocks are warnings, not errors, because dead code is legal
+Lua.

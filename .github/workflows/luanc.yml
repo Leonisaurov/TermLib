@@ -1,0 +1,102 @@
+name: luanc
+# Independent workflow for the Lua Native Compiler (compiler/**).
+# Heavy work (multi-version hosts, sanitizers, cross-architecture runs
+# under QEMU) belongs here, not on the developer machine.
+
+on:
+  push:
+    branches: [feat/lua-native-compiler, main]
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc.yml"
+  pull_request:
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: luanc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit (Lua ${{ matrix.lua }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ["5.1.5", "5.2.4", "5.3.6", "5.4.9", "5.5.1", "luajit-2.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: ${{ matrix.lua }}
+      - name: Frontend, IR and codegen unit tests
+        run: lua compiler/tests/run_tests.lua
+
+  native:
+    name: native differential (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Compile and compare against the reference interpreter
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_differential.lua
+      - name: Strict artifact links no Lua interpreter
+        run: |
+          lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello
+          ./hello
+          if ldd hello | grep -i lua; then
+            echo "strict executable links a Lua library" >&2
+            exit 1
+          fi
+          if nm hello | grep -E ' (lua_|luaL_|luaV_)'; then
+            echo "strict executable contains Lua VM symbols" >&2
+            exit 1
+          fi
+
+  sanitizers:
+    name: ASan + UBSan differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Run the corpus with sanitized runtime
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_differential.lua
+
+  cross-aarch64:
+    name: cross aarch64 (QEMU user)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install cross toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Cross-compile and execute under QEMU
+        env:
+          LUA: lua
+          CC: aarch64-linux-gnu-gcc
+          LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
+        run: lua compiler/tests/run_differential.lua
