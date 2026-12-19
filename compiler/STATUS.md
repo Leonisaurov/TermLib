@@ -34,10 +34,17 @@ what is verified today, not a promise.
   unwinding, failing `__close`, xpcall, break/goto, generic for,
   captured variables, non-closable values), file handles + utf8 + os,
   binary strings with embedded zeros, and weak tables/ephemerons.
-- `lua5.4 compiler/tests/run_selfhost.lua` -> 8 passed, 0 failed: the
-  authentic lexer, parser, verifier and the whole frontend + optimizer +
-  C generator, compiled to native executables, produce byte-identical
-  output to the interpreted versions.
+- `lua5.4 compiler/tests/run_selfhost.lua` -> 10 passed, 0 failed: the
+  authentic lexer, parser, verifier (frontend + resolver + lowering), the
+  whole frontend + optimizer + C generator, and a natively compiled
+  compiler that compiles and runs programs end to end, all producing
+  byte-identical output to the interpreted versions.
+- `lua5.4 compiler/tools/selfhost_audit.lua` -> the compiler library has
+  no runtime gaps (tools/tests may use host-only io.popen/package.path).
+- `lua5.4 compiler/tools/aot_audit.lua` -> strict-AOT audit passed (no Lua
+  library or VM symbols, no opcode dispatch in the generated C, no source
+  embedded, correct output from an empty environment, compiled functions
+  present in the disassembly).
 - `lua5.4 compiler/tests/run_project_tests.lua` -> 2 passed, 0 failed:
   a five-module project (shared modules, module functions, closures kept
   across requires) and a circular-require project whose failure mode

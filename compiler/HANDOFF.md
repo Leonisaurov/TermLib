@@ -46,20 +46,23 @@ touching `compiler/**`. Cross runs use `CC=aarch64-linux-gnu-gcc` and
 ## State of the implementation
 
 NC1 (frontend) and NC2 (first native backend) are done for the implemented
-subset; NC3, NC4, NC5, NC6 and NC7 are partial; NC8 is planned (see
-ROADMAP.md). The differential corpus is the compatibility oracle: add a
-program to `compiler/tests/differential/` before/with every semantic fix.
+subset; NC3, NC4, NC5, NC6 and NC7 are partial; NC8 has reached stage 1 for
+the compiler core (see ROADMAP.md). The differential corpus is the
+compatibility oracle: add a program to `compiler/tests/differential/`
+before/with every semantic fix.
 
 ## Next steps, in order
 
-1. Push the branch and read the CI results; fix what fails there before
-   claiming any cross-platform result.
-2. NC4 continuation: manifests for dynamic modules, project configuration,
-   separate compilation and an incremental link cache. Use luamake's
-   package system, do not build a second one.
-3. Runtime completeness needed by real applications: coroutines, weak
-   tables, io file handles, `load`.
-4. NC5: DCE, then type-driven specialization with `--explain` as the
-   feedback loop.
-5. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and commit
+1. Read the CI results of the branch; fix what fails there before claiming
+   any cross-platform result.
+2. NC4 continuation: per-module separate compilation and incremental
+   linking (the artifact cache is whole-executable), distribution of
+   libraries.
+3. Runtime completeness: coroutines (architecture in D-013: per-thread
+   state plus separate C stacks), `__gc` finalizers, `load` contracts.
+4. NC5: CSE, inlining, unboxing and loop optimization; `--explain` already
+   reports specialization decisions.
+5. NC8: run the compiler driver natively (stage 2), then equivalence and
+   reproducibility checks.
+6. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and commit
    small verified steps.
