@@ -23,6 +23,7 @@ if pattern == "--keep" then pattern = nil end
 local keep = false
 for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
 local ref = os.getenv("LUA") or "lua5.4"
+local optimize = tonumber(os.getenv("LUANC_OPTIMIZE") or "") or 1
 local tmo = T.timeout_prefix(T.timeout_seconds())
 
 local base = os.getenv("TMPDIR") or "/tmp"
@@ -62,7 +63,7 @@ for _, dir in ipairs(dirs) do
       local ok, err = pcall(function()
         local source = assert(T.readfile(main))
         local result = driver.compile_project(source, "@" .. main, {
-          emit = "exe", output = exe, optimize = 1, read_module = function(modname)
+          emit = "exe", output = exe, optimize = optimize, read_module = function(modname)
             local rel = modname:gsub("%.", "/")
             for _, cand in ipairs({ dir .. "/" .. rel .. ".lua", dir .. "/" .. rel .. "/init.lua" }) do
               local src = T.readfile(cand)

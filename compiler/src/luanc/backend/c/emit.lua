@@ -6,6 +6,7 @@
 -- includes luanc_rt.h and is linked against luanc_rt.c + luanc_lib.c.
 
 local ir = require("luanc.ir.ir")
+local types = require("luanc.analysis.types")
 
 local M = {}
 
@@ -188,7 +189,18 @@ local function emit_function(fn, out)
         end
         w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
       elseif ARITH_RT[op] then
-        if op == "UNM" or op == "BNOT" or op == "LEN" then
+        local spec = types.classify(instr)
+        if spec == "int-arithmetic" and (op == "ADD" or op == "SUB" or op == "MUL") then
+          local sym = op == "ADD" and "+" or op == "SUB" and "-" or "*"
+          w(string.format("  r[%d] = lnc_intv((int64_t)((uint64_t)r[%d].u.i %s (uint64_t)r[%d].u.i));",
+            instr.dst, instr.a, sym, instr.b))
+        elseif spec == "int-arithmetic" and (op == "BAND" or op == "BOR" or op == "BXOR") then
+          local sym = op == "BAND" and "&" or op == "BOR" and "|" or "^"
+          w(string.format("  r[%d] = lnc_intv((int64_t)((uint64_t)r[%d].u.i %s (uint64_t)r[%d].u.i));",
+            instr.dst, instr.a, sym, instr.b))
+        elseif spec == "int-arithmetic" and op == "UNM" then
+          w(string.format("  r[%d] = lnc_intv((int64_t)(0 - (uint64_t)r[%d].u.i));", instr.dst, instr.a))
+        elseif op == "UNM" or op == "BNOT" or op == "LEN" then
           w(string.format("  r[%d] = %s(S, r[%d]);", instr.dst, ARITH_RT[op], instr.a))
         else
           w(string.format("  r[%d] = %s(S, r[%d], r[%d]);", instr.dst, ARITH_RT[op], instr.a, instr.b))
@@ -196,11 +208,23 @@ local function emit_function(fn, out)
       elseif op == "NOT" then
         w(string.format("  r[%d] = lnc_boolv(!lnc_truthy(r[%d]));", instr.dst, instr.a))
       elseif op == "EQ" then
-        w(string.format("  r[%d] = lnc_boolv(lnc_equal(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+        if types.classify(instr) == "int-comparison" then
+          w(string.format("  r[%d] = lnc_boolv(r[%d].u.i == r[%d].u.i);", instr.dst, instr.a, instr.b))
+        else
+          w(string.format("  r[%d] = lnc_boolv(lnc_equal(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+        end
       elseif op == "LT" then
-        w(string.format("  r[%d] = lnc_boolv(lnc_lt(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+        if types.classify(instr) == "int-comparison" then
+          w(string.format("  r[%d] = lnc_boolv(r[%d].u.i < r[%d].u.i);", instr.dst, instr.a, instr.b))
+        else
+          w(string.format("  r[%d] = lnc_boolv(lnc_lt(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+        end
       elseif op == "LE" then
-        w(string.format("  r[%d] = lnc_boolv(lnc_le(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+        if types.classify(instr) == "int-comparison" then
+          w(string.format("  r[%d] = lnc_boolv(r[%d].u.i <= r[%d].u.i);", instr.dst, instr.a, instr.b))
+        else
+          w(string.format("  r[%d] = lnc_boolv(lnc_le(S, r[%d], r[%d]));", instr.dst, instr.a, instr.b))
+        end
       elseif op == "CONCAT" then
         w(string.format("  r[%d] = lnc_concat(S, r[%d], r[%d]);", instr.dst, instr.a, instr.b))
       elseif op == "JMP" then

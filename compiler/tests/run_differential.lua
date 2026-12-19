@@ -28,6 +28,9 @@ local keep = false
 for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
 
 local ref = os.getenv("LUA") or "lua5.4"
+-- Optimization level for the compiled programs (CI runs the same corpus
+-- at several levels).
+local optimize = tonumber(os.getenv("LUANC_OPTIMIZE") or "") or 1
 -- Prefix used to run the produced executable (cross-compilation in CI:
 -- LUANC_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu").
 local runner = os.getenv("LUANC_RUNNER") or ""
@@ -69,7 +72,7 @@ for _, file in ipairs(files) do
       local ok, err = pcall(function()
         local source = assert(T.readfile(file))
         local result = driver.compile_string(source, "@" .. file, {
-          emit = "exe", output = exe, optimize = 1, backend = function(lowered, o)
+          emit = "exe", output = exe, optimize = optimize, backend = function(lowered, o)
             return backend.compile(lowered, o)
           end,
         })

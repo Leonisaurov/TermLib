@@ -70,20 +70,28 @@ local function transfer(fn, instr, types)
     local function catable(x) return x == "str" or x == "int" or x == "num" end
     types[dst] = (catable(a) and catable(b)) and "str" or "any"
   elseif op == "VARARG" then
-    types[dst] = "any"
+    if instr.n == -1 then
+      for i = instr.dst, fn.nslots - 1 do types[i] = "any" end
+    else
+      types[instr.dst] = "any"
+    end
   elseif op == "GETUPVAL" or op == "GETCELL" or op == "GETTABLE" or op == "GETFIELD" then
     types[dst] = "any"
   elseif op == "CALL" then
     for i = 0, 1 do types[instr.base + i] = "any" end
-    -- dynamic result count: everything above may be clobbered
+    -- A dynamic result count can write anywhere above base: nothing
+    -- there keeps its old type.
     if instr.nres == -1 then
-      for i = instr.base, 1 + instr.base do types[i] = "any" end
+      for i = instr.base, fn.nslots - 1 do types[i] = "any" end
     else
       for i = instr.base, instr.base + instr.nres - 1 do types[i] = "any" end
     end
-  elseif op == "FORPREP" then
+  elseif op == "NEWCELL" then
+    -- The slot now holds a cell reference, not a value.
+    types[instr.dst] = "any"
+  elseif op == "FORPREP" or op == "FORLOOP" then
     types[instr.base + 3] = get(instr.base)
-    types[instr.base + 4] = "any"
+    if op == "FORPREP" then types[instr.base + 4] = "any" end
   end
 end
 
@@ -140,6 +148,21 @@ function M.analyze_function(fn)
     end
   end
   fn.slottypes = joined
+  -- Per-instruction operand types at the fixed point: a later pass
+  -- (specialization) can rely on them without redoing the dataflow.
+  for _, block in ipairs(fn.blocks) do
+    local types = {}
+    for k, v in pairs(block.intypes or {}) do types[k] = v end
+    for _, instr in ipairs(block.instrs) do
+      local it = {}
+      for _, field in ipairs({ "a", "b", "cond", "src", "dst" }) do
+        local slot = instr[field]
+        if type(slot) == "number" and types[slot] then it[field] = types[slot] end
+      end
+      instr.itypes = next(it) and it or nil
+      transfer(fn, instr, types)
+    end
+  end
   return joined
 end
 
@@ -148,6 +171,33 @@ function M.analyze(lowered)
     M.analyze_function(fn)
   end
   return lowered
+end
+
+-- Classification shared by the C backend and --explain, so the report
+-- always matches what the backend actually emits.  Returns the
+-- specialization family and, when there is none, the reason.
+local INT_ARITH = {
+  ADD = true, SUB = true, MUL = true, BAND = true, BOR = true, BXOR = true, UNM = true,
+}
+local INT_CMP = { EQ = true, LT = true, LE = true }
+
+-- Ops for which classification is meaningful (--explain counts these).
+M.SPECIALIZABLE = {}
+for k in pairs(INT_ARITH) do M.SPECIALIZABLE[k] = true end
+for k in pairs(INT_CMP) do M.SPECIALIZABLE[k] = true end
+
+function M.classify(instr)
+  local it = instr.itypes or {}
+  local int_operands = it.a == "int" and (instr.b == nil or it.b == "int")
+  if INT_ARITH[instr.op] then
+    if int_operands then return "int-arithmetic" end
+    return nil, "operands not proven integer"
+  end
+  if INT_CMP[instr.op] then
+    if int_operands then return "int-comparison" end
+    return nil, "operands not proven integer"
+  end
+  return nil, "op has no specialization"
 end
 
 return M

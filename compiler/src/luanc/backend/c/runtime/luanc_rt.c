@@ -1271,8 +1271,8 @@ lnc_value lnc_add_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arit
 lnc_value lnc_sub_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_SUB, a, b); }
 lnc_value lnc_mul_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_MUL, a, b); }
 lnc_value lnc_div_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_DIV, a, b); }
-lnc_value lnc_idiv(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_IDIV, a, b); }
-lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_MOD, a, b); }
+lnc_value lnc_idiv_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_IDIV, a, b); }
+lnc_value lnc_mod_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_MOD, a, b); }
 lnc_value lnc_pow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_POW, a, b); }
 lnc_value lnc_band_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BAND, a, b); }
 lnc_value lnc_bor_slow(lnc_state *S, lnc_value a, lnc_value b) { return lnc_arith(S, LNC_A_BOR, a, b); }
@@ -1555,7 +1555,7 @@ int lnc_forprep(lnc_state *S, lnc_value *base) {
   }
 }
 
-int lnc_fornext(lnc_state *S, lnc_value *base) {
+int lnc_fornext_slow(lnc_state *S, lnc_value *base) {
   (void)S;
   if (base[0].tag == LNC_TINT) {
     uint64_t count = (uint64_t)base[4].u.i;

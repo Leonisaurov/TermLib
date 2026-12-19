@@ -1,6 +1,7 @@
 -- --explain report: what stayed dynamic, what needs the runtime, and what
 -- blocks stricter modes.  Advisory only; it never changes the output.
 local ir = require("luanc.ir.ir")
+local types = require("luanc.analysis.types")
 
 local M = {}
 
@@ -11,6 +12,7 @@ local function count_ops(fn)
   local fail, gc = 0, 0
   local calls, dynamic_calls = 0, 0
   local dynamic_loaders = {}
+  local specialized, unspecialized, reasons = 0, 0, {}
   for _, block in ipairs(fn.blocks) do
     for _, instr in ipairs(block.instrs) do
       counts[instr.op] = (counts[instr.op] or 0) + 1
@@ -20,6 +22,15 @@ local function count_ops(fn)
         calls = calls + 1
         if instr.nargs == -1 or instr.nres == -1 then dynamic_calls = dynamic_calls + 1 end
       end
+      if types.SPECIALIZABLE[instr.op] then
+        local _, reason = types.classify(instr)
+        if reason then
+          unspecialized = unspecialized + 1
+          reasons[reason] = (reasons[reason] or 0) + 1
+        else
+          specialized = specialized + 1
+        end
+      end
       if (instr.op == "GETFIELD" or instr.op == "SETFIELD") and instr.k then
         local c = fn.consts[instr.k]
         if c and c.kind == "str" and DYNAMIC_LOADERS[c.value] then
@@ -28,7 +39,7 @@ local function count_ops(fn)
       end
     end
   end
-  return counts, fail, gc, calls, dynamic_calls, dynamic_loaders
+  return counts, fail, gc, calls, dynamic_calls, dynamic_loaders, specialized, unspecialized, reasons
 end
 
 function M.report(lowered)
@@ -37,9 +48,11 @@ function M.report(lowered)
   lines[#lines + 1] = "source: " .. tostring(lowered.source)
   lines[#lines + 1] = "mode: " .. tostring(lowered.mode or "strict")
   local total_fail, total_gc = 0, 0
+  local total_spec, total_unspec = 0, 0
   for _, fn in ipairs(lowered.functions) do
-    local counts, fail, gc = count_ops(fn)
+    local counts, fail, gc, calls, dynamic_calls, loaders, specialized, unspecialized, reasons = count_ops(fn)
     total_fail, total_gc = total_fail + fail, total_gc + gc
+    total_spec, total_unspec = total_spec + specialized, total_unspec + unspecialized
     local typed, dynamic = 0, 0
     local bytype = {}
     for slot = 0, fn.nslots - 1 do
@@ -66,8 +79,16 @@ function M.report(lowered)
     for _, k in ipairs(okeys) do ops[#ops + 1] = k .. "x" .. counts[k] end
     lines[#lines + 1] = "  ops: " .. table.concat(ops, " ")
     lines[#lines + 1] = string.format("  may-fail=%d may-gc=%d", fail, gc)
-    local _, _, _, calls, dynamic_calls, loaders = count_ops(fn)
     lines[#lines + 1] = string.format("  calls=%d dynamic-call-sites=%d", calls, dynamic_calls)
+    local rs = {}
+    local rkeys = {}
+    for k in pairs(reasons) do rkeys[#rkeys + 1] = k end
+    table.sort(rkeys)
+    for _, k in ipairs(rkeys) do rs[#rs + 1] = k .. "=" .. reasons[k] end
+    lines[#lines + 1] = string.format(
+      "  specialization: specialized=%d unspecialized=%d (check pairs removed=%d)%s",
+      specialized, unspecialized, specialized,
+      #rs > 0 and (" [" .. table.concat(rs, ", ") .. "]") or "")
     if #loaders > 0 then
       lines[#lines + 1] = "  strict-mode concerns: dynamic code loading via " ..
         table.concat(loaders, ", ")
@@ -78,10 +99,12 @@ function M.report(lowered)
       lines[#lines + 1] = "  upvalues: " .. table.concat(ups, ",")
     end
   end
-  lines[#lines + 1] = string.format("totals: functions=%d may-fail=%d may-gc=%d",
-    #lowered.functions, total_fail, total_gc)
+  lines[#lines + 1] = string.format("totals: functions=%d may-fail=%d may-gc=%d specialized=%d unspecialized=%d",
+    #lowered.functions, total_fail, total_gc, total_spec, total_unspec)
   lines[#lines + 1] = "note: dynamic slots keep the tagged runtime representation;"
   lines[#lines + 1] = "      a dynamic slot is never assumed to have a type."
+  lines[#lines + 1] = "note: specialized operations are emitted only when the dataflow"
+  lines[#lines + 1] = "      analysis proves the operand types; everything else keeps its checks."
   return table.concat(lines, "\n")
 end
 

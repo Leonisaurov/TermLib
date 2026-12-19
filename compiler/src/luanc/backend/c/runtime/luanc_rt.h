@@ -277,8 +277,6 @@ lnc_value lnc_getfield(lnc_state *S, lnc_value t, lnc_value k);
 void lnc_setfield(lnc_state *S, lnc_value t, lnc_value k, lnc_value v);
 void lnc_setlist(lnc_state *S, lnc_value t, int start, lnc_value *vals, int n);
 
-lnc_value lnc_idiv(lnc_state *S, lnc_value a, lnc_value b);
-lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_pow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_shl(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_shr(lnc_state *S, lnc_value a, lnc_value b);
@@ -293,6 +291,8 @@ lnc_value lnc_add_slow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_sub_slow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_mul_slow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_div_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_idiv_slow(lnc_state *S, lnc_value a, lnc_value b);
+lnc_value lnc_mod_slow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_band_slow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_bor_slow(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_bxor_slow(lnc_state *S, lnc_value a, lnc_value b);
@@ -300,6 +300,7 @@ lnc_value lnc_unm_slow(lnc_state *S, lnc_value a);
 int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b);
 int lnc_lt_slow(lnc_state *S, lnc_value a, lnc_value b);
 int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b);
+int lnc_fornext_slow(lnc_state *S, lnc_value *base);
 
 static inline lnc_value lnc_add(lnc_state *S, lnc_value a, lnc_value b) {
   if (a.tag == LNC_TINT && b.tag == LNC_TINT) {
@@ -386,8 +387,46 @@ static inline int lnc_le(lnc_state *S, lnc_value a, lnc_value b) {
   return lnc_le_slow(S, a, b);
 }
 
+static inline lnc_value lnc_idiv(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT && b.u.i != 0) {
+    int64_t x = a.u.i, y = b.u.i;
+    if (y == -1) return lnc_intv((int64_t)(0 - (uint64_t)x));
+    {
+      int64_t q = x / y;
+      if ((x % y != 0) && ((x < 0) != (y < 0))) q--;
+      return lnc_intv(q);
+    }
+  }
+  return lnc_idiv_slow(S, a, b);
+}
+
+static inline lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b) {
+  if (a.tag == LNC_TINT && b.tag == LNC_TINT && b.u.i != 0) {
+    int64_t x = a.u.i, y = b.u.i;
+    if (y == -1) return lnc_intv(0);
+    {
+      int64_t r = x % y;
+      if (r != 0 && ((r < 0) != (y < 0))) r += y;
+      return lnc_intv(r);
+    }
+  }
+  return lnc_mod_slow(S, a, b);
+}
+
 int lnc_forprep(lnc_state *S, lnc_value *base);
-int lnc_fornext(lnc_state *S, lnc_value *base);
+
+static inline int lnc_fornext(lnc_state *S, lnc_value *base) {
+  if (base[0].tag == LNC_TINT) {
+    uint64_t count = (uint64_t)base[4].u.i;
+    if (count > 0) {
+      base[3].u.i = (int64_t)((uint64_t)base[3].u.i + (uint64_t)base[2].u.i);
+      base[4].u.i = (int64_t)(count - 1);
+      return 1;
+    }
+    return 0;
+  }
+  return lnc_fornext_slow(S, base);
+}
 
 void lnc_close_value(lnc_state *S, lnc_value v);
 void lnc_close_value_err(lnc_state *S, lnc_value v, lnc_value err);

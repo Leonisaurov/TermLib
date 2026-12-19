@@ -142,6 +142,10 @@ local function run(opts)
       io.write(text, "\n")
     end
     for _, w in ipairs(result.warnings or {}) do io.stderr:write("warning: " .. w .. "\n") end
+    if opts.explain then
+      local explain = require("luanc.analysis.explain")
+      io.write(explain.report(result.ir), "\n")
+    end
     return
   end
 

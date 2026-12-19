@@ -11,6 +11,7 @@ local verify = require("luanc.ir.verify")
 local dump = require("luanc.ir.dump")
 local types = require("luanc.analysis.types")
 local fold = require("luanc.optimize.fold")
+local dce = require("luanc.optimize.dce")
 local diagnostics = require("luanc.frontend.diagnostics")
 local ast = require("luanc.frontend.ast")
 
@@ -52,10 +53,14 @@ function M.compile_string(source, chunkname, opts)
 
   local lowered = lower.lower(resolved, { source = chunkname })
   local warnings = verify.verify_all(lowered)
-  if (opts.optimize or 1) > 0 then
+  local optimize = opts.optimize or 1
+  if optimize > 0 then
     fold.run(lowered)
   end
   types.analyze(lowered)
+  if optimize > 0 then
+    dce.run(lowered)
+  end
   lowered.warnings = warnings
   lowered.mode = mode
 
@@ -163,8 +168,10 @@ function M.compile_project(entry_source, entry_name, opts)
     mode = mode,
   }
   local warnings = verify.verify_all(merged)
-  if (opts.optimize or 1) > 0 then fold.run(merged) end
+  local optimize = opts.optimize or 1
+  if optimize > 0 then fold.run(merged) end
   types.analyze(merged)
+  if optimize > 0 then dce.run(merged) end
   merged.warnings = warnings
   if opts.backend then return opts.backend(merged, opts) end
   return { stage = "ir", ir = merged, warnings = warnings }

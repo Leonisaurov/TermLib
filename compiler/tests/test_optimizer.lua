@@ -71,7 +71,35 @@ H.test("fold: jump threading removes trivial hops", function()
   H.ok(after <= before, "jumps did not increase")
 end)
 
-H.test("fold: IR stays verifiable after optimization", function()
+H.test("dce: removes pure dead definitions", function()
+  local d = dump("local x = 1\nlocal y = x\nreturn 2")
+  H.eq(count(d, "LOADK"), 1, "only the returned constant remains: " .. d)
+  -- a dead closure/cell creation is pure too
+  d = dump("do local f = function() return 1 end end\nreturn 2")
+  H.eq(count(d, "CLOSURE"), 0)
+end)
+
+H.test("dce: keeps effects and unproven failures", function()
+  -- a call is always kept
+  local d = dump("f()\nreturn 1")
+  H.eq(count(d, "CALL"), 1)
+  -- string arithmetic may raise: it is kept even if the result is unused
+  d = dump('do local x = "a" + 1 end\nreturn 1')
+  H.eq(count(d, "ADD"), 1)
+  -- integer arithmetic is proven: removed when dead
+  d = dump("do local x = 1 + 2 end\nreturn 1")
+  H.eq(count(d, "ADD"), 0)
+  -- a table index may fail: kept
+  d = dump("do local x = t.k end\nreturn 1")
+  H.ok(count(d, "GETFIELD") >= 1, "table index kept")
+end)
+
+H.test("dce: keeps values used through dynamic calls", function()
+  local d = dump("local s = \"a\" .. \"b\"\nprint(s)\nreturn 1")
+  H.eq(count(d, "CONCAT"), 1)
+end)
+
+H.test("dce: IR stays verifiable after optimization", function()
   local ir = ir_of([[
     local function f(n)
       local s = 0
