@@ -50,6 +50,18 @@ jobs:
         with:
           luaVersion: "5.4"
       - run: sudo apt-get update && sudo apt-get install -y python3 gcc git clangd
+      - name: Install lua-language-server (pinned)
+        # The Lua completion stage needs the same server the developer uses.
+        # Pinned release, verified by extracting and running --version.
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/luals/bin/lua-language-server" --version
       - run: python3 tests/studio_e2e.py
 
   # Cross-architecture matrix. The user decided QEMU is never run on the
@@ -61,10 +73,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
       - name: Suite on arm64 Ubuntu
+        # One bounded retry after `dpkg --configure -a`: QEMU occasionally
+        # segfaults a post-install script (libc-bin), which is an emulator
+        # artifact, not a product failure. The suite itself is never retried.
         run: |
           docker run --rm --platform linux/arm64 \
             -v "$PWD:/work" -w /work arm64v8/ubuntu:22.04 \
-            bash -c "apt-get update && apt-get install -y lua5.4 make gcc g++ curl sqlite3 git && lua5.4 tests/run.lua"
+            bash -c "apt-get update && \
+              (apt-get install -y lua5.4 make gcc g++ curl sqlite3 git || \
+               (dpkg --configure -a; apt-get install -y -f lua5.4 make gcc g++ curl sqlite3 git)) && \
+              lua5.4 tests/run.lua"
 
   arm64-bionic:
     # Real Bionic validation in a Termux userland (Android libc), ARM64 under
