@@ -65,6 +65,8 @@ jobs:
         run: lua compiler/tests/run_selfhost.lua
       - name: Strict-AOT artifact audit
         if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
         run: lua compiler/tools/aot_audit.lua
       - name: Differential without optimizations
         if: matrix.cc == 'gcc'

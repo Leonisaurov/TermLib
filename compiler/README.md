@@ -24,8 +24,8 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | Native executables without a Lua VM | implemented (mode C, strict) |
 | Differential tests against `lua5.4` | 17 programs passing |
 | Multi-module projects (static `require`) | implemented; 2 project tests passing |
-| Standard library | subset (base, string with patterns, table, math, os, io.write) |
-| Coroutines, `load`, file handles, weak tables, `utf8` | not yet |
+| Standard library | base, string (with patterns), table, math, os, io (file handles), utf8 |
+| Coroutines, `load`, `debug`, `__gc` finalizers | not yet |
 | Bundle / compat modes, LLVM/WASM backends, self-hosting | roadmap |
 
 See [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and

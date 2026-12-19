@@ -24,7 +24,7 @@ end)
 H.test("manifest: quoting is byte exact", function()
   local data = "a\0b\"\\\n\r\255z"
   local q = manifest.quote_bytes(data)
-  local fn = assert((load or loadstring)("return " .. q))
+  local fn = assert((loadstring or load)("return " .. q))
   H.eq(fn(), data)
 end)
 

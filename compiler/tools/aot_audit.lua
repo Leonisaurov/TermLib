@@ -89,7 +89,12 @@ return M
 
 local exe = work .. "/app"
 local source = assert(readfile(project .. "/main.lua"))
-local expected = capture(string.format("cd %s && lua5.4 main.lua", shquote(project)))
+local ref = os.getenv("LUA") or "lua5.4"
+local refout = work .. "/ref.out"
+local refok = run(string.format("cd %s && %s main.lua > %s 2>%s",
+  shquote(project), ref, shquote(refout), shquote(work .. "/ref.err")))
+check("reference interpreter runs the project", refok, ref)
+local expected = readfile(refout) or ""
 local ok, err = pcall(function()
   driver.compile_project(source, "@" .. project .. "/main.lua", {
     emit = "exe", output = exe, optimize = 1,

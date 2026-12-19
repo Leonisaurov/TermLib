@@ -145,6 +145,8 @@ static int lnc_fn3(lnc_state *S, lnc_closure *cl, lnc_value *args,
   each value snapshotted in a heap cell, so error unwinding can close them
   in reverse order with the error object even after a `longjmp`; a failing
   `__close` replaces the error and the rest still close.
+- Weak tables (`__mode` keys/values) and ephemerons are integrated in the
+  mark phase; dead entries are cleared after ephemeron convergence.
 - The standard library is a native subset (see README/limitations).
 
 ## 7. Modes

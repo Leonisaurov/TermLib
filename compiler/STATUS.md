@@ -26,14 +26,18 @@ what is verified today, not a promise.
 - `lua5.4 compiler/tests/run_tests.lua` -> 64 passed, 0 failed.
 - Same suite on Lua 5.5 and LuaJIT -> 64 passed, 0 failed each.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 17 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 19 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results (including
   thousands of results through calls, constructors, pcall and tail
   chains), goto, closures, string patterns, `<close>` (order, error
   unwinding, failing `__close`, xpcall, break/goto, generic for,
   captured variables, non-closable values), file handles + utf8 + os,
-  and binary strings with embedded zeros.
+  binary strings with embedded zeros, and weak tables/ephemerons.
+- `lua5.4 compiler/tests/run_selfhost.lua` -> 8 passed, 0 failed: the
+  authentic lexer, parser, verifier and the whole frontend + optimizer +
+  C generator, compiled to native executables, produce byte-identical
+  output to the interpreted versions.
 - `lua5.4 compiler/tests/run_project_tests.lua` -> 2 passed, 0 failed:
   a five-module project (shared modules, module functions, closures kept
   across requires) and a circular-require project whose failure mode

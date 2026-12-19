@@ -107,3 +107,25 @@ missing terminator, dangling target, bad upvalue reference) abort the
 compilation with an internal diagnostic instead of generating wrong C.
 Unreachable blocks are warnings, not errors, because dead code is legal
 Lua.
+
+## D-013 - Coroutines run on separate C stacks; runtime state is per thread
+
+Compiled Lua functions are ordinary C functions, so a `yield` deep inside
+nested calls cannot return through the C frames without losing them.
+LuaNC will therefore give every coroutine its own C stack (`ucontext` on
+POSIX, fibers on Windows, chosen at runtime setup) instead of turning
+compiled code into a resumable state machine or embedding a bytecode
+interpreter. A `yield` swaps back to the resumer and `resume` swaps in;
+the suspended C stack is untouched, so pcall boundaries, `<close>`
+variables and C library frames survive yields exactly as in the reference.
+
+Consequence: the fields that describe "where the running Lua code is"
+move from `lnc_state` to a per-thread structure (a GC object):
+frame chain, value-stack top, error jump buffer and the to-be-closed
+list. `lnc_state` keeps the global parts (heap, GC lists, registry,
+module tables). The collector roots every thread - running, suspended or
+normal - by walking their frame chains and to-be-closed entries, and a
+coroutine is collected only when unreachable and dead (or when
+`coroutine.close` finishes it). This is a deliberate preparatory step:
+implementing coroutines without the thread split would mix the stacks of
+suspended and running code and corrupt the to-be-closed order.

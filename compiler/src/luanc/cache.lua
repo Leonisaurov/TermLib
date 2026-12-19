@@ -12,10 +12,11 @@
 local M = {}
 
 local function portable_hash(s, mul)
-  -- Polynomial hash in doubles; exact for values below 2^53.
+  -- Kept below 2^32 so every product stays exact in doubles: the key must
+  -- be identical on Lua 5.1, LuaJIT and 5.4 (which may use integers).
   local h = 5381
   for i = 1, #s do
-    h = (h * mul + s:byte(i)) % 9007199254740881
+    h = (h * mul + s:byte(i)) % 4294967296
   end
   return h
 end

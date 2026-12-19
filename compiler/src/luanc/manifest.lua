@@ -21,7 +21,8 @@
 local M = {}
 
 local function load_chunk(src, name)
-  local loader = load or loadstring
+  -- 5.1 has loadstring; 5.2+ has load (5.1's load takes a function).
+  local loader = loadstring or load
   local fn, err = loader(src, name)
   if not fn then return nil, err end
   return fn()
