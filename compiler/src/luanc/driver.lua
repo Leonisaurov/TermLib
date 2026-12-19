@@ -58,6 +58,10 @@ function M.compile_string(source, chunkname, opts)
     fold.run(lowered)
   end
   types.analyze(lowered)
+  if optimize >= 2 then
+    local cse = require("luanc.optimize.cse")
+    cse.run(lowered)
+  end
   if optimize > 0 then
     dce.run(lowered)
   end
@@ -228,6 +232,10 @@ function M.compile_project(entry_source, entry_name, opts)
   local optimize = opts.optimize or 1
   if optimize > 0 then fold.run(merged) end
   types.analyze(merged)
+  if optimize >= 2 then
+    local cse = require("luanc.optimize.cse")
+    cse.run(merged)
+  end
   if optimize > 0 then dce.run(merged) end
   merged.warnings = warnings
   if opts.backend then

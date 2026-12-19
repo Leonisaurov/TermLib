@@ -21,49 +21,51 @@ static void lnc_init_constants(lnc_state *S) {
 
 static int lnc_fn0(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   int extra_ = nargs - 0; if (extra_ < 0) extra_ = 0;
-  int fsize_ = 38 + extra_;
-  lnc_value r[fsize_];
+  int fsize_ = 6 + extra_;
+  lnc_value *r = lnc_stack_alloc(S, fsize_);
   lnc_frame fr;
   int top = 0;
   (void)cl; (void)args; (void)nargs; (void)out; (void)outcap;
   (void)top;
   lnc_initregs(r, fsize_);
   lnc_setparams(r, 0, args, nargs);
-  lnc_pushframe(S, &fr, r, fsize_, NULL);
+  lnc_pushframe(S, &fr, r, fsize_, NULL, 0);
   r[0] = lnc_tablev(S->globals);
 L1: ;
-  r[3] = lnc_k0[1];
-  r[1] = r[3];
+  r[3] = lnc_nilv();
   { lnc_closure *nc = (lnc_closure *)lnc_newclosure(S, lnc_fn1, 0).u.gc;
     r[2] = lnc_closurev(nc); }
   S->where = "compiler/examples/hello.lua:7";
   r[3] = lnc_getfield(S, r[0], lnc_k0[2]);
   r[4] = r[2];
-  r[5] = r[1];
+  r[5] = lnc_k0[1];
   { int n_ = lnc_call(S, &r[4], 1, -1); (void)n_;
     top = 4 + n_;
   }
   { int n_ = lnc_call(S, &r[3], top - 3 - 1, 0); (void)n_;
   }
-  { int n_ = lnc_return(out, outcap, &r[0], 0);
-    lnc_popframe(S, &fr); return n_; }
+  { int i_; for (i_ = 0; i_ < 3; i_++) r[3 + i_] = lnc_nilv(); }
+  lnc_popframe(S, &fr);
+  return lnc_return(out, outcap, &r[0], 0);
+  lnc_popframe(S, &fr);
   return 0;
 }
 
 static int lnc_fn1(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  lnc_value r[36];
+  lnc_value *r = lnc_stack_alloc(S, 4);
   lnc_frame fr;
   (void)cl; (void)args; (void)nargs; (void)out; (void)outcap;
-  lnc_initregs(r, 36);
+  lnc_initregs(r, 4);
   lnc_setparams(r, 1, args, nargs);
-  lnc_pushframe(S, &fr, r, 36, NULL);
+  lnc_pushframe(S, &fr, r, 4, NULL, 0);
 L1: ;
   r[2] = lnc_k1[1];
   r[3] = r[0];
   S->where = "compiler/examples/hello.lua:5";
   r[1] = lnc_concat(S, r[2], r[3]);
-  { int n_ = lnc_return(out, outcap, &r[1], 1);
-    lnc_popframe(S, &fr); return n_; }
+  lnc_popframe(S, &fr);
+  return lnc_return(out, outcap, &r[1], 1);
+  lnc_popframe(S, &fr);
   return 0;
 }
 
@@ -76,7 +78,7 @@ int main(int argc, char **argv) {
   {
     lnc_value base[2];
     base[0] = lnc_newclosure(S, lnc_fn0, 0);
-    lnc_call(S, base, 0, 0);
+    lnc_callmain(S, base, 0, 0);
   }
   fflush(stdout);
   code = S->exit_code;

@@ -89,6 +89,11 @@ function M.report(lowered)
       "  specialization: specialized=%d unspecialized=%d (check pairs removed=%d)%s",
       specialized, unspecialized, specialized,
       #rs > 0 and (" [" .. table.concat(rs, ", ") .. "]") or "")
+    if fn.optstats and (fn.optstats.cse > 0 or fn.optstats.copy > 0) then
+      lines[#lines + 1] = string.format(
+        "  -O2: common subexpressions=%d redundant copies=%d",
+        fn.optstats.cse, fn.optstats.copy)
+    end
     if #loaders > 0 then
       lines[#lines + 1] = "  strict-mode concerns: dynamic code loading via " ..
         table.concat(loaders, ", ")
@@ -101,6 +106,10 @@ function M.report(lowered)
   end
   lines[#lines + 1] = string.format("totals: functions=%d may-fail=%d may-gc=%d specialized=%d unspecialized=%d",
     #lowered.functions, total_fail, total_gc, total_spec, total_unspec)
+  if lowered.optstats then
+    lines[#lines + 1] = string.format("-O2 totals: common subexpressions=%d redundant copies=%d",
+      lowered.optstats.cse, lowered.optstats.copy)
+  end
   lines[#lines + 1] = "note: dynamic slots keep the tagged runtime representation;"
   lines[#lines + 1] = "      a dynamic slot is never assumed to have a type."
   lines[#lines + 1] = "note: specialized operations are emitted only when the dataflow"

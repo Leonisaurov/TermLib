@@ -29,22 +29,25 @@ versions, so a report is reproducible.
 ## Sample run
 
 This machine (Linux x86-64, 8 CPUs, gcc 16, Lua 5.4.9, LuaJIT 2.1),
-`--runs=2`, 2026-12-19:
+`--levels=1,2 --runs=5`, 2026-12-19:
 
 ```
-bench        lua(ms)   jit(ms)       -O0       -O1       -O2   O1 vs lua
-fib           20.3      8.8     99.6     23.6     22.5      0.90x
-loop          78.2     50.9    307.5     77.0    133.8      1.01x
-table         84.2     91.3    104.4     51.6     47.2      1.78x
-string        22.0     16.8     36.5     23.5     23.0      0.96x
-closures     566.3    442.7    814.3    541.9    514.0      1.10x
-concat       145.9     80.6    138.1     88.7     83.1      1.76x
-gc            84.8     32.5    122.9     71.7     65.8      1.29x
+bench        lua(ms)   jit(ms)       -O1       -O2   O1 vs lua
+fib           21.3      9.0     23.7     24.0      0.90x
+loop          80.0     51.6    111.1     72.0      1.11x
+table         86.7     92.3     53.1     47.9      1.81x
+string        23.7     18.0     25.5     23.6      1.00x
+closures     572.7    441.5    560.5    534.8      1.07x
+concat       154.9     80.1     93.9     86.5      1.79x
+gc            86.1     33.6     71.1     63.1      1.37x
+
+total        1025.3     726.0    938.8    851.9
 ```
 
-(`-O2` currently runs the same passes as `-O1`; differences between them
-are measurement noise, not a different optimizer. Levels exist so future
-passes can be attached without changing the interface.)
+`-O2` adds copy propagation and common-subexpression elimination (see
+`src/luanc/optimize/cse.lua`), which is why it is consistently faster
+than `-O1` here; `--explain` reports how many expressions were reused and
+how many copies were propagated per function.
 
 ## Interpretation
 

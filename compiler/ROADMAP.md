@@ -78,8 +78,14 @@ Contract sketch in `docs/contracts.md`.
   CFG liveness, and type-proven integer specialization in the C backend
   (wrapping arithmetic, bitwise ops, comparisons). `-O0` disables all of
   them and emits the generic checked path.
-- Not implemented: CSE, inlining, escape analysis, unboxing, loop
-  optimization, SSA. `-O2`/`-O3` currently run the same passes as `-O1`
+- `-O2` adds copy propagation and block-local common-subexpression
+  elimination for pure proven-integer computations (`optimize/cse.lua`),
+  with conservative invalidation at calls, redefinitions and scrubbed
+  slots. Measured on the corpus: total 938.8ms at -O1 vs 851.9ms at -O2
+  (PUC Lua 1025.3ms), median of 5 runs - environment-dependent numbers,
+  see `benchmarks/README.md`.
+- Not implemented: inlining, escape analysis, unboxing, loop
+  optimization, SSA. `-O3` currently runs the same passes as `-O2`
   (documented; no fictitious levels).
 - Invariant already enforced by design: an unproven assumption keeps its
   runtime check, and optimizations may never change observable results
