@@ -439,3 +439,12 @@ next corpus step.
 - HEAD at the time of writing: `59dc856` (pushed). CI runs are tracked by id
   in `docs/matrix.md`; the Studio E2E job is the only one that was still red
   before its fix.
+
+### CI runs of this relay
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| [50453103233](https://github.com/Leonisaurov/TermLib/actions/runs/50453103233) | `5e7f566` | first run: many failures, all diagnosed (see `matrix.md`) |
+| 50459188753 | `c55599e` | 8/9 green; Studio E2E red (missing language server, build race) |
+| 50463032859 | `59dc856` | 8/9 green; ARM64 glibc green again; Studio E2E red only on the completion dialog (lua-language-server was not installed yet) |
+| next | `232a9f6` | installs lua-language-server and clangd; watches the final tree |

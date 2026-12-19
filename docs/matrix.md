@@ -53,7 +53,9 @@ failed on the push of `5e7f566`. Each failure was diagnosed, not retried:
 
 Run [50459188753](https://github.com/Leonisaurov/TermLib/actions/runs/50459188753)
 after those fixes: **8 of 9 jobs green** - all six Lua families, ARM64 glibc
-and ARM64 Termux/Bionic. Studio E2E still failed, on three checks:
+and ARM64 Termux/Bionic. Run 50463032859 repeated the result (ARM64 glibc
+green again, confirming the earlier apt segfault was emulator flakiness);
+the only red job was still Studio E2E, on three checks:
 
 - "completion dialog opened" and "diagnostics dialog opened" need a language
   server; the job installed none. `clangd` is now installed.
