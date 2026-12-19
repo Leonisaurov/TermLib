@@ -102,7 +102,10 @@ local function emit_function(fn, out)
   else
     w(string.format("  lnc_value r[%d];", framesize))
   end
-  if fn.has_cells then w(string.format("  lnc_upval *cells[%d];", fn.nslots)) end
+  if fn.has_cells then
+    if fn.is_vararg then w("  lnc_upval *cells[fsize_];")
+    else w(string.format("  lnc_upval *cells[%d];", framesize)) end
+  end
   w("  lnc_frame fr;")
   if fn.needs_top then w("  int top = 0;") end
   w("  (void)cl; (void)args; (void)nargs; (void)out; (void)outcap;")

@@ -885,14 +885,14 @@ function Lowering:lower_function(fninfo)
     self:emit("RETURN", { base = 0, n = 0 })
   end
   self.irfn.nslots = fninfo.next_slot + self.max_temp
+  if self.irfn.nslots < 1 then self.irfn.nslots = 1 end
   if self.irfn.nslots > ir.MAX_SLOTS then
     self:error(nil, "function needs too many registers (" .. self.irfn.nslots .. ")")
   end
   return self.irfn
 end
 
-function M.lower(resolved, opts)
-  opts = opts or {}
+function M.lower(resolved, opts)  opts = opts or {}
   local functions = {}
   for _, fninfo in ipairs(resolved.functions) do
     local lw = setmetatable({

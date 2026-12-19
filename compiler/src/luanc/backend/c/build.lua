@@ -28,7 +28,7 @@ end
 local function tempdir()
   local base = os.getenv("TMPDIR") or "/tmp"
   local name = string.format("luanc-%d-%d-%d", os.time(), math.random(1, 1000000),
-    (os.clock() * 1000000) % 1000000)
+    math.floor((os.clock() * 1000000) % 1000000))
   return base:gsub("/$", "") .. "/" .. name
 end
 

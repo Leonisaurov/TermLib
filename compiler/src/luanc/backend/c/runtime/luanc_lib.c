@@ -262,6 +262,17 @@ static int lib_rawlen(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
   return lnc_ret1(out, outcap, lnc_intv(lnc_rawlen(S, v)));
 }
 
+static lnc_value lnc_getfield_c(lnc_state *S, lnc_table *t, const char *name) {
+  lnc_value k;
+  lnc_pushroot(S, lnc_tablev(t));
+  k = lnc_newstr_c(S, name);
+  {
+    lnc_value v = lnc_rawget(S, lnc_tablev(t), k);
+    lnc_poproot(S);
+    return v;
+  }
+}
+
 static int lib_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
   lnc_value mt = lnc_arg(args, nargs, 2);
@@ -270,8 +281,8 @@ static int lib_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value 
     lnc_runtime_error(S, "bad argument #2 to 'setmetatable' (nil or table expected, got %s)", lnc_typename(mt));
   }
   if (((lnc_table *)t.u.gc)->metatable) {
-    lnc_value cur = ((lnc_table *)t.u.gc)->metatable ? lnc_tablev(((lnc_table *)t.u.gc)->metatable) : lnc_nilv();
-    lnc_value protected = lnc_metamethod(S, cur, "__metatable");
+    lnc_value cur = lnc_tablev(((lnc_table *)t.u.gc)->metatable);
+    lnc_value protected = lnc_getfield_c(S, (lnc_table *)cur.u.gc, "__metatable");
     if (protected.tag != LNC_TNIL) lnc_runtime_error(S, "cannot change a protected metatable");
   }
   ((lnc_table *)t.u.gc)->metatable = mt.tag == LNC_TTABLE ? (lnc_table *)mt.u.gc : NULL;
@@ -283,7 +294,7 @@ static int lib_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value 
   lnc_table *mt = lnc_getmetatable(S, v);
   if (!mt) return lnc_ret1(out, outcap, lnc_nilv());
   {
-    lnc_value protected = lnc_metamethod(S, lnc_tablev(mt), "__metatable");
+    lnc_value protected = lnc_getfield_c(S, mt, "__metatable");
     if (protected.tag != LNC_TNIL) return lnc_ret1(out, outcap, protected);
   }
   return lnc_ret1(out, outcap, lnc_tablev(mt));

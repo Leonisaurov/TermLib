@@ -1,0 +1,55 @@
+local function make()
+  local fs = {}
+  for i = 1, 3 do fs[i] = function() return i end end
+  return fs
+end
+local fs = make()
+print(fs[1](), fs[2](), fs[3]())
+local function counter()
+  local n = 0
+  return function() n = n + 1 return n end, function() return n end
+end
+local inc, get = counter()
+print(inc(), inc(), get())
+local function pair()
+  local x = 0
+  return function() x = x + 1 end, function() return x end
+end
+local bump, read = pair()
+bump(); bump()
+print(read())
+local f
+do
+  local v = "kept"
+  f = function() return v end
+end
+collectgarbage()
+print(f())
+local acc = {}
+for i = 1, 3 do
+  acc[i] = function() return i * 10 end
+end
+print(acc[1](), acc[2](), acc[3]())
+local function adder(x)
+  return function(y)
+    x = x + y
+    return x
+  end
+end
+local add = adder(10)
+print(add(1), add(2))
+local shared = 0
+local function one() shared = shared + 1 end
+local function two() shared = shared + 10 end
+one(); two(); one()
+print(shared)
+local function outer()
+  local a = 1
+  local function middle()
+    local b = 2
+    local function inner() return a + b end
+    return inner
+  end
+  return middle()
+end
+print(outer()())

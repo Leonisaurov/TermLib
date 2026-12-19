@@ -1477,9 +1477,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
   if (nargs < 1) {
-    if (outcap >= 1) out[0] = lnc_boolv(0);
-    if (outcap >= 2) out[1] = lnc_newstr_c(S, "bad argument #1 to 'pcall' (value expected)");
-    return outcap < 2 ? outcap : 2;
+    lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
   }
   if (setjmp(jb) == 0) {
     int n;
@@ -1505,9 +1503,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   lnc_frame *oldframes = S->frames;
   int oldntemp = S->ntemp;
   if (nargs < 1) {
-    if (outcap >= 1) out[0] = lnc_boolv(0);
-    if (outcap >= 2) out[1] = lnc_newstr_c(S, "bad argument #1 to 'xpcall' (value expected)");
-    return outcap < 2 ? outcap : 2;
+    lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
   }
   if (setjmp(jb) == 0) {
     int n;
