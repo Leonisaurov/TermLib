@@ -1,7 +1,7 @@
 /* LuaNC native runtime: public interface used by generated C code.
  *
  * The runtime provides Lua value semantics (tagged values, tables,
- * closures, metatables, errors, coroutine-free multiple results and a
+ * closures, metatables, errors, coroutines on separate C stacks and a
  * mark-and-sweep GC).  It contains no bytecode interpreter and no
  * instruction dispatch loop: generated code drives all control flow.
  *

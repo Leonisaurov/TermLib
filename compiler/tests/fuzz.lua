@@ -60,7 +60,7 @@ local function gen_program()
   end
 
   for _ = 1, 12 + rnd(10) do
-    local what = rnd(8)
+    local what = rnd(9)
     if what == 1 then
       add(string.format("local tmp = %s", num_expr(2)))
       add(string.format("%s = tmp", pick(names)))
@@ -84,6 +84,17 @@ local function gen_program()
     elseif what == 7 then
       add(string.format("s1 = s1 .. #%s", pick(strs)))
       add(string.format("%s = %s + #s1", pick(names), pick(names)))
+    elseif what == 9 then
+      -- coroutine traffic: wrap with yields, and create/resume state
+      add(string.format(
+        "do local co = coroutine.wrap(function(a) for k = 1, 3 do a = a + k; coroutine.yield(a) end return a end) local acc = %s for v in co do acc = acc + v end %s = acc end",
+        num_expr(1), pick(names)))
+      add("do local co = coroutine.create(function(x) local a, b = coroutine.yield(x + 1, x + 2) return a * b end)")
+      add(string.format("local ok1, y1, y2 = coroutine.resume(co, %s)", num_expr(1)))
+      add(string.format("local ok2, z = coroutine.resume(co, %s, %s)", num_expr(1), num_expr(1)))
+      add(string.format("if ok1 and ok2 then %s = %s + y1 + y2 + z end", pick(names), pick(names)))
+      add("local _, y3 = coroutine.resume(co)")
+      add("end")
     else
       add(string.format("do local q = { %s, %s, %s }; %s = q[1] + q[3] end",
         num_expr(1), num_expr(1), num_expr(1), pick(names)))

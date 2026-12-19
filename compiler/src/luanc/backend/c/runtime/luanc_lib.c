@@ -475,15 +475,18 @@ static int lib_str_byte(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 }
 
 static int lib_str_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  char *buf = (char *)malloc((size_t)(nargs > 0 ? nargs : 1));
+  char *buf;
   int i;
   lnc_value r;
-  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  /* Validate every argument before allocating: an error here must not
+   * leak the buffer. */
   for (i = 1; i <= nargs; i++) {
     int64_t c = lnc_checkint(S, args, nargs, i);
     if (c < 0 || c > 255) lnc_runtime_error(S, "bad argument #%d to 'char' (value out of range)", i);
-    buf[i - 1] = (char)c;
   }
+  buf = (char *)malloc((size_t)(nargs > 0 ? nargs : 1));
+  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  for (i = 1; i <= nargs; i++) buf[i - 1] = (char)lnc_checkint(S, args, nargs, i);
   r = lnc_newstr(S, buf, (size_t)nargs);
   free(buf);
   return lnc_ret1(out, outcap, r);
@@ -495,9 +498,20 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   int argi = 1;
   /* build into a growing buffer */
   size_t cap = fmt->len + 64, len = 0;
-  char *buf = (char *)malloc(cap);
+  /* volatile: an error longjmps out of the middle of the loop and the
+   * handler below must still see the current buffer */
+  char *volatile buf = (char *)malloc(cap);
+  jmp_buf jb;
+  jmp_buf *olderr = S->errjmp;
   lnc_value result;
   if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  if (setjmp(jb) != 0) {
+    /* an error escaped: release the buffer and re-raise it for the caller */
+    S->errjmp = olderr;
+    free(buf);
+    lnc_error(S, S->error_value);
+  }
+  S->errjmp = &jb;
 #define ENSURE(extra) do { \
     if (len + (extra) > cap) { \
       while (len + (extra) > cap) cap *= 2; \
@@ -619,6 +633,7 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   }
   result = lnc_newstr(S, buf, len);
   free(buf);
+  S->errjmp = olderr;
   return lnc_ret1(out, outcap, result);
 #undef APPEND_FORMAT
 #undef ENSURE
