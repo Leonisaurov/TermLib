@@ -494,6 +494,17 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
       if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); } \
     } \
   } while (0)
+  /* Formats one conversion straight into the growable buffer.  A fixed
+   * intermediate buffer would truncate long %s values and, worse, copy the
+   * full would-be length out of a short buffer (snprintf returns the length
+   * it would have written). */
+#define APPEND_FORMAT(spec, ...) do { \
+    int need_ = snprintf(NULL, 0, spec, __VA_ARGS__); \
+    if (need_ < 0) lnc_runtime_error(S, "invalid conversion to 'format'"); \
+    ENSURE((size_t)need_ + 1); \
+    snprintf(buf + len, (size_t)need_ + 1, spec, __VA_ARGS__); \
+    len += (size_t)need_; \
+  } while (0)
   while (i < fmt->len) {
     char c = fmt->data[i];
     if (c != '%') { ENSURE(1); buf[len++] = c; i++; continue; }
@@ -506,8 +517,6 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
       size_t specstart = i - 1; /* the '%' */
       char spec[32];
       size_t slen;
-      char cbuf[128];
-      int written = 0;
       while (i < fmt->len && strchr("-+ #0123456789.", fmt->data[i])) i++;
       if (i >= fmt->len) lnc_runtime_error(S, "invalid conversion to 'format'");
       (void)start;
@@ -528,12 +537,12 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         spec2[slen] = 'l';
         spec2[slen + 1] = conversion;
         spec2[slen + 2] = '\0';
-        written = snprintf(cbuf, sizeof(cbuf), spec2,
-                           issigned ? (long long)v : (unsigned long long)v);
+        if (issigned) APPEND_FORMAT(spec2, (long long)v);
+        else APPEND_FORMAT(spec2, (unsigned long long)v);
       } else if (fmt->data[i] == 'c') {
         int64_t v = lnc_checkint(S, args, nargs, argi);
-        cbuf[0] = (char)v;
-        written = 1;
+        ENSURE(1);
+        buf[len++] = (char)v;
       } else if (fmt->data[i] == 'f' || fmt->data[i] == 'F' || fmt->data[i] == 'e' ||
                  fmt->data[i] == 'E' || fmt->data[i] == 'g' || fmt->data[i] == 'G') {
         double v = lnc_checknum(S, args, nargs, argi);
@@ -541,7 +550,7 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
-        written = snprintf(cbuf, sizeof(cbuf), spec, v);
+        APPEND_FORMAT(spec, v);
       } else if (fmt->data[i] == 's' || fmt->data[i] == 'q') {
         lnc_value v = lnc_arg(args, nargs, argi);
         lnc_value sv = lnc_tostring(S, v);
@@ -573,29 +582,23 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
           i++;
           continue;
         }
-        ENSURE(ss->len);
         slen = i - specstart + 1;
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
-        written = snprintf(cbuf, sizeof(cbuf), spec, ss->data);
-        ENSURE((size_t)written);
-        memcpy(buf + len, cbuf, (size_t)written);
-        len += (size_t)written;
+        APPEND_FORMAT(spec, ss->data);
         i++;
         continue;
       } else {
         lnc_runtime_error(S, "invalid conversion '%%%c' to 'format'", fmt->data[i]);
       }
-      ENSURE((size_t)written);
-      memcpy(buf + len, cbuf, (size_t)written);
-      len += (size_t)written;
       i++;
     }
   }
   result = lnc_newstr(S, buf, len);
   free(buf);
   return lnc_ret1(out, outcap, result);
+#undef APPEND_FORMAT
 #undef ENSURE
 }
 

@@ -43,11 +43,44 @@ end
 
 local function shquote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
-function M.fetch(key)
+-- Magic numbers of the artifacts we cache.  A cached file that does not
+-- start like an object/executable is treated as a miss (and dropped): a
+-- corrupt cache entry must never become a silently broken build.
+local MAGICS = {
+  object = {
+    "\127ELF",                       -- ELF
+    "\207\250\237\254", "\254\237\250\207",  -- Mach-O 64 LE/BE
+    "\202\254\190\186",              -- Mach-O universal
+    "\100\134", "\170\100",          -- COFF: x86-64, ARM64
+    "\076\001",                      -- COFF: i386
+  },
+  exe = {
+    "\127ELF", "\207\250\237\254", "\254\237\250\207", "\202\254\190\186", "MZ",
+  },
+}
+
+local function magic_ok(path, kind)
+  local patterns = MAGICS[kind]
+  if not patterns then return true end
+  local f = io.open(path, "rb")
+  if not f then return false end
+  local head = f:read(8) or ""
+  f:close()
+  for _, m in ipairs(patterns) do
+    if head:sub(1, #m) == m then return true end
+  end
+  return false
+end
+
+function M.fetch(key, kind)
   local path = M.dir() .. "/" .. key .. ".bin"
   local f = io.open(path, "rb")
   if not f then return nil end
   f:close()
+  if not magic_ok(path, kind) then
+    os.remove(path)
+    return nil
+  end
   return path
 end
 

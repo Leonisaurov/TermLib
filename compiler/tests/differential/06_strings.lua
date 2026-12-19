@@ -16,3 +16,8 @@ line two]==]
 print(#long, long:sub(1, 20))
 print(("x"):byte(), ("\65\66"):upper())
 print(string.format("%q", 'he said "hi"\n'))
+-- format must handle values longer than any internal buffer
+local big = string.rep("ab", 500)
+local f = string.format("<%s>", big)
+print(#f, f == "<" .. big .. ">")
+print(string.format("%s|%s", big, "tail") == big .. "|tail")

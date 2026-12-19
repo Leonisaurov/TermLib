@@ -162,8 +162,9 @@ function M.compile_project(entry_source, entry_name, opts)
   if opts.cache then
     cache = require("luanc.cache")
     local optimize = opts.optimize or 1
-    local parts = { "luanc", M.VERSION, mode, optimize, os.getenv("CC") or "cc",
-      os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe" }
+    local parts = { "luanc", M.VERSION, mode, optimize,
+      opts.cc or os.getenv("CC") or "cc",
+      opts.cflags or os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe" }
     local ok, emitmod = pcall(require, "luanc.backend.c.emit")
     if ok then
       for _, rf in ipairs({ "luanc_rt.h", "luanc_rt.c", "luanc_lib.c",
@@ -183,7 +184,7 @@ function M.compile_project(entry_source, entry_name, opts)
     end
     cachekey = cache.key(parts)
     if opts.output and (opts.emit or "exe") == "exe" then
-      local hit = cache.fetch(cachekey)
+      local hit = cache.fetch(cachekey, "exe")
       if hit and cache.restore(hit, opts.output) then
         return { stage = "exe", path = opts.output, cached = true }
       end
@@ -192,6 +193,7 @@ function M.compile_project(entry_source, entry_name, opts)
 
   local all = {}
   local modinfo = {}
+  local units = {}
   for _, m in ipairs(modules) do
     local lowered = lower.lower(m.resolved, { source = m.chunkname })
     for _, fn in ipairs(lowered.functions) do
@@ -204,6 +206,11 @@ function M.compile_project(entry_source, entry_name, opts)
       end
       all[fn.id + 1] = fn
     end
+    units[#units + 1] = {
+      name = (m.name ~= ENTRY) and m.name or nil,
+      fnid = m.offset,
+      count = #m.resolved.functions,
+    }
     if m.name ~= ENTRY then
       modinfo[#modinfo + 1] = { name = m.name, fnid = m.offset }
     end
@@ -213,6 +220,7 @@ function M.compile_project(entry_source, entry_name, opts)
     source = entry_name,
     functions = all,
     modules = modinfo,
+    units = units,
     entry_id = 0,
     mode = mode,
   }
@@ -274,6 +282,8 @@ function M.compile_manifest(path, opts)
     manifest = true,
     read_module = read_module,
     extra_modules = extras,
+    cc = opts.cc,
+    cflags = opts.cflags,
   }
   if o.emit == "exe" and not o.cache then o.cache = false end
   if o.emit ~= "exe" then o.cache = false end

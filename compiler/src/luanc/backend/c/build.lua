@@ -34,6 +34,112 @@ end
 
 local OPT_FLAGS = { [0] = "-O0", [1] = "-O1", [2] = "-O2", [3] = "-O3" }
 
+local RUNTIME_SOURCES = { "luanc_rt.c", "luanc_lib.c", "luanc_co.c", "luanc_pattern.c" }
+
+local function readfile(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local function copyfile(src, dst)
+  local data = readfile(src)
+  if not data then return false end
+  local f = io.open(dst, "wb")
+  if not f then return false end
+  f:write(data)
+  f:close()
+  return true
+end
+
+-- Everything the runtime objects depend on: a cached object built against
+-- different runtime text must never be reused.
+local function runtime_signature(runtime)
+  local parts = {}
+  for _, name in ipairs(RUNTIME_SOURCES) do
+    parts[#parts + 1] = name
+    parts[#parts + 1] = readfile(runtime .. "/" .. name) or ""
+  end
+  parts[#parts + 1] = readfile(runtime .. "/luanc_rt.h") or ""
+  parts[#parts + 1] = readfile(runtime .. "/luanc_pattern.h") or ""
+  return table.concat(parts, "\0")
+end
+
+-- Module units include luanc_rt.h only, so a change to a runtime .c file
+-- does not invalidate them.
+local function header_signature(runtime)
+  return (readfile(runtime .. "/luanc_rt.h") or "") .. "\0" ..
+         (readfile(runtime .. "/luanc_pattern.h") or "")
+end
+
+-- Builds several C translation units (one per module, see emit.units) into
+-- one executable.  Every object - runtime and module units - is cached by
+-- content when opts.cache is set, so rebuilding a project after changing
+-- one module recompiles only that module and relinks.
+function M.build_units(units, opts)
+  opts = opts or {}
+  local emit = require("luanc.backend.c.emit")
+  local runtime = emit.runtime_dir
+  local dir = tempdir()
+  mkdir(dir)
+  local cc = opts.cc or os.getenv("CC") or "cc"
+  local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
+  local output = opts.output or "a.out"
+  local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
+  local cache = opts.cache and require("luanc.cache") or nil
+  local rtsig = runtime_signature(runtime)
+  local hdrsig = header_signature(runtime)
+  local objects = {}
+
+  local function compile_object(keyparts, src, tag)
+    local obj = dir .. "/" .. tag .. ".o"
+    local key = cache and cache.key(keyparts) or nil
+    if key then
+      local hit = cache.fetch(key, "object")
+      if hit and copyfile(hit, obj) then return obj end
+    end
+    local cmd = string.format("%s %s %s -I%s -c %s -o %s", cc, opt, cflags,
+      shquote(runtime), shquote(src), shquote(obj))
+    local ok, code = run(cmd)
+    if not ok then
+      error("C compilation failed (exit " .. tostring(code) .. ")\n  command: " .. cmd ..
+        "\n  source kept at: " .. src, 0)
+    end
+    if key then cache.store(key, obj) end
+    return obj
+  end
+
+  for _, name in ipairs(RUNTIME_SOURCES) do
+    objects[#objects + 1] = compile_object(
+      { "luanc-runtime-object", name, rtsig, cc, opt, cflags },
+      runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""))
+  end
+  for i, u in ipairs(units) do
+    local src = dir .. "/unit" .. (i - 1) .. ".c"
+    write_file(src, u.code)
+    objects[#objects + 1] = compile_object(
+      { "luanc-unit-object", u.code, hdrsig, cc, opt, cflags },
+      src, "unit" .. (i - 1))
+  end
+
+  local quoted = {}
+  for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
+  local link = string.format("%s %s %s -o %s %s -lm", cc, opt, cflags,
+    shquote(output), table.concat(quoted, " "))
+  -- Kept in the build directory (removed on success) so a failing link can
+  -- be inspected exactly as it was executed.
+  local lf = io.open(dir .. "/link.sh", "wb")
+  if lf then lf:write(link, "\n") lf:close() end
+  local ok, code = run(link)
+  if not ok then
+    error("C link failed (exit " .. tostring(code) .. ")\n  command: " .. link, 0)
+  end
+  if not opts.keep then run("rm -rf " .. shquote(dir)) end
+  return { stage = "exe", path = output, build_dir = opts.keep and dir or nil }
+end
+
 -- Compile generated C to a native executable.
 -- opts: output (required), optimize (0..3), keep, cc, cflags, target
 function M.build(code, opts)

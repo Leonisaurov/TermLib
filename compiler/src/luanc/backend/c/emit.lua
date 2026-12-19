@@ -369,4 +369,109 @@ function M.emit(lowered, opts)
   return table.concat(out, "\n") .. "\n"
 end
 
+-- Separate compilation: one translation unit per module -----------------
+--
+-- The driver records `lowered.units` in module order (the entry module
+-- first, `name = nil`).  Each unit exports
+--
+--   void      lnc_unit_<i>_init(lnc_state *S);  -- constant pools as roots
+--   lnc_value lnc_unit_<i>_open(lnc_state *S);  -- module loader closure
+--
+-- and the entry unit also defines main(), which initializes every unit and
+-- registers every module before running the main chunk.  A unit depends on
+-- nothing but the runtime ABI, so it can be compiled and cached alone.
+
+local function unit_init(i) return "lnc_unit_" .. i .. "_init" end
+local function unit_open(i) return "lnc_unit_" .. i .. "_open" end
+
+local function emit_unit(lowered, fns, index, units, opts)
+  local out = {}
+  local w = function(s) out[#out + 1] = s end
+  -- CLOSURE emission resolves the target function's upvalue layout by id.
+  M._functions = lowered.functions
+  w("/* source: " .. tostring(lowered.source) .. " (unit " .. index .. ") */")
+  w('#include "luanc_rt.h"')
+  w("#include <string.h>")
+  w("#include <stdio.h>")
+  w("#include <math.h>")
+  w("")
+  for _, fn in ipairs(fns) do w(sig(fn) .. ";") end
+  w("")
+  for _, fn in ipairs(fns) do
+    if #fn.consts > 0 then
+      w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))
+    end
+  end
+  w("")
+  w(string.format("void %s(lnc_state *S) {", unit_init(index)))
+  for _, fn in ipairs(fns) do
+    if #fn.consts > 0 then
+      w(string.format("  lnc_addroot(S, %s, %d);", kname(fn.id), #fn.consts + 1))
+      for i, c in ipairs(fn.consts) do
+        w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
+      end
+    end
+  end
+  w("}")
+  w("")
+  if index == 0 then
+    for j = 1, #units do
+      w(string.format("void %s(lnc_state *S);", unit_init(j - 1)))
+      if j > 1 then w(string.format("lnc_value %s(lnc_state *S);", unit_open(j - 1))) end
+    end
+    w("")
+  end
+  for _, fn in ipairs(fns) do
+    emit_function(fn, out, opts)
+    w("")
+  end
+  if index > 0 then
+    w(string.format("lnc_value %s(lnc_state *S) {", unit_open(index)))
+    -- `units` is 1-based like every Lua array; `index` is the C-side 0-based
+    -- unit number.
+    w(string.format("  return lnc_newclosure(S, %s, 0);", fnname(units[index + 1].fnid)))
+    w("}")
+    w("")
+  else
+    w("int main(int argc, char **argv) {")
+    w("  lnc_state *S = lnc_newstate();")
+    w("  int code;")
+    w("  lnc_openlibs(S);")
+    w("  lnc_setargs(S, argc, argv);")
+    for j = 1, #units do w(string.format("  %s(S);", unit_init(j - 1))) end
+    for j = 2, #units do
+      w(string.format("  lnc_register_module(S, %s, %s(S));",
+        cstring(units[j].name), unit_open(j - 1)))
+    end
+    w("  {")
+    w("    lnc_value base[2];")
+    w(string.format("    base[0] = lnc_newclosure(S, %s, 0);", fnname(lowered.functions[1].id)))
+    w("    lnc_callmain(S, base, 0, 0);")
+    w("  }")
+    w("  fflush(stdout);")
+    w("  code = S->exit_code;")
+    w("  lnc_closestate(S);")
+    w("  return code;")
+    w("}")
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+-- Returns { { name = <module name or nil>, code = <C text> }, ... }.
+function M.units(lowered, opts)
+  local units = lowered.units
+  if not units or #units <= 1 then
+    return { { name = nil, code = M.emit(lowered, opts) } }
+  end
+  local out = {}
+  for index, u in ipairs(units) do
+    local fns = {}
+    for _, fn in ipairs(lowered.functions) do
+      if fn.id >= u.fnid and fn.id < u.fnid + u.count then fns[#fns + 1] = fn end
+    end
+    out[index] = { name = u.name, code = emit_unit(lowered, fns, index - 1, units, opts) }
+  end
+  return out
+end
+
 return M

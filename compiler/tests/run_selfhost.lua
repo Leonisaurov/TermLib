@@ -145,8 +145,11 @@ if not pattern or pattern == "stage2" then
   local envprefix = string.format("LUANC_SRC=%s LUANC_RUNTIME_DIR=%s ",
     T.shquote(srcdir), T.shquote(srcdir .. "/luanc/backend/c/runtime"))
   local function invoke(exe, args, input, tag)
+    -- stage-2 rebuilds compile a whole project (several C units), so they
+    -- get a longer budget than a single differential program.
+    local tmo2 = T.timeout_prefix(tonumber(os.getenv("LUANC_STAGE2_TIMEOUT") or "") or 180)
     return T.capture(envprefix .. string.format("%s%s %s < %s",
-      tmo, T.shquote(exe), args, T.shquote(input)),
+      tmo2, T.shquote(exe), args, T.shquote(input)),
       s2dir .. "/" .. tag .. ".out", s2dir .. "/" .. tag .. ".err", s2dir .. "/" .. tag .. ".code")
   end
   local stage1 = s2dir .. "/stage1"
@@ -208,7 +211,9 @@ if not pattern or pattern == "stage2" then
   end
 end
 
-T.run("rm -rf " .. T.shquote(workdir))
+local keep = false
+for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
+if not keep then T.run("rm -rf " .. T.shquote(workdir)) end
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if passed + failed == 0 then
   io.write("no self-host test ran: empty corpus or pattern matched nothing\n")
