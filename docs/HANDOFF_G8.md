@@ -427,3 +427,15 @@ next corpus step.
   projects, 2 build with the reference Xmake (Termina, Better-Inventory).
   Continuing the probe and the luamake differential for the new ones is the
   next corpus step; `build/corpus/probe8/results.tsv` has the data.
+
+### Closing state of this relay
+
+- Suite on the tree and on a restored checkpoint, Lua 5.5.1: **635 passed,
+  0 failed, 0 skipped** (each of the other five families is CI's job).
+- Checkpoint `termlib-g8-final.tar.gz`: 334 files, SHA-256
+  `55b8748280fd84649d9a7443828c2d4aea283ca9255d437dc56f097f60b69397`,
+  restored into `~/Develop/.tmp/g8-final-verify` and executed there: 635
+  passed. Manifest and checksum tracked in `checkpoints/`.
+- HEAD at the time of writing: `59dc856` (pushed). CI runs are tracked by id
+  in `docs/matrix.md`; the Studio E2E job is the only one that was still red
+  before its fix.
