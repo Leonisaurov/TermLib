@@ -11,6 +11,7 @@ The raw PTY transcript is kept in build/studio-e2e.log for inspection.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -169,13 +170,32 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
                 break
             output += data
         if pending and time.time() - start >= pending[0][0]:
-            _, name, payload = pending.pop(0)
-            marks[name] = len(output)
-            times[name] = time.time() - start
-            if callable(payload):
-                payload(master)
-            elif payload:
-                os.write(master, payload)
+            _, name, payload = pending[0]
+            if isinstance(payload, tuple) and payload[0] == "wait":
+                # Synchronize on the application's own output instead of a
+                # fixed delay: proceed as soon as the pattern appears, or give
+                # up at the absolute deadline (the checks then report it).
+                pattern, limit = payload[1], payload[2]
+                text = output.decode("utf-8", "replace")
+                if re.search(pattern, text) or time.time() - start >= limit:
+                    # Keep the original pacing: shift every later stage by the
+                    # time spent waiting.
+                    waited = time.time() - start - pending[0][0]
+                    pending.pop(0)
+                    if waited > 0:
+                        for index in range(len(pending)):
+                            stage = pending[index]
+                            pending[index] = (stage[0] + waited, stage[1], stage[2])
+                    marks[name] = len(output)
+                    times[name] = time.time() - start
+            else:
+                pending.pop(0)
+                marks[name] = len(output)
+                times[name] = time.time() - start
+                if callable(payload):
+                    payload(master)
+                elif payload:
+                    os.write(master, payload)
         if proc.poll() is not None:
             time.sleep(0.1)
             while True:
@@ -236,6 +256,7 @@ def main():
             (9.7, "newline", ENTER),
             (9.9, "type_m", b"M."),
             (10.2, "completion", CTRL_SPACE),
+            (10.3, "wait_completion", ("wait", r"Completion \(", 25)),
             (12.2, "accept_completion", ENTER),
             (12.4, "save_completion", CTRL_S),
             (12.6, "snap_completion", snapshot("completion", "src/module.lua")),
@@ -255,12 +276,14 @@ def main():
             (17.3, "save_broken", CTRL_S),
             (17.5, "snap_broken", snapshot("broken", "src/hello.c")),
             (17.7, "build_broken", F3),
+            (17.8, "wait_broken_build", ("wait", r"luamake build finished", 40)),
             (20.1, "diagnostics", F9),
             (20.9, "close_diag", ESC),
             (21.4, "undo_error", CTRL_Z * 20),
             (21.6, "save_fixed", CTRL_S),
             (21.8, "snap_fixed", snapshot("fixed", "src/hello.c")),
             (22.0, "build_fixed", F3),
+            (22.1, "wait_fixed_build", ("wait", r"exit code 0", 40)),
             # First run: completes (the program sleeps 1.5 s).
             (24.5, "run", F4),
             # Second run: edit and save while the external process runs, then
@@ -277,7 +300,9 @@ def main():
             (32.0, "close_diff2", ESC),
             (32.3, "quit", CTRL_Q),
         ]
-        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=38)
+        # Generous wall-clock cap for slow CI runners: the stages synchronize
+        # on real output, so this only bounds a genuine hang.
+        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=90)
         transcript = out.decode("utf-8", "replace")
         logdir = os.path.join(ROOT, "build")
         os.makedirs(logdir, exist_ok=True)
@@ -308,7 +333,7 @@ def main():
             ("broken source really contained the error",
              "not valid c;" in saved.get("broken", "")),
             ("broken build produced a hello.c diagnostic",
-             re.search(r"hello\.c:\d+error", flat) is not None),
+             re.search(r"hello\.c:\d+(:\d+)?:?\s*(fatal )?error", plain) is not None),
             ("fixed source is exactly the original",
              saved.get("fixed") == HELLO_C),
             ("rebuild after the fix succeeded",

@@ -49,7 +49,7 @@ jobs:
       - uses: leafo/gh-actions-lua@v11
         with:
           luaVersion: "5.4"
-      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git clangd
       - run: python3 tests/studio_e2e.py
 
   # Cross-architecture matrix. The user decided QEMU is never run on the

@@ -379,3 +379,26 @@ Still open (unchanged): remote object cache (G8-LR), 30-project corpus (needs
 new authentic clones), Studio LSP hardening and the remaining Studio panels,
 real kitty/foot/tmux captures, the physical Termux device, benchmarks re-runs,
 and the final distribution.
+
+### CI after the P0 fixes (G8-Final)
+
+Run [50459188753](https://github.com/Leonisaurov/TermLib/actions/runs/50459188753)
+on the pushed P0 commits: **8 of 9 jobs green** - Lua 5.1, 5.2, 5.3, 5.4,
+5.5 and LuaJIT, ARM64 glibc under QEMU and the real Termux/Bionic ARM64 job.
+The only red job was Studio E2E: completion and diagnostics need a language
+server (clangd is now installed in that job) and the broken-build check raced
+the asynchronous build (the E2E stages now wait for the app's own output
+instead of fixed delays; the overall timeout is only a hang cap).
+
+A separate exit observation is documented in `docs/matrix.md`: after the
+blocking-search fix the process always restores the terminal and completes
+every traced step, but this sandboxed host occasionally keeps it from exiting
+for 90 s (state R, empty address space). CI's Studio job did exit cleanly; no
+cause is claimed.
+
+Corpus probe (stopped early to keep the host free): 9 new authentic projects
+tried, 2 build with the reference Xmake (`AmelieHeinrich/Termina`,
+`AmethystAPI/Better-Inventory`), 7 fail; results in
+`build/corpus/probe8/results.tsv` with per-project Xmake logs. Continuing the
+probe and running the luamake differential on the new buildable ones is the
+next corpus step.

@@ -29,10 +29,10 @@ NOT RUN are never counted as PASS.
 | External corpus | 14 equivalent of 16 Xmake-buildable | 14 original + 28 probed; see `external-projects.md` | `893eeff` |
 | Object cache | PASS | `test_objcache`; portable-key adversarial audit PARTIAL | `028e693` |
 | Distribution candidates | PASS | 349-file TermLib archive (604 tests inside), 61-module rock, 69-file luamake archive; see `distribution.md` | `8c378ba` |
-| Termux (Bionic userland) | PASS | Termux Docker userland, `lua5.4 tests/run.lua`: 620 passed, 0 failed, 3 skipped (rustc absent; GCC modules backend absent because Termux's g++ is Clang) | `7cdd498` |
+| Termux (Bionic userland) | PASS | Termux Docker userland, `lua5.4 tests/run.lua`: 620 passed, 0 failed, 3 skipped (rustc absent; GCC modules backend absent because Termux's g++ is Clang) at `7cdd498`; re-run pending after the editor additions | `7cdd498` |
 | Termux (real device) | BLOCKED | `adb devices` empty in this relay; historical run in `portability.md` | - |
-| ARM64 glibc CI | RUN IN CI | `arm64v8/ubuntu:22.04` under QEMU, g++/curl/sqlite3/git installed; result tracked by run id | - |
-| ARM64 Bionic CI | RUN IN CI | `termux/termux-docker:aarch64` under QEMU; result tracked by run id | - |
+| ARM64 glibc CI | PASS | run 50459188753: `arm64v8/ubuntu:22.04` under QEMU, full suite | `c55599e` push |
+| ARM64 Bionic CI | PASS | run 50459188753: `termux/termux-docker:aarch64` under QEMU, full suite | `c55599e` push |
 
 Every earlier row stays attributed to the commit it ran on; `1a630fb`
 recorded 619 per family before this relay's additions.
@@ -50,6 +50,28 @@ failed on the push of `5e7f566`. Each failure was diagnosed, not retried:
 | Studio E2E / PTY | Intermittent exit | Root cause found: the global search walked the project synchronously in the event loop, so Ctrl-Q waited 1.4-8.6 s (and >20 s under strace). The search is now asynchronous (`7ecf122`); quit latency is 0.01 s and the PTY harness asserts it. |
 | Lua 5.5 | install 404 | `leafo/gh-actions-lua@v11` has no 5.5 build; the workflow builds the official tarball with its SHA-256 verified. |
 | ARM64 glibc | suite | Missing `g++` (mixed C/C++ and modules), `curl` (download failure path) and `sqlite3` (database fixture); the Termux runs then exposed the real Bionic issues. |
+
+Run [50459188753](https://github.com/Leonisaurov/TermLib/actions/runs/50459188753)
+after those fixes: **8 of 9 jobs green** - all six Lua families, ARM64 glibc
+and ARM64 Termux/Bionic. Studio E2E still failed, on three checks:
+
+- "completion dialog opened" and "diagnostics dialog opened" need a language
+  server; the job installed none. `clangd` is now installed.
+- "broken build produced a hello.c diagnostic" was a timing race: the fixed
+  delays could undo and save the broken file before the asynchronous build
+  finished reading it. The stages now synchronize on the application's own
+  output (a wait stage that shifts the remaining schedule), and the overall
+  timeout is only a cap for a genuine hang.
+- The diagnostic regex required `hello.c:<n>error` with no column; it now
+  accepts `hello.c:<line>:<col>: error`.
+
+A separate, still-open exit observation: after the blocking-search fix the
+Studio process always restores the terminal and finishes every traced step
+(loop, cleanup, detach, layers, LSP shutdown, session save), but in this
+sandboxed host it occasionally does not exit for 90 s, reported in state R
+with an already empty address space and file table. It was not reproduced
+under a debug hook (timing-dependent) and CI's latest Studio job did exit
+cleanly, so no cause is claimed; it is recorded here rather than hidden.
 
 ## Applications
 
