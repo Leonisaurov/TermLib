@@ -37,8 +37,8 @@ what is verified today, not a promise.
 
 ## Evidence (commands and results)
 
-- `lua5.4 compiler/tests/run_tests.lua` -> 73 passed, 0 failed.
-- Same suite on LuaJIT -> 73 passed, 0 failed.
+- `lua5.4 compiler/tests/run_tests.lua` -> 80 passed, 0 failed.
+- Same suite on LuaJIT -> 80 passed, 0 failed.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
   compares stdout + exit code with lua5.4) -> 21 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
@@ -55,11 +55,14 @@ what is verified today, not a promise.
   genuine unmodified TermLib modules (luamake sha256/semver, termlib
   ansi/style/size/json) compiled from source and exercised by drivers
   whose output matches the reference interpreter.
-- `lua5.4 compiler/tests/run_selfhost.lua` -> 10 passed, 0 failed: the
+- `lua5.4 compiler/tests/run_selfhost.lua` -> 14 passed, 0 failed: the
   authentic lexer, parser, verifier (frontend + resolver + lowering), the
-  whole frontend + optimizer + C generator, and a natively compiled
-  compiler that compiles and runs programs end to end, all producing
-  byte-identical output to the interpreted versions.
+  whole frontend + optimizer + C generator, a natively compiled compiler
+  that compiles and runs programs end to end, and stage 2/3: a native
+  compiler rebuilds itself (stage2 and stage3 are byte-identical, emit
+  the same C and compile working programs), and the real CLI compiled
+  natively compiles a working program. All produce byte-identical output
+  to the interpreted versions.
 - `lua5.4 compiler/tools/selfhost_audit.lua` -> the compiler library has
   no runtime gaps (tools/tests may use host-only io.popen/package.path).
 - `lua5.4 compiler/tools/aot_audit.lua` -> strict-AOT audit passed (no Lua
@@ -115,11 +118,11 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
 
 ## Next concrete action
 
-1. Runtime completeness (G3 priority): native coroutines on separate C
-   stacks with per-thread execution state (D-013), then `__gc` finalizers
-   and `load` contracts.
-2. NC4 continuation: per-module separate compilation and incremental
-   linking over the current artifact cache.
-3. NC8 stage 2: the natively compiled compiler rebuilds the full compiler.
-4. NC5: CSE, inlining, unboxing and loop optimization with `--explain`
-   reporting each transformation.
+1. Close the `compile` benchmark gap (the compiler run natively is ~0.56x
+   of PUC Lua): profile the per-stage cost (parse/lower/types are each
+   ~2x), then tune table lookups and GC pauses with measurements.
+2. NC5 continuation: inlining, unboxing and loop optimization; keep the
+   differential green at -O2 and under GC stress.
+3. Runtime tail: `debug`/stack traces, static resolution for `load`,
+   recursion depth (L-033).
+4. NC4 tail: distribution of libraries; Windows remains unvalidated.

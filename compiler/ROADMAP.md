@@ -112,21 +112,25 @@ Contract sketch in `docs/contracts.md`.
   must be coordinated with the main luamake agent before touching shared
   components.
 
-## NC8 - Self-hosting: stage 1 reached for the compiler core
+## NC8 - Self-hosting: stage 2 reached
 
 - The self-compilation inventory (`tools/selfhost_audit.lua`) parses the
   compiler's own sources and cross-checks every used name against what the
-  native runtime provides: the library now has no gaps.
+  native runtime provides: the library has no gaps.
 - `tests/run_selfhost.lua` compiles the authentic lexer, parser, verifier
   (frontend + resolver + lowering) and the whole frontend + optimizer + C
   generator into native executables, and their output is byte-identical
   to the interpreted run. No module is reimplemented in C.
 - `compile_exe.lua` closes stage 1 end to end: a natively compiled compiler
   compiles a program (invoking the system C compiler through the real
-  driver), runs the result and prints its output, byte-identically to the
-  interpreted run.
-- Remaining before stage 2: the native compiler compiling the *complete*
-  compiler sources (including the CLI/driver) and rebuilding itself, then
-  stage 3 equivalence and reproducibility checks. Self-hosting is not
-  claimed while the native compiler still needs a Lua interpreter to run
-  its own implementation.
+  driver), runs the result and prints its output.
+- Stage 2/3 (`selfhost/stage2/rebuild.lua`): a native compiler compiles the
+  full compiler sources (resolved from the source tree at run time) and
+  rebuilds itself; the rebuilt compiler (stage2) and the one it produces
+  (stage3) are byte-identical executables that emit the same C and compile
+  working programs. The real CLI is also compiled natively and used as the
+  compiler. No Lua interpreter runs any of these stages - only the C
+  toolchain is external.
+- Remaining: stage-3 comparison against stage-2 across environments
+  (the test already checks byte identity on one host), and running
+  projects that need `load` at run time (luamake) via static resolution.

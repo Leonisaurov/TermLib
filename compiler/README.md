@@ -26,7 +26,7 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | Multi-module projects (static `require`, manifests, assets) | implemented; 2 project tests passing |
 | Standard library | base, string (with patterns), table, math, os, io (file handles), utf8, coroutine |
 | `load`, `debug` | not yet (a strict-mode contract exists for `load`) |
-| Self-hosting | stage 1: a natively compiled compiler compiles and runs programs |
+| Self-hosting | stage 2: a native compiler rebuilds itself byte-identically |
 | Bundle / compat modes, LLVM/WASM backends | roadmap |
 
 See [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and

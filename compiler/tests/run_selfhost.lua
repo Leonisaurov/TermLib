@@ -206,6 +206,32 @@ if not pattern or pattern == "stage2" then
           fail2("compiles", string.format("exit %s/%s/%s",
             T.exit_label(refc), T.exit_label(r2c), T.exit_label(r3c)))
         end
+        -- (d) the real CLI compiled natively, used as the compiler
+        local cli_src = assert(T.readfile(here .. "/selfhost/stage2/cli.lua"))
+        local cli_exe = s2dir .. "/luanc_cli"
+        local okcli, errcli = pcall(function()
+          local r = driver.compile_project(cli_src, "@cli.lua", {
+            emit = "exe", output = cli_exe, optimize = 1, read_module = read_module,
+            backend = function(lowered, o) return backend.compile(lowered, o) end,
+          })
+          assert(r.stage == "exe", "no CLI executable")
+        end)
+        if not okcli then
+          fail2("native-cli", tostring(errcli):gsub("\n.*$", ""))
+        else
+          local cli_prog = s2dir .. "/cli_prog"
+          local cc1, _, ce1 = T.capture(envprefix .. string.format("%s%s compile %s -o %s",
+            tmo, T.shquote(cli_exe), T.shquote(prog), T.shquote(cli_prog)),
+            s2dir .. "/cli.out", s2dir .. "/cli.err", s2dir .. "/cli.code")
+          if T.killed(cc1) or not T.readfile(cli_prog) then
+            fail2("native-cli-compiles", "no executable: " .. (ce1 or ""))
+          else
+            local pc, po = run_exe(cli_prog)
+            if po == refo and pc == refc then ok2("native CLI compiles a working program")
+            else fail2("native-cli-compiles", string.format("exit %s/%s",
+              T.exit_label(refc), T.exit_label(pc))) end
+          end
+        end
       end
     end
   end
