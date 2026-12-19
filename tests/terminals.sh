@@ -77,8 +77,17 @@ else
     "cd '$ROOT' && exec '$LUA' studio/main.lua"; then
     fail tmux "the session did not start"
   else
-    sleep 3
-    if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "TermLib Studio"; then
+    # Wait for the UI instead of a fixed delay: a loaded CI runner starts
+    # slower and a fixed sleep would fail for no product reason.
+    ready=no
+    for _ in $(seq 1 50); do
+      if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "TermLib Studio"; then
+        ready=yes
+        break
+      fi
+      sleep 0.3
+    done
+    if [ "$ready" = yes ]; then
       pass "tmux renders Studio"
     else
       fail tmux "the status line was not rendered"
@@ -123,7 +132,12 @@ else
   for _ in $(seq 1 50); do [ -S "$SOCKET" ] && break; sleep 0.2; done
   sleep 2
   control() { kitty @ --to "unix:$SOCKET" "$@" 2>/dev/null; }
-  if control get-text | grep -q "TermLib Studio"; then
+  ready=no
+  for _ in $(seq 1 50); do
+    if control get-text | grep -q "TermLib Studio"; then ready=yes; break; fi
+    sleep 0.3
+  done
+  if [ "$ready" = yes ]; then
     pass "kitty renders Studio"
   else
     fail kitty "the status line was not rendered"
