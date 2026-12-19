@@ -64,6 +64,17 @@ jobs:
           "$HOME/.local/luals/bin/lua-language-server" --version
       - run: python3 tests/studio_e2e.py
 
+  terminals:
+    name: Real terminals (tmux, kitty, foot)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y tmux kitty foot weston xvfb
+      - run: sh tests/terminals.sh
+
   # Cross-architecture matrix. The user decided QEMU is never run on the
   # development host; it runs here, in CI, under a registered binfmt.
   arm64-glibc:
