@@ -17,10 +17,20 @@ package.path = root .. "/?.lua;" .. root .. "/src/?.lua;" .. root .. "/src/?/ini
 local util = require("luamake.util")
 
 local ROOT = util.absolute(root)
-local XMAKE = ROOT .. "/build/xmake-ref/xmake-bundle-v3.1.3.linux.x86_64"
-local XMAKE_HOME = ROOT .. "/build/xmake-home"
-local XMAKE_LIBS = ROOT .. "/build/deb-ncurses/data/usr/lib/x86_64-linux-gnu:"
-  .. ROOT .. "/build/deb-tinfo/data/usr/lib/x86_64-linux-gnu"
+-- Every path below is a host detail, overridable so the same runner works in
+-- CI (where Xmake is downloaded and no local ncurses debs exist).
+local XMAKE = os.getenv("XMAKE_BIN")
+  or (ROOT .. "/build/xmake-ref/xmake-bundle-v3.1.3.linux.x86_64")
+local XMAKE_HOME = os.getenv("XMAKE_HOME") or (ROOT .. "/build/xmake-home")
+local XMAKE_LIBS = os.getenv("XMAKE_LIBS")
+if not XMAKE_LIBS then
+  XMAKE_LIBS = ROOT .. "/build/deb-ncurses/data/usr/lib/x86_64-linux-gnu:"
+    .. ROOT .. "/build/deb-tinfo/data/usr/lib/x86_64-linux-gnu"
+end
+local XMAKE_CONFIGURE_TIMEOUT = os.getenv("XMAKE_CONFIGURE_TIMEOUT") or "180"
+local XMAKE_BUILD_TIMEOUT = os.getenv("XMAKE_BUILD_TIMEOUT") or "300"
+local LUAMAKE_TIMEOUT = os.getenv("LUAMAKE_TIMEOUT") or "900"
+local LOG_DIR = os.getenv("CORPUS_LOG_DIR")
 local LUA = util.interpreter()
 
 local only, keep, entries_module = nil, false, "corpus.external_g5"
@@ -51,16 +61,19 @@ end
 local function quote(s) return util.shell_quote(s) end
 
 local function xmake_env()
-  return "HOME=" .. quote(XMAKE_HOME)
-    .. " LD_LIBRARY_PATH=" .. quote(XMAKE_LIBS)
-    .. " TERM=dumb NO_COLOR=1"
+  local env = "HOME=" .. quote(XMAKE_HOME)
+  if XMAKE_LIBS ~= "" then
+    env = env .. " LD_LIBRARY_PATH=" .. quote(XMAKE_LIBS)
+  end
+  return env .. " TERM=dumb NO_COLOR=1"
 end
 
 local function build_xmake(dir)
   local cmd = "cd " .. quote(dir) .. " && " .. xmake_env()
-    .. " timeout 180 " .. quote(XMAKE) .. " f -P . -m release >/dev/null 2>&1; "
+    .. " timeout " .. XMAKE_CONFIGURE_TIMEOUT .. " " .. quote(XMAKE)
+    .. " f -P . -m release >/dev/null 2>&1; "
     .. "cd " .. quote(dir) .. " && " .. xmake_env()
-    .. " timeout 300 " .. quote(XMAKE) .. " -P . -y"
+    .. " timeout " .. XMAKE_BUILD_TIMEOUT .. " " .. quote(XMAKE) .. " -P . -y"
   return run(cmd)
 end
 
@@ -72,9 +85,18 @@ local function build_luamake(dir)
   local repo = os.getenv("LUAMAKE_XMAKE_REPO")
   if repo and repo ~= "" then extra = extra .. " --repo " .. quote(repo) end
   if os.getenv("LUAMAKE_PREFER_SYSTEM") == "1" then extra = extra .. " --prefer-system" end
-  local cmd = "cd " .. quote(dir) .. " && timeout 900 "
-    .. quote(LUA) .. " " .. quote(ROOT .. "/bin/luamake") .. " -P . build" .. extra
+  local cmd = "cd " .. quote(dir) .. " && timeout " .. LUAMAKE_TIMEOUT
+    .. " " .. quote(LUA) .. " " .. quote(ROOT .. "/bin/luamake") .. " -P . build" .. extra
   return run(cmd)
+end
+
+-- Full per-project logs are useful for triage; in CI they are the only
+-- evidence that survives the ephemeral runner.
+local function write_log(name, side, code, output)
+  if not LOG_DIR then return end
+  util.mkdir_p(LOG_DIR)
+  local header = string.format("# %s %s: exit %s\n", name, side, tostring(code))
+  util.write_file(LOG_DIR .. "/" .. name .. "-" .. side .. ".log", header .. (output or ""))
 end
 
 local function copy_project(src, dest)
@@ -96,6 +118,7 @@ for _, entry in ipairs(entries) do
       local head = util.trim(util.exec_capture(
         "git -C " .. quote(src) .. " rev-parse HEAD") or "")
       result.head = head
+      if not entry.commit then result.commit = head end
       if head ~= entry.commit then
         result.note = "checkout HEAD differs from the pinned commit"
       end
@@ -110,8 +133,13 @@ for _, entry in ipairs(entries) do
         local lcode, lout = build_luamake(ldir)
         result.xmake = xcode
         result.luamake = lcode
+        write_log(entry.name, "xmake", xcode, xout)
+        write_log(entry.name, "luamake", lcode, lout)
         if xcode == 0 and lcode == 0 then
           result.class = "equivalent-build"
+        elseif xcode == 124 then
+          -- Xmake itself did not finish: buildability is unknown, not proven.
+          result.class = "xmake-timeout"
         elseif xcode == 0 then
           result.class = "incompatible"
         elseif lcode == 0 then
@@ -143,12 +171,13 @@ for _, result in ipairs(results) do
 end
 print()
 print(string.format(
-  "external total=%d xmake-buildable=%d luamake-built=%d equivalent-build=%d incompatible=%d both-fail=%d divergent=%d missing=%d",
+  "external total=%d xmake-buildable=%d luamake-built=%d equivalent-build=%d incompatible=%d both-fail=%d divergent=%d xmake-timeout=%d missing=%d",
   #results,
   (counts["equivalent-build"] or 0) + (counts.incompatible or 0) + (counts.divergent or 0),
   (counts["equivalent-build"] or 0) + (counts.divergent or 0),
   counts["equivalent-build"] or 0, counts.incompatible or 0,
-  counts["both-fail"] or 0, counts.divergent or 0, counts.missing or 0))
+  counts["both-fail"] or 0, counts.divergent or 0,
+  counts["xmake-timeout"] or 0, counts.missing or 0))
 
 local out = { "return {" }
 for _, result in ipairs(results) do
