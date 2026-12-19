@@ -767,6 +767,10 @@ t.describe("luamake lock", function()
   end)
 
   t.it("gives up at the deadline when the lock cannot be reclaimed", function()
+    if util.trim(util.exec_capture("id -u") or "") == "0" then
+      -- root ignores directory permissions, so the reclaim cannot be blocked
+      t.skip("running as root: permissions cannot make the lock unreclaimable")
+    end
     local dir = fixture_dir("lock/readonly")
     util.remove_all(dir, ROOT)
     util.mkdir_p(dir .. "/held.lock")
@@ -779,14 +783,35 @@ t.describe("luamake lock", function()
     util.remove_all(dir, ROOT)
   end)
 
+  t.it("gives up at the deadline when a live holder does not exit", function()
+    local path = fixture_dir("lock/deadline") .. ".lock"
+    util.remove_all(path, ROOT)
+    util.mkdir_p(path)
+    local pidfile = fixture_dir("lock/deadline.pid")
+    os.remove(pidfile)
+    os.execute("sh -c 'sleep 5 & echo $! > " .. util.shell_quote(pidfile) .. "'")
+    local pid
+    for _ = 1, 100 do
+      pid = (util.read_file(pidfile) or ""):gsub("%s", "")
+      if pid ~= "" then break end
+      os.execute("sleep 0.01")
+    end
+    t.ok(pid ~= "", "the holder process did not start")
+    util.write_file(util.join(path, "pid"), pid .. "\n")
+    t.error_matches(function() lock.acquire_path(path, { timeout = 1 }) end,
+      "held by another")
+    util.exec("kill " .. pid .. " 2>/dev/null")
+    util.remove_all(path, ROOT)
+  end)
+
   t.it("waits for a live holder that exits", function()
     local path = fixture_dir("lock/wait") .. ".lock"
     util.remove_all(path, ROOT)
     util.mkdir_p(path)
     local pidfile = fixture_dir("lock/wait.pid")
     os.remove(pidfile)
-    -- a real process that stays alive ~0.3 s, without inheriting a pipe
-    os.execute("sh -c 'sleep 0.3 & echo $! > " .. util.shell_quote(pidfile) .. "'")
+    -- a real process that stays alive ~0.8 s, without inheriting a pipe
+    os.execute("sh -c 'sleep 0.8 & echo $! > " .. util.shell_quote(pidfile) .. "'")
     local pid
     for _ = 1, 100 do
       pid = (util.read_file(pidfile) or ""):gsub("%s", "")
@@ -795,10 +820,16 @@ t.describe("luamake lock", function()
     end
     t.ok(pid ~= "", "the helper process did not start")
     util.write_file(util.join(path, "pid"), pid .. "\n")
+    local function clock_ns()
+      return tonumber(util.trim(util.exec_capture("date +%s%N") or "0")) or 0
+    end
+    local started = clock_ns()
     local release = lock.acquire_path(path, { timeout = 5 })
-    -- the holder is gone: the acquisition waited for it instead of failing
-    -- or racing it (os.clock would not advance while waiting on a child)
-    t.not_ok(util.exec("kill -0 " .. pid .. " 2>/dev/null"), "acquired while the holder was alive")
+    local elapsed = (clock_ns() - started) / 1e9
+    -- The acquisition waited for the holder instead of racing it. The
+    -- elapsed time is asserted rather than the process: in containers the
+    -- orphaned holder can stay a zombie, which process_alive treats as dead.
+    t.ok(elapsed >= 0.3, "did not wait for the holder: " .. string.format("%.2f s", elapsed))
     release()
   end)
 end)
