@@ -785,36 +785,16 @@ function M.run(root_dir, project_dir)
     local results = {}
     local list = tui.list{ items = {}, flex = 1 }
     local dialog
-    local function run(query)
-      results = {}
-      if not query or query == "" then return end
-      local pipe = io.popen("find " .. tui.util.shell_quote(state.project)
-        .. " -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/.luamake/*' 2>/dev/null")
-      local files = {}
-      if pipe then
-        for line in pipe:lines() do files[#files + 1] = line end
-        pipe:close()
-      end
-      table.sort(files)
-      for _, path in ipairs(files) do
-        local f = io.open(path, "rb")
-        if f then
-          local data = f:read("*a") or ""
-          f:close()
-          -- skip binary and huge files
-          if not data:find("\0", 1, true) and #data <= 2 * 1024 * 1024 then
-            local line_no = 0
-            for line in (data .. "\n"):gmatch("(.-)\n") do
-              line_no = line_no + 1
-              if line:find(query, 1, true) then
-                results[#results + 1] = { path = path, line = line_no, text = line }
-                if #results >= 300 then break end
-              end
-            end
-          end
-        end
-        if #results >= 300 then break end
-      end
+    local scan -- { query, job, files, consumed, partial, index, timer }
+
+    local function stop_scan()
+      if not scan then return end
+      if scan.timer then app:cancel(scan.timer) end
+      if scan.job then scan.job:cancel(); scan.job:cleanup() end
+      scan = nil
+    end
+
+    local function render()
       local items = {}
       for _, result in ipairs(results) do
         local rel = result.path:gsub("^" .. state.project:gsub("([^%w])", "%%%1") .. "/", "")
@@ -823,12 +803,85 @@ function M.run(root_dir, project_dir)
       end
       list.items = items
       list:invalidate()
-      output:set_value(string.format("%d matches for %q", #results, query))
+    end
+
+    -- One slice per timer tick: the file listing streams from a real job and
+    -- a few files are scanned each time, so keys (Ctrl-Q included) are always
+    -- processed. A synchronous walk here froze the UI for seconds.
+    local function tick()
+      if not scan then return end
+      if scan.job then
+        local job_state = scan.job:poll()
+        local text = scan.job:stdout()
+        local fresh = text:sub(scan.consumed + 1)
+        scan.consumed = #text
+        local data = scan.partial .. fresh
+        for line in data:gmatch("([^\n]*)\n") do
+          if line ~= "" then scan.files[#scan.files + 1] = line end
+        end
+        scan.partial = data:match("([^\n]*)$") or ""
+        if job_state == "exited" then
+          if scan.partial ~= "" then scan.files[#scan.files + 1] = scan.partial end
+          scan.partial = ""
+          scan.job:cleanup()
+          scan.job = nil
+        end
+      end
+      local budget = 12
+      while budget > 0 and scan.index <= #scan.files and #results < 300 do
+        local path = scan.files[scan.index]
+        scan.index = scan.index + 1
+        budget = budget - 1
+        local handle = io.open(path, "rb")
+        if handle then
+          local data = handle:read("*a") or ""
+          handle:close()
+          -- skip binary and huge files
+          if not data:find("\0", 1, true) and #data <= 2 * 1024 * 1024 then
+            local line_no = 0
+            for line in (data .. "\n"):gmatch("(.-)\n") do
+              line_no = line_no + 1
+              if line:find(scan.query, 1, true) then
+                results[#results + 1] = { path = path, line = line_no, text = line }
+                if #results >= 300 then break end
+              end
+            end
+          end
+        end
+      end
+      render()
+      if #results >= 300 and scan.job then
+        scan.job:cancel()
+        scan.job:cleanup()
+        scan.job = nil
+      end
+      if not scan.job and (#results >= 300 or scan.index > #scan.files) then
+        app:cancel(scan.timer)
+        output:set_value(string.format("%d matches for %q", #results, scan.query))
+        scan = nil
+      end
+    end
+
+    local function run(query)
+      stop_scan()
+      results = {}
+      render()
+      if not query or query == "" then return end
+      local job = process.spawn("find " .. tui.util.shell_quote(state.project)
+        .. " -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/.luamake/*' 2>/dev/null")
+      if not job then
+        output:set_value("could not start find")
+        return
+      end
+      scan = { query = query, job = job, files = {}, consumed = 0, partial = "", index = 1 }
+      scan.timer = app:every(25, tick)
+      output:set_value(string.format("searching %q...", query))
     end
     search_input.on_submit = run
     list.on_select = function(_, index)
       local result = results[index]
       if not result then return end
+      stop_scan()
       if dialog then dialog:close() end
       open_file(result.path)
       local editor = current_editor()
@@ -843,6 +896,7 @@ function M.run(root_dir, project_dir)
       height = math.min(18, app.height - 2),
       content = content,
       buttons = { { text = "Close" } },
+      on_close = function() stop_scan() end,
     }
     dialog:open(app)
   end
