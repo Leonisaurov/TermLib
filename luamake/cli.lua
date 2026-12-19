@@ -22,6 +22,8 @@ tasks:
   install   copy build outputs into a prefix (default ~/.local)
   uninstall remove installed outputs from a prefix
   package   create build/<name>-<version>.tar.gz
+  pkg       package manager (list, install, remove, update, clean)
+            and authoring (init [dir] [name] [version], bump [manifest] [part])
   list      list targets, kinds, deps and files
   graph     print the dependency graph (--dot for graphviz)
   cache     inspect the object cache (stats, list, verify, clean, prune,
@@ -186,6 +188,11 @@ function M.run(argv)
   local task_name = positional[1] or "build"
   if task_name == "help" then
     M.usage()
+    return
+  end
+  -- Package authoring works without a project: there may be no xmake.lua yet.
+  if task_name == "pkg" and (positional[2] == "init" or positional[2] == "bump") then
+    tasks.pkg_author(positional, opts)
     return
   end
   local task = tasks.tasks[task_name]

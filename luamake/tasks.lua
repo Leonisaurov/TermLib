@@ -367,8 +367,29 @@ function M.cache(project, args, opts)
   end
 end
 
-function M.pkg(project, args, opts)
-  local pkg = require("luamake.package")
+--- Package authoring without a project: `pkg init [dir] [name] [version]` and
+-- `pkg bump [manifest] [major|minor|patch]`.
+function M.pkg_author(positional, opts)
+  local pkgtool = require("luamake.pkgtool")
+  local sub = positional[2]
+  if sub == "init" then
+    local dir = positional[3] or "."
+    local result, err = pkgtool.init(dir, {
+      name = positional[4],
+      version = positional[5],
+    })
+    if not result then error(err, 0) end
+    log.ok(string.format("created package %s %s in %s", result.name, result.version, dir))
+  elseif sub == "bump" then
+    local path = positional[3] or "luamake.pkg"
+    local part = positional[4] or "patch"
+    local version, err = pkgtool.bump(path, part)
+    if not version then error(err, 0) end
+    log.ok("version bumped to " .. version)
+  end
+end
+
+function M.pkg(project, args, opts)  local pkg = require("luamake.package")
   local sub = args[1] or "list"
   if sub == "list" then
     local installed = pkg.list_installed(project)

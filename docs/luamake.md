@@ -344,6 +344,11 @@ add_repositories("file:///srv/repo", "https://example.com/packages")
 - A package manifest `luamake.pkg` is a Lua file:
   `{ name, version, deps = {...}, includedirs, linkdirs, links, defines, cflags }`.
 - `luamake pkg list|install|remove|update|clean` manages the cache.
+- `luamake pkg init [dir] [name] [version]` writes a package skeleton
+  (`luamake.pkg`, `src/init.lua`, `README.md`) that the manager accepts as-is;
+  it never overwrites an existing manifest. `luamake pkg bump [manifest]
+  [major|minor|patch]` rewrites only the version line (comments preserved,
+  prerelease dropped). Both work outside a build project.
 
 ## Security and trust model
 

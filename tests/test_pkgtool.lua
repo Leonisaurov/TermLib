@@ -1,0 +1,78 @@
+-- Tests for the package authoring helpers (luamake/pkgtool.lua): the
+-- skeleton they generate must be valid Lua the package manager can consume,
+-- and a version bump must edit only the version line.
+local t = require("harness")
+local util = require("luamake.util")
+local pkgtool = require("luamake.pkgtool")
+
+local ROOT = t.root or "."
+local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
+
+local function temp(name)
+  local dir = util.join(ROOT, "build/tests/pkgtool/run-" .. RUN_ID .. "/" .. name)
+  util.remove_all(dir, ROOT)
+  util.mkdir_p(dir)
+  return dir
+end
+
+t.describe("package authoring", function()
+  t.it("creates a package skeleton that is valid Lua", function()
+    local dir = temp("init")
+    local result = pkgtool.init(dir, { name = "acme.thing", version = "1.2.3" })
+    t.ok(result, "init failed")
+    local manifest = assert(loadfile(util.join(dir, "luamake.pkg")), "the manifest is not Lua")
+    local value = manifest()
+    t.eq(value.name, "acme.thing")
+    t.eq(value.version, "1.2.3")
+    t.eq(value.includedirs[1], "src")
+    local source = assert(loadfile(util.join(dir, "src/init.lua")), "the source is not Lua")
+    local module = source()
+    t.eq(module.version, "1.2.3")
+    t.eq(module.greeting(), "hello from acme.thing")
+    t.ok(util.exists(util.join(dir, "README.md")), "README missing")
+  end)
+
+  t.it("never overwrites an existing package", function()
+    local dir = temp("exists")
+    t.ok(pkgtool.init(dir, { name = "acme.thing" }))
+    local again, err = pkgtool.init(dir, { name = "acme.other" })
+    t.eq(again, nil)
+    t.contains(err, "already exists")
+  end)
+
+  t.it("rejects an invalid name or version", function()
+    local dir = temp("invalid")
+    t.eq(pkgtool.init(dir, { name = "1 bad name" }), nil)
+    t.eq(pkgtool.init(dir, { name = "ok", version = "not-a-version" }), nil)
+  end)
+
+  t.it("bumps the version in place, keeping comments", function()
+    local dir = temp("bump")
+    pkgtool.init(dir, { name = "acme.bump", version = "1.2.3" })
+    local manifest = util.join(dir, "luamake.pkg")
+    util.write_file(manifest, "-- keep me\n" .. util.read_file(manifest))
+    t.eq(pkgtool.bump(manifest, "patch"), "1.2.4")
+    t.eq(pkgtool.bump(manifest, "minor"), "1.3.0")
+    t.eq(pkgtool.bump(manifest, "major"), "2.0.0")
+    local content = util.read_file(manifest)
+    t.contains(content, "-- keep me")
+    local value = assert(loadfile(manifest))()
+    t.eq(value.version, "2.0.0")
+  end)
+
+  t.it("drops a prerelease when bumping", function()
+    t.eq(pkgtool.next_version("1.2.3-rc1", "patch"), "1.2.4")
+    t.eq(pkgtool.next_version("1.2.3-rc1", "major"), "2.0.0")
+  end)
+
+  t.it("reports an unknown part or a manifest without a version", function()
+    local dir = temp("errors")
+    util.write_file(util.join(dir, "luamake.pkg"), "return { name = 'x' }\n")
+    local version, err = pkgtool.bump(util.join(dir, "luamake.pkg"), "patch")
+    t.eq(version, nil)
+    t.contains(err, "no version")
+    pkgtool.init(util.join(dir, "ok"), { name = "acme.ok" })
+    local _, part_err = pkgtool.bump(util.join(dir, "ok/luamake.pkg"), "banana")
+    t.contains(part_err, "unknown part")
+  end)
+end)
