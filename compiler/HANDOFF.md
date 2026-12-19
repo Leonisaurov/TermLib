@@ -43,10 +43,9 @@ touching `compiler/**`. Cross runs use `CC=aarch64-linux-gnu-gcc` and
 ## State of the implementation
 
 NC1 (frontend) and NC2 (first native backend) are done for the implemented
-subset; NC3 is partial; NC5 has analysis but no transformation passes;
-NC4/NC6/NC7/NC8 are planned (see ROADMAP.md). The differential corpus is
-the compatibility oracle: add a program to
-`compiler/tests/differential/` before/with every semantic fix.
+subset; NC3, NC4, NC5, NC6 and NC7 are partial; NC8 is planned (see
+ROADMAP.md). The differential corpus is the compatibility oracle: add a
+program to `compiler/tests/differential/` before/with every semantic fix.
 
 ## Next steps, in order
 

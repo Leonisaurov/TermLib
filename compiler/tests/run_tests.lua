@@ -12,7 +12,17 @@ if p then
   p:close()
 end
 table.sort(files)
-for _, f in ipairs(files) do dofile(f) end
+local total = 0
+for _, f in ipairs(files) do
+  local before = H.count()
+  dofile(f)
+  if H.count() == before then error("test file registered no tests: " .. f, 0) end
+  total = total + H.count() - before
+end
+if total == 0 then
+  io.stderr:write("no test files found next to " .. here .. "\n")
+  os.exit(1)
+end
 
 local ok = H.run_all(arg and arg[1] or nil)
 os.exit(ok and 0 or 1)

@@ -25,7 +25,7 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | Differential tests against `lua5.4` | 13 programs passing |
 | Multi-module projects (static `require`) | implemented; 2 project tests passing |
 | Standard library | subset (base, string with patterns, table, math, os, io.write) |
-| Coroutines, patterns, `require`, `load`, file handles, weak tables | not yet |
+| Coroutines, `load`, file handles, weak tables, `utf8` | not yet |
 | Bundle / compat modes, LLVM/WASM backends, self-hosting | roadmap |
 
 See [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and

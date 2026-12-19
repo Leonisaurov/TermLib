@@ -2,11 +2,12 @@
 
 Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
-the delivered generation NC1+NC2 (vertical slice), not a promise.
+what is verified today, not a promise.
 
 ## What works today
 
-- Full Lua 5.4 syntax: lexer + parser + AST (all grammar constructs).- Scope resolution with `_ENV`, shadowing, upvalue capture chains,
+- Full Lua 5.4 syntax: lexer + parser + AST (all grammar constructs).
+- Scope resolution with `_ENV`, shadowing, upvalue capture chains,
   `<const>` enforcement and vararg rules.
 - IR: slot-based CFG per function, verifier (hard gate), deterministic
   dumps, type inference, `--explain`.
@@ -54,8 +55,8 @@ promised before it is measured.
 | Platform | Compiled | Executed | Validated |
 | --- | --- | --- | --- |
 | Linux x86-64 (gcc, clang) | yes | yes | yes (differential corpus) |
-| Linux ARM64 | CI workflow | CI (qemu) | pending CI run |
-| Android/Termux ARM64 | CI workflow | CI (qemu) | pending CI run |
+| Linux ARM64 | CI workflow | CI (qemu) | yes, emulated (CI) |
+| Android/Termux ARM64 | CI workflow | CI (qemu) | yes, emulated (CI) |
 | Windows x86-64 | no (MSVC/VLA gap) | no | no |
 | macOS | expected (clang) | no | no |
 | WebAssembly | no backend yet | no | no |
@@ -64,10 +65,10 @@ promised before it is measured.
 
 ## Known gaps
 
-Summarized in `docs/limitations.md` (32 tracked entries). The most
-important for real projects: no coroutines, no string patterns, no
-`require`/module graph yet, no weak tables, `<close>` not on error paths,
-no debug info, and all-results calls bounded by the frame margin.
+Summarized in `docs/limitations.md` (tracked entries). The most important
+for real projects: no coroutines, no weak tables or finalizers, no file
+handles or `utf8` library, `<close>` not on error paths, no debug info,
+and all-results calls bounded by the frame margin.
 
 ## Modes
 

@@ -29,8 +29,9 @@ evidence.
   (`string.find/match/gmatch/gsub`, `luanc_pattern.c`). The entry is kept
   for numbering continuity. `string.dump` is still absent.
 - **L-007** Standard library subset: no file handles (`io.open`,
-  `io.lines`, `io.read("*a")`, `io.output`), no `package`/`require`/`module`,
-  no `load`/`loadfile`/`dofile`, no `debug` library, no `utf8` library.
+  `io.lines`, `io.read("*a")`, `io.output`), no `load`/`loadfile`/`dofile`,
+  no `debug` library, no `utf8` library. `require` exists for statically
+  resolved modules (NC4); `package.path`-style search at run time does not.
 - **L-008** No weak tables, no `__gc` finalizers, no ephemerons; the GC is
   precise mark-and-sweep but stop-the-world and non-incremental.
 - **L-009** `<close>` runs `__close` on normal scope exits and explicit

@@ -28,7 +28,7 @@ Status vocabulary: **done** (implemented and verified by a command),
 - C backend: direct C control flow per IR block, no opcode dispatch.
 - Native runtime in C: tagged values, tables, strings, closures, cells,
   metatables, protected errors, GC.
-- Real executables produced with `cc`; 12 differential programs match
+- Real executables produced with `cc`; the differential programs match
   `lua5.4` byte for byte on stdout and exit codes.
 
 ## NC3 - Runtime and dynamic semantics: partial

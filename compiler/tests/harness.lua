@@ -2,11 +2,17 @@
 local H = {}
 
 local tests = {}
-local current = nil
+local seen = {}
 
 function H.test(name, fn)
+  assert(type(name) == "string" and name ~= "", "test needs a name")
+  assert(type(fn) == "function", "test '" .. name .. "' needs a function")
+  assert(not seen[name], "duplicate test name: " .. name)
+  seen[name] = true
   tests[#tests + 1] = { name = name, fn = fn }
 end
+
+function H.count() return #tests end
 
 local function render(v)
   if type(v) == "string" then return string.format("%q", v) end
@@ -57,9 +63,10 @@ end
 function H.run_all(filter)
   local passed, failed = 0, 0
   local failures = {}
+  local ran = 0
   for _, t in ipairs(tests) do
     if not filter or t.name:find(filter, 1, true) then
-      current = t.name
+      ran = ran + 1
       local ok, err = pcall(t.fn)
       if ok then
         passed = passed + 1
@@ -73,7 +80,11 @@ function H.run_all(filter)
     io.stderr:write("FAIL " .. f.name .. "\n  " .. f.err .. "\n")
   end
   io.write(string.format("%d passed, %d failed\n", passed, failed))
-  return failed == 0
+  if ran == 0 then
+    io.stderr:write("no test ran: empty suite or filter matched nothing\n")
+    return false
+  end
+  return failed == 0, passed, failed
 end
 
 return H
