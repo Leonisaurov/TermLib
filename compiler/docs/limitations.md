@@ -14,10 +14,11 @@ evidence.
   Register windows now live on a shared value stack and expand up to
   `LNC_MAXSTACK` (1M slots), like the reference. The entry is kept for
   numbering continuity.
-- **L-003** Module compilation covers static `require("literal")` only:
-  no manifests for dynamic/included modules, no static assets, no
-  separate compilation or incremental link cache (NC4 continues).
-  Modules written in C are not supported.
+- **L-003** Module compilation covers static `require("literal")` plus
+  project manifests (`luanc.project.lua`) that close the set of modules and
+  embed static assets; dynamic `require` works only with a manifest.
+  Separate compilation and an incremental link cache are still pending
+  (the cache is whole-artifact). Modules written in C are not supported.
 - **L-004** Only the C backend exists. Linux x86-64 is the only platform
   executed locally; ARM64/QEMU and sanitizer runs belong to CI and are not
   claimed before they are observed.
@@ -90,8 +91,10 @@ evidence.
 - **L-031** (resolved) `io.stdin/stdout/stderr`, `io.input/output` and
   `io.read/write` exist; `print` writes to C stdout like the reference.
   The entry is kept for numbering continuity.
-- **L-032** No PGO, no specialization or unboxing passes yet: every
-  operation is the generic checked runtime path (NC5).
+- **L-032** No PGO, unboxing or inlining passes yet: proven-integer
+  operations are specialized (wrapping arithmetic, bitwise, comparisons),
+  but values are still boxed tagged values and every unproven operation is
+  the generic checked runtime path (NC5 continues).
 - **L-033** Lua calls are C calls in the generated code, so non-tail
   recursion depth is bounded by the C stack (roughly 40k levels with an
   8 MB stack) instead of the reference's value-stack bound (~200k). The

@@ -13,8 +13,8 @@ source bytes
   -> luanc.semantic.resolve    bindings: locals/upvalues/_ENV, function records
   -> luanc.ir.lower            IR: one slot-based CFG per Lua function
   -> luanc.ir.verify           structural verification (hard gate)
-  -> luanc.analysis.types      forward type inference (advisory)
-  -> luanc.optimize.*         (NC5, planned transformations)
+  -> luanc.analysis.types      forward type inference (drives specialization)
+  -> luanc.optimize.*         constant folding, MOVE folding, DCE, jump pruning
   -> luanc.backend.c.emit      C translation unit
   -> luanc.backend.c.build     cc -> native executable
 ```
@@ -66,8 +66,9 @@ terminator, branch. The representation stores:
 - table operations (`NEWTABLE`, `GET/SETTABLE`, `GET/SETFIELD`, `SETLIST`);
 - side effects, may-fail and may-GC operations (metadata);
 - suspension points (reserved: coroutines will mark `CALL` sites);
-- specialized and generic paths (reserved for NC5; today every operation
-  is the generic checked path).
+- specialized and generic paths: proven-integer operations emit wrapping
+  int64 arithmetic, bitwise ops and direct comparisons; everything
+  unproven keeps the generic checked path.
 
 The verifier (`ir/verify.lua`) checks slot bounds, call windows, constant
 and function references, jump targets, terminators/fallthrough, parent

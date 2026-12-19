@@ -20,16 +20,21 @@
 -- (`require("data.txt")`).
 local M = {}
 
-local function load_chunk(src, name)
-  -- 5.1 has loadstring; 5.2+ has load (5.1's load takes a function).
-  local loader = loadstring or load
+local function load_chunk(src, name, loader)
   local fn, err = loader(src, name)
   if not fn then return nil, err end
   return fn()
 end
 
-function M.parse(source, path)
-  local ok, tbl = pcall(load_chunk, source, "@" .. tostring(path))
+-- Evaluating a manifest is a build-time host activity, and the strict native
+-- runtime deliberately has no `load` (L-026): the loader is injected by the
+-- caller instead of being looked up here, so this module stays free of
+-- dynamic-code dependencies.
+function M.parse(source, path, loader)
+  if not loader then
+    return nil, tostring(path) .. ": manifest evaluation requires a Lua host with load()"
+  end
+  local ok, tbl = pcall(load_chunk, source, "@" .. tostring(path), loader)
   if not ok then return nil, tostring(tbl) end
   if type(tbl) ~= "table" then
     return nil, tostring(path) .. ": manifest must return a table"
@@ -48,12 +53,12 @@ function M.parse(source, path)
   return tbl
 end
 
-function M.load(path)
+function M.load(path, loader)
   local f, err = io.open(path, "rb")
   if not f then return nil, err end
   local source = f:read("*a")
   f:close()
-  return M.parse(source, path)
+  return M.parse(source, path, loader)
 end
 
 -- Byte-exact Lua string literal that works on every host version.

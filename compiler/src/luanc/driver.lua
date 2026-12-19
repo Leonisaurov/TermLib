@@ -238,7 +238,7 @@ end
 function M.compile_manifest(path, opts)
   opts = opts or {}
   local manifest = require("luanc.manifest")
-  local tbl, err = manifest.load(path)
+  local tbl, err = manifest.load(path, opts.loader)
   if not tbl then error(err, 0) end
   if opts.optimize then tbl.optimize = opts.optimize end
   if opts.mode then tbl.mode = opts.mode end

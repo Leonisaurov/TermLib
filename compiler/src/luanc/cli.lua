@@ -178,8 +178,13 @@ local function run(opts)
   end
 end
 
-function M.main(argv)
+-- `env` carries host capabilities the strict runtime does not have.  The
+-- manifest loader is one: evaluating a manifest needs `load`, which a
+-- native LuaNC executable does not provide (L-026), so the host entry
+-- point injects it and a native CLI simply cannot build from manifests.
+function M.main(argv, env)
   argv = argv or {}
+  env = env or {}
   local cmd = argv[1] or "help"
   if cmd == "version" or cmd == "--version" then
     io.write("luanc " .. driver.VERSION .. "\n")
@@ -203,7 +208,7 @@ function M.main(argv)
     return 0
   elseif cmd == "build" then
     local path = argv[2] or "luanc.project.lua"
-    local ok, result = pcall(driver.compile_manifest, path, {})
+    local ok, result = pcall(driver.compile_manifest, path, { loader = env.loader })
     if not ok then
       io.stderr:write("luanc: " .. tostring(result) .. "\n")
       return 1

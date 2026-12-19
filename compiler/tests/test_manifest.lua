@@ -5,20 +5,24 @@ local manifest = require("luanc.manifest")
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 
 H.test("manifest: parses fields and defaults", function()
-  local m = assert(manifest.parse("return { name = 'x' }", "proj/luanc.project.lua"))
+  local loader = loadstring or load
+  local m = assert(manifest.parse("return { name = 'x' }", "proj/luanc.project.lua", loader))
   H.eq(m.main, "main.lua")
   H.eq(m.root, "proj")
   H.eq(m.output, "x")
   H.eq(m.dir, "proj")
-  local m2 = assert(manifest.parse("return { main = 'run.lua', root = 'src' }", "p/m.lua"))
+  local m2 = assert(manifest.parse("return { main = 'run.lua', root = 'src' }", "p/m.lua", loader))
   H.eq(m2.root, "p/src")
 end)
 
 H.test("manifest: rejects invalid manifests", function()
-  local m, err = manifest.parse("return 42", "m.lua")
+  local loader = loadstring or load
+  local m, err = manifest.parse("return 42", "m.lua", loader)
   H.ok(m == nil and err:find("manifest must return a table") ~= nil, "non-table manifest")
-  m, err = manifest.parse("this is not lua", "m.lua")
+  m, err = manifest.parse("this is not lua", "m.lua", loader)
   H.ok(m == nil and err ~= nil, "syntax error manifest")
+  m, err = manifest.parse("return {}", "m.lua")
+  H.ok(m == nil and err:find("requires a Lua host") ~= nil, "no loader is reported")
 end)
 
 H.test("manifest: quoting is byte exact", function()
@@ -30,7 +34,7 @@ end)
 
 H.test("manifest: project includes dynamic modules and assets", function()
   local result = driver.compile_manifest(here .. "/manifests/app/luanc.project.lua",
-    { emit = "ir", cache = false })
+    { emit = "ir", cache = false, loader = loadstring or load })
   H.eq(result.stage, "ir")
   local names = {}
   for _, m in ipairs(result.ir.modules) do names[m.name] = true end

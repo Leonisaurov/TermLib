@@ -94,8 +94,8 @@ for _, driverfile in ipairs(drivers) do
           fail(label, "reference produced no output")
         else
           local ac, ao, aerr = T.capture(
-            string.format("LUANC_RUNTIME_DIR=%s %s < %s",
-              T.shquote(srcdir .. "/luanc/backend/c/runtime"), T.shquote(exe), T.shquote(input)),
+            string.format("LUANC_RUNTIME_DIR=%s %s%s < %s",
+              T.shquote(srcdir .. "/luanc/backend/c/runtime"), tmo, T.shquote(exe), T.shquote(input)),
             dir .. "/act.out", dir .. "/act.err", dir .. "/act.code")
           local san = T.sanitizer_report(aerr)
           if T.killed(ac) then
@@ -115,6 +115,8 @@ for _, driverfile in ipairs(drivers) do
               end
             end
             io.write("  stderr: " .. (aerr or ""):gsub("\n", " | ") .. "\n")
+          elseif (rerr or "") == "" and (aerr or "") ~= "" then
+            fail(label, "unexpected stderr: " .. (aerr or ""):gsub("\n", " | "))
           else
             passed = passed + 1
             io.write(string.format("ok   %s\n", label))

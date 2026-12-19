@@ -22,11 +22,12 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | IR: slot CFG, verifier, dumper, type inference, `--explain` | implemented |
 | Backend: C emitter + native runtime | implemented (Linux/POSIX) |
 | Native executables without a Lua VM | implemented (mode C, strict) |
-| Differential tests against `lua5.4` | 17 programs passing |
-| Multi-module projects (static `require`) | implemented; 2 project tests passing |
+| Differential tests against `lua5.4` | 19 programs passing |
+| Multi-module projects (static `require`, manifests, assets) | implemented; 2 project tests passing |
 | Standard library | base, string (with patterns), table, math, os, io (file handles), utf8 |
 | Coroutines, `load`, `debug`, `__gc` finalizers | not yet |
-| Bundle / compat modes, LLVM/WASM backends, self-hosting | roadmap |
+| Self-hosting | stage 1: a natively compiled compiler compiles and runs programs |
+| Bundle / compat modes, LLVM/WASM backends | roadmap |
 
 See [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and
 [docs/limitations.md](docs/limitations.md) for the precise, evidence-based
@@ -86,7 +87,7 @@ compiler/
     semantic/    scope resolution, _ENV, upvalue capture
     ir/          IR model, lowering, verifier, dumper
     analysis/    type inference, --explain
-    optimize/    (NC5, planned)
+    optimize/    constant folding, DCE with liveness
     backend/c/   C emitter, build driver, native runtime
   tests/         unit tests + differential corpus
   benchmarks/    comparative measurement harness (not promises)

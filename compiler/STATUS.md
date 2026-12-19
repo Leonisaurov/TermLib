@@ -16,15 +16,21 @@ what is verified today, not a promise.
   tables, closures/cells, metatables, protected calls, mark-and-sweep GC.
 - Native executables on Linux x86-64 (gcc and clang).
 - Multi-module projects: static `require("literal")` graph, `package.loaded`,
-  cached modules and circular-require detection.
+  cached modules and circular-require detection; project manifests
+  (`luanc.project.lua`), statically included assets and a reproducible
+  whole-artifact cache.
 - Standard library subset: base, string (including the full pattern
   library: find/match/gmatch/gsub), table, math, os
-  (clock/time/date/getenv/exit), io.write/flush/read.
+  (clock/time/date/getenv/exit/remove/rename/tmpname/difftime/execute),
+  io with file handles (open/close/read/write/lines/seek/flush/input/
+  output/type and the standard streams), utf8.
+- Weak tables (`__mode` keys/values) and ephemerons in the GC;
+  `LUANC_GCSTRESS=N` for root-stress testing.
 
 ## Evidence (commands and results)
 
-- `lua5.4 compiler/tests/run_tests.lua` -> 64 passed, 0 failed.
-- Same suite on Lua 5.5 and LuaJIT -> 64 passed, 0 failed each.
+- `lua5.4 compiler/tests/run_tests.lua` -> 73 passed, 0 failed.
+- Same suite on LuaJIT -> 73 passed, 0 failed.
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
   compares stdout + exit code with lua5.4) -> 19 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
@@ -51,28 +57,30 @@ what is verified today, not a promise.
   matches the reference on stdout and exit code.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
-- GitHub Actions run 50464431841 (branch `feat/lua-native-compiler`,
+- GitHub Actions run 50477939072 (branch `feat/lua-native-compiler`,
   `.github/workflows/luanc.yml`): all 10 jobs passed - unit tests on Lua
   5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT, native differential with gcc and
   clang, strict-artifact check (no Lua library or VM symbols), ASan+UBSan
   differential, and aarch64 cross execution under QEMU user emulation.
-  The aarch64 result is emulated, not hardware.
+  The aarch64 result is GNU/Linux ARM64 emulated, not hardware and not
+  Android.
 
 ## Performance
 
-Honest current numbers in `benchmarks/README.md`: the native executable is
-between 0.15x and 0.82x of PUC Lua on the sample benchmarks and below
-LuaJIT, because every operation is the generic checked runtime path.
-Closing that gap is NC5 (specialization/unboxing/inlining); no result is
-promised before it is measured.
+Honest current numbers in `benchmarks/README.md` (median of repeated runs,
+environment-dependent): at -O1 the native executable is roughly 0.90x
+(fib), 1.01x (loop), 1.78x (table), 0.96x (string), 1.10x (closures),
+1.76x (concat) and 1.29x (gc) of PUC Lua 5.4, and below LuaJIT. -O2
+currently runs the same passes as -O1; no result is promised before it is
+measured.
 
 ## Platforms
 | Platform | Compiled | Executed | Validated |
 | --- | --- | --- | --- |
 | Linux x86-64 (gcc, clang) | yes | yes | yes (differential corpus) |
-| Linux ARM64 | CI workflow | CI (qemu) | yes, emulated (CI) |
-| Android/Termux ARM64 | CI workflow | CI (qemu) | yes, emulated (CI) |
-| Windows x86-64 | no (MSVC/VLA gap) | no | no |
+| Linux ARM64 (GNU) | CI workflow | CI (qemu) | yes, emulated (CI) |
+| Android / Termux (Bionic) ARM64 | cross toolchain | no | no - an ARM64 GNU/Linux run is not Android |
+| Windows x86-64 | no (runtime not audited for MSVC) | no | no |
 | macOS | expected (clang) | no | no |
 | WebAssembly | no backend yet | no | no |
 
@@ -81,9 +89,9 @@ promised before it is measured.
 ## Known gaps
 
 Summarized in `docs/limitations.md` (tracked entries). The most important
-for real projects: no coroutines, no weak tables or finalizers, no
-`load`, no debug info, and non-tail recursion depth bounded by the C
-stack (a clean error, not a crash).
+for real projects: no coroutines, no `__gc` finalizers, no `load`, no
+debug info, and non-tail recursion depth bounded by the C stack (a clean
+error, not a crash).
 
 ## Modes
 
@@ -92,11 +100,11 @@ stack (a clean error, not a crash).
 
 ## Next concrete action
 
-1. Push and let `.github/workflows/luanc.yml` validate the module work
-   (multi-Lua unit matrix, gcc/clang differential + projects, ASan/UBSan,
-   aarch64 under QEMU).
-2. NC4 continuation: manifests for dynamic modules, project configuration,
-   separate compilation and an incremental link cache.
-3. Runtime completeness needed by real applications: coroutines, weak
-   tables, io file handles, `load`.
-4. NC5: DCE and type-driven specialization with `--explain` as feedback.
+1. Runtime completeness (G3 priority): native coroutines on separate C
+   stacks with per-thread execution state (D-013), then `__gc` finalizers
+   and `load` contracts.
+2. NC4 continuation: per-module separate compilation and incremental
+   linking over the current artifact cache.
+3. NC8 stage 2: the natively compiled compiler rebuilds the full compiler.
+4. NC5: CSE, inlining, unboxing and loop optimization with `--explain`
+   reporting each transformation.
