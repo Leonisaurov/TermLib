@@ -9,28 +9,18 @@ NOT RUN are never counted as PASS.
 
 | Item | Status | Evidence | Commit |
 | --- | --- | --- | --- |
-| Lua 5.1.5 | PASS | `tests/run.lua` -> 619 passed, 0 failed | `1a630fb` (closing matrix) |
-| Lua 5.2.4 | PASS | 619 passed | `1a630fb` |
-| Lua 5.3.6 | PASS | 619 passed | `1a630fb` |
-| Lua 5.4.9 | PASS | 619 passed | `1a630fb` |
-| Lua 5.5.1 | PASS | 619 passed | `1a630fb` |
-| LuaJIT 2.1 | PASS | 619 passed | `1a630fb` |
-
-This is the last code commit of the session; every earlier row stays
-attributed to the commit it ran on.
+| Lua 5.1.5 | PASS | `tests/run.lua`: 622 passed, 0 failed | `0e5e137` |
+| Lua 5.2.4 | PASS | 622 passed | `0e5e137` |
+| Lua 5.3.6 | PASS | 622 passed | `0e5e137` |
+| Lua 5.4.9 | PASS | 622 passed | `0e5e137` |
+| Lua 5.5.1 | PASS | 626 passed, 0 failed | `7cdd498` |
+| LuaJIT 2.1 | PASS | 622 passed | `0e5e137` |
 | Unicode 15.1.0 official | PASS | 1187 conformance cases inside the suite | `028e693` |
-| PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4 on re-run | `1cdd129` |
-| Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` on re-run | `a3cd712` |
-
-Intermittent, recorded not hidden: the Studio-based PTY/E2E stages failed
-twice on the exit step ("alternate screen was not left", exit code not seen)
-under concurrent load and passed on every re-run. clangd and
-lua-language-server are installed and Studio shuts them down on quit, which
-is one hypothesis for a slow exit; it was not proven, so no cause is claimed
-and no timing was tuned blindly.
+| PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4; 12 consecutive runs without a failure after the Studio search fix | `7ecf122` |
+| Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py` exit 0, clean Ctrl-Q exit | `7cdd498` |
 | LSP | PARTIAL | definition navigation exercised manually only | - |
 | Fuzz campaign | NOT RUN this session | last recorded campaign belongs to an earlier generation | - |
-| Soak campaigns | NOT RUN this session | `tests/soak.lua`, `tests/soak_luamake.lua` exist; G7 numbers only | - |
+| Soak campaigns | PASS | `tests/soak.lua 20` on 5.2: 1.42 MB growth (limit 2); 60 s: 1.45 MB with a plateau (last-quarter median 3.23 MB vs last 3.21 MB) | `0e5e137` |
 | DB Explorer independent | PASS | installed-prefix PTY run (G8-Apps1-independence) | `1629736` |
 | Log Viewer independent | PASS | installed-prefix PTY run, `LUA_PATH=PREFIX/lib` | `de28d98` |
 | Local package repository | PASS | `examples/repository/demo.lua`: 12 steps, 0 failed | `f93b8b6` + fixes `028e693` |
@@ -39,8 +29,27 @@ and no timing was tuned blindly.
 | External corpus | 14 equivalent of 16 Xmake-buildable | 14 original + 28 probed; see `external-projects.md` | `893eeff` |
 | Object cache | PASS | `test_objcache`; portable-key adversarial audit PARTIAL | `028e693` |
 | Distribution candidates | PASS | 349-file TermLib archive (604 tests inside), 61-module rock, 69-file luamake archive; see `distribution.md` | `8c378ba` |
-| Termux (real device) | BLOCKED | no Lua interpreter; package lock from another session (not killed) | - |
-| ARM64/Bionic CI | NOT EXECUTED | workflow prepared; QEMU prohibited on this host | - |
+| Termux (Bionic userland) | PASS | Termux Docker userland, `lua5.4 tests/run.lua`: 620 passed, 0 failed, 3 skipped (rustc absent; GCC modules backend absent because Termux's g++ is Clang) | `7cdd498` |
+| Termux (real device) | BLOCKED | `adb devices` empty in this relay; historical run in `portability.md` | - |
+| ARM64 glibc CI | RUN IN CI | `arm64v8/ubuntu:22.04` under QEMU, g++/curl/sqlite3/git installed; result tracked by run id | - |
+| ARM64 Bionic CI | RUN IN CI | `termux/termux-docker:aarch64` under QEMU; result tracked by run id | - |
+
+Every earlier row stays attributed to the commit it ran on; `1a630fb`
+recorded 619 per family before this relay's additions.
+
+## GitHub Actions (CI)
+
+The remote repository's first run, [50453103233](https://github.com/Leonisaurov/TermLib/actions/runs/50453103233),
+failed on the push of `5e7f566`. Each failure was diagnosed, not retried:
+
+| Job | Failure | Cause and fix |
+| --- | --- | --- |
+| Lua 5.1/5.3/5.4/LuaJIT | C++ modules test | GCC importers ran before their interface in parallel builds (`gcm.cache/hello.gcm` missing). Fixed in `luamake/build.lua`: importers depend on the transitive interface closure; the BMI is an output with a digest; the probe does a real BMI round trip. Regression with a heavy interface at `jobs = 2`. |
+| Lua 5.2 | Editor soak | The harness retained one table per sample (~1 MB of the heap it measured). `tests/soak.lua` keeps scalars and streams the CSV; 60 s campaign plateaus at 1.45 MB. |
+| Studio E2E | `build/studio-e2e.log` | A clean checkout has no `build/`; the test created no directory and used a developer-specific temp path. Both fixed. |
+| Studio E2E / PTY | Intermittent exit | Root cause found: the global search walked the project synchronously in the event loop, so Ctrl-Q waited 1.4-8.6 s (and >20 s under strace). The search is now asynchronous (`7ecf122`); quit latency is 0.01 s and the PTY harness asserts it. |
+| Lua 5.5 | install 404 | `leafo/gh-actions-lua@v11` has no 5.5 build; the workflow builds the official tarball with its SHA-256 verified. |
+| ARM64 glibc | suite | Missing `g++` (mixed C/C++ and modules), `curl` (download failure path) and `sqlite3` (database fixture); the Termux runs then exposed the real Bionic issues. |
 
 ## Applications
 

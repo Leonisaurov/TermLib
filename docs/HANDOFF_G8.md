@@ -326,3 +326,56 @@ and reads it back, which works on all supported Lua versions.
   conflict message never named the package whose constraints were impossible.
 - Security model documented in `examples/repository/README.md`: SHA-256 is
   integrity, not authenticity; no signature exists; recipes are trusted code.
+
+## G8-Final (relay 2026-12-19)
+
+The remote repository's first GitHub Actions run
+([50453103233](https://github.com/Leonisaurov/TermLib/actions/runs/50453103233),
+push of `5e7f566`) exposed failures that the local environment never showed.
+They were diagnosed from the CI logs, fixed with regressions, and the
+per-job causes live in `docs/matrix.md`:
+
+| Front | Root cause | Fix |
+| --- | --- | --- |
+| C++ modules (P0.1) | GCC importers had no dependency on their interface tasks, so `jobs=2` compiled them before `gcm.cache/<module>.gcm` existed; a stale local `gcm.cache` masked it | importers depend on the transitive interface closure; the BMI is an output with a digest; the probe compiles interface + consumer; regression with a heavy interface |
+| Studio E2E (P0.2) | `build/` does not exist in a clean checkout; a developer-specific temp path was assumed | directory created, system tmp dir, no checkout assumptions |
+| Intermittent Ctrl-Q exit (P0.2) | the global search walked the whole project synchronously in the event loop: quitting waited 1.4-8.6 s and hung >20 s under strace | find as a job + scanning in timer slices; quit latency 0.01 s; PTY harness asserts < 5 s |
+| Editor soak (P0.3) | the harness kept one table per sample (~1 MB of the measured heap) | scalars + one number per sample, streamed CSV; 60 s on 5.2 plateaus at 1.45 MB |
+| Lua 5.5 (P0.4) | `leafo/gh-actions-lua@v11` has no 5.5 build (404) | official tarball built in CI with SHA-256 verified (`1c4b4068...73dce`) |
+| ARM64 (P0.5) | the image lacked g++, curl, sqlite3 | installed; the Bionic job runs the full suite in `termux/termux-docker:aarch64` under QEMU in CI |
+
+Real Bionic validation was done in a Termux userland (`termux/termux-docker`,
+natively x86_64 on this host - no emulation, QEMU stays CI-only). It went
+from 8 failures to a green suite and drove general fixes, not project-name
+exceptions:
+
+- generated Lua launchers used `#!/bin/sh`; Android has `/system/bin/sh`
+  (the shebang now follows the build host);
+- SQLite 3.55 prints strings with control characters as `unistr('...')` in
+  `-quote` mode; the DB Explorer parser decodes the escapes;
+- Termux ships `g++` as a link to Clang, so the modules test must assert the
+  BMI of the real backend (and the probe must prove a real BMI round trip);
+- test wrappers and lock tests assumed `/bin/sh`, a reaping init and non-root;
+- the parallel-scheduler test now calibrates against the host's spawn cost
+  instead of a fixed wall-clock bound.
+
+Final Termux result on the verified tree: **620 passed, 0 failed, 3 skipped**
+(`rustc` absent; GCC modules backend absent because there is no GCC).
+
+TermLib framework work in the same relay (G8-D):
+
+- word-aware line wrapping (breaks after whitespace, hard-breaks only a word
+  wider than the editor);
+- code folding (`fold`, `unfold`, `toggle_fold`, `fold_containing`,
+  `folded_lines`, `clear_folds`) with gutter marker, wrap-aware rendering and
+  navigation that skips folded blocks;
+- bookmarks (`toggle_bookmark`, `bookmark_lines`, `goto_bookmark`,
+  `clear_bookmarks`);
+- Studio: F11 toggles folds, Ctrl-B toggles a bookmark, Ctrl-N /
+  Ctrl-Shift-N navigate them, and folds + bookmarks persist per file in the
+  project session (validated on load).
+
+Still open (unchanged): remote object cache (G8-LR), 30-project corpus (needs
+new authentic clones), Studio LSP hardening and the remaining Studio panels,
+real kitty/foot/tmux captures, the physical Termux device, benchmarks re-runs,
+and the final distribution.
