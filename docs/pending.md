@@ -55,9 +55,10 @@ claimed as implemented elsewhere in the docs.
 
 - The Editor stores its text in `document.indexed()` (persistent treap,
   4 KiB pieces, lazy line index, root-checkpoint undo); see the G6 handoff.
-- Multi-cursor editing and display word-wrap are implemented; multiple
-  non-contiguous selections per cursor, block (column) editing, word-aware
-  wrapping and incremental highlighter invalidation are not.
+- Multi-cursor editing, display word-wrap (now word-aware), code folding and
+  line bookmarks are implemented. Multiple non-contiguous selections per
+  cursor, block (column) editing and incremental highlighter invalidation are
+  not.
 - Undo is one treap-root checkpoint per step, so a snapshot never copies the
   text and a multi-cursor edit is a single step.
 - The widget benchmark covers 1k to 1M lines through the public API
