@@ -5,6 +5,7 @@
 local tui = require("termlib")
 local highlighter = require("studio.highlighter")
 local git = require("studio.git")
+local keys = require("studio.keys")
 local process = require("shared.process")
 
 local M = {}
@@ -31,7 +32,13 @@ local HELP = [[
 - **Ctrl-R** restart the language server
 - **Ctrl-B** bookmark the current line
 - **Ctrl-N / Ctrl-Shift-N** next / previous bookmark
+- **Ctrl-D** select the word / next occurrence (in the editor)
+- **Ctrl-Alt-Up/Down** add a cursor above / below
+- **Alt-drag** rectangular selection
 - **Ctrl-Q** quit (Ctrl-C also quits)
+
+Keys can be rebound per project in `.luamake/studio.lua`
+(`keys = { build = "f5" }`); the menu shows the effective actions.
 
 ## Navigation
 Tab moves focus between the menu, explorer, tab bar, editor and output.
@@ -109,10 +116,12 @@ function M.run(root_dir, project_dir)
   -- widgets -----------------------------------------------------------------
   local root_box = tui.box{ direction = "column" }
   local menu_bar = root_box:add(tui.box{ direction = "row", height = 1, gap = 1 })
-  local main = root_box:add(tui.splitpane{ direction = "row", ratio = 0.28, min_size = 14, flex = 1 })
+  local main = root_box:add(tui.splitpane{ direction = "row",
+    ratio = saved.layout.main or 0.28, min_size = 14, flex = 1 })
   local explorer_box = main:add(tui.box{ border = "rounded", title = " Files " })
   local explorer = explorer_box:add(tui.fileexplorer{ path = state.project, flex = 1 })
-  local right = main:add(tui.splitpane{ direction = "column", ratio = 0.72, min_size = 3 })
+  local right = main:add(tui.splitpane{ direction = "column",
+    ratio = saved.layout.right or 0.72, min_size = 3 })
   local tabs = right:add(tui.tabs{ flex = 1 })
   local output_box = right:add(tui.box{ border = "rounded", title = " Output " })
   local output = output_box:add(tui.textarea{
@@ -1196,74 +1205,103 @@ function M.run(root_dir, project_dir)
   explorer.on_open = function(path) open_file(path) end
   explorer.on_change_dir = function() refresh_status() end
 
-  app.on_key = function(event)
-    if event.key == "f1" then
-      open_help()
-    elseif event.key == "f2" then
-      save_current()
-    elseif event.key == "f3" then
-      run_luamake("build")
-    elseif event.key == "f4" then
-      run_luamake("run hello")
-    elseif event.key == "f5" then
-      open_search()
-    elseif event.key == "f6" then
-      cycle_theme()
-    elseif event.key == "f7" then
-      open_project()
-    elseif event.key == "f8" then
-      cancel_build()
-    elseif event.key == "f9" then
-      open_diagnostics()
-    elseif event.ctrl and event.key == "p" then
-      open_palette()
-    elseif event.ctrl and event.key == "f" then
-      open_global_search()
-    elseif event.ctrl and event.key == "t" then
-      open_targets()
-    elseif event.ctrl and event.key == "g" then
-      open_dependency_graph()
-    elseif event.ctrl and event.key == "k" then
-      open_packages()
-    elseif event.ctrl and event.key == "u" then
-      open_git_status()
-    elseif event.ctrl and event.key == "d" then
-      local path = current_path()
-      if path then open_diff(path) end
-    elseif event.ctrl and event.key == "h" then
-      local path = current_path()
-      if path then open_history(path) end
-    elseif event.ctrl and event.key == "s" then
-      save_current()
-    elseif event.ctrl and event.key == "space" then
-      open_completion()
-    elseif event.key == "f10" then
-      open_hover()
-    elseif event.key == "f11" then
+  -- Keybindings: one chord table, overridable per project in settings.keys.
+  -- The focused widget sees the event first, so an editor binding (Ctrl+D is
+  -- the next occurrence there) wins over a Studio one; Studio's diff moved to
+  -- Ctrl+Shift+D for that reason. Chords are "ctrl+alt+shift+key".
+  local DEFAULT_KEYS = {
+    help = "f1",
+    save = { "f2", "ctrl+s" },
+    build = "f3",
+    run = "f4",
+    find = "f5",
+    theme = "f6",
+    project = "f7",
+    stop = "f8",
+    diagnostics = "f9",
+    hover = "f10",
+    fold = "f11",
+    definition = "f12",
+    references = "shift+f12",
+    palette = "ctrl+p",
+    global_search = "ctrl+f",
+    targets = "ctrl+t",
+    graph = "ctrl+g",
+    packages = "ctrl+k",
+    git_status = "ctrl+u",
+    diff = "ctrl+shift+d",
+    history = "ctrl+h",
+    completion = "ctrl+space",
+    lsp_restart = "ctrl+r",
+    bookmark = "ctrl+b",
+    bookmark_next = "ctrl+n",
+    bookmark_prev = "ctrl+shift+n",
+    quit = "ctrl+q",
+  }
+  local key_actions = {
+    help = open_help,
+    save = save_current,
+    build = function() run_luamake("build") end,
+    run = function() run_luamake("run hello") end,
+    find = open_search,
+    theme = cycle_theme,
+    project = open_project,
+    stop = cancel_build,
+    diagnostics = open_diagnostics,
+    hover = open_hover,
+    fold = function()
       local editor = current_editor()
       if editor then
         editor:toggle_fold()
         refresh_status()
       end
-    elseif event.key == "f12" then
-      if event.shift then open_references() else open_definition() end
-    elseif event.ctrl and event.key == "r" then
-      lsp_restart()
-    elseif event.ctrl and event.key == "b" then
+    end,
+    definition = open_definition,
+    references = open_references,
+    palette = open_palette,
+    global_search = open_global_search,
+    targets = open_targets,
+    graph = open_dependency_graph,
+    packages = open_packages,
+    git_status = open_git_status,
+    diff = function()
+      local path = current_path()
+      if path then open_diff(path) end
+    end,
+    history = function()
+      local path = current_path()
+      if path then open_history(path) end
+    end,
+    completion = open_completion,
+    lsp_restart = lsp_restart,
+    bookmark = function()
       local editor = current_editor()
       if editor then
         editor:toggle_bookmark()
         refresh_status()
       end
-    elseif event.ctrl and event.key == "n" then
+    end,
+    bookmark_next = function()
       local editor = current_editor()
       if editor then
-        editor:goto_bookmark(event.shift and -1 or 1)
+        editor:goto_bookmark(1)
         refresh_status()
       end
-    elseif event.ctrl and event.key == "q" then
-      app:quit()
-    end
+    end,
+    bookmark_prev = function()
+      local editor = current_editor()
+      if editor then
+        editor:goto_bookmark(-1)
+        refresh_status()
+      end
+    end,
+    quit = function() app:quit() end,
+  }
+  local keymap = keys.configure(DEFAULT_KEYS, saved.keys, key_actions)
+  app.on_key = function(event)
+    local name = keys.action_for(keymap, event)
+    local action = name and key_actions[name]
+    if action then action() end
   end
 
   app:every(200, refresh_status)
@@ -1323,7 +1361,8 @@ function M.run(root_dir, project_dir)
 
   -- persist the session for the next start
   local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {},
-    folds = {}, bookmarks = {} }
+    folds = {}, bookmarks = {}, keys = saved.keys,
+    layout = { main = main.ratio, right = right.ratio } }
   local ordered = {}
   for path, info in pairs(state.files) do
     ordered[#ordered + 1] = { tab = info.tab, path = path }

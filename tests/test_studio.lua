@@ -106,6 +106,8 @@ t.describe("studio settings", function()
     local loaded = settings.load(path)
     t.eq(loaded.theme, 1)
     t.eq(#loaded.files, 0)
+    t.eq(type(loaded.layout), "table", "layout defaults to an empty table")
+    t.eq(type(loaded.keys), "table", "keys defaults to an empty table")
     os.remove(path)
   end)
 
@@ -158,5 +160,59 @@ t.describe("studio settings", function()
     local a = settings.serialize({ theme = 1, files = { "x" } })
     local b = settings.serialize({ files = { "x" }, theme = 1 })
     t.eq(a, b)
+  end)
+
+  t.it("round-trips keybindings and the panel layout", function()
+    local path = temp()
+    settings.save({
+      keys = { build = { "f5" }, save = { "ctrl+s", "f2" } },
+      layout = { main = 0.33, right = 0.6 },
+    }, path)
+    local loaded = settings.load(path)
+    t.eq(loaded.keys.build[1], "f5")
+    t.eq(#loaded.keys.save, 2)
+    t.eq(loaded.layout.main, 0.33)
+    t.eq(loaded.layout.right, 0.6)
+    os.remove(path)
+  end)
+
+  t.it("rejects malformed keybindings and clamps the layout", function()
+    local path = temp()
+    local file = assert(io.open(path, "wb"))
+    file:write([[return {
+      keys = { build = 1, run = { "F4", "not a chord!" }, save = "Ctrl+S" },
+      layout = { main = 5, right = -1 },
+    }]])
+    file:close()
+    local loaded = settings.load(path)
+    t.eq(loaded.keys.build, nil)
+    t.eq(loaded.keys.run[1], "f4")
+    t.eq(#loaded.keys.run, 1)
+    t.eq(loaded.keys.save[1], "ctrl+s")
+    t.eq(loaded.layout.main, 0.9)
+    t.eq(loaded.layout.right, 0.1)
+    os.remove(path)
+  end)
+end)
+
+t.describe("studio keybindings", function()
+  local keys = require("studio.keys")
+
+  t.it("normalizes chords in a fixed modifier order", function()
+    t.eq(keys.chord_of({ key = "F12", shift = true }), "shift+f12")
+    t.eq(keys.chord_of({ key = "d", ctrl = true, alt = true }), "ctrl+alt+d")
+    t.eq(keys.chord_of({ key = "P", ctrl = true }), "ctrl+p")
+  end)
+
+  t.it("applies overrides and ignores unknown actions", function()
+    local defaults = { build = "f3", save = { "f2", "ctrl+s" }, quit = "ctrl+q" }
+    local known = { build = true, save = true, quit = true }
+    local map = keys.configure(defaults, { build = { "f5" }, bogus = "f9" }, known)
+    t.eq(map.f3, nil, "the replaced default is still bound")
+    t.eq(map.f5, "build")
+    t.eq(map.f9, nil)
+    t.eq(map["ctrl+s"], "save")
+    t.eq(keys.action_for(map, { key = "f5" }), "build")
+    t.eq(keys.action_for(map, { key = "x" }), nil)
   end)
 end)

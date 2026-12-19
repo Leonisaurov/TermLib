@@ -35,7 +35,8 @@ end
 
 --- Read the settings; defaults plus only well-typed known fields.
 function M.load(path)
-  local out = { theme = 1, active = 1, files = {}, cursors = {}, folds = {} }
+  local out = { theme = 1, active = 1, files = {}, cursors = {}, folds = {},
+    keys = {}, layout = {} }
   local value = load_chunk(path or M.path())
   if type(value) ~= "table" then return out end
   if type(value.theme) == "number" then out.theme = math.floor(value.theme) end
@@ -82,6 +83,38 @@ function M.load(path)
           if type(line) == "number" and line >= 1 then clean[#clean + 1] = math.floor(line) end
         end
         if #clean > 0 then out.bookmarks[file] = clean end
+      end
+    end
+  end
+  -- Keybinding overrides: action name -> chord or list of chords. The action
+  -- names are validated by Studio; here only the shape is checked.
+  out.keys = {}
+  if type(value.keys) == "table" then
+    for action, chords in pairs(value.keys) do
+      if type(action) == "string" and action:match("^[%w_]+$") then
+        local list = {}
+        local function add(chord)
+          if type(chord) == "string" and chord:match("^[%w+%-_]+$") then
+            list[#list + 1] = chord:lower()
+          end
+        end
+        if type(chords) == "string" then
+          add(chords)
+        elseif type(chords) == "table" then
+          for _, chord in ipairs(chords) do add(chord) end
+        end
+        if #list > 0 then out.keys[action] = list end
+      end
+    end
+  end
+  -- Panel layout: the split ratios of the main panes, clamped to a usable
+  -- range so a corrupted file can never hide a panel.
+  out.layout = {}
+  if type(value.layout) == "table" then
+    for _, name in ipairs({ "main", "right" }) do
+      local ratio = value.layout[name]
+      if type(ratio) == "number" then
+        out.layout[name] = math.max(0.1, math.min(0.9, ratio))
       end
     end
   end
