@@ -68,16 +68,21 @@ Contract sketch in `docs/contracts.md`.
 
 ## NC5 - Optimizer: partial
 
-- Type inference over the IR and `--explain` reporting are implemented.
-- Implemented pass: conservative constant folding (only exact integer
-  arithmetic on small operands, boolean/nil folding, small-integer
-  comparisons), MOVE-to-LOADK folding and jump threading. `-O0` disables
-  IR optimizations.
-- Not implemented: constant propagation across blocks, DCE, CSE, inlining,
-  escape analysis, specialization, unboxing, loop optimization.
+- Type inference over the IR (per-instruction operand types at the
+  dataflow fixed point) and `--explain` reporting are implemented.
+  `--explain` shows specialized vs unspecialized operations, the reason
+  each stayed dynamic and how many tag-check pairs were removed.
+- Implemented passes: conservative constant folding, MOVE-to-LOADK
+  folding, jump pruning and CFG normalization, dead code elimination over
+  CFG liveness, and type-proven integer specialization in the C backend
+  (wrapping arithmetic, bitwise ops, comparisons). `-O0` disables all of
+  them and emits the generic checked path.
+- Not implemented: CSE, inlining, escape analysis, unboxing, loop
+  optimization, SSA. `-O2`/`-O3` currently run the same passes as `-O1`
+  (documented; no fictitious levels).
 - Invariant already enforced by design: an unproven assumption keeps its
   runtime check, and optimizations may never change observable results
-  (the differential corpus runs with optimizations enabled).
+  (the differential corpus runs at -O0, -O1 and -O2).
 
 ## NC6 - Backends and portability: partial
 
@@ -99,11 +104,18 @@ Contract sketch in `docs/contracts.md`.
   must be coordinated with the main luamake agent before touching shared
   components.
 
-## NC8 - Self-hosting: planned
+## NC8 - Self-hosting: stage 1 reached for the compiler core
 
-Long-term: stage 0 (compiler on the official interpreter), stage 1 (native
-compiler produced by stage 0), stage 2 (stage-1 compiles itself),
-equivalence and reproducibility checks, then luamake, TermLib, Notes, DB
-Explorer, Log Viewer and Studio. Self-hosting is not claimed while the
-native compiler still needs a Lua interpreter to run its own
-implementation.
+- The self-compilation inventory (`tools/selfhost_audit.lua`) parses the
+  compiler's own sources and cross-checks every used name against what the
+  native runtime provides: the library now has no gaps.
+- `tests/run_selfhost.lua` compiles the authentic lexer, parser, verifier
+  (frontend + resolver + lowering) and the whole frontend + optimizer + C
+  generator into native executables, and their output is byte-identical
+  to the interpreted run. No module is reimplemented in C.
+- Remaining before stage 2: run the compiler *driver* natively to compile
+  a program end to end (it needs the C runtime sources at run time and
+  invokes cc), coroutines for real applications, and then stage 2/3
+  equivalence and reproducibility checks. Self-hosting is not claimed
+  while the native compiler still needs a Lua interpreter to run its own
+  implementation.

@@ -85,8 +85,8 @@ for _, driverfile in ipairs(drivers) do
         local dir = workdir .. "/" .. dname .. "_" .. iname
         T.run("mkdir -p " .. T.shquote(dir))
         local rc, ro, rerr = T.capture(
-          string.format("LUA_PATH=%s %s%s %s < %s",
-            T.shquote(lua_path), tmo, ref, T.shquote(driverfile), T.shquote(input)),
+          string.format("LUANC_RUNTIME_DIR=%s LUA_PATH=%s %s%s %s < %s",
+            T.shquote(srcdir .. "/luanc/backend/c/runtime"), T.shquote(lua_path), tmo, ref, T.shquote(driverfile), T.shquote(input)),
           dir .. "/ref.out", dir .. "/ref.err", dir .. "/ref.code")
         if T.killed(rc) then
           fail(label, "reference terminated: exit " .. T.exit_label(rc))
@@ -94,7 +94,8 @@ for _, driverfile in ipairs(drivers) do
           fail(label, "reference produced no output")
         else
           local ac, ao, aerr = T.capture(
-            string.format("%s < %s", T.shquote(exe), T.shquote(input)),
+            string.format("LUANC_RUNTIME_DIR=%s %s < %s",
+              T.shquote(srcdir .. "/luanc/backend/c/runtime"), T.shquote(exe), T.shquote(input)),
             dir .. "/act.out", dir .. "/act.err", dir .. "/act.code")
           local san = T.sanitizer_report(aerr)
           if T.killed(ac) then
