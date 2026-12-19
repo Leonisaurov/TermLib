@@ -81,7 +81,7 @@ else
     # slower and a fixed sleep would fail for no product reason.
     ready=no
     for _ in $(seq 1 50); do
-      if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "TermLib Studio"; then
+      if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "Help F1"; then
         ready=yes
         break
       fi
@@ -90,7 +90,7 @@ else
     if [ "$ready" = yes ]; then
       pass "tmux renders Studio"
     else
-      fail tmux "the status line was not rendered"
+      fail tmux "the menu bar was not rendered"
     fi
     tmux send-keys -t "$SESSION" C-f
     sleep 1
@@ -134,13 +134,13 @@ else
   control() { kitty @ --to "unix:$SOCKET" "$@" 2>/dev/null; }
   ready=no
   for _ in $(seq 1 50); do
-    if control get-text | grep -q "TermLib Studio"; then ready=yes; break; fi
+    if control get-text | grep -q "Help F1"; then ready=yes; break; fi
     sleep 0.3
   done
   if [ "$ready" = yes ]; then
     pass "kitty renders Studio"
   else
-    fail kitty "the status line was not rendered"
+    fail kitty "the menu bar was not rendered"
   fi
   control send-text "$(printf '\006')"
   sleep 1
