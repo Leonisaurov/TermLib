@@ -203,3 +203,24 @@ local co11 = coroutine.create(function(...)
 end)
 print(coroutine.resume(co11, 1, 2, 3))
 print(coroutine.resume(co11, "a", "b", "c"))
+
+-- 16. an uncaught error leaves pending <close> variables to close
+local log16 = {}
+local co12 = coroutine.create(function()
+  local x <close> = setmetatable({}, { __close = function(_, e) log16[#log16 + 1] = "closed:" .. tostring(e ~= nil) end })
+  error("pending")
+end)
+local ok12, err12 = coroutine.resume(co12)
+print(ok12, (tostring(err12):gsub("^.-: ", "")))
+print("closed before close:", #log16)
+local okc, errc = coroutine.close(co12)
+print(okc, (tostring(errc):gsub("^.-: ", "")), table.concat(log16, ","))
+
+-- 17. a failing __close during coroutine.close replaces the error
+local co13 = coroutine.create(function()
+  local x <close> = setmetatable({}, { __close = function() error("close failed") end })
+  error("original")
+end)
+coroutine.resume(co13)
+local okd, errd = coroutine.close(co13)
+print(okd, (tostring(errd):gsub("^.-: ", "")))

@@ -402,9 +402,13 @@ static void lnc_co_entry(void) {
   } else {
     /* An uncaught error kills the coroutine, but (like the reference) its
      * pending to-be-closed variables are NOT run here: they stay in the
-     * saved state until coroutine.close enters the thread again. */
+     * saved state until coroutine.close enters the thread again.  The frame
+     * chain is dropped: after the longjmp those C frames are dead memory
+     * that later calls reuse, so the GC must never walk them again. */
     lnc_value err = S->error_value;
     S->errjmp = NULL;
+    S->frames = NULL;
+    S->stacktop = 0;
     lnc_xfer_set(co, &err, 1);
     co->failed = 1;
   }
@@ -417,8 +421,6 @@ static void lnc_co_entry(void) {
      * variables here, on its own stack, then leave for good. */
     if (co->closing) {
       lnc_value err = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
-      lnc_value res[2];
-      int nr = 1;
       co->closing = 0;
       S->nny++;
       lnc_unwind_tbc(S, 0, &err);
@@ -430,9 +432,8 @@ static void lnc_co_entry(void) {
       co->status = LNC_CODEAD;
       co->resumer->status = LNC_CORUNNING;
       co->failed = !lnc_isnil(err);
-      res[0] = lnc_boolv(!co->failed);
-      if (co->failed) { res[1] = err; nr = 2; }
-      lnc_xfer_set(co, res, nr);
+      if (co->failed) lnc_xfer_set(co, &err, 1);
+      else lnc_xfer_set(co, NULL, 0);
       lnc_thread_save(S);
     }
   }
@@ -501,8 +502,6 @@ int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap) 
     /* coroutine.close: unwind this thread on its own stack, then leave for
      * good.  The Lua code that called yield is never resumed. */
     lnc_value err = lnc_nilv();
-    lnc_value res[2];
-    int nr = 1;
     S->nny++;
     lnc_unwind_tbc(S, 0, &err);
     S->nny--;
@@ -512,9 +511,8 @@ int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap) 
     co->status = LNC_CODEAD;
     co->resumer->status = LNC_CORUNNING;
     co->failed = !lnc_isnil(err);
-    res[0] = lnc_boolv(!co->failed);
-    if (co->failed) { res[1] = err; nr = 2; }
-    lnc_xfer_set(co, res, nr);
+    if (co->failed) lnc_xfer_set(co, &err, 1);
+    else lnc_xfer_set(co, NULL, 0);
     lnc_thread_save(S);
     lnc_ctx_switch(co, co->resumer);
     for (;;) {
