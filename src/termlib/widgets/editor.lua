@@ -798,6 +798,17 @@ function Editor:_wrap_chunks(line_no, text_w)
       stop = stop + 1
     end
     if stop == col - 1 and stop < #clusters then stop = col end -- at least one cluster
+    if stop < #clusters then
+      -- Word-aware: break after the last whitespace of the chunk so a word is
+      -- split only when it does not fit on a line of its own.
+      for index = stop, col, -1 do
+        local cluster = clusters[index]
+        if cluster == " " or cluster == "\t" then
+          stop = index
+          break
+        end
+      end
+    end
     chunks[#chunks + 1] = { from = col, to = stop + 1 }
     col = stop + 1
   until col > #clusters or #chunks > 100000

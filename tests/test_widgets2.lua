@@ -363,6 +363,20 @@ t.describe("editor", function()
     t.contains(text, "89ABCDEF")
   end)
 
+  t.it("wraps on word boundaries when wrap is enabled", function()
+    local e = tui.editor{ text = "hello wonderful world", wrap = true }
+    e:layout{ x = 1, y = 1, w = 12, h = 6 }
+    local s = tui.screen.new(12, 6)
+    e:draw(s)
+    local text = s:to_string()
+    -- "hello " then "wonderful " then "world": no word is cut in half.
+    local lines = {}
+    for line in text:gmatch("[^\n]+") do lines[#lines + 1] = (line:gsub("%s+$", "")) end
+    t.eq(lines[1], "hello")
+    t.eq(lines[2], "wonderful")
+    t.eq(lines[3], "world")
+  end)
+
   t.it("moves vertically between wrapped chunks", function()
     local e = tui.editor{ text = "0123456789ABCDEF", wrap = true }
     e:layout{ x = 1, y = 1, w = 8, h = 6 }
