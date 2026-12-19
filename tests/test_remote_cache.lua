@@ -120,7 +120,10 @@ t.describe("remote object cache", function()
     local text, reason = dead:get("entries/aa/x.entry")
     t.eq(text, nil)
     t.ok(reason == "error" or reason == "miss", "reason " .. tostring(reason))
-    t.ok(dead.stats.errors + 0 >= 0)
+    -- the first transport error opens the circuit: no second timeout
+    local attempts = dead.stats.gets
+    t.eq(dead:get("entries/bb/y.entry"), nil)
+    t.eq(dead.stats.gets, attempts, "the unreachable remote was contacted again")
     -- the whole cache lookup still returns a clean miss
     local cache = objcache.new{ root = util.join(base, "cache"), remote = dead }
     t.not_ok(cache:remote_fetch(cache:identity({ "x" }), true))

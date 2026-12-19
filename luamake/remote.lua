@@ -121,6 +121,9 @@ end
 -- "too large", "error").
 function Remote:get(rel)
   if self.offline then return nil, "offline" end
+  -- One transport error marks the remote unreachable for this process: a
+  -- dead server must not cost a timeout per file.
+  if self.unreachable then return nil, "error" end
   self.stats.gets = self.stats.gets + 1
   if self.kind == "dir" then
     local path = self:_rel(rel)
@@ -145,6 +148,7 @@ function Remote:get(rel)
     os.remove(out)
     if code == 22 then return nil, "miss" end -- HTTP error (404 among them)
     self.stats.errors = self.stats.errors + 1
+    self.unreachable = true
     return nil, "error"
   end
   local text = util.read_file(out)
@@ -161,6 +165,7 @@ end
 function Remote:put(rel, text)
   if self.readonly then return false, "readonly" end
   if self.offline then return false, "offline" end
+  if self.unreachable then return false, "error" end
   if #text > self.max_bytes then return false, "too large" end
   self.stats.puts = self.stats.puts + 1
   if self.kind == "dir" then
@@ -192,6 +197,7 @@ function Remote:put(rel, text)
   self.stats.transfer_seconds = self.stats.transfer_seconds + (tonumber(seconds) or 0)
   if code ~= 0 then
     self.stats.errors = self.stats.errors + 1
+    self.unreachable = true
     return false, "error"
   end
   self.stats.bytes_out = self.stats.bytes_out + #text
