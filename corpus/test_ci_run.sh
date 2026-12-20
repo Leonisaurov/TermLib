@@ -121,6 +121,19 @@ esac
 d=$(setup unused-shard)
 check "an unused shard exits 0" 0 "$(run_ci "$d" SHARD=2 SHARDS=1)"
 
+# 9. ONLY is a comma-separated list of substrings: one dispatch re-runs
+#    several projects and nothing else.
+d=$(setup only-list)
+TSV=$(printf 'a_one\thttps://example.invalid/one.git\t1\nb_two\thttps://example.invalid/two.git\t2\nc_three\thttps://example.invalid/three.git\t3')
+run_ci "$d" DRY_RUN=1 "FAKE_TSV=$TSV" ONLY=one,three >/dev/null
+entries=$d/build/corpus/g9_entries_shard1.lua
+contains "ONLY keeps the first match" 'name = "a_one"' "$(cat "$entries")"
+contains "ONLY keeps the second match" 'name = "c_three"' "$(cat "$entries")"
+case $(cat "$entries") in
+  *b_two*) fail=$((fail + 1)); echo "FAIL - ONLY kept an unmatched project" ;;
+  *) pass=$((pass + 1)); echo "ok - ONLY drops unmatched projects" ;;
+esac
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

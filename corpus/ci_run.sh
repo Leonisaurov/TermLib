@@ -73,7 +73,16 @@ fi
     index=$((index + 1))
     [ $(( (index - 1) % SHARDS )) -eq $((SHARD - 1)) ] || continue
     if [ -n "$ONLY" ]; then
-      case $name in *"$ONLY"*) ;; *) continue ;; esac
+      # ONLY accepts comma-separated substrings so one dispatch can re-run a
+      # handful of projects (e.g. ONLY=lightusd,llaisys).
+      matched=0
+      old_ifs=$IFS
+      IFS=,
+      for want in $ONLY; do
+        case $name in *"$want"*) matched=1 ;; esac
+      done
+      IFS=$old_ifs
+      [ "$matched" -eq 1 ] || continue
     fi
     if [ "$MAX_PROJECTS" -gt 0 ] && [ "$selected" -ge "$MAX_PROJECTS" ]; then
       continue
