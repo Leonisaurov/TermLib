@@ -34,8 +34,9 @@ function M.parse(source, path, loader)
   if not loader then
     return nil, tostring(path) .. ": manifest evaluation requires a Lua host with load()"
   end
-  local ok, tbl = pcall(load_chunk, source, "@" .. tostring(path), loader)
+  local ok, tbl, lerr = pcall(load_chunk, source, "@" .. tostring(path), loader)
   if not ok then return nil, tostring(tbl) end
+  if tbl == nil then return nil, tostring(lerr) end
   if type(tbl) ~= "table" then
     return nil, tostring(path) .. ": manifest must return a table"
   end

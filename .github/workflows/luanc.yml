@@ -171,6 +171,27 @@ jobs:
           LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
         run: lua compiler/tests/run_differential.lua
 
+  distribution:
+    name: distribution (clean prefix)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Build the distribution candidate
+        run: lua compiler/tools/dist.lua --out dist-out --stage dist-stage
+      - name: Install into a clean prefix and verify every capability
+        env:
+          LUA: lua
+          CC: gcc
+        run: LUANC_DIST=$(ls dist-out/*.tar.gz) lua compiler/tests/run_dist_tests.lua
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luanc-dist
+          path: dist-out/*.tar.gz
+          if-no-files-found: error
+
   # Android/Bionic: compile only.  Executing the artifact would need an
   # Android device or emulator, and an ARM64 GNU/Linux QEMU run is NOT an
   # Android validation - so this job only proves the runtime builds

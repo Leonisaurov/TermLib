@@ -42,6 +42,14 @@ what is verified today, not a promise.
   (D-013): create/resume/yield/wrap/running/status/isyieldable/close,
   differentially tested (nested yields, pcall/xpcall, errors, closing,
   GC of unreachable threads and cycles, non-yieldable boundaries).
+- Installable distribution (G5.9, version `0.1.0-alpha.1`):
+  `compiler/tools/dist.lua` builds a prefix tree with the native CLI, the
+  C runtime sources and headers, the compiler library sources, examples,
+  documentation, ABI/version information, a file manifest and SHA-256
+  checksums (deterministic tarball), and `docs/INSTALL.md` documents
+  install and uninstall.  The installed CLI finds its runtime relative to
+  itself (no checkout path or environment variable needed) and is
+  relocatable.
 
 ## Evidence (commands and results)
 
@@ -99,6 +107,14 @@ what is verified today, not a promise.
   group/world-writable cache directory is refused, a cache path with
   spaces and quotes works, and a module built by a different runtime or a
   different ABI is refused with a clear error instead of being loaded.
+- `lua5.4 compiler/tests/run_dist_tests.lua` -> 10 passed, 0 failed:
+  the distribution tarball is built, extracted into a clean prefix outside
+  the checkout, its checksums verify, and - with no Lua interpreter in
+  PATH and no `LUANC_RUNTIME_DIR` - the installed CLI reports its version,
+  compiles and runs a standalone program and a manifest project (matching
+  the interpreter), loads code dynamically with a reused cache, rebuilds
+  itself from the installed sources, drives a native LuaMake, and
+  uninstalls completely through its manifest.
 - `lua5.4 compiler/tools/selfhost_audit.lua` -> the compiler library has
   no runtime gaps (tools/tests may use host-only io.popen/package.path).
 - `lua5.4 compiler/tools/aot_audit.lua` -> strict-AOT audit passed (no Lua

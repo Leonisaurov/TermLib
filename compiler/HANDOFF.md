@@ -39,6 +39,8 @@ TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_ecosystem_tests.lua
 TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_selfhost.lua    # includes stage 2/3
 TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_dynamic_tests.lua  # Native Dynamic (Linux)
 TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_luamake_tests.lua   # LuaMake natively (Linux)
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_dist_tests.lua      # installable distribution
+lua5.4 compiler/tools/dist.lua --out /tmp/opencode/dist-out      # distribution tarball
 lua5.4 compiler/tools/luanc.lua compile compiler/examples/hello.lua -o /tmp/opencode/hello
 lua5.4 compiler/tools/luanc.lua build luanc.project.lua      # manifests
 ```

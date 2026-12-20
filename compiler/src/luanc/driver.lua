@@ -17,7 +17,7 @@ local ast = require("luanc.frontend.ast")
 
 local M = {}
 
-M.VERSION = "0.1.0-nc1"
+M.VERSION = "0.1.0-alpha.1"
 
 -- Modes:
 --   "bundle"  - interpreter + program (compatibility reference, not AOT)

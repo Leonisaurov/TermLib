@@ -28,17 +28,38 @@ end
 
 -- Location of the C runtime sources that generated executables link
 -- against.  Resolved without the `debug` library so a self-hosted
--- (compiled) compiler works: LUANC_RUNTIME_DIR overrides, then the
--- directory of arg[0] (the repo layout tools/, tests/, benchmarks/ all
--- sit one level below src/).
+-- (compiled) compiler works: LUANC_RUNTIME_DIR overrides, then layouts
+-- relative to the executable - a repository checkout (tools/, tests/ and
+-- benchmarks/ sit one level below src/) or an installed prefix
+-- (bin/luanc with share/luanc/runtime) - and finally the current
+-- directory's src/.  The first candidate that actually contains the
+-- header wins, so an installation is relocatable.
+local function executable_path(name)
+  if name:find("/", 1, true) or name:find("\\", 1, true) then return name end
+  for dir in (os.getenv("PATH") or ""):gmatch("[^:]+") do
+    local cand = dir .. "/" .. name
+    local f = io.open(cand, "rb")
+    if f then f:close(); return cand end
+  end
+  return name
+end
+
 local function find_runtime_dir()
   local env = os.getenv("LUANC_RUNTIME_DIR")
   if env and env ~= "" then return env end
+  local candidates = {}
   local self = arg and arg[0]
   if self then
-    return (self:match("^(.*)[/\\][^/\\]*$") or ".") .. "/../src/luanc/backend/c/runtime"
+    local dir = executable_path(self):match("^(.*)[/\\][^/\\]*$") or "."
+    candidates[#candidates + 1] = dir .. "/../src/luanc/backend/c/runtime"
+    candidates[#candidates + 1] = dir .. "/../share/luanc/runtime"
   end
-  return "src/luanc/backend/c/runtime"
+  candidates[#candidates + 1] = "src/luanc/backend/c/runtime"
+  for _, cand in ipairs(candidates) do
+    local f = io.open(cand .. "/luanc_rt.h", "rb")
+    if f then f:close(); return cand end
+  end
+  return candidates[1] or "src/luanc/backend/c/runtime"
 end
 M.runtime_dir = find_runtime_dir()
 

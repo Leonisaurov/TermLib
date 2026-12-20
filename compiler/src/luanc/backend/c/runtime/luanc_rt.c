@@ -2407,13 +2407,16 @@ static int lnc_mkdirs(const char *path) {
 }
 
 /* A cache of executable modules must be private to the user: a directory
- * someone else can write to is a way to plant code in this process. */
+ * someone else can write to is a way to plant code in this process.  A
+ * directory owned by the user but merely readable by others is tightened
+ * to 0700 instead of refused. */
 static int lnc_cache_private(const char *dir) {
   struct stat st;
   if (stat(dir, &st) != 0) return 1; /* absent: it will be created 0700 */
   if (!S_ISDIR(st.st_mode)) return 0;
   if (st.st_uid != geteuid()) return 0;
-  if (st.st_mode & 0077) return 0;
+  if (st.st_mode & 0022) return 0; /* group/world writable: refuse */
+  if (st.st_mode & 0077) chmod(dir, 0700);
   return 1;
 }
 
