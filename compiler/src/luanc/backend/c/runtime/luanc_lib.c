@@ -96,6 +96,9 @@ static int lib_print(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, i
     fwrite(((lnc_str *)s.u.gc)->data, 1, ((lnc_str *)s.u.gc)->len, stdout);
   }
   fputc('\n', stdout);
+  /* Like the reference (lua_writeline): flush every printed line, so output
+   * interleaves predictably with child processes and pipes. */
+  fflush(stdout);
   return 0;
 }
 
