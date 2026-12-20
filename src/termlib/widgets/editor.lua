@@ -181,6 +181,13 @@ end
 
 --- Find plain text from the cursor (wraps around), select the match and
 -- return line, column.
+--- Byte offset -> (line, column in grapheme clusters).
+function Editor:_offset_position(offset)
+  local line_no = self.doc:line_of_offset(offset)
+  local start = self.doc:line_offset(line_no) or 0
+  return line_no, unicode.len((self.doc:line(line_no) or ""):sub(1, offset - start)) + 1
+end
+
 function Editor:search(query, from_cursor)
   if not query or query == "" then return nil end
   local init = from_cursor and self:_offset(self.cursor.line, self.cursor.col) or 0
@@ -188,36 +195,90 @@ function Editor:search(query, from_cursor)
   if not match_start then match_start = self.doc:find_plain(query, 0) end -- wrap
   if not match_start then return nil end
   local match_end = match_start + #query
-  local function position(offset)
-    local line_no = self.doc:line_of_offset(offset)
-    local start = self.doc:line_offset(line_no) or 0
-    local col = unicode.len((self.doc:line(line_no) or ""):sub(1, offset - start)) + 1
-    return line_no, col
-  end
-  local line, col = position(match_start)
-  local end_line, end_col = position(match_end)
+  local line, col = self:_offset_position(match_start)
+  local end_line, end_col = self:_offset_position(match_end)
   self:select_range(line, col, end_line, end_col)
   return line, col
 end
 
+--- Every non-overlapping occurrence of `query` as { start, stop } byte offsets.
+-- Only the persistent document structure is walked: nothing is copied.
+function Editor:_match_ranges(query)
+  local ranges = {}
+  local init = 0
+  while true do
+    local start = self.doc:find_plain(query, init)
+    if not start then break end
+    ranges[#ranges + 1] = { start, start + #query }
+    init = start + #query
+  end
+  return ranges
+end
+
+--- One selection per byte range: the first is primary, the rest are cursors.
+function Editor:_select_ranges(ranges)
+  self.secondary = {}
+  for index, range in ipairs(ranges) do
+    local line1, col1 = self:_offset_position(range[1])
+    local line2, col2 = self:_offset_position(range[2])
+    if index == 1 then
+      self.anchor = { line = line1, col = col1 }
+      self.cursor = { line = line2, col = col2 }
+    else
+      self.secondary[#self.secondary + 1] = {
+        line = line2, col = col2, anchor = { line = line1, col = col1 },
+      }
+    end
+  end
+  self:_clamp()
+end
+
 --- Replace every occurrence of a plain-text query (one undo step).
+-- The document is edited in place through its persistent structure, one
+-- multi-cursor edit over all matches: it is never copied as a whole.
 -- Returns the number of replacements.
 function Editor:replace_all(query, replacement)
   if not query or query == "" then return 0 end
-  local text = self:text()
-  local count = 0
-  local out = text:gsub(query:gsub("(%W)", "%%%1"), function()
-    count = count + 1
-    return replacement or ""
-  end)
-  if count > 0 then
-    self:_snapshot()
-    local undo = self.undo_stack
-    self:set_text(out, true)
-    self.undo_stack = undo
-    self:invalidate()
+  replacement = replacement or ""
+  local ranges = self:_match_ranges(query)
+  if #ranges == 0 then return 0 end
+  self:_select_ranges(ranges)
+  self:_run_multi(function()
+    if replacement ~= "" then
+      self:_insert_one(replacement)
+    else
+      self:_snapshot()
+      self:_delete_selection_raw()
+    end
+  end, true)
+  return #ranges
+end
+
+--- Select every occurrence of the current selection (or of the word under
+-- the cursor) as one cursor each (Ctrl+Shift+L in common editors).
+-- Returns the number of selections.
+function Editor:select_all_occurrences()
+  local needle
+  if self:_selection() then
+    needle = self:selected_text()
+  else
+    local clusters = self:_clusters(self.cursor.line)
+    local from = self.cursor.col
+    local function word_char(i) return clusters[i] and clusters[i]:match("[%w_]") end
+    if not word_char(from) then from = from - 1 end
+    if not word_char(from) then return 0 end
+    local first, last = from, from
+    while first > 1 and word_char(first - 1) do first = first - 1 end
+    while word_char(last + 1) do last = last + 1 end
+    needle = table.concat(clusters, "", first, last)
   end
-  return count
+  if not needle or needle == "" or needle:find("\n", 1, true) then return 0 end
+  local ranges = self:_match_ranges(needle)
+  if #ranges < 2 then return #ranges end
+  self:_select_ranges(ranges)
+  self:_dedupe_cursors()
+  self:invalidate()
+  return #ranges
 end
 
 function Editor:_clusters(line_no)

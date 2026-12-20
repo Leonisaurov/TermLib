@@ -33,6 +33,7 @@ local HELP = [[
 - **Ctrl-B** bookmark the current line
 - **Ctrl-N / Ctrl-Shift-N** next / previous bookmark
 - **Ctrl-D** select the word / next occurrence (in the editor)
+- **Ctrl-Shift-L** select every occurrence of the selection / word
 - **Ctrl-Alt-Up/Down** add a cursor above / below
 - **Alt-drag** rectangular selection
 - **Ctrl-Q** quit (Ctrl-C also quits)
@@ -1273,6 +1274,7 @@ function M.run(root_dir, project_dir)
     bookmark = "ctrl+b",
     bookmark_next = "ctrl+n",
     bookmark_prev = "ctrl+shift+n",
+    select_all_occurrences = "ctrl+shift+l",
     quit = "ctrl+q",
   }
   local key_actions = {
@@ -1329,6 +1331,13 @@ function M.run(root_dir, project_dir)
       local editor = current_editor()
       if editor then
         editor:goto_bookmark(-1)
+        refresh_status()
+      end
+    end,
+    select_all_occurrences = function()
+      local editor = current_editor()
+      if editor then
+        editor:select_all_occurrences()
         refresh_status()
       end
     end,
