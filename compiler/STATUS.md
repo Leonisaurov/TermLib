@@ -75,22 +75,27 @@ what is verified today, not a promise.
   matches the reference on stdout and exit code.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
-- GitHub Actions run 50477939072 (branch `feat/lua-native-compiler`,
-  `.github/workflows/luanc.yml`): all 10 jobs passed - unit tests on Lua
-  5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT, native differential with gcc and
-  clang, strict-artifact check (no Lua library or VM symbols), ASan+UBSan
-  differential, and aarch64 cross execution under QEMU user emulation.
-  The aarch64 result is GNU/Linux ARM64 emulated, not hardware and not
-  Android.
+- GitHub Actions run 50539775312 (branch `feat/lua-native-compiler`,
+  `.github/workflows/luanc.yml`, G3 close): all 12 jobs passed - unit
+  tests on Lua 5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT, native differential
+  with gcc and clang, ASan+UBSan differential, aarch64 cross execution
+  under QEMU user emulation, macOS running the suite, and an Android NDK
+  job that only cross-compiles.  The aarch64 result is GNU/Linux ARM64
+  emulated, not hardware and not Android.
 
 ## Performance
 
 Honest current numbers in `benchmarks/README.md` (median of repeated runs,
-environment-dependent): at -O1 the native executable is roughly 0.90x
-(fib), 1.01x (loop), 1.78x (table), 0.96x (string), 1.10x (closures),
-1.76x (concat) and 1.29x (gc) of PUC Lua 5.4, and below LuaJIT. -O2
-currently runs the same passes as -O1; no result is promised before it is
-measured.
+environment-dependent): at -O1 the native executable is roughly 0.91x
+(fib), 0.72x (loop), 1.63x (table), 0.93x (string), 1.14x (closures),
+1.69x (concat), 1.34x (gc), 0.54x (coroutines), 0.83x (parse), 0.61x
+(compile) and 1.05x (files) of PUC Lua 5.4, and below LuaJIT. -O2 runs
+the CSE pass and is measurably faster on the same corpus (total 1720 ms
+vs 1912 ms at -O1 in the same run); no result is promised before it is
+measured. The `compile` workload - the compiler compiling a generated
+chunk - is profiled stage by stage by `benchmarks/profile.lua`; the
+remaining gap is dominated by table traffic, allocations and GC pauses,
+measured with `LUANC_GCSTATS=1` (see `benchmarks/README.md`).
 
 ## Platforms
 | Platform | Compiled | Executed | Validated |

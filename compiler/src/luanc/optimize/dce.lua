@@ -14,6 +14,7 @@
 --
 -- Liveness uses whole-block sets; a dynamic result window (nres/n = -1)
 -- is treated as defining every slot above its base, which is conservative.
+-- The analysis is monotone, so sets only grow: no per-round copies.
 
 local ir = require("luanc.ir.ir")
 local types = require("luanc.analysis.types")
@@ -38,81 +39,80 @@ function M.removable(instr, fn)
   return types.classify(instr) ~= nil
 end
 
-local function add(set, slot)
-  if slot ~= nil then set[slot] = true end
+-- Range helpers: uses cover count+1 slots (function/base plus results),
+-- defs cover count slots, and a dynamic count (-1/nil) means "to the end".
+local function use_range(set, from, count, nslots)
+  if count == nil or count < 0 then
+    for s = from, nslots - 1 do set[s] = true end
+  else
+    for s = from, from + count do set[s] = true end
+  end
 end
 
--- Fills `uses` and `defs` of one instruction.
+local function def_range(set, from, count, nslots)
+  if count == nil or count < 0 then
+    for s = from, nslots - 1 do set[s] = true end
+  else
+    for s = from, from + count - 1 do set[s] = true end
+  end
+end
+
+-- Fills `uses` and `defs` of one instruction.  No closures are created:
+-- this runs for every instruction of every round.
 local function effects(fn, instr, byid, uses, defs)
   local op = instr.op
-  local function use(v) add(uses, v) end
-  local function def(v) add(defs, v) end
-  local function use_range(from, count)
-    if count == nil or count < 0 then
-      for s = from, fn.nslots - 1 do uses[s] = true end
-    else
-      for s = from, from + count do uses[s] = true end
-    end
-  end
-  local function def_range(from, count)
-    if count == nil or count < 0 then
-      for s = from, fn.nslots - 1 do defs[s] = true end
-    else
-      for s = from, from + count - 1 do defs[s] = true end
-    end
-  end
-
-  if op == "MOVE" then use(instr.src); def(instr.dst)
-  elseif op == "LOADK" or op == "LOADNIL" or op == "NEWTABLE" then def(instr.dst)
-  elseif op == "GETTABLE" then use(instr.obj); use(instr.key); def(instr.dst)
-  elseif op == "SETTABLE" then use(instr.table); use(instr.key); use(instr.value)
-  elseif op == "GETFIELD" then use(instr.obj); def(instr.dst)
-  elseif op == "SETFIELD" then use(instr.obj); use(instr.src)
+  local nslots = fn.nslots
+  if op == "MOVE" then uses[instr.src] = true; defs[instr.dst] = true
+  elseif op == "LOADK" or op == "LOADNIL" or op == "NEWTABLE" then defs[instr.dst] = true
+  elseif op == "GETTABLE" then uses[instr.obj] = true; uses[instr.key] = true; defs[instr.dst] = true
+  elseif op == "SETTABLE" then uses[instr.table] = true; uses[instr.key] = true; uses[instr.value] = true
+  elseif op == "GETFIELD" then uses[instr.obj] = true; defs[instr.dst] = true
+  elseif op == "SETFIELD" then uses[instr.obj] = true; uses[instr.src] = true
   elseif op == "SETLIST" then
-    use(instr.table)
-    use_range(instr.base, instr.count)
-  elseif op == "GETUPVAL" then def(instr.dst)
-  elseif op == "SETUPVAL" then use(instr.src)
+    uses[instr.table] = true
+    use_range(uses, instr.base, instr.count, nslots)
+  elseif op == "GETUPVAL" then defs[instr.dst] = true
+  elseif op == "SETUPVAL" then uses[instr.src] = true
   elseif op == "NEWCELL" then
-    def(instr.dst)
-    if instr.src then use(instr.src) end
-  elseif op == "GETCELL" then use(instr.cell); def(instr.dst)
-  elseif op == "SETCELL" then use(instr.cell); use(instr.src)
+    defs[instr.dst] = true
+    if instr.src then uses[instr.src] = true end
+  elseif op == "GETCELL" then uses[instr.cell] = true; defs[instr.dst] = true
+  elseif op == "SETCELL" then uses[instr.cell] = true; uses[instr.src] = true
   elseif op == "CLOSURE" then
-    def(instr.dst)
+    defs[instr.dst] = true
     local target = byid[instr.fid]
     if target then
       for _, uv in ipairs(target.upvalues) do
-        if uv.from_local ~= nil then use(uv.from_local) end
+        if uv.from_local ~= nil then uses[uv.from_local] = true end
       end
     end
   elseif op == "ADD" or op == "SUB" or op == "MUL" or op == "DIV" or op == "IDIV"
       or op == "MOD" or op == "POW" or op == "BAND" or op == "BOR" or op == "BXOR"
       or op == "SHL" or op == "SHR" or op == "CONCAT" then
-    use(instr.a); use(instr.b); def(instr.dst)
+    uses[instr.a] = true; uses[instr.b] = true; defs[instr.dst] = true
   elseif op == "UNM" or op == "BNOT" or op == "LEN" or op == "NOT" then
-    use(instr.a); def(instr.dst)
+    uses[instr.a] = true; defs[instr.dst] = true
   elseif op == "EQ" or op == "LT" or op == "LE" then
-    use(instr.a); use(instr.b); def(instr.dst)
+    uses[instr.a] = true; uses[instr.b] = true; defs[instr.dst] = true
   elseif op == "JMPIF" or op == "JMPIFNOT" then
-    use(instr.cond)
+    uses[instr.cond] = true
   elseif op == "CALL" then
-    use_range(instr.base, instr.nargs)
-    def_range(instr.base, instr.nres)
+    use_range(uses, instr.base, instr.nargs, nslots)
+    def_range(defs, instr.base, instr.nres, nslots)
   elseif op == "TAILCALL" then
-    use_range(instr.base, instr.nargs)
+    use_range(uses, instr.base, instr.nargs, nslots)
   elseif op == "RETURN" then
-    use_range(instr.base, instr.n)
+    use_range(uses, instr.base, instr.n, nslots)
   elseif op == "VARARG" then
-    def_range(instr.dst, instr.n)
+    def_range(defs, instr.dst, instr.n, nslots)
   elseif op == "FORPREP" then
-    use(instr.base); use(instr.base + 1); use(instr.base + 2)
-    def(instr.base + 3); def(instr.base + 4)
+    uses[instr.base] = true; uses[instr.base + 1] = true; uses[instr.base + 2] = true
+    defs[instr.base + 3] = true; defs[instr.base + 4] = true
   elseif op == "FORLOOP" then
     for s = instr.base, instr.base + 4 do uses[s] = true end
-    def(instr.base + 3)
+    defs[instr.base + 3] = true
   elseif op == "TBC" then
-    use(instr.slot)
+    uses[instr.slot] = true
   elseif op == "SCRUB" then
     -- writes nils into a dead temporary range; nothing is read
     for s = instr.base, instr.base + instr.count - 1 do defs[s] = true end
@@ -129,28 +129,27 @@ local function successors(block)
   return out
 end
 
-local function same_set(a, b)
-  for k in pairs(a) do if not b[k] then return false end end
-  for k in pairs(b) do if not a[k] then return false end end
-  return true
-end
-
-local function liveness(blocks, info)
+-- Monotone fixed point: live_in/live_out only gain elements, so the sets
+-- are updated in place and a flag tracks whether anything changed.
+local function liveness(blocks, info, succs)
   local changed = true
   while changed do
     changed = false
     for i = #blocks, 1, -1 do
-      local inf = info[blocks[i]]
-      local out = {}
-      for _, succ in ipairs(successors(blocks[i])) do
-        for k in pairs(info[succ].live_in) do out[k] = true end
+      local b = blocks[i]
+      local inf = info[b]
+      local out = inf.live_out
+      for _, succ in ipairs(succs[b]) do
+        for k in pairs(info[succ].live_in) do
+          if not out[k] then out[k] = true; changed = true end
+        end
       end
-      local inn = {}
-      for k in pairs(inf.use) do inn[k] = true end
-      for k in pairs(out) do if not inf.def[k] then inn[k] = true end end
-      if not same_set(out, inf.live_out) or not same_set(inn, inf.live_in) then
-        inf.live_out, inf.live_in = out, inn
-        changed = true
+      local inn = inf.live_in
+      for k in pairs(inf.use) do
+        if not inn[k] then inn[k] = true; changed = true end
+      end
+      for k in pairs(out) do
+        if not inf.def[k] and not inn[k] then inn[k] = true; changed = true end
       end
     end
   end
@@ -158,15 +157,17 @@ end
 
 function M.run_function(lowered, fn, byid)
   local removed_total = 0
+  local blocks = fn.blocks
+  local succs = {}
+  for _, b in ipairs(blocks) do succs[b] = successors(b) end
   for _ = 1, 20 do
-    local blocks = fn.blocks
     local info = {}
     for _, b in ipairs(blocks) do
       local u, d = {}, {}
       for _, instr in ipairs(b.instrs) do effects(fn, instr, byid, u, d) end
       info[b] = { use = u, def = d, live_in = {}, live_out = {} }
     end
-    liveness(blocks, info)
+    liveness(blocks, info, succs)
 
     local removed = 0
     for _, b in ipairs(blocks) do
@@ -183,11 +184,9 @@ function M.run_function(lowered, fn, byid)
           removed = removed + 1
         else
           keep[#keep + 1] = instr
-          -- live_in = use U (live_out - def), in that exact order
-          local nextlive = {}
-          for k in pairs(live) do if not d[k] then nextlive[k] = true end end
-          for k in pairs(u) do nextlive[k] = true end
-          live = nextlive
+          -- live_before = use U (live_after - def)
+          for k in pairs(d) do live[k] = nil end
+          for k in pairs(u) do live[k] = true end
         end
       end
       if #keep == 0 and #b.instrs > 0 then

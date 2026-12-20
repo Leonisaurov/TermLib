@@ -254,6 +254,13 @@ struct lnc_state {
   lnc_value *tailbuf;
   int tailn;
   int tailcap;
+  /* Intern table for short strings (weak: entries whose string becomes
+   * unreachable are removed during the sweep, so it never keeps garbage
+   * alive).  Open addressing with tombstones. */
+  lnc_str **strt;
+  size_t strtcap;          /* power of two, 0 when empty */
+  size_t strtcount;        /* live entries */
+  size_t strtdead;         /* tombstone entries */
   /* Register windows live on one shared value stack (not on the C
    * stack), so all-results calls can expand past any frame's static
    * size up to the stack limit, exactly like the reference's stack.
@@ -283,6 +290,18 @@ struct lnc_state {
   int nfin;
   int fincap;
   int gc_running;          /* a collection is in progress (no reentry) */
+  /* LUANC_GCSTATS=1: cumulative allocation and collection counters,
+   * printed to stderr when the state closes.  Profiling aid, no API. */
+  size_t alloc_bytes;      /* bytes ever allocated by the runtime */
+  size_t alloc_blocks;     /* allocation calls */
+  size_t peak_bytes;       /* maximum live bytes seen */
+  size_t alloc_type[8];    /* GC objects ever created, by type */
+  size_t alloc_type_bytes[8];
+  int gc_count;
+  double gc_time;          /* seconds spent inside collections */
+  double gc_pause_max;     /* longest single collection */
+  int gc_stats;            /* counters enabled (LUANC_GCSTATS) */
+  int gc_pause;            /* heap target as % of live bytes (LUANC_GCPAUSE) */
 };
 
 /* Values ------------------------------------------------------------- */

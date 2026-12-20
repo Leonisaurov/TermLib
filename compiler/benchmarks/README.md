@@ -34,35 +34,79 @@ versions, so a report is reproducible.
 ## Sample run
 
 This machine (Linux x86-64, 3 CPUs, gcc 16, Lua 5.4.9, LuaJIT 2.1),
-`--levels=1 --runs=5`, 2026-12-19:
+`--levels=1 --runs=5`, after the G4 runtime work (string interning, DCE
+liveness in place):
 
 ```
 bench        lua(ms)   jit(ms)       -O1   O1 vs lua
-fib           20.3      8.4     23.8      0.85x
-loop          80.1     51.7    110.2      0.73x
-table         84.8     93.0     52.6      1.61x
-string        23.7     18.2     26.4      0.90x
-closures     551.1    426.8    549.3      1.00x
-concat       143.8     74.6     93.3      1.54x
-gc            84.8     33.1     72.2      1.17x
-coroutines    11.8      8.7     22.7      0.52x
-parse         56.0     42.5     68.9      0.81x
-compile      654.4    431.2   1169.1      0.56x
-files          8.4      8.4      8.0      1.05x
+fib           21.6      8.7     23.8      0.91x
+loop          81.8     51.3    113.0      0.72x
+table         87.1     93.4     53.4      1.63x
+string        23.4!    18.3     25.1      0.93x
+closures     579.2    420.3    508.5      1.14x
+concat       153.1!    76.8!    90.5      1.69x
+gc            85.7     34.0!    64.1      1.34x
+coroutines    12.2      9.0     22.3      0.54x
+parse         57.2     43.9     68.7      0.83x
+compile      510.0!   300.1!   829.8      0.61x
+files          8.3      7.9      7.9      1.05x
 
-total        1719.2    1196.5   2196.5
+total        1619.5    1063.6   1807.1
 ```
 
 (`!` marks cells with more than 10% spread; the totals are sums of
 medians, not a benchmark themselves.)
 
 Coroutine switching uses the assembly context switch on x86-64/aarch64
-(see `D-013`), which is what took `coroutines` from ~0.17x to ~0.52x;
+(see `D-013`), which is what took `coroutines` from ~0.17x to ~0.54x;
 `compile` runs the compiler itself over a generated chunk and is the
-clearest remaining gap: the workload is allocation- and table-lookup
-heavy, where the native runtime is ~2x the interpreter's cost per stage
-(parsing, lowering and type analysis measured separately).  That is the
-next optimization target, not a promise.
+clearest remaining gap.
+
+## Per-stage profile
+
+`profile.lua` times each pipeline stage around the exact module calls the
+driver makes, with the same source and iteration count as `compile.lua`.
+Run it interpreted and natively for a like-for-like comparison:
+
+```sh
+lua5.4 compiler/benchmarks/profile.lua
+lua5.4 compiler/tools/luanc.lua compile compiler/benchmarks/profile.lua \
+  --root compiler/src -o /tmp/profile && /tmp/profile
+```
+
+8 iterations, milliseconds (native vs interpreted, same host):
+
+```
+stage      native   lua
+parse       143.2   76.6
+resolve      22.0   11.2
+lower        83.3   47.5
+verify       81.2   54.1
+fold         40.2   24.2
+types       222.1  181.6
+dce         211.7  129.6
+total       803.8  524.9
+```
+
+## Measuring allocations and the GC
+
+The runtime keeps cumulative counters (allocations by object type, peak
+live bytes, collections and their total/max pause). They are always
+compiled in but only print when enabled:
+
+```sh
+LUANC_GCSTATS=1 ./program        # counters on stderr at exit
+LUANC_GCPAUSE=400 ./program     # heap target = 400% of live bytes
+```
+
+For the profile workload above (8 iterations): 127 MB allocated in
+1.12M blocks (18k strings after interning - was 551k -, 328k tables,
+172k closures, 366k upvalue cells), peak live 18.8 MB, 24 collections
+taking 165 ms (max pause 12 ms) - the GC is ~20% of the native time.
+`LUANC_GCPAUSE` trades memory for collection frequency: on the same
+workload 200 (default) runs in 816 ms at 19 MB peak, 300 in 754 ms at
+28 MB, 400 in 761 ms at 36 MB and 800 in 681 ms at 41 MB (single runs;
+the 300/400 cell is within noise of each other).
 
 ## Interpretation
 

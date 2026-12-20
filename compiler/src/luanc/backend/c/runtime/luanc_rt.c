@@ -15,11 +15,19 @@
 #include <stdarg.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <time.h>
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/resource.h>
 #endif
 
 #define LNC_INITIAL_GC ((size_t)1024 * 1024)
+/* Short strings are interned (like the reference): equal byte sequences
+ * share one object, so allocation, memory and string-key lookups all
+ * shrink.  The intern table holds no GC marks - it is a weak cache: the
+ * sweep drops entries whose string is unreachable. */
+#define LNC_MAXSHORTLEN 64
+#define LNC_STRTOMB ((lnc_str *)(uintptr_t)1)
+static void lnc_strt_rehash(lnc_state *S, size_t newcap);
 #define LNC_MININT INT64_MIN
 #define LNC_MAXINT INT64_MAX
 
@@ -34,6 +42,9 @@ static void *lnc_mem(lnc_state *S, size_t sz) {
     exit(1);
   }
   S->bytes += sz;
+  S->alloc_bytes += sz;
+  S->alloc_blocks++;
+  if (S->bytes > S->peak_bytes) S->peak_bytes = S->bytes;
   return p;
 }
 
@@ -50,6 +61,8 @@ static lnc_gcobj *lnc_gcnew(lnc_state *S, int type, size_t sz) {
   o->marked = 0;
   o->next = S->objects;
   S->objects = o;
+  S->alloc_type[type]++;
+  S->alloc_type_bytes[type] += sz;
   return o;
 }
 
@@ -336,9 +349,11 @@ void lnc_fullgc(lnc_state *S) {
   lnc_frame *fr;
   lnc_gcobj **pending = NULL;
   int npending = 0;
+  clock_t stats_t0 = 0;
 
   if (S->gc_running) return;
   S->gc_running = 1;
+  if (S->gc_stats) stats_t0 = clock();
 
   S->nweak = 0;
 
@@ -396,6 +411,37 @@ void lnc_fullgc(lnc_state *S) {
     lnc_propagate(S);
   }
 
+  /* The intern table is a weak cache: drop every entry this cycle did not
+   * mark, so it never keeps a string alive.  Runs after resurrection
+   * propagation (a resurrected table may reference strings). */
+  if (S->strtcap) {
+    size_t si, live = 0, tomb = 0, removed = 0;
+    size_t before = S->strtcount;
+    for (si = 0; si < S->strtcap; si++) {
+      lnc_str *e = S->strt[si];
+      if (e == LNC_STRTOMB) {
+        tomb++;
+      } else if (e) {
+        if (e->hdr.marked) {
+          live++;
+        } else {
+          S->strt[si] = LNC_STRTOMB;
+          tomb++;
+          removed++;
+        }
+      }
+    }
+    if (S->gc_stats && live + removed != before) {
+      fprintf(stderr, "luanc: intern count drifted: %zu recorded, %zu+%zu found\n",
+        before, live, removed);
+    }
+    S->strtcount = live;
+    S->strtdead = tomb;
+    /* Tombstones slow every probe; if they dominate, compact now (the
+     * array is already being scanned once per collection). */
+    if (S->strtdead * 2 > S->strtcap) lnc_strt_rehash(S, S->strtcap);
+  }
+
   /* sweep */
   {
     lnc_gcobj *o;
@@ -438,8 +484,14 @@ void lnc_fullgc(lnc_state *S) {
   }
   free(pending);
 
+  if (S->gc_stats) {
+    double dt = (double)(clock() - stats_t0) / CLOCKS_PER_SEC;
+    S->gc_time += dt;
+    if (dt > S->gc_pause_max) S->gc_pause_max = dt;
+    S->gc_count++;
+  }
   S->gc_running = 0;
-  S->gc_threshold = S->bytes * 2;
+  S->gc_threshold = (size_t)((double)S->bytes * (double)S->gc_pause / 100.0);
   if (S->gc_threshold < LNC_INITIAL_GC) S->gc_threshold = LNC_INITIAL_GC;
 }
 
@@ -466,6 +518,15 @@ lnc_state *lnc_newstate(void) {
       int n = atoi(stress);
       S->gc_stress = n > 0 ? n : 1;
     }
+  }
+  S->gc_stats = getenv("LUANC_GCSTATS") != NULL;
+  {
+    /* Heap target after a collection: pause% of the live bytes.  The
+     * reference's default pause is 200%; a larger value trades memory for
+     * fewer collections (measured, see benchmarks/README.md). */
+    const char *pause = getenv("LUANC_GCPAUSE");
+    int p = pause && pause[0] ? atoi(pause) : 0;
+    S->gc_pause = p >= 100 ? p : 200;
   }
   S->error_value = lnc_nilv();
   S->stacksize = LNC_MAXSTACK;
@@ -548,6 +609,22 @@ void lnc_closestate(lnc_state *S) {
   free(S->tbc);
   free(S->stack);
   free(S->finobj);
+  free(S->strt);
+  if (S->gc_stats) {
+    static const char *tnames[] = { "?", "str", "table", "closure", "upval", "file", "thread" };
+    int ti;
+    fprintf(stderr,
+      "luanc gc stats: allocated %zu bytes in %zu blocks; peak live %zu bytes; "
+      "%d collections in %.1f ms (max pause %.2f ms)\n",
+      S->alloc_bytes, S->alloc_blocks, S->peak_bytes,
+      S->gc_count, S->gc_time * 1000.0, S->gc_pause_max * 1000.0);
+    for (ti = 1; ti <= 7; ti++) {
+      if (S->alloc_type[ti]) {
+        fprintf(stderr, "  %-8s %9zu objects %12zu bytes\n",
+          tnames[ti], S->alloc_type[ti], S->alloc_type_bytes[ti]);
+      }
+    }
+  }
   free(S);
 }
 
@@ -589,14 +666,95 @@ static uint32_t lnc_hashbytes(const char *s, size_t len) {
   return h;
 }
 
+/* Short strings are interned: see the comment at LNC_MAXSHORTLEN. */
+
+static void lnc_strt_rehash(lnc_state *S, size_t newcap) {
+  lnc_str **old = S->strt;
+  size_t oldcap = S->strtcap, i;
+  S->strt = (lnc_str **)calloc(newcap, sizeof(lnc_str *));
+  if (!S->strt) {
+    fprintf(stderr, "luanc: out of memory (interning %zu entries into %zu slots)\n",
+      S->strtcount, newcap);
+    exit(1);
+  }
+  S->strtcap = newcap;
+  S->strtdead = 0;
+  {
+    size_t n = 0;
+    for (i = 0; i < oldcap; i++) {
+      lnc_str *e = old[i];
+      if (e && e != LNC_STRTOMB) {
+        size_t j = e->hash & (newcap - 1);
+        while (S->strt[j]) j = (j + 1) & (newcap - 1);
+        S->strt[j] = e;
+        n++;
+      }
+    }
+    S->strtcount = n;   /* recounted from the table itself */
+  }
+  free(old);
+}
+
+/* Looks (data,len,hash) up in the intern table.  No allocation: a hit
+ * returns the shared string, a miss returns NULL. */
+static lnc_str *lnc_intern_get(lnc_state *S, const char *data, size_t len, uint32_t hash) {
+  size_t mask, i;
+  if (!S->strtcap) return NULL;
+  mask = S->strtcap - 1;
+  i = hash & mask;
+  for (;;) {
+    lnc_str *e = S->strt[i];
+    if (!e) return NULL;
+    if (e != LNC_STRTOMB && e->hash == hash && e->len == len &&
+        memcmp(e->data, data, len) == 0) {
+      return e;
+    }
+    i = (i + 1) & mask;
+  }
+}
+
+/* Inserts s; no equal entry exists (lnc_intern_get missed). */
+static void lnc_intern_put(lnc_state *S, lnc_str *s) {
+  size_t mask, i, tomb;
+  if ((S->strtcount + S->strtdead + 1) * 4 >= S->strtcap * 3) {
+    /* Grow when the live entries alone need more room; otherwise the
+     * pressure comes from tombstones and a same-size rehash compacts them. */
+    if (S->strtcap == 0 || (S->strtcount + 1) * 4 >= S->strtcap * 3) {
+      lnc_strt_rehash(S, S->strtcap ? S->strtcap * 2 : 128);
+    } else {
+      lnc_strt_rehash(S, S->strtcap);
+    }
+  }
+  mask = S->strtcap - 1;
+  i = s->hash & mask;
+  tomb = 0;
+  for (;;) {
+    lnc_str *e = S->strt[i];
+    if (!e) break;
+    if (e == LNC_STRTOMB) {
+      if (!tomb) tomb = i + 1;
+    }
+    i = (i + 1) & mask;
+  }
+  if (tomb) { i = tomb - 1; S->strtdead--; }
+  S->strtcount++;
+  S->strt[i] = s;
+}
+
 lnc_value lnc_newstr(lnc_state *S, const char *data, size_t len) {
   lnc_str *s;
+  uint32_t hash = lnc_hashbytes(data, len);
+  if (len <= LNC_MAXSHORTLEN) {
+    s = lnc_intern_get(S, data, len, hash);
+    if (s) return lnc_strv(s);   /* shared: no allocation at all */
+  }
   lnc_checkgc(S);
   s = (lnc_str *)lnc_gcnew(S, LNC_GCSTR, offsetof(lnc_str, data) + len + 1);
   s->len = len;
-  s->hash = lnc_hashbytes(data, len);
+  s->hash = hash;
   if (len) memcpy(s->data, data, len);
   s->data[len] = '\0';
+  if (len <= LNC_MAXSHORTLEN) lnc_intern_put(S, s);
   return lnc_strv(s);
 }
 
@@ -608,7 +766,7 @@ lnc_value lnc_newstr_c(lnc_state *S, const char *s) {
 /* Tables                                                             */
 /* ------------------------------------------------------------------ */
 
-static lnc_value lnc_normkey(lnc_value k) {
+static inline lnc_value lnc_normkey(lnc_value k) {
   if (k.tag == LNC_TNUM) {
     double d = k.u.n;
     if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
@@ -1315,10 +1473,11 @@ static int lnc_num2buf(lnc_value v, char *buf, size_t sz, size_t *len) {
 /* ------------------------------------------------------------------ */
 
 static lnc_value lnc_table_getcstr(lnc_table *t, const char *key) {
-  size_t len = strlen(key);
-  uint32_t hash = lnc_hashbytes(key, len);
-  uint32_t mask, i;
+  size_t len;
+  uint32_t hash, mask, i;
   if (!t || t->hcap == 0) return lnc_nilv();
+  len = strlen(key);
+  hash = lnc_hashbytes(key, len);
   mask = (uint32_t)t->hcap - 1;
   i = hash & mask;
   for (;;) {
@@ -1378,6 +1537,7 @@ lnc_value lnc_gettable(lnc_state *S, lnc_value tv, lnc_value kv) {
       lnc_table *tab = (lnc_table *)t.u.gc;
       lnc_value v = lnc_table_rawget(tab, kv);
       if (v.tag != LNC_TNIL) return v;
+      if (tab->metatable == NULL) return lnc_nilv();
       {
         lnc_value h = lnc_table_getcstr(tab->metatable, "__index");
         if (h.tag == LNC_TNIL) return lnc_nilv();
@@ -1403,6 +1563,10 @@ void lnc_settable(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   for (loop = 0; loop < 2000; loop++) {
     if (t.tag == LNC_TTABLE) {
       lnc_table *tab = (lnc_table *)t.u.gc;
+      if (tab->metatable == NULL) {
+        lnc_rawset(S, t, kv, vv);
+        return;
+      }
       if (lnc_table_rawget(tab, kv).tag != LNC_TNIL) {
         lnc_rawset(S, t, kv, vv);
         return;

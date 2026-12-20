@@ -32,7 +32,7 @@ static int lnc_ret1(lnc_value *out, int outcap, lnc_value v) {
 
 static void lnc_error_at(lnc_state *S, lnc_value msg, int level);
 
-static lnc_value lnc_arg(lnc_value *args, int nargs, int i) {
+static inline lnc_value lnc_arg(lnc_value *args, int nargs, int i) {
   return i <= nargs ? args[i - 1] : lnc_nilv();
 }
 
