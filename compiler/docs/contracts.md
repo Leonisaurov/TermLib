@@ -88,10 +88,18 @@ it instead of leaving the names absent:
 | `string.dump(f)` | raises "unable to dump given function" (every function is native) |
 
 `--explain` still reports references to these globals in the IR.
-Statically resolvable loads (`load("literal")`) can be compiled ahead of
-time by a future compiler pass; until that exists they follow the table
-above.  Bundle/compat modes, which may carry an interpreter, are separate
-and not implemented yet.
+Static resolution (G4.2): `load("literal")` - and `load(s, name, mode, env)`
+- is compiled ahead of time when the whole program never declares or
+assigns the global `load`, the first argument is a string literal, the
+mode (if literal) allows text, and, without an explicit env argument,
+`_ENV` is not shadowed at the call site.  Each evaluation creates fresh
+independent closures; an explicit env is evaluated at load time and
+captured; a chunk that does not parse yields `nil, <message>` like the
+reference (the message text is LuaNC's).  Not resolved (strict error):
+non-literal chunks, binary-only mode, `load` captured into another name,
+a shadowed `_ENV` without env, and `loadfile`/`dofile` resources.
+Bundle/compat modes, which may carry an interpreter, are separate and
+not implemented yet.
 
 ## Manifest contract (NC4)
 `luanc build [manifest]` reads a Lua file (default `luanc.project.lua`)

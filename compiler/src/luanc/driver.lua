@@ -48,6 +48,11 @@ function M.compile_string(source, chunkname, opts)
   local chunk = parser.parse(source, chunkname)
   if opts.emit == "ast" then return { stage = "ast", ast = chunk } end
 
+  if opts.static_load ~= false then
+    local static_load = require("luanc.semantic.static_load")
+    static_load.rewrite(chunk, { unsafe = static_load.load_reassigned(chunk) })
+  end
+
   local resolved = resolver.resolve(chunk, chunkname)
   if opts.emit == "resolved" then return { stage = "resolved", resolved = resolved } end
 
@@ -125,8 +130,7 @@ function M.compile_project(entry_source, entry_name, opts)
     end
   end
   local qi = 1
-  while qi <= #queue do
-    local m = queue[qi]
+  while qi <= #queue do    local m = queue[qi]
     qi = qi + 1
     m.chunk = parser.parse(m.source, m.chunkname)
     m.resolved = resolver.resolve(m.chunk, m.chunkname)
@@ -152,6 +156,23 @@ function M.compile_project(entry_source, entry_name, opts)
         end
       end
     end)
+  end
+
+  -- Static resolution of load("literal") needs the whole program to know
+  -- whether the global load is ever rebound (it is conservative: any
+  -- rebinding disables the rewrite).  The parsed ASTs are rewritten in
+  -- place and only the modules that changed are resolved again.
+  if opts.static_load ~= false then
+    local static_load = require("luanc.semantic.static_load")
+    local unsafe = false
+    for _, m in ipairs(modules) do
+      if static_load.load_reassigned(m.chunk) then unsafe = true; break end
+    end
+    for _, m in ipairs(modules) do
+      if static_load.rewrite(m.chunk, { unsafe = unsafe }) > 0 then
+        m.resolved = resolver.resolve(m.chunk, m.chunkname)
+      end
+    end
   end
 
   local offset = 0

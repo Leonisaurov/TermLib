@@ -134,109 +134,161 @@ end
 -- stage 2  stage2 compiles rebuild.lua              -> stage3 executable
 -- Then stage2 and stage3 are compared: byte-identical executables, the
 -- same C for a fixed program, and the same behavior of the programs they
--- compile.  Every compiler invoked here is a LuaNC artifact; only the
--- host that starts stage 0 is the reference interpreter.
+-- compile.  After stage 1 no Lua interpreter runs: a shim directory with
+-- failing `lua*` entries is first in PATH for every native invocation, so
+-- a hidden interpreter use would fail loudly instead of passing silently.
+-- The same chain is repeated for the real distribution CLI
+-- (tools/luanc.lua): the native CLI rebuilds itself byte-identically and
+-- the result compiles working programs.  Every stage checks its exit
+-- code, its stderr confirmation and that the artifact is a real
+-- executable image.
 if not pattern or pattern == "stage2" then
   local rebuild = here .. "/selfhost/stage2/rebuild.lua"
+  local dist_src = here .. "/../tools/luanc.lua"
   local s2dir = workdir .. "/stage2"
   T.run("mkdir -p " .. T.shquote(s2dir))
   local function fail2(name, msg) fail("stage2/" .. name, msg) end
   local function ok2(name) passed = passed + 1; io.write("ok   stage2/" .. name .. "\n") end
   local envprefix = string.format("LUANC_SRC=%s LUANC_RUNTIME_DIR=%s ",
     T.shquote(srcdir), T.shquote(srcdir .. "/luanc/backend/c/runtime"))
+  -- After stage 1 every compiler is a native executable: shadow every Lua
+  -- interpreter with a failing shim.
+  local shimdir = s2dir .. "/no-lua"
+  T.run("mkdir -p " .. T.shquote(shimdir))
+  for _, n in ipairs({ "lua", "lua5.1", "lua5.2", "lua5.3", "lua5.4", "lua5.5", "luajit" }) do
+    T.writefile(shimdir .. "/" .. n,
+      "#!/bin/sh\necho \"a Lua interpreter was invoked: $0\" >&2\nexit 99\n")
+    T.run("chmod +x " .. T.shquote(shimdir .. "/" .. n))
+  end
+  local nolua = "PATH=" .. T.shquote(shimdir) .. ":\"$PATH\" "
   local function invoke(exe, args, input, tag)
     -- stage-2 rebuilds compile a whole project (several C units), so they
     -- get a longer budget than a single differential program.
     local tmo2 = T.timeout_prefix(tonumber(os.getenv("LUANC_STAGE2_TIMEOUT") or "") or 180)
-    return T.capture(envprefix .. string.format("%s%s %s < %s",
-      tmo2, T.shquote(exe), args, T.shquote(input)),
+    local stdin = input and (" < " .. T.shquote(input)) or ""
+    return T.capture(nolua .. envprefix .. string.format("%s%s %s%s",
+      tmo2, T.shquote(exe), args, stdin),
       s2dir .. "/" .. tag .. ".out", s2dir .. "/" .. tag .. ".err", s2dir .. "/" .. tag .. ".code")
   end
-  local stage1 = s2dir .. "/stage1"
-  local okc, cerr = pcall(function()
-    local source = assert(T.readfile(rebuild))
-    local result = driver.compile_project(source, "@" .. rebuild, {
-      emit = "exe", output = stage1, optimize = 1, read_module = read_module,
-      backend = function(lowered, o) return backend.compile(lowered, o) end,
-    })
-    assert(result.stage == "exe", "stage 1 did not produce an executable")
-  end)
-  if not okc then
-    fail2("build-stage1", tostring(cerr):gsub("\n.*$", ""))
-  else
+  -- A real executable image: ELF or Mach-O magic.
+  local function is_exe_image(path)
+    local data = T.readfile(path)
+    if not data or #data < 4 then return false end
+    local b1, b2, b3, b4 = data:byte(1, 4)
+    if b1 == 0x7f and b2 == 0x45 and b3 == 0x4c and b4 == 0x46 then return true end
+    local be = b1 * 0x1000000 + b2 * 0x10000 + b3 * 0x100 + b4
+    local le = b4 * 0x1000000 + b3 * 0x10000 + b2 * 0x100 + b1
+    return be == 0xfeedface or be == 0xfeedfacf or le == 0xfeedface or le == 0xfeedfacf
+  end
+  -- Exit code 0, an artifact confirmation on stderr, and a valid image.
+  local function check_stage(tag, code, err, path)
+    if code ~= "0" then
+      fail2(tag, "compiler exited " .. T.exit_label(code) .. ": " .. (err or ""):gsub("\n", " | "))
+      return false
+    end
+    if not (err or ""):find("wrote", 1, true) then
+      fail2(tag, "no artifact confirmation on stderr: " .. (err or ""):gsub("\n", " | "))
+      return false
+    end
+    if not is_exe_image(path) then
+      fail2(tag, "artifact missing or not an executable image")
+      return false
+    end
+    return true
+  end
+  local function run_exe(path, tag)
+    return T.capture(T.shquote(path),
+      s2dir .. "/" .. tag .. ".out", s2dir .. "/" .. tag .. ".err", s2dir .. "/" .. tag .. ".code")
+  end
+  local prog = here .. "/differential/03_control.lua"
+  local refc, refo = T.capture(string.format("%s %s", ref, T.shquote(prog)),
+    s2dir .. "/prog-ref.out", s2dir .. "/prog-ref.err", s2dir .. "/prog-ref.code")
+
+  local function bootstrap()
+    -- (1) the compiler rebuilds itself
+    local stage1 = s2dir .. "/stage1"
+    local okc, cerr = pcall(function()
+      local source = assert(T.readfile(rebuild))
+      local result = driver.compile_project(source, "@" .. rebuild, {
+        emit = "exe", output = stage1, optimize = 1, read_module = read_module,
+        backend = function(lowered, o) return backend.compile(lowered, o) end,
+      })
+      assert(result.stage == "exe", "stage 1 did not produce an executable")
+    end)
+    if not okc then
+      fail2("build-stage1", tostring(cerr):gsub("\n.*$", ""))
+      return
+    end
     local stage2, stage3 = s2dir .. "/stage2", s2dir .. "/stage3"
     local c1, _, e1 = invoke(stage1, T.shquote(stage2) .. " exe", rebuild, "s1-to-s2")
-    local f2 = io.open(stage2, "rb")
-    if not f2 then
-      fail2("stage1-rebuilds", "no stage2 executable (exit " .. T.exit_label(c1) .. "): " .. (e1 or ""))
+    if not check_stage("stage1-rebuilds", c1, e1, stage2) then return end
+    local c2, _, e2 = invoke(stage2, T.shquote(stage3) .. " exe", rebuild, "s2-to-s3")
+    if not check_stage("stage2-rebuilds", c2, e2, stage3) then return end
+    -- (a) the two stages produce the same compiler binary
+    if T.run(string.format("cmp -s %s %s", T.shquote(stage2), T.shquote(stage3))) then
+      ok2("stage2 == stage3 (byte identical)")
     else
-      f2:close()
-      local c2, _, e2 = invoke(stage2, T.shquote(stage3) .. " exe", rebuild, "s2-to-s3")
-      local f3 = io.open(stage3, "rb")
-      if not f3 then
-        fail2("stage2-rebuilds", "no stage3 executable (exit " .. T.exit_label(c2) .. "): " .. (e2 or ""))
-      else
-        f3:close()
-        -- (a) the two stages produce the same compiler binary
-        local same = T.run(string.format("cmp -s %s %s", T.shquote(stage2), T.shquote(stage3)))
-        if same then ok2("stage2 == stage3 (byte identical)")
-        else fail2("stage2 == stage3", "executables differ (see cmp)") end
-        -- (b) the same generated C for a fixed program
-        local prog = here .. "/differential/03_control.lua"
-        local _, c2out = invoke(stage2, "- c", prog, "c-stage2")
-        local _, c3out = invoke(stage3, "- c", prog, "c-stage3")
-        if c2out ~= nil and c2out == c3out then ok2("same C from stage2 and stage3")
-        else fail2("same C", "generated C differs") end
-        -- (c) both compile a working program
-        local exe2, exe3 = s2dir .. "/prog2", s2dir .. "/prog3"
-        local c3, _, e3 = invoke(stage2, T.shquote(exe2) .. " exe", prog, "prog-stage2")
-        local c4, _, e4 = invoke(stage3, T.shquote(exe3) .. " exe", prog, "prog-stage3")
-        local refc, refo = T.capture(string.format("%s %s",
-          ref, T.shquote(prog)), s2dir .. "/prog-ref.out", s2dir .. "/prog-ref.err", s2dir .. "/prog-ref.code")
-        local function run_exe(path)
-          return T.capture(T.shquote(path), s2dir .. "/run.out", s2dir .. "/run.err", s2dir .. "/run.code")
-        end
-        local r2c, r2o = run_exe(exe2)
-        local r3c, r3o = run_exe(exe3)
-        if T.killed(c3) or T.killed(c4) then
-          fail2("compiles", "compiler run failed: " .. (e3 or "") .. (e4 or ""))
-        elseif r2o == refo and r2c == refc and r3o == refo and r3c == refc then
-          ok2("stage2/stage3 compile a working program")
-        else
-          fail2("compiles", string.format("exit %s/%s/%s",
-            T.exit_label(refc), T.exit_label(r2c), T.exit_label(r3c)))
-        end
-        -- (d) the real CLI compiled natively, used as the compiler
-        local cli_src = assert(T.readfile(here .. "/selfhost/stage2/cli.lua"))
-        local cli_exe = s2dir .. "/luanc_cli"
-        local okcli, errcli = pcall(function()
-          local r = driver.compile_project(cli_src, "@cli.lua", {
-            emit = "exe", output = cli_exe, optimize = 1, read_module = read_module,
-            backend = function(lowered, o) return backend.compile(lowered, o) end,
-          })
-          assert(r.stage == "exe", "no CLI executable")
-        end)
-        if not okcli then
-          fail2("native-cli", tostring(errcli):gsub("\n.*$", ""))
-        else
-          local cli_prog = s2dir .. "/cli_prog"
-          local cc1, _, ce1 = T.capture(envprefix .. string.format("%s%s compile %s -o %s",
-            tmo, T.shquote(cli_exe), T.shquote(prog), T.shquote(cli_prog)),
-            s2dir .. "/cli.out", s2dir .. "/cli.err", s2dir .. "/cli.code")
-          if T.killed(cc1) or not T.readfile(cli_prog) then
-            fail2("native-cli-compiles", "no executable: " .. (ce1 or ""))
-          else
-            local pc, po = run_exe(cli_prog)
-            if po == refo and pc == refc then ok2("native CLI compiles a working program")
-            else fail2("native-cli-compiles", string.format("exit %s/%s",
-              T.exit_label(refc), T.exit_label(pc))) end
-          end
-        end
-      end
+      fail2("stage2 == stage3", "executables differ (see cmp)")
     end
-  end
-end
+    -- (b) the same generated C for a fixed program
+    local _, c2out = invoke(stage2, "- c", prog, "c-stage2")
+    local _, c3out = invoke(stage3, "- c", prog, "c-stage3")
+    if c2out ~= nil and c2out == c3out then ok2("same C from stage2 and stage3")
+    else fail2("same C", "generated C differs") end
+    -- (c) both compile a working program
+    local exe2, exe3 = s2dir .. "/prog2", s2dir .. "/prog3"
+    local c3, _, e3 = invoke(stage2, T.shquote(exe2) .. " exe", prog, "prog-stage2")
+    local c4, _, e4 = invoke(stage3, T.shquote(exe3) .. " exe", prog, "prog-stage3")
+    local r2c, r2o = run_exe(exe2, "run2")
+    local r3c, r3o = run_exe(exe3, "run3")
+    if T.killed(c3) or T.killed(c4) then
+      fail2("compiles", "compiler run failed: " .. (e3 or "") .. (e4 or ""))
+    elseif r2o == refo and r2c == refc and r3o == refo and r3c == refc then
+      ok2("stage2/stage3 compile a working program")
+    else
+      fail2("compiles", string.format("exit %s/%s/%s",
+        T.exit_label(refc), T.exit_label(r2c), T.exit_label(r3c)))
+    end
 
+    -- (2) the distribution CLI rebuilds itself
+    local dist0 = s2dir .. "/luanc_dist0"
+    local okd, errd = pcall(function()
+      local source = assert(T.readfile(dist_src))
+      local r = driver.compile_project(source, "@" .. dist_src, {
+        emit = "exe", output = dist0, optimize = 1, read_module = read_module,
+        backend = function(lowered, o) return backend.compile(lowered, o) end,
+      })
+      assert(r.stage == "exe", "no CLI executable")
+    end)
+    if not okd then
+      fail2("cli-build", tostring(errd):gsub("\n.*$", ""))
+      return
+    end
+    local vc, vo = run_exe(dist0, "cli-version")
+    if vc == "0" and vo and vo:find("^luanc ") then ok2("native CLI reports its version")
+    else fail2("cli-version", "exit " .. T.exit_label(vc) .. " output: " .. (vo or "")) end
+    local dist1, dist2 = s2dir .. "/luanc_dist1", s2dir .. "/luanc_dist2"
+    local dargs = string.format("compile %s --root %s", T.shquote(dist_src), T.shquote(srcdir))
+    local dc1, _, de1 = invoke(dist0, dargs .. " -o " .. T.shquote(dist1), nil, "dist0-to-dist1")
+    if not check_stage("cli-rebuilds", dc1, de1, dist1) then return end
+    local dc2, _, de2 = invoke(dist1, dargs .. " -o " .. T.shquote(dist2), nil, "dist1-to-dist2")
+    if not check_stage("cli-rebuilds-again", dc2, de2, dist2) then return end
+    if T.run(string.format("cmp -s %s %s", T.shquote(dist1), T.shquote(dist2))) then
+      ok2("CLI rebuilt by itself == rebuilt again (byte identical)")
+    else
+      fail2("cli stable", "the two CLI rebuilds differ")
+    end
+    -- and the rebuilt CLI compiles a working program
+    local cprog = s2dir .. "/cli_prog"
+    local cc1, _, ce1 = invoke(dist1, string.format("compile %s -o %s",
+      T.shquote(prog), T.shquote(cprog)), nil, "cli-compile")
+    if not check_stage("cli-compiles", cc1, ce1, cprog) then return end
+    local pc, po = run_exe(cprog, "cli-run")
+    if po == refo and pc == refc then ok2("rebuilt CLI compiles a working program")
+    else fail2("cli-compiles", string.format("exit %s/%s", T.exit_label(refc), T.exit_label(pc))) end
+  end
+  bootstrap()
+end
 local keep = false
 for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
 if not keep then T.run("rm -rf " .. T.shquote(workdir)) end

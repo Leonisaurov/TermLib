@@ -98,13 +98,16 @@ evidence.
   Conversions are rendered into a growable buffer, so arbitrarily long
   values work, and widths the reference rejects for not fitting its fixed
   buffer are accepted.
-- **L-026** `load`, `loadfile` and `dofile` exist but cannot run code at
+- **L-026** `load`, `loadfile` and `dofile` cannot run arbitrary code at
   run time in strict mode: `load`/`loadfile` return nil plus
   "dynamic code loading is not available in strict AOT mode" and
   `dofile` raises it (the strict contract, see docs/contracts.md).
+  `load("literal")` is resolved statically when the program never
+  rebinds the global `load` (G4.2); not covered: non-literal chunks,
+  binary mode, `local f = load; f(...)`, a shadowed `_ENV` without an
+  explicit env, and `loadfile`/`dofile` resources.
   `string.dump` raises "unable to dump given function" because every
-  function is native.  Statically resolvable loads are a future compiler
-  feature.
+  function is native.
 - **L-027** The table array part only grows through constructors and raw
   integer writes; `t[#t+1] = v` is correct but may use the hash part and
   be slower.
