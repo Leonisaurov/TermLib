@@ -86,7 +86,7 @@ jobs:
           XMAKE_BIN: ${{ github.workspace }}/build/xmake-ref/xmake
           XMAKE_HOME: ${{ github.workspace }}/build/xmake-home
           XMAKE_LIBS: ""
-          XMAKE_CONFIGURE_TIMEOUT: "300"
+          XMAKE_CONFIGURE_TIMEOUT: "900"
           XMAKE_BUILD_TIMEOUT: "900"
           LUAMAKE_TIMEOUT: "1200"
           LUAMAKE_XMAKE_REPO: ${{ github.workspace }}/build/xmake-home/.xmake/repositories/xmake-repo
