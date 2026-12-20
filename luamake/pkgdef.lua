@@ -132,7 +132,15 @@ local function platform_helpers()
       end
       return false
     end,
-    is_host = function(_, ...) return false end,
+    is_host = function(_, ...)
+      local host = toolchain.os()
+      if select("#", ...) == 0 then return true end
+      for _, name in ipairs({ ... }) do
+        if name == "osx" then name = "macosx" end
+        if name == host then return true end
+      end
+      return false
+    end,
     is_arch = function(_, ...)
       local arch = toolchain.arch()
       for _, name in ipairs({ ... }) do if name == arch then return true end end
@@ -151,24 +159,17 @@ local function platform_helpers()
 end
 
 local function os_helpers()
+  local osops = require("luamake.osops")
   local extra = {
-    cp = function(src, dst)
-      util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
-      if not util.exec("cp -R " .. util.shell_quote(src) .. " " .. util.shell_quote(dst)) then
-        error("os.cp failed: " .. tostring(src) .. " -> " .. tostring(dst), 2)
-      end
-    end,
-    mv = function(src, dst)
-      util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
-      if not util.exec("mv " .. util.shell_quote(src) .. " " .. util.shell_quote(dst)) then
-        error("os.mv failed: " .. tostring(src) .. " -> " .. tostring(dst), 2)
-      end
-    end,
-    rm = function(path) util.remove_all(path, ".") end,
-    tryrm = function(path) util.remove_all(path, ".") end,
+    cp = function(src, dst) osops.cp(src, dst) end,
+    mv = function(src, dst) osops.mv(src, dst) end,
+    rm = function(path) osops.rm(path) end,
+    tryrm = function(path) osops.tryrm(path) end,
     mkdir = function(path) util.mkdir_p(path) end,
     isfile = function(path) return util.is_file(path) end,
+    is_file = function(path) return util.is_file(path) end,
     isdir = function(path) return util.is_dir(path) end,
+    is_dir = function(path) return util.is_dir(path) end,
     files = function(pattern)
       local glob = require("luamake.glob")
       return glob.expand(".", pattern)

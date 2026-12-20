@@ -283,6 +283,7 @@ function Target:set_symbols(...)
   return self
 end
 function Target:set_targetdir(dir) self._outputdir = dir; return self end
+function Target:set_installdir(dir) self.installdir = dir; return self end
 function Target:set_rundir(dir) self.rundir = dir; return self end
 function Target:set_runargs(...)
   self.runargs = self.runargs or {}
@@ -341,8 +342,11 @@ function Target:after_build(...) self.hooks.after_build = last_function(...); re
 function Target:before_run(...) self.hooks.before_run = last_function(...); return self end
 function Target:after_run(...) self.hooks.after_run = last_function(...); return self end
 function Target:on_config(...) self.hooks.config = last_function(...); return self end
+function Target:on_load(...) self.hooks.load = last_function(...); return self end
 function Target:on_link(...) self.hooks.link = last_function(...); return self end
 function Target:on_install(...) self.hooks.install = last_function(...); return self end
+function Target:before_install(...) self.hooks.before_install = last_function(...); return self end
+function Target:after_install(...) self.hooks.after_install = last_function(...); return self end
 function Target:on_clean(...) self.hooks.clean = last_function(...); return self end
 
 function Target:is_plat(...)
@@ -418,7 +422,13 @@ function Target:check_csnippets(snippets, opt)
   local flags = { "-I" .. util.shell_quote(project:path(".")) }
   for _, dir2 in ipairs(self.includedirs or {}) do flags[#flags + 1] = "-I" .. util.shell_quote(dir2) end
   for _, define in ipairs(self.defines or {}) do flags[#flags + 1] = "-D" .. util.shell_quote(define) end
-  for _, link in ipairs(self.links or {}) do flags[#flags + 1] = "-l" .. link end
+  for _, link in ipairs(self.links or {}) do
+    if link:match("%.so$") or link:match("%.a$") or link:match("%.dylib$") then
+      flags[#flags + 1] = "-l:" .. link
+    else
+      flags[#flags + 1] = "-l" .. link
+    end
+  end
   local cflags = opt.configs and opt.configs.cflags
   if cflags and cflags ~= "" then flags[#flags + 1] = cflags end
   for name, snippet in pairs(snippets) do

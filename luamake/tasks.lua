@@ -199,15 +199,29 @@ local function target_names(args)
   return names
 end
 
+-- Install path of a target under a prefix: Xmake's set_installdir overrides
+-- the default build-relative layout (the artifact keeps its file name).
+local function install_relpath(target, out)
+  if target.installdir then
+    local dir = target.installdir
+    local base = out:match("([^/]+)$")
+    if dir == "." or dir == "" then return base end
+    return (dir:gsub("/+$", "") .. "/" .. base)
+  end
+  return (out:gsub("^build/", ""))
+end
+
 function M.install(project, args, opts)
   local dest = args[1] or (os.getenv("HOME") or ".") .. "/.local"
   local names = target_names(args)
   local targets = select_targets(project, names)
   M.build(project, names, opts)
   for _, target in ipairs(targets) do
+    local hook = target.hooks and target.hooks.before_install
+    if hook then project:run_hook(hook, target) end
     local out = installable(target) and target:output_file() or nil
     if out and util.exists(project:path(out)) then
-      local rel = out:gsub("^build/", "")
+      local rel = install_relpath(target, out)
       local dest_path = util.join(dest, rel)
       if util.is_dir(project:path(out)) then
         for _, file in ipairs(util.list_files(project:path(out))) do
@@ -220,6 +234,8 @@ function M.install(project, args, opts)
       end
       log.ok("installed " .. rel .. " -> " .. dest_path)
     end
+    local after = target.hooks and target.hooks.after_install
+    if after then project:run_hook(after, target) end
   end
 end
 
@@ -249,7 +265,7 @@ function M.uninstall(project, args, opts)
   for _, target in ipairs(select_targets(project, target_names(args), true)) do
     local out = installable(target) and target:output_file() or nil
     if out then
-      local rel = out:gsub("^build/", "")
+      local rel = install_relpath(target, out)
       local path = util.join(dest, rel)
       if util.exists(path) then
         util.remove_all(path, dest)
