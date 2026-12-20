@@ -69,6 +69,13 @@ jobs:
           LUA: lua
           CC: gcc
         run: lua compiler/tests/run_dynamic_cache_tests.lua
+      - name: Native Dynamic with GC stress
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_GCSTRESS: "200"
+        run: lua compiler/tests/run_dynamic_tests.lua
       - name: LuaMake runs natively (dynamic mode, no Lua interpreter)
         if: matrix.cc == 'gcc'
         env:
@@ -151,6 +158,15 @@ jobs:
           ASAN_OPTIONS: "detect_leaks=1"
           UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
         run: lua compiler/tests/run_differential.lua
+      - name: Native Dynamic with sanitized runtime
+        env:
+          LUA: lua
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # Loaded modules are never unloaded by design (L-035): leak
+          # detection is off, memory errors and UB are still checked.
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_dynamic_tests.lua
 
   cross-aarch64:
     name: cross aarch64 (QEMU user)
