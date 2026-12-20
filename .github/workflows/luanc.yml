@@ -63,6 +63,12 @@ jobs:
           LUA: lua
           CC: gcc
         run: lua compiler/tests/run_dynamic_tests.lua
+      - name: LuaMake runs natively (dynamic mode, no Lua interpreter)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_luamake_tests.lua
       - name: Real TermLib modules (ecosystem snapshots)
         if: matrix.cc == 'gcc'
         env:

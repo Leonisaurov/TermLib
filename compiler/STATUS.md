@@ -80,7 +80,16 @@ what is verified today, not a promise.
   upvalue closures, coroutines, varargs, errors, syntax errors as nil plus
   message, GC of loaded code), a warm run compiles nothing (cache), and a
   corrupted cached module is rejected by its full content hash and rebuilt
-  once.
+  once.  The compiler invoked at run time is the distribution CLI compiled
+  natively, with every Lua interpreter shadowed by a failing shim (G5.1).
+- `lua5.4 compiler/tests/run_luamake_tests.lua` -> 4 passed, 0 failed:
+  LuaMake, compiled natively by LuaNC in dynamic mode, loads a pinned
+  LuaMake revision (vendored, provenance recorded) and runs build,
+  no-op rebuild, list, graph, run, install, uninstall, clean and rebuild on
+  a real C project; exit codes, stdout/stderr (paths normalized), produced
+  file trees and the produced program all match the reference LuaMake on
+  PUC Lua, with no Lua interpreter in PATH, and a second pass reuses the
+  dynamic cache.
 - `lua5.4 compiler/tools/selfhost_audit.lua` -> the compiler library has
   no runtime gaps (tools/tests may use host-only io.popen/package.path).
 - `lua5.4 compiler/tools/aot_audit.lua` -> strict-AOT audit passed (no Lua
