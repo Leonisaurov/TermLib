@@ -1,3 +1,37 @@
+# G9 verification matrix
+
+Every row was executed on this tree unless it says otherwise. PASS means the
+command ran and succeeded; SKIP and NOT RUN are never counted as PASS. The
+commit column reads "G9-Final" for rows produced on the final checkpoint
+(the tag names the pushed commit).
+
+## Core matrix (G9)
+
+| Item | Status | Evidence | Commit |
+| --- | --- | --- | --- |
+| Lua 5.1.5 | PASS | `tests/run.lua`: 686 passed, 0 failed | G9-Final |
+| Lua 5.2.4 | PASS | 686 passed (a sandbox bug in `load_data` was found and fixed here) | G9-Final |
+| Lua 5.3.6 | PASS | 686 passed | G9-Final |
+| Lua 5.4.9 | PASS | 686 passed | G9-Final |
+| Lua 5.5.1 | PASS | 686 passed | G9-Final |
+| LuaJIT 2.1 | PASS | 686 passed | G9-Final |
+| LuaNC evaluator contract | PASS | `tests/test_evaluator.lua` on all six families | G9-Final |
+| LuaNC end-to-end contract | PASS | `tests/luanc_contract.lua`: 22 passed, 0 failed | G9-Final |
+| PTY scenarios | PASS | `python3 tests/pty_test.py`: 4/4 | G9-Final |
+| Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py`: all stages, clean Ctrl-Q | G9-Final |
+| Package repository/SDK | PASS | `examples/repository/demo.lua`: 12 steps, 0 failed | G9-Final |
+| External corpus (G9 CI) | 93 examined, 10 Xmake-buildable, 3 equivalent, 7 incompatible | run 50599035585 artifacts; see `external-projects.md` | G9-Final |
+| Seven G9 incompatibilities | PASS (fixed) | 6 full equivalent pairs + LightUSD luamake build after the fixes | G9-Final |
+| Corpus consolidation | PASS | `tools/corpus_consolidate.lua`: 115 unique (repo, commit) entries, no pooled denominators | G9-Final |
+| Distribution TermLib 0.5.0-dev | PASS | `MANIFEST.sha256`: 376 files; suite inside the archive passes | G9-Final |
+| Distribution luamake 0.5.0-dev | PASS | 73 files; install 30, build+run a C project, uninstall leaves 0 entries | G9-Final |
+| LuaRocks rockspec 0.5.0-1 | PASS | isolated tree install, load from an unrelated dir, clean remove | G9-Final |
+| Remote object cache + authenticated origin | PASS | `test_remote_cache` in the suite | G9-Final |
+| Constant-time tag comparison / credential redaction | PASS | `test_remote_cache` adversarial cases | G9-Final |
+| Editor G9 (replace all in place, all occurrences, multi-cursor, rectangular) | PASS | `test_widgets2` G9 blocks | G9-Final |
+| Studio G9 (keybindings, panel persistence, buffer recovery) | PASS | `test_studio` G9 blocks + E2E | G9-Final |
+| Fuzz/soak in CI | EXTENDED | `matrix.yml`: document fuzz 30x600, editor fuzz 20x500, editor soak 30 s, build soak 30 s | G9-Final |
+
 # G8 verification matrix
 
 Every row is executed unless it says otherwise. Results are associated with

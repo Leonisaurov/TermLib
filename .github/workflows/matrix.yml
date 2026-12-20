@@ -37,9 +37,13 @@ jobs:
       - name: Test suite
         run: lua tests/run.lua
       - name: Document fuzz (compaction interleaved)
-        run: lua tests/fuzz_document.lua 20 400
+        run: lua tests/fuzz_document.lua 30 600
+      - name: Editor fuzz (multi-cursor model)
+        run: lua tests/fuzz_editor.lua 20 500
       - name: Editor soak (bounded)
-        run: lua tests/soak.lua 20
+        run: lua tests/soak.lua 30
+      - name: Build engine soak (bounded)
+        run: lua tests/soak_luamake.lua 30
 
   studio-e2e:
     name: Studio end-to-end (real PTY)

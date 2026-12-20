@@ -177,3 +177,68 @@ The probe was stopped after nine projects because the development host must
 stay free for lighter work; per-project logs are preserved. The luamake
 differential for the two new buildable projects and further clones are the
 next corpus step. Nothing from this probe is counted as equivalent yet.
+
+## Generation 9 campaign (CI run 50599035585, 93 projects)
+
+The G9 manifest (`corpus/g9_manifest.lua`) pins 93 authentic upstream
+repositories with an `xmake.lua`. The campaign ran in GitHub Actions as four
+shards (`.github/workflows/corpus.yml`), with the reference Xmake 3.1.3
+downloaded by the workflow and the luamake side given the cloned `xmake-repo`
+and `--prefer-system`. Every project is cloned at its pinned commit; nothing
+is dropped. The four result artifacts were downloaded to
+`~/Develop/.tmp/g9-corpus-50599035585` and are the evidence below.
+
+| Classification | Count |
+| --- | ---: |
+| projects examined | 93 |
+| built with the reference Xmake | 10 |
+| built equivalently with luamake | 3 |
+| incompatible (Xmake builds, luamake fails) | 7 |
+| Xmake configuration failure | 63 |
+| both fail | 20 |
+| missing clone / checkout mismatch / infrastructure error / timeout | 0 |
+
+The 63 Xmake configuration failures are mostly the CI environment, not the
+projects: the Xmake side did not receive the package repository and system
+packages that the luamake side did, and many scripts need packages (opencv,
+ceres, imgui, gtest, ...). They are therefore not evidence that luamake is
+compatible or incompatible with those projects. The denominator of this
+campaign is **not** added to the older host campaigns.
+
+### Consolidation across campaigns
+
+`tools/corpus_consolidate.lua` merges result files by repository name and
+checked-out commit and keeps every campaign attached to each entry; it never
+pools denominators. Merging the G9 shards with the G5/G8 host results and the
+G8 probe gives 115 unique (repository, commit) entries: 16 equivalent
+builds, 9 incompatible, 20 both-fail, 63 Xmake configuration failures and 7
+probe-only Xmake builds. Counting distinct repositories that the reference
+Xmake built at least once in any campaign gives 25 (plus `ctxco` from the
+earlier expansion probe, 26).
+
+### The seven G9 incompatibilities
+
+Each one was traced from the full per-project log, fixed as a general Xmake
+feature, and re-run selectively with the same runner.
+
+| Project | Cause in the log | General fix | Selective re-run |
+| --- | --- | --- | --- |
+| shawn666liu/ftdc2c_ctp | `add_links("libthostmduserapi_se.so")` produced `-llibthostmduserapi_se.so` | exact library file names use `-l:<name>`, as reference Xmake does | equivalent-build |
+| AmethystAPI/Better-Inventory | `os.is_file` was missing | both `os.is_file`/`os.isfile` spellings | equivalent-build |
+| lighttransport/LightUSD | `$(projectdir)` was not expanded, so `-include $(projectdir)/...` reached the compiler literally | builtin-variable expansion in settings | luamake builds `liblightusd_static.a` (the shared target is behind a disabled option); logs have no error |
+| Sean537/TC | rule-level `on_load` was missing | rule and target `on_load` hooks run before `on_config` | equivalent-build |
+| InfiniTensor/llaisys | `set_installdir` was missing | target install directory plus install hooks | equivalent-build |
+| star-hengxing/cpu_offline_renderer | `is_host` was missing (then `os.cp("*.h", ...)` in a package recipe) | truthful `is_host`, wildcard `os.cp` | luamake builds `renderer` and `test`; Xmake side known buildable from the campaign |
+| ziyangfu/TinyNetFlow | the root script only calls `set_project`, and luamake treated "no targets" as an error | a project with no targets is a successful no-op like Xmake | equivalent-build |
+
+### Target of 30 Xmake-buildable projects
+
+Not reached. The consolidated count is 25 distinct repositories (26 with
+`ctxco`), each measured under its own campaign conditions. The remaining gap
+is not a luamake failure: it is the number of authentic projects whose
+Xmake side actually configures and builds in a reproducible environment. The
+next concrete step is to give the Xmake side the same package repository and
+system packages as the luamake side and re-run the manifest, which should
+turn some of the 63 environment configuration failures into real builds; the
+manifest can then be extended with new pins.
+

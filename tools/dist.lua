@@ -20,8 +20,8 @@ local sha256 = require("luamake.sha256")
 local OUT = root .. "/build/dist"
 
 local TERMLIB_MEMBERS = {
-  "LICENSE", "README.md", "CHANGELOG.md", "xmake.lua", "termlib-0.4.0-1.rockspec",
-  "src", "luamake", "bin", "shared", "studio", "apps", "data",
+  "LICENSE", "README.md", "CHANGELOG.md", "xmake.lua", "termlib-0.5.0-1.rockspec",
+  "src", "luamake", "bin", "shared", "studio", "apps", "data", "corpus",
   "docs", "examples", "tests", "tools", "benchmarks",
 }
 

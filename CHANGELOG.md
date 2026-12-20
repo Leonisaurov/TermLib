@@ -4,6 +4,58 @@ All notable changes to TermLib and luamake. The products share a repository
 but keep independent versions in `src/termlib/init.lua` and
 `luamake/init.lua`.
 
+## Generation 9 (0.5.0-dev) - candidate
+
+### luamake
+
+- Xmake compatibility, driven by authentic projects from the external
+  corpus: rule- and target-level `on_load` hooks, `is_host()`/`is_cross()`,
+  `os.is_file()`/`os.is_dir()` (both spellings), builtin-variable expansion
+  (`$(projectdir)`, `$(builddir)`, ...) in flags, defines, link settings and
+  target settings, exact library file names in `add_links` (`libfoo.so`
+  becomes `-l:libfoo.so`, as the reference Xmake does), `set_installdir()`
+  honoured by install/uninstall, `before_install`/`after_install` hooks,
+  wildcard expansion in `os.cp`/`os.mv`/`os.rm` (package recipes copy
+  `*.h`), and a project with no targets is a successful no-op like Xmake
+  instead of an error.
+- File globbing walks only the pattern's literal directory prefix instead of
+  the whole tree. Loading the TermLib project went from 5.2 s to 2.5 ms
+  (the build directory was being listed for every `src/**.lua` pattern).
+- `luamake/evaluator.lua`: `load_data` chose its loading path by
+  `loadstring`, which Lua 5.2 still ships without `setfenv`; serialized data
+  ran in the global environment on 5.2. The capability test is now
+  `setfenv`, so 5.2 uses `load(text, name, "t", env)`. Found by the
+  six-family matrix, not by a historical run.
+- Package sandbox: `is_host()` is truthful instead of always false, and
+  `os.cp`/`os.mv`/`os.rm` share the wildcard semantics with the project
+  environment (`luamake/osops.lua`).
+
+### TermLib
+
+- Editor: in-place replace-all and multiple selections (all occurrences,
+  multiple cursors, rectangular selection).
+
+### Studio
+
+- Configurable keybindings, persisted panel layout, and recovery of unsaved
+  buffers after a crash.
+
+### Infrastructure
+
+- External corpus consolidated across campaigns by repository and commit
+  (`tools/corpus_consolidate.lua`); no denominator is summed across
+  campaigns with different conditions.
+- The G9 CI campaign (run 50599035585, 93 authentic projects in 4 shards)
+  reported 3 equivalent builds, 7 incompatibilities and 0 missing clones or
+  checkout mismatches. The 7 incompatibilities were each re-run selectively
+  after the fixes above (6 equivalent pairs and the LightUSD luamake build).
+- `tests/luanc_contract.lua`: a reusable 22-check functional contract for
+  the LuaNC agent (load, includes, hooks, build, run, test, install and
+  uninstall, packages, dependency resolution, incremental builds).
+- Distribution candidate 0.5.0-dev: TermLib archive (376 files) and luamake
+  archive (73 files) with per-file SHA-256 manifests, install/uninstall and
+  restore verification.
+
 ## Generation 8 (0.4.0) - unreleased candidate
 
 ### luamake

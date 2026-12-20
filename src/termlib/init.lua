@@ -10,7 +10,7 @@
 --
 -- Add src/?.lua and src/?/init.lua to package.path (or use the bundled build).
 
-local M = { version = "0.4.0" }
+local M = { version = "0.5.0-dev" }
 
 M.ansi = require("termlib.ansi")
 M.caps = require("termlib.caps")
