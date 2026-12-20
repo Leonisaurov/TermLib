@@ -284,6 +284,14 @@ function M.compile_manifest(path, opts)
   if opts.mode then tbl.mode = opts.mode end
   if opts.output then tbl.output = opts.output end
   local root = tbl.root
+  -- Extra module roots: real applications (TermLib's apps) mix their own
+  -- modules with the library's, and one root cannot name both.
+  local roots = { root }
+  for _, extra in ipairs(tbl.roots or {}) do
+    local s = tostring(extra)
+    local absolute = s:match("^[/\\]") or s:match("^%a:[/\\]")
+    roots[#roots + 1] = absolute and s or (tbl.dir .. "/" .. s)
+  end
   local function read_file(p)
     local f = io.open(p, "rb")
     if not f then return nil end
@@ -293,9 +301,11 @@ function M.compile_manifest(path, opts)
   end
   local function read_module(name)
     local rel = name:gsub("%.", "/")
-    for _, cand in ipairs({ root .. "/" .. rel .. ".lua", root .. "/" .. rel .. "/init.lua" }) do
-      local src = read_file(cand)
-      if src then return src, "@" .. cand end
+    for _, r in ipairs(roots) do
+      for _, cand in ipairs({ r .. "/" .. rel .. ".lua", r .. "/" .. rel .. "/init.lua" }) do
+        local src = read_file(cand)
+        if src then return src, "@" .. cand end
+      end
     end
     return nil
   end

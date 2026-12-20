@@ -153,3 +153,9 @@ evidence.
 - **L-036** There is no PUC-Lua C API compatibility: native libraries use
   the LuaNC ABI (D-015). General userdata with metatables and `__gc` for C
   extensions is not implemented yet (`FILE*` is the only userdata).
+- **L-037** An expression that needs more than the IR slot limit (250) at
+  once is rejected with "function or expression needs too many registers".
+  Table constructors are flushed in batches of 50 like the reference, so
+  the large literal tables of TermLib's `wcwidth`/`unicode_tables` compile;
+  other single expressions (a call with hundreds of arguments) can still
+  exceed it. Found compiling TermLib applications.

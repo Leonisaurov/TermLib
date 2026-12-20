@@ -191,6 +191,25 @@ if installed then
       T.exit_label(chost), T.exit_label(d1), do1 or "", T.exit_label(d2), do2 or "", cached1, cached2))
   end
 
+  -- 6b. luanc run: the Lua toolchain entry (LuaMake's Lua targets get
+  --     LUA=<luanc> and the same arguments they would pass an interpreter).
+  local runscript = workdir .. "/runargs.lua"
+  T.writefile(runscript, 'print("arg0", arg[0])\nprint("args", arg[1], arg[2])\nos.exit(3)\n')
+  local crun = capture("run-args", innative(T.shquote(luanc) .. " run " .. T.shquote(runscript) .. " one two"))
+  local crunref = capture("run-ref", T.shquote(refexe) .. " " .. T.shquote(runscript) .. " one two")
+  if crun == "3" and crunref == "3" and readout("run-args") == readout("run-ref") then
+    ok("luanc run matches the interpreter (args and exit code)")
+  else
+    fail("luanc run", string.format("exit %s/%s output %q/%q", T.exit_label(crun), T.exit_label(crunref),
+      readout("run-args") or "", readout("run-ref") or ""))
+  end
+  local cdyn = capture("run-dynamic", innative(T.shquote(luanc) .. " run --aot=dynamic " .. T.shquote(host)))
+  if cdyn == "0" and readout("run-dynamic") == "42\n" then
+    ok("luanc run --aot=dynamic compiles at run time")
+  else
+    fail("luanc run dynamic", string.format("exit %s output %q", T.exit_label(cdyn), readout("run-dynamic") or ""))
+  end
+
   -- 7. The installed CLI rebuilds itself from the installed sources.
   local cself = capture("self-build", innative(T.shquote(luanc) ..
     " compile " .. T.shquote(prefix .. "/share/luanc/lib/tools/luanc.lua") ..

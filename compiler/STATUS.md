@@ -17,8 +17,14 @@ what is verified today, not a promise.
 - Native executables on Linux x86-64 (gcc and clang).
 - Multi-module projects: static `require("literal")` graph, `package.loaded`,
   cached modules and circular-require detection; project manifests
-  (`luanc.project.lua`), statically included assets and a reproducible
-  whole-artifact cache.
+  (`luanc.project.lua`) with several module roots (`roots`), statically
+  included assets and a reproducible whole-artifact cache.
+- `luanc run <file> [args...]`: compile with the artifact cache, execute
+  with `arg[0]` set to the script and forward the exit code - the Lua
+  toolchain entry a build system can put in `LUA` (docs/ECOSYSTEM.md).
+- Real TermLib applications compile natively (Notes, DB Explorer, Log
+  Viewer, Files, Monitor, Studio) through generated manifests
+  (docs/ECOSYSTEM.md); running the TUIs needs a terminal.
 - Standard library subset: base, string (including the full pattern
   library: find/match/gmatch/gsub), table, math, os
   (clock/time/date/getenv/exit/remove/rename/tmpname/difftime/execute),
@@ -56,7 +62,7 @@ what is verified today, not a promise.
 - `lua5.4 compiler/tests/run_tests.lua` -> 93 passed, 0 failed.
 - Same suite on LuaJIT -> verified in CI (host matrix 5.1-5.5 + LuaJIT).
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 22 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 24 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results (including
   thousands of results through calls, constructors, pcall and tail

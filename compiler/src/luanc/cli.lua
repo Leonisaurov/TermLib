@@ -14,6 +14,7 @@ local function usage()
     "commands:",
     "  compile   compile a Lua file",
     "  build     compile a project described by a manifest",
+    "  run       compile (cached) and run a Lua file, then its arguments",
     "  check     parse, resolve and verify without generating code",
     "  version   print the version",
     "  help      this message",
@@ -106,6 +107,7 @@ local function dirname(path)
   return path:match("^(.*)[/\\][^/\\]*$") or "."
 end
 
+
 local function make_module_reader(root)
   return function(name)
     local rel = name:gsub("%.", "/")
@@ -116,6 +118,76 @@ local function make_module_reader(root)
     end
     return nil
   end
+end
+
+local function shquote(s)
+  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+-- `luanc run` is the Lua toolchain entry: LuaMake (or any driver) can set
+-- LUA=<luanc> and get a compiled-and-cached execution of a Lua file,
+-- without an interpreter.  Everything after the file goes to the program.
+local function parse_run_args(argv, start)
+  local opts = { mode = "strict", optimize = 1, progargs = {} }
+  local i, input = start, nil
+  while i <= #argv do
+    local a = argv[i]
+    if input then
+      opts.progargs[#opts.progargs + 1] = a
+    elseif a:match("^%-%-aot=") then
+      opts.mode = a:sub(7)
+    elseif a == "--aot" then
+      opts.mode = argv[i + 1]; i = i + 1
+    elseif a == "--root" then
+      opts.root = argv[i + 1]; i = i + 1
+    elseif a:match("^%-O%d$") then
+      opts.optimize = tonumber(a:sub(3))
+    elseif a:match("^%-%-") then
+      return nil, "unknown option '" .. a .. "'"
+    else
+      input = a
+    end
+    i = i + 1
+  end
+  if not input then return nil, "no input file" end
+  opts.input = input
+  return opts
+end
+
+local function run_program(opts)
+  local source, err = read_file(opts.input)
+  if not source then fail(err) end
+  local okb, backend = pcall(require, "luanc.backend.c")
+  if not okb then fail("the C backend is not available in this build") end
+  local root = opts.root or dirname(opts.input)
+  local base = os.getenv("TMPDIR") or "/tmp"
+  local key = require("luanc.cache").key({ "luanc-run", opts.input })
+  local exe = base:gsub("/$", "") .. "/luanc-run-" .. key
+  driver.compile_project(source, "@" .. opts.input, {
+    emit = "exe", output = exe, optimize = opts.optimize, mode = opts.mode,
+    read_module = make_module_reader(root), cache = true,
+    backend = function(lowered, o) return backend.compile(lowered, o) end,
+  })
+  -- arg[0] is the script, like `lua script.lua` (the executable is a
+  -- temporary artifact).  The child gets the compiler's own runtime
+  -- directory and, when the CLI is a native executable, itself as the
+  -- compiler for dynamic chunks.
+  local envprefix = "LUANC_ARG0=" .. shquote(opts.input) ..
+    " LUANC_RUNTIME_DIR=" .. shquote(require("luanc.backend.c.emit").runtime_dir) .. " "
+  if not os.getenv("LUANC_BIN") then
+    local self = arg and arg[0]
+    local f = self and io.open(self, "rb")
+    local magic
+    if f then magic = f:read(4); f:close() end
+    if magic == "\127ELF" then envprefix = envprefix .. "LUANC_BIN=" .. shquote(self) .. " " end
+  end
+  local cmd = envprefix .. shquote(exe)
+  for _, a in ipairs(opts.progargs) do cmd = cmd .. " " .. shquote(a) end
+  local ok, why, code = os.execute(cmd)
+  if ok == true then return 0 end
+  if type(ok) == "number" then return ok end
+  if type(code) == "number" then return code end
+  return 1
 end
 
 local function run(opts)
@@ -213,6 +285,15 @@ function M.main(argv, env)
       return 1
     end
     return 0
+  elseif cmd == "run" then
+    local opts, err = parse_run_args(argv, 2)
+    if not opts then fail(err) end
+    local okr, code = pcall(run_program, opts)
+    if not okr then
+      io.stderr:write("luanc: " .. tostring(code) .. "\n")
+      return 1
+    end
+    return code
   elseif cmd == "build" then
     local path = argv[2] or "luanc.project.lua"
     local ok, result = pcall(driver.compile_manifest, path, { loader = env.loader })

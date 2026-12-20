@@ -368,6 +368,11 @@ function Lowering:lower_call(node, base, nres, op)
   self:emit(op, { base = base, nargs = nargs, nres = nres })
 end
 
+-- Lua's own table constructor flushes fields in batches (LFIELDS_PER_FLUSH,
+-- 50): keeping every positional element live at once would hit the slot
+-- limit on large literal tables (TermLib's wcwidth/unicode tables do).
+local TABLE_BATCH = 50
+
 function Lowering:lower_table(node, dst)
   self:emit("NEWTABLE", { dst = dst })
   local start = 1
@@ -400,11 +405,15 @@ function Lowering:lower_table(node, dst)
       start = start + n
     end
     run = {}
+    -- The batch slots are dead once SETLIST consumed them; releasing them
+    -- here is what bounds a large constructor to one batch at a time.
+    self.temp_top = self.temp_top - n
   end
 
   for _, item in ipairs(node.items) do
     if item.kind == "pos" then
       run[#run + 1] = item
+      if #run >= TABLE_BATCH and not is_last(item) then flush(false) end
     else
       flush(false)
       if item.kind == "keyed" then
