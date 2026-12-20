@@ -44,7 +44,9 @@ but keep independent versions in `src/termlib/init.lua` and
 
 - External corpus consolidated across campaigns by repository and commit
   (`tools/corpus_consolidate.lua`); no denominator is summed across
-  campaigns with different conditions.
+  campaigns with different conditions. The union of repositories that the
+  reference Xmake built at least once reaches 30, the acquisition goal; it
+  is a coverage count, not an equivalence rate.
 - The G9 CI campaign (run 50599035585, 93 authentic projects in 4 shards)
   reported 3 equivalent builds, 7 incompatibilities and 0 missing clones or
   checkout mismatches. The 7 incompatibilities were each re-run selectively

@@ -44,10 +44,11 @@ it does not claim more than the matrix in [matrix.md](matrix.md).
 
 ## Still open
 
-- The target of 30 distinct Xmake-buildable repositories is not reached
-  (25, or 26 with `ctxco`). The remaining gap is the Xmake side's CI
-  environment, not a luamake failure; see the last section of
-  [external-projects.md](external-projects.md).
+- The acquisition goal of 30 distinct Xmake-buildable repositories is
+  reached (30, union across campaigns; see
+  [external-projects.md](external-projects.md)). Many of those are
+  Xmake-buildable while luamake still fails on them: that compatibility work
+  is the next round, not done here.
 - LuaNC is not integrated into main.
 - The Studio first-run flake under concurrent load is still only an
   observation.

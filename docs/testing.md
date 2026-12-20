@@ -37,8 +37,10 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**686 tests, 0 failed, 0 skipped** on all six families at the G9 candidate
-(PUC Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 and LuaJIT, Linux x86_64). The
+**687 tests, 0 failed, 0 skipped** on Lua 5.4.9 at the G9 candidate. The
+six-family matrix was run on PUC Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 and
+LuaJIT: 686/686 green on every family before the last regression block was
+added, and the final CI matrix runs the 687-test tree on all six. The
 `luanc_contract` end-to-end checks pass separately (22/22). The Studio PTY
 end-to-end flow passes all its checks (`tests/studio_e2e.py`) and the four
 real-pty scenarios pass (`tests/pty_test.py`): keyboard activation + Ctrl-C
@@ -52,8 +54,8 @@ device; see [pending.md](pending.md)).
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 629);
-the executed total is 686 because the render differential registers 40
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 630);
+the executed total is 687 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks (older 267/328 figures belong to earlier generations):
 

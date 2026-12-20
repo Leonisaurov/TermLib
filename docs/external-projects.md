@@ -225,20 +225,23 @@ feature, and re-run selectively with the same runner.
 | --- | --- | --- | --- |
 | shawn666liu/ftdc2c_ctp | `add_links("libthostmduserapi_se.so")` produced `-llibthostmduserapi_se.so` | exact library file names use `-l:<name>`, as reference Xmake does | equivalent-build |
 | AmethystAPI/Better-Inventory | `os.is_file` was missing | both `os.is_file`/`os.isfile` spellings | equivalent-build |
-| lighttransport/LightUSD | `$(projectdir)` was not expanded, so `-include $(projectdir)/...` reached the compiler literally | builtin-variable expansion in settings | luamake builds `liblightusd_static.a` (the shared target is behind a disabled option); logs have no error |
+| lighttransport/LightUSD | `$(projectdir)` was not expanded, so `-include $(projectdir)/...` reached the compiler literally | builtin-variable expansion in settings | equivalent-build (CI) |
 | Sean537/TC | rule-level `on_load` was missing | rule and target `on_load` hooks run before `on_config` | equivalent-build |
 | InfiniTensor/llaisys | `set_installdir` was missing | target install directory plus install hooks | equivalent-build |
-| star-hengxing/cpu_offline_renderer | `is_host` was missing (then `os.cp("*.h", ...)` in a package recipe) | truthful `is_host`, wildcard `os.cp` | luamake builds `renderer` and `test`; Xmake side known buildable from the campaign |
+| star-hengxing/cpu_offline_renderer | `is_host` was missing (then `os.cp("*.h", ...)` in a package recipe) | truthful `is_host`, wildcard `os.cp` | equivalent-build (CI; the Xmake side needed a non-interactive configure) |
 | ziyangfu/TinyNetFlow | the root script only calls `set_project`, and luamake treated "no targets" as an error | a project with no targets is a successful no-op like Xmake | equivalent-build |
 
 ### Target of 30 Xmake-buildable projects
 
-Not reached. The consolidated count is 25 distinct repositories (26 with
-`ctxco`), each measured under its own campaign conditions. The remaining gap
-is not a luamake failure: it is the number of authentic projects whose
-Xmake side actually configures and builds in a reproducible environment. The
-next concrete step is to give the Xmake side the same package repository and
-system packages as the luamake side and re-run the manifest, which should
-turn some of the 63 environment configuration failures into real builds; the
-manifest can then be extended with new pins.
+**Target reached: 30 distinct repositories** are known to have built with the
+reference Xmake at least once across the campaigns (union per repository
+identity; a slash/underscore spelling of the same name and `uael/sv` vs `sv`
+are merged). The list comes from the G5/G8 host runs, the G8 probe, the G9
+campaign and the selective re-runs, so it deliberately mixes conditions; it
+is a coverage count, not a success rate. The last additions were
+`yig_GMU-CS425`, `wfrest_Json`, `fantasy-peak_frpc` and `tboox/benchbox`
+after the Xmake side received the package repository, a non-interactive
+configure and a longer configure timeout. This is the acquisition goal, not
+an equivalence claim: several of the 30 are Xmake-buildable while luamake
+still fails on them (they are the next compatibility work, not hidden).
 

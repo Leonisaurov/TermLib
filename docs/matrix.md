@@ -21,6 +21,7 @@ commit column reads "G9-Final" for rows produced on the final checkpoint
 | Studio E2E (real PTY) | PASS | `python3 tests/studio_e2e.py`: all stages, clean Ctrl-Q | G9-Final |
 | Package repository/SDK | PASS | `examples/repository/demo.lua`: 12 steps, 0 failed | G9-Final |
 | External corpus (G9 CI) | 93 examined, 10 Xmake-buildable, 3 equivalent, 7 incompatible | run 50599035585 artifacts; see `external-projects.md` | G9-Final |
+| Corpus acquisition goal | 30 distinct Xmake-buildable repositories (union across campaigns) | consolidated union; conditions differ per campaign, no rate is claimed | G9-Final |
 | Seven G9 incompatibilities | PASS (fixed) | 5 full equivalent pairs + LightUSD and cpu_offline_renderer luamake builds after the fixes | G9-Final |
 | Corpus consolidation | PASS | `tools/corpus_consolidate.lua`: 115 unique (repo, commit) entries, no pooled denominators | G9-Final |
 | Distribution TermLib 0.5.0-dev | PASS | `MANIFEST.sha256`: 377 files; suite inside the archive passes | G9-Final |
