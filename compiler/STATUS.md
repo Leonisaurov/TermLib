@@ -63,7 +63,7 @@ what is verified today, not a promise.
   genuine unmodified TermLib modules (luamake sha256/semver, termlib
   ansi/style/size/json) compiled from source and exercised by drivers
   whose output matches the reference interpreter.
-- `lua5.4 compiler/tests/run_selfhost.lua` -> 14 + 6 passed, 0 failed: the
+- `lua5.4 compiler/tests/run_selfhost.lua` -> 16 passed, 0 failed: the
   authentic lexer, parser, verifier (frontend + resolver + lowering), the
   whole frontend + optimizer + C generator, a natively compiled compiler
   that compiles and runs programs end to end, and stage 2/3: a native
@@ -93,13 +93,17 @@ what is verified today, not a promise.
   matches the reference on stdout and exit code.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
-- GitHub Actions run 50539775312 (branch `feat/lua-native-compiler`,
-  `.github/workflows/luanc.yml`, G3 close): all 12 jobs passed - unit
-  tests on Lua 5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT, native differential
-  with gcc and clang, ASan+UBSan differential, aarch64 cross execution
-  under QEMU user emulation, macOS running the suite, and an Android NDK
-  job that only cross-compiles.  The aarch64 result is GNU/Linux ARM64
-  emulated, not hardware and not Android.
+- GitHub Actions run 50608283215 (branch `feat/lua-native-compiler`,
+  `.github/workflows/luanc.yml`, G4 close at `fb8214c`): all 12 jobs
+  passed - unit tests on Lua 5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT,
+  native differential with gcc and clang, ASan+UBSan differential,
+  aarch64 cross execution under QEMU user emulation, macOS running the
+  suite, and an Android NDK job that only cross-compiles.  The aarch64
+  result is GNU/Linux ARM64 emulated, not hardware and not Android.
+- LuaMake compiled natively (dynamic mode, G4.4) builds a real C project
+  (static library, dependent binary, includes) from `xmake.lua`, does a
+  no-op incremental rebuild, cleans, rebuilds, and the produced program
+  runs; the same project built by the reference LuaMake behaves the same.
 
 ## Performance
 

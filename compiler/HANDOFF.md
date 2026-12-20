@@ -37,6 +37,7 @@ TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_differential.lua
 TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_project_tests.lua
 TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_ecosystem_tests.lua
 TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_selfhost.lua    # includes stage 2/3
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_dynamic_tests.lua  # Native Dynamic (Linux)
 lua5.4 compiler/tools/luanc.lua compile compiler/examples/hello.lua -o /tmp/opencode/hello
 lua5.4 compiler/tools/luanc.lua build luanc.project.lua      # manifests
 ```
@@ -44,21 +45,25 @@ lua5.4 compiler/tools/luanc.lua build luanc.project.lua      # manifests
 CI: `.github/workflows/luanc.yml` runs on pushes to this branch and on PRs
 touching `compiler/**`: unit matrix (Lua 5.1-5.5, LuaJIT), native
 differential (gcc/clang), projects, ecosystem snapshots, self-host
-(stage 1 + stage 2/3), strict-AOT audit, -O0/-O2/GC-stress differentials,
-fuzzing, ASan+UBSan, aarch64 under QEMU and macOS; an Android NDK job
-cross-compiles only. Cross runs use `CC=aarch64-linux-gnu-gcc` and
+(stage 1 + stage 2/3), Native Dynamic (Linux), strict-AOT audit,
+-O0/-O2/GC-stress differentials, fuzzing, ASan+UBSan, aarch64 under QEMU
+and macOS; an Android NDK job cross-compiles only. Cross runs use
+`CC=aarch64-linux-gnu-gcc` and
 `LUANC_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu"`.
 
-## State of the implementation (G3)
+## State of the implementation (G4)
 
 NC1 (frontend) and NC2 (native backend) done for the implemented subset.
 NC3: coroutines on separate C stacks (D-013), weak tables/ephemerons,
 `__gc` finalizers, file handles, utf8. NC4: manifests, assets, per-module
 separate compilation with cached objects and incremental linking, Native
-Dynamic modules (D-014/D-015). NC5: type-driven specialization, DCE, and a
-real -O2 (copy propagation + CSE). NC8: stage 2 reached - a natively
-compiled compiler rebuilds itself byte-identically and the native CLI
-compiles working programs. NC6/NC7 partial (see ROADMAP).
+Dynamic modules (D-014/D-015), static resolution of `load("literal")`
+(G4.2) and run-time compilation/loading of dynamic chunks (G4.3, mode
+`dynamic`, Linux). NC5: type-driven specialization, DCE, and a real -O2
+(copy propagation + CSE). NC8: stage 2 reached - a natively compiled
+compiler rebuilds itself byte-identically and the native CLI compiles
+working programs. NC6/NC7 partial (see ROADMAP). G4.4: LuaMake runs
+natively (dynamic mode) and builds real C projects.
 
 The differential corpus (`compiler/tests/differential/`) is the
 compatibility oracle: add a program there before/with every semantic fix.
