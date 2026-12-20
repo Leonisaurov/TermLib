@@ -161,8 +161,8 @@ function M.check(project, args, opts)
   for _, target in ipairs(targets) do
     for _, file in ipairs(target.files) do
       if file:match("%.lua$") then
-        local chunk, err = loadfile(project:path(file))
-        if not chunk then
+        local ok, err = require("luamake.evaluator").check(project:path(file))
+        if not ok then
           error("syntax error in " .. file .. ": " .. tostring(err), 0)
         end
         count = count + 1

@@ -262,13 +262,8 @@ end
 M.new_env = new_env
 
 local function load_chunk(path, env)
-  local chunk, err
-  if setfenv then
-    chunk, err = loadfile(path)
-    if chunk then setfenv(chunk, env) end
-  else
-    chunk, err = loadfile(path, "t", env)
-  end
+  -- A package definition is a user script: executable by design, sandboxed.
+  local chunk, err = require("luamake.evaluator").load_script(path, env)
   if not chunk then error(err, 0) end
   return chunk
 end

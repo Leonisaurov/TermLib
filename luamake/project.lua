@@ -144,13 +144,9 @@ end
 
 function Project:load_file(path)
   local env = self:make_env(path)
-  local chunk, err
-  if setfenv then
-    chunk, err = loadfile(path)
-    if chunk then setfenv(chunk, env) end
-  else
-    chunk, err = loadfile(path, "t", env)
-  end
+  -- A user build script is executable by design: the evaluator keeps it in the
+  -- sandbox environment (and a native LuaMake keeps it on the dynamic backend).
+  local chunk, err = require("luamake.evaluator").load_script(path, env)
   if not chunk then error(err, 0) end
   local previous_dir = self._script_dir
   self._script_dir = util.dirname(path)
@@ -196,13 +192,8 @@ function Project:load_module(name)
   local env = self.module_cache[path]
   if not env then
     env = self:make_env(path)
-    local chunk, err
-    if setfenv then
-      chunk, err = loadfile(path)
-      if chunk then setfenv(chunk, env) end
-    else
-      chunk, err = loadfile(path, "t", env)
-    end
+    -- A module is a user script: executable by design, sandboxed.
+    local chunk, err = require("luamake.evaluator").load_script(path, env)
     if not chunk then error(err, 0) end
     local previous_dir = self._script_dir
     self._script_dir = util.dirname(path)

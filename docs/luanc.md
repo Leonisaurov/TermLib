@@ -50,10 +50,11 @@ ready; the names are the contract, not shipped flags):
 
 | Area | Where | Native-compilation reading |
 | --- | --- | --- |
-| Dynamic code generation | `luamake/build.lua:1039` `string.dump` | Soft: only the hash of a generator callback for cache invalidation; `pcall` falls back to `"unhashable"` when unavailable |
-| `load`/`loadstring` of data | `luamake/cache.lua:70`, `luamake/package.lua:136,296,771`, `luamake/pkgdef.lua:267` | Soft: cached tables and lockfiles are stored as Lua chunks; a data-only format (JSON) would remove the dependency, but the compiler only needs `load` at runtime |
-| `loadfile` of user build scripts | `luamake/project.lua:133`, `luamake/build.lua:864`, `luamake/tasks.lua:164`, `luamake/package.lua:63`, `luamake/pkgdef.lua:267` | Runtime by design: a build tool executes user `xmake.lua`/package scripts. A native LuaMake must embed a Lua-compatible loader or spawn an interpreter; this is not something the compiler can resolve statically |
-| Sandboxing | `setfenv` on 5.1 (`luamake/project.lua:148,200`, `luamake/package.lua:62`, `luamake/pkgdef.lua:266`, `studio/settings.lua:24`), `load(..., env)` on 5.2+ | Soft: both paths already exist; a native runtime must implement `_ENV` (5.2+ semantics) |
+| Dynamic code generation | `luamake/build.lua` `string.dump` (generator hash) | Soft: only the hash of a generator callback for cache invalidation; `pcall` falls back to `"unhashable"` when unavailable |
+| Serialized data | `luamake/evaluator.lua:load_data` only: `luamake/cache.lua:69`, `luamake/package.lua:130,284,755` (index, lockfile, install result), `luamake/pkg_install_driver.lua:46` | Runtime `load` of a text chunk in an empty environment. The data can never call a library; a native runtime needs `load(string, mode, env)` only for these files |
+| User scripts | `luamake/evaluator.lua:load_script`: `luamake/project.lua:149,196` (xmake.lua, modules), `luamake/package.lua:62`, `luamake/pkgdef.lua:266` | Runtime by design: a build tool executes user `xmake.lua`/package scripts. This is exactly what the dynamic backend of LuaNC is for; it cannot be resolved statically |
+| Syntax checks | `luamake/evaluator.lua:check`: `luamake/build.lua:864`, `luamake/tasks.lua:164` | Parse only (the chunk is never run): compilation, no runtime needed |
+| Sandboxing | `setfenv` on 5.1 (`luamake/evaluator.lua`, `luamake/project.lua`, `luamake/package.lua`, `luamake/pkgdef.lua`, `studio/settings.lua:24`), `load(..., env)` on 5.2+ | Soft: both paths already exist; a native runtime must implement `_ENV` (5.2+ semantics) |
 | Introspection | `luamake/package.lua:27` `debug.getinfo(1, "S").source` | Soft: used once to locate the module directory; injectable from `arg[0]` or a generated constant |
 | Coroutines | none in `src/`, `shared/`, `studio/` or `luamake/` (the scheduler uses real OS processes; comments at `luamake/scheduler.lua:4` and `luamake/build.lua:6` say so) | No dependency: TermLib's own code does not need coroutine support |
 | Processes | `io.popen`/`os.execute`: `src/termlib/terminal.lua` (stty), `src/termlib/util.lua`, `src/termlib/async.lua`, `src/termlib/lsp.lua`, `shared/process.lua`, `luamake/build.lua`, `luamake/lock.lua`, `studio/settings.lua` | Runtime externals: a native build keeps the same shell tools, no FFI |
@@ -67,15 +68,26 @@ no `debug`, no coroutines.
 
 ## General improvements made for native compilation
 
-- The generated bundle now registers its modules in the standard
-  `package.preload` table and loads the entry with the standard `require`
-  (previously a custom `__require`/`__modules` loader). The canonical shape is
-  what static analyzers and native compilers understand; behaviour is
-  unchanged (the bundle tests assert submodule requires after the entry
-  loads).
+- The generated bundle registers its modules in the standard
+  `package.preload` table and runs the entry loader directly (the result is
+  stored in `package.loaded` exactly as `require` would). The canonical shape
+  is what static analyzers and native compilers understand; running the
+  loader directly instead of `require(entry)` avoids the require loop that
+  Lua 5.1-5.3 and LuaJIT detect when the bundle is itself loaded as the entry.
+- One loading interface: `luamake/evaluator.lua` is now the only place that
+  turns Lua text into a value, and it separates the two trust models:
+  `load_data` for serialized tables (build cache, lockfile, repository index,
+  install results: a text chunk in an empty environment that can never call a
+  library) and `load_script` for user build scripts (executable by design,
+  sandboxed). A native LuaMake replaces this module's implementation and
+  keeps `load_script` on LuaNC's dynamic backend.
+- `tests/test_evaluator.lua` is the functional contract for that interface
+  (data cannot execute code, scripts see only their sandbox, syntax checks do
+  not run the file); it runs on every interpreter of the matrix and can be
+  reused by the LuaNC agent as-is.
 
-Nothing was specialized for a compiler that does not exist yet: the change
-above is how every standard Lua bundler works.
+Nothing was specialized for a compiler that does not exist yet: both changes
+are how a standard Lua bundler and a standard build tool behave.
 
 ## Bionic CI reuse
 

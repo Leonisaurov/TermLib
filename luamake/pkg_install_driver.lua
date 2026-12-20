@@ -41,8 +41,9 @@ local version = os.getenv("LUAMAKE_PKG_VERSION") or "0.0.0"
 local configs = {}
 local configs_path = os.getenv("LUAMAKE_PKG_CONFIGS")
 if configs_path then
-  local chunk = loadfile(configs_path)
-  if chunk then configs = chunk() or {} end
+  -- Written by luamake itself as a serialized table: data, never a script.
+  local text = require("luamake.util").read_file(configs_path)
+  configs = require("luamake.evaluator").load_data(text, "@configs") or {}
 end
 
 local pkg = pkgdef.new_package(def, prefix, version, configs, {
