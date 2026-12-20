@@ -960,7 +960,20 @@ function builders.bundle(project, target)
     out[#out + 1] = "end"
     out[#out + 1] = "end"
   end
-  out[#out + 1] = "return require(" .. string.format("%q", entry_module) .. ")"
+  out[#out + 1] = "local __entry = " .. string.format("%q", entry_module)
+  out[#out + 1] = "-- Run the entry loader directly instead of require(__entry): while"
+  out[#out + 1] = "-- this bundle is being loaded as __entry, Lua 5.1-5.3 and LuaJIT"
+  out[#out + 1] = "-- detect a require loop (their sentinel is a userdata on 5.1-5.3 and"
+  out[#out + 1] = "-- a light userdata on LuaJIT). The result is stored exactly as"
+  out[#out + 1] = "-- require would store it."
+  out[#out + 1] = "local __loader = package.preload[__entry]"
+  out[#out + 1] = "if __loader then"
+  out[#out + 1] = "  local __mod = __loader()"
+  out[#out + 1] = "  if __mod == nil then __mod = true end"
+  out[#out + 1] = "  package.loaded[__entry] = __mod"
+  out[#out + 1] = "  return __mod"
+  out[#out + 1] = "end"
+  out[#out + 1] = "return require(__entry)"
   local outfile = target:output_file()
   util.write_file(project:path(outfile), table.concat(out, "\n") .. "\n")
   return { outfile }
