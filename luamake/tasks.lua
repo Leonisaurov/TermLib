@@ -176,12 +176,16 @@ function M.clean(project, args, opts)
   local targets = select_targets(project, args, true)
   local removed = {}
   for _, target in ipairs(targets) do
+    local hook = target.hooks and target.hooks.before_clean
+    if hook then project:run_hook(hook, target) end
     local dir = target:outputdir()
     if dir and not removed[dir] then
       removed[dir] = true
       util.remove_all(project:path(dir), project.rootdir)
       log.step("removed " .. dir)
     end
+    local after = target.hooks and target.hooks.after_clean
+    if after then project:run_hook(after, target) end
   end
   util.remove_all(project:path(".luamake"), project.rootdir)
   log.ok("clean")

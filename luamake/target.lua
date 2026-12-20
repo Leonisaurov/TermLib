@@ -348,6 +348,8 @@ function Target:on_install(...) self.hooks.install = last_function(...); return 
 function Target:before_install(...) self.hooks.before_install = last_function(...); return self end
 function Target:after_install(...) self.hooks.after_install = last_function(...); return self end
 function Target:on_clean(...) self.hooks.clean = last_function(...); return self end
+function Target:before_clean(...) self.hooks.before_clean = last_function(...); return self end
+function Target:after_clean(...) self.hooks.after_clean = last_function(...); return self end
 
 function Target:is_plat(...)
   local host = require("luamake.toolchain").os()

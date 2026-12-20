@@ -51,6 +51,7 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | `set_kind("object"/... )` | ❌ | rejected with the list of supported kinds |
 | `add_files`, `remove_files` | ✅ | globs; both resolved relative to the including script |
 | `add_deps` | ✅ | build order, cycle detection, native library linkage |
+| Target object methods (`target:add/get/set`, `is_plat`, `has_tool`, `targetfile`, `scriptdir`) | 🟡 | supported; `target:name()` is shadowed by the `name` data field (read `target.name` instead) |
 | `add_rules` | 🟡 | simplified rule model (`on_build_file`, `on_link`, `set_extensions`); `mode.*` and `plugin.*` rules are recognized as no-ops |
 | `set_basedir`, `set_outputdir`, `set_entryfile`, `set_entrymodule`, `set_default` | ✅ | |
 | `set_targetdir`, `set_objectdir`, `set_dependir` | 🟡 | `set_targetdir` supported; the others give a clear diagnostic |
