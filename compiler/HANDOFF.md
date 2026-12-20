@@ -73,15 +73,27 @@ compatibility oracle: add a program there before/with every semantic fix.
 
 ## Next steps, in order
 
-1. LuaMake natively (G4.4): a native LuaMake (Native Dynamic mode) runs
-   `--version`, `--help`, loads xmake.lua and includes through the loader,
-   resolves the target graph and builds a real C project with a static
-   library, a dependent binary, incremental no-op rebuilds, clean and
-   rebuild.  Next: broader LuaMake validation (run/test/install, package
-   resolution) and coordination with the main TermLib agent (G9).
+1. G5 progress (this branch): the native toolchain is proven end to end
+   (Native Dynamic on the native CLI with no interpreter, automated
+   native LuaMake compared against the reference, a distribution installed
+   into a clean prefix), the dynamic cache identity is content-based with
+   runtime/ABI checks, and all six TermLib applications compile natively.
+   Remaining G5 work, in priority order:
+   - LuaMake validation corpus beyond build/list/graph/run/install:
+     test targets, package resolution, lockfiles, local packages, a demo
+     repository, cancellation (compare each with reference LuaMake).
+   - Diagnostics (G5.7): `debug` library, `debug.traceback`, native stack
+     traces with file/line/function names, coroutine traces, source maps.
+   - Performance (G5.6): the per-stage profile is in
+     `benchmarks/README.md` (types and dce dominate); measure and optimize
+     one stage at a time, never trading semantics or memory for time.
+   - Portability (G5.8): Android/Bionic executed in CI (needs the Termux
+     Docker/QEMU infrastructure of the main agent), macOS dynamic loading,
+     Windows fibers/runtime on a real toolchain.
+   - Native Dynamic tail (G5.4): `package.path` search in dynamic mode,
+     dynamic `require`, unloading policy (none: L-035).
 2. Close the `compile` benchmark gap: the per-stage profile is in
-   `benchmarks/README.md`; types and parse are the next stages above the
-   interpreter's cost, and allocations are dominated by tables, closures
+   `benchmarks/README.md`; allocations are dominated by tables, closures
    and upvalue cells - measure before optimizing.
 3. NC5 continuation: inlining, unboxing, loop optimization; keep -O2
    verified by the differential at -O2 and GC stress.

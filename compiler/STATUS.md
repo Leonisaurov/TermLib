@@ -187,13 +187,14 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
 
 ## Next concrete action
 
-1. LuaMake natively (G4.4): it now builds real projects in `dynamic` mode
-   (see HANDOFF); next comes the broader validation corpus (run/test/
-   install/package resolution) and coordination with the main agent.
-2. Continue the `compile` benchmark work: types and parse are the next
-   stages above the interpreter's cost (per-stage profile in
-   `benchmarks/README.md`); allocations are dominated by tables, closures
-   and upvalue cells.
+1. Continue G5: the LuaMake validation corpus (test targets, package
+   resolution, lockfiles, demo repository, cancellation), diagnostics
+   (G5.7), performance (G5.6, types/dce dominate the profile), and
+   Android/Bionic execution in CI (G5.8, needs the main agent's Termux
+   infrastructure).  See HANDOFF.md for the ordered list.
+2. Continue the `compile` benchmark work: measure one stage at a time
+   (per-stage profile in `benchmarks/README.md`); allocations are
+   dominated by tables, closures and upvalue cells.
 3. Runtime tail: `debug`/stack traces, recursion depth (L-033), `%a/%p`,
    NaN, Windows validation.
 4. NC4 tail: distribution of libraries, C modules (D-015), general
