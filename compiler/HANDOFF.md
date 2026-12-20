@@ -65,8 +65,12 @@ compatibility oracle: add a program there before/with every semantic fix.
 
 ## Next steps, in order
 
-1. LuaMake natively (G4.4): build luamake in `dynamic` mode and run real
-   projects; coordinate with the main TermLib agent (G9).
+1. LuaMake natively (G4.4): a native LuaMake (Native Dynamic mode) runs
+   `--version`, `--help`, loads xmake.lua and includes through the loader,
+   resolves the target graph and builds a real C project with a static
+   library, a dependent binary, incremental no-op rebuilds, clean and
+   rebuild.  Next: broader LuaMake validation (run/test/install, package
+   resolution) and coordination with the main TermLib agent (G9).
 2. Close the `compile` benchmark gap: the per-stage profile is in
    `benchmarks/README.md`; types and parse are the next stages above the
    interpreter's cost, and allocations are dominated by tables, closures

@@ -43,10 +43,11 @@ evidence.
   for numbering continuity. `string.dump` is still absent.
 - **L-007** Standard library subset: `io` covers file handles (open,
   close, read, write, lines, seek, flush, input/output, type, stdin/stdout/
-  stderr), `utf8` is complete, and `require` exists for statically
-  resolved modules (NC4). `load`/`loadfile`/`dofile` exist but cannot
-  execute code in strict mode (L-026). Still absent: `package.path`-style
-  search at run time, the `debug` library and `io.popen`.
+  stderr), `utf8` is complete, `io.popen` runs pipes (closing them waits for
+  the child and reports exit/signal like the reference), and `require`
+  exists for statically resolved modules (NC4). `load`/`loadfile`/`dofile`
+  exist but cannot execute code in strict mode (L-026). Still absent:
+  `package.path`-style search at run time and the `debug` library.
 - **L-008** (resolved) Weak tables (keys, values and ephemerons) and
   `__gc` finalizers (order, resurrection, weak interaction, close of the
   state, errors swallowed) are implemented.  The GC is precise

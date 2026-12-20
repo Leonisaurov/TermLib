@@ -142,9 +142,9 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
 
 ## Next concrete action
 
-1. LuaMake natively (G4.4): with Native Dynamic available, build
-   luamake in `dynamic` mode and run real projects; keep coordinating
-   with the main TermLib agent.
+1. LuaMake natively (G4.4): it now builds real projects in `dynamic` mode
+   (see HANDOFF); next comes the broader validation corpus (run/test/
+   install/package resolution) and coordination with the main agent.
 2. Continue the `compile` benchmark work: types and parse are the next
    stages above the interpreter's cost (per-stage profile in
    `benchmarks/README.md`); allocations are dominated by tables, closures

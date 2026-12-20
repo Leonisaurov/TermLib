@@ -136,7 +136,10 @@ function M.build_units(units, opts)
   for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
   local link
   if opts.shared then
-    link = string.format("%s %s %s -shared -o %s %s -lm", cc, opt, cflags,
+    -- -Bsymbolic: the module's own references bind to its own definitions.
+    -- Without it, ELF interposition resolves e.g. lnc_unit_0_init to the
+    -- host executable's copy and the module's constant pools stay empty.
+    link = string.format("%s %s %s -shared -Wl,-Bsymbolic -o %s %s -lm", cc, opt, cflags,
       shquote(output), table.concat(quoted, " "))
   else
     local export = opts.mode == "dynamic" and " -rdynamic" or ""

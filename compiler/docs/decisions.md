@@ -192,6 +192,10 @@ function(...) local _ENV = __e; <chunk> end`: the environment is
 captured at load time, the loaded function's varargs are exactly its
 caller's, and every `load` call creates independent closures.
 `--chunkname` carries the reference's chunk id into diagnostics.
+Modules are linked with `-Bsymbolic`: without it ELF interposition binds
+the module's own `lnc_unit_N_init` reference to the host executable's
+copy and the module's constant pools stay empty (found by running
+LuaMake natively).
 
 ## D-015 - Native library ABI: the same module interface
 

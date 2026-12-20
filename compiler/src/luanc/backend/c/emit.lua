@@ -11,7 +11,7 @@ local types = require("luanc.analysis.types")
 local M = {}
 -- Version of the Native Dynamic ABI (entry points, value layout and state
 -- fields a loaded module may use).  Bump it on any incompatible change.
-M.DYNABI = "luanc-dynamic-1"
+M.DYNABI = "luanc-dynamic-2"
 
 -- Location of the C runtime sources that generated executables link
 -- against.  Resolved without the `debug` library so a self-hosted

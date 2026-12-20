@@ -1417,12 +1417,18 @@ static FILE *check_open(lnc_state *S, lnc_file *f) {
   return f->fp;
 }
 
-static void close_file(lnc_state *S, lnc_file *f) {
+/* Closes f; returns the child exit status for pipes (-1 otherwise). */
+static int close_file(lnc_state *S, lnc_file *f) {
+  int status = -1;
   (void)S;
-  if (f->is_std) return;
-  if (!f->closed && f->fp) fclose(f->fp);
+  if (f->is_std) return -1;
+  if (!f->closed && f->fp) {
+    if (f->is_pipe) status = pclose(f->fp);
+    else fclose(f->fp);
+  }
   f->closed = 1;
   f->fp = NULL;
+  return status;
 }
 
 /* Reads one line: keeps the newline when `keepnl`, nil at EOF. */
@@ -1570,7 +1576,21 @@ static int lib_file_flush(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
 
 static int lib_file_close(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_file *f = check_file(S, args, nargs, 1);
-  close_file(S, f);
+  int status = close_file(S, f);
+  if (f->is_pipe && status >= 0) {
+    /* like the reference: true/nil, "exit"|"signal", code */
+    lnc_value vals[3];
+    if (WIFEXITED(status)) {
+      vals[0] = lnc_boolv(WEXITSTATUS(status) == 0);
+      vals[1] = lnc_newstr_c(S, "exit");
+      vals[2] = lnc_intv(WEXITSTATUS(status));
+    } else {
+      vals[0] = lnc_nilv();
+      vals[1] = lnc_newstr_c(S, "signal");
+      vals[2] = lnc_intv(WTERMSIG(status));
+    }
+    return lnc_return(out, outcap, vals, 3);
+  }
   return lnc_ret1(out, outcap, lnc_boolv(1));
 }
 
@@ -1679,6 +1699,31 @@ static int lib_io_open(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
     return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
   }
   return lnc_ret1(out, outcap, lnc_newfile(S, fp, 0));
+}
+
+static int lib_io_popen(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *cmd = lnc_checkstr(S, args, nargs, 1);
+  lnc_value mv = lnc_arg(args, nargs, 2);
+  const char *mode = "r";
+  FILE *fp;
+  if (mv.tag == LNC_TSTR) mode = ((lnc_str *)mv.u.gc)->data;
+  else if (mv.tag != LNC_TNIL) lnc_runtime_error(S, "bad argument #2 to 'popen' (string expected)");
+  if (strcmp(mode, "r") != 0 && strcmp(mode, "w") != 0) {
+    lnc_runtime_error(S, "bad argument #2 to 'popen' (invalid mode)");
+  }
+  fp = popen(cmd->data, mode);
+  if (!fp) {
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) {
+      int e = errno;
+      char buf[512];
+      snprintf(buf, sizeof(buf), "%s: %s", cmd->data, strerror(e));
+      out[1] = lnc_newstr_c(S, buf);
+      if (outcap >= 3) out[2] = lnc_intv(e);
+    }
+    return outcap >= 2 ? 2 : 1;
+  }
+  return lnc_ret1(out, outcap, lnc_newpipe(S, fp));
 }
 
 static int lib_io_close(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -1982,6 +2027,7 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, iolib, "flush", lib_io_flush);
   lnc_setfunc(S, iolib, "read", lib_io_read);
   lnc_setfunc(S, iolib, "open", lib_io_open);
+  lnc_setfunc(S, iolib, "popen", lib_io_popen);
   lnc_setfunc(S, iolib, "close", lib_io_close);
   lnc_setfunc(S, iolib, "lines", lib_io_lines);
   lnc_setfunc(S, iolib, "input", lib_io_input);

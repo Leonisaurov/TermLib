@@ -206,6 +206,7 @@ struct lnc_file {
   FILE *fp;
   int closed;
   int is_std;
+  int is_pipe;   /* created by io.popen: closing waits for the child (pclose) */
 };
 
 typedef struct lnc_rootblock {
@@ -374,7 +375,7 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup);
 lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup);
 lnc_upval *lnc_newupval(lnc_state *S, lnc_value v);
 lnc_value lnc_newfile(lnc_state *S, FILE *fp, int is_std);
-void lnc_checkgc(lnc_state *S);
+lnc_value lnc_newpipe(lnc_state *S, FILE *fp);void lnc_checkgc(lnc_state *S);
 void lnc_fullgc(lnc_state *S);
 
 /* Frames and calls --------------------------------------------------- */

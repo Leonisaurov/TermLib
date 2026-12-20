@@ -460,7 +460,9 @@ void lnc_fullgc(lnc_state *S) {
           case LNC_GCUPVAL: lnc_memfree(S, o, sizeof(lnc_upval)); break;
           case LNC_GCFILE: {
             lnc_file *f = (lnc_file *)o;
-            if (!f->closed && !f->is_std && f->fp) fclose(f->fp);
+            if (!f->closed && !f->is_std && f->fp) {
+              if (f->is_pipe) pclose(f->fp); else fclose(f->fp);
+            }
             lnc_memfree(S, o, sizeof(lnc_file));
             break;
           }
@@ -1061,7 +1063,15 @@ lnc_value lnc_newfile(lnc_state *S, FILE *fp, int is_std) {
   f->fp = fp;
   f->closed = 0;
   f->is_std = is_std;
+  f->is_pipe = 0;
   return lnc_gcv(LNC_TFILE, f);
+}
+
+/* A pipe handle from io.popen: closing it waits for the child process. */
+lnc_value lnc_newpipe(lnc_state *S, FILE *fp) {
+  lnc_value v = lnc_newfile(S, fp, 0);
+  ((lnc_file *)v.u.gc)->is_pipe = 1;
+  return v;
 }
 
 lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
@@ -2296,7 +2306,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-1"
+#define LNC_DYNABI "luanc-dynamic-2"
 
 /* One loaded shared module per cache key; the handle stays open for the
  * life of the process (its code may be referenced by live closures). */
