@@ -85,6 +85,13 @@ no `debug`, no coroutines.
   (data cannot execute code, scripts see only their sandbox, syntax checks do
   not run the file); it runs on every interpreter of the matrix and can be
   reused by the LuaNC agent as-is.
+- `tests/luanc_contract.lua` is the end-to-end contract for the build tool
+  itself: 22 checks through the real CLI covering xmake.lua loading with
+  `includes` and hooks, build, run, test, install and uninstall in a clean
+  prefix, packages, transitive dependency resolution, and incremental
+  builds. It needs no LuaNC to run, so the same file is the before/after
+  comparison for a backend change:
+  `lua tests/luanc_contract.lua` (any interpreter of the matrix).
 
 Nothing was specialized for a compiler that does not exist yet: both changes
 are how a standard Lua bundler and a standard build tool behave.
