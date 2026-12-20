@@ -68,6 +68,13 @@ jobs:
           mkdir -p build/xmake-home/.xmake/repositories
           git clone --depth 1 https://github.com/xmake-io/xmake-repo \
             build/xmake-home/.xmake/repositories/xmake-repo
+          # Xmake updates its repository with a plain `git pull`; a shallow
+          # clone can diverge from master, so give the pull a merge strategy
+          # and an identity instead of failing every package configure.
+          repo=build/xmake-home/.xmake/repositories/xmake-repo
+          git -C "$repo" config pull.rebase false
+          git -C "$repo" config user.email ci@example.invalid
+          git -C "$repo" config user.name ci
       - name: Differential run (shard ${{ matrix.shard }})
         env:
           SHARD: ${{ matrix.shard }}
