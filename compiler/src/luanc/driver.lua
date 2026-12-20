@@ -23,7 +23,10 @@ M.VERSION = "0.1.0-nc1"
 --   "bundle"  - interpreter + program (compatibility reference, not AOT)
 --   "compat"  - AOT with a dynamic runtime and documented interpreter hooks
 --   "strict"  - AOT with no Lua interpreter/bytecode VM in the executable
-M.MODES = { bundle = true, compat = true, strict = true }
+--   "dynamic" - strict plus a Native Dynamic loader: chunks that cannot be
+--               resolved statically are compiled to native modules at run
+--               time (needs LuaNC and a C toolchain installed)
+M.MODES = { bundle = true, compat = true, strict = true, dynamic = true }
 
 function M.parse(source, chunkname)
   return parser.parse(source, chunkname)

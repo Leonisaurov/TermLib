@@ -132,3 +132,15 @@ evidence.
   runtime detects exhaustion and raises a catchable "stack overflow"
   error; it does not crash. A fully iterative call architecture would
   remove the gap.
+
+## Native Dynamic (G4.3 prototype)
+
+- **L-035** Native Dynamic loading is validated on Linux x86-64 only
+  (dlopen + exported runtime symbols). `load` accepts string chunks, not
+  reader functions; a chunk that `require`s a module absent from the host
+  fails to compile; loaded code is never unloaded. The module cache trusts
+  only content hashes, but it runs whatever the compiler produced - the
+  same trust as linked code. macOS/Windows loaders are not validated.
+- **L-036** There is no PUC-Lua C API compatibility: native libraries use
+  the LuaNC ABI (D-015). General userdata with metatables and `__gc` for C
+  extensions is not implemented yet (`FILE*` is the only userdata).

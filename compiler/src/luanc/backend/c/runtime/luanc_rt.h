@@ -302,6 +302,10 @@ struct lnc_state {
   double gc_pause_max;     /* longest single collection */
   int gc_stats;            /* counters enabled (LUANC_GCSTATS) */
   int gc_pause;            /* heap target as % of live bytes (LUANC_GCPAUSE) */
+  /* Loaded Native Dynamic modules (G4.3), a list owned by this state.
+   * void* so the layout is identical whether or not the loader is
+   * compiled in (a loaded module shares this header). */
+  void *dynmods;
 };
 
 /* Values ------------------------------------------------------------- */
@@ -406,6 +410,13 @@ lnc_value lnc_shr(lnc_state *S, lnc_value a, lnc_value b);
 lnc_value lnc_bnot(lnc_state *S, lnc_value a);
 lnc_value lnc_len(lnc_state *S, lnc_value a);
 lnc_value lnc_concat(lnc_state *S, lnc_value a, lnc_value b);
+
+/* Native Dynamic loading (G4.3): compiles the chunk into a native shared
+ * module with the installed LuaNC and loads it into this state, sharing
+ * one heap, GC, globals table and closure space.  Returns the chunk
+ * function, or nil with *err set.  A strict-mode build (no loader
+ * compiled in) returns nil plus the strict-AOT error. */
+lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_value env, lnc_value *err);
 
 /* Fast paths for the frequent cases, inlined into generated code.  They
  * duplicate no semantics: anything they do not handle goes to the exact

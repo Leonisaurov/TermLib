@@ -9,10 +9,15 @@ function M.compile(lowered, opts)
     local code = emit.emit(lowered, opts)
     return { stage = "c", code = code, ir = lowered }
   end
+  if opts.emit == "dynamic" then
+    opts.dynamic = true
+    opts.shared = true
+  end
   local units = emit.units(lowered, opts)
   local result
-  if #units > 1 then
-    -- separate compilation: one cached object per module
+  if #units > 1 or opts.dynamic then
+    -- separate compilation: one cached object per module (and the shared
+    -- object of a Native Dynamic module)
     result = build.build_units(units, opts)
   else
     result = build.build(units[1].code, opts)

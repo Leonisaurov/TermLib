@@ -9,6 +9,9 @@ local ir = require("luanc.ir.ir")
 local types = require("luanc.analysis.types")
 
 local M = {}
+-- Version of the Native Dynamic ABI (entry points, value layout and state
+-- fields a loaded module may use).  Bump it on any incompatible change.
+M.DYNABI = "luanc-dynamic-1"
 
 -- Location of the C runtime sources that generated executables link
 -- against.  Resolved without the `debug` library so a self-hosted
@@ -432,6 +435,28 @@ local function emit_unit(lowered, fns, index, units, opts)
     w(string.format("  return lnc_newclosure(S, %s, 0);", fnname(units[index + 1].fnid)))
     w("}")
     w("")
+  elseif opts.dynamic then
+    -- Native Dynamic module entry (G4.3): the host executable exports the
+    -- runtime symbols, so this shared object only builds closures on the
+    -- host state - one heap, one GC, one globals table.  The entry convention
+    -- is the loader's: the compiled chunk is `function(_ENV) return
+    -- function(...) <chunk> end end`, so calling it with the environment
+    -- returns the loaded chunk.
+    w('const char *lnc_dynabi(void) { return "' .. M.DYNABI .. '"; }')
+    w("")
+    w("void lnc_dyninit(lnc_state *S) {")
+    w("  " .. unit_init(0) .. "(S);")
+    w("}")
+    w("")
+    w("int lnc_dynopen(lnc_state *S, lnc_value env, lnc_value *out) {")
+    w("  lnc_value base[2];")
+    w(string.format("  base[0] = lnc_newclosure(S, %s, 0);", fnname(units[1].fnid)))
+    w("  base[1] = env;")
+    w("  lnc_call(S, base, 1, 1);")
+    w("  *out = base[0];")
+    w("  return base[0].tag == LNC_TFUNC ? 0 : 1;")
+    w("}")
+    w("")
   else
     w("int main(int argc, char **argv) {")
     w("  lnc_state *S = lnc_newstate();")
@@ -460,9 +485,10 @@ end
 -- Returns { { name = <module name or nil>, code = <C text> }, ... }.
 function M.units(lowered, opts)
   local units = lowered.units
-  if not units or #units <= 1 then
+  if (not units or #units <= 1) and not (opts and opts.dynamic) then
     return { { name = nil, code = M.emit(lowered, opts) } }
   end
+  units = units or { { name = nil, fnid = 0, count = #lowered.functions } }
   local out = {}
   for index, u in ipairs(units) do
     local fns = {}

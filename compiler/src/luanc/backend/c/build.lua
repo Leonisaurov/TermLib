@@ -88,20 +88,23 @@ function M.build_units(units, opts)
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
+  -- A Native Dynamic host carries the loader and resolves loaded modules'
+  -- symbols from itself, so it exports its runtime symbols.
+  if opts.mode == "dynamic" then cflags = cflags .. " -DLNC_DYNAMIC=1" end
   local cache = opts.cache and require("luanc.cache") or nil
   local rtsig = runtime_signature(runtime)
   local hdrsig = header_signature(runtime)
   local objects = {}
 
-  local function compile_object(keyparts, src, tag)
+  local function compile_object(keyparts, src, tag, extra)
     local obj = dir .. "/" .. tag .. ".o"
     local key = cache and cache.key(keyparts) or nil
     if key then
       local hit = cache.fetch(key, "object")
       if hit and copyfile(hit, obj) then return obj end
     end
-    local cmd = string.format("%s %s %s -I%s -c %s -o %s", cc, opt, cflags,
-      shquote(runtime), shquote(src), shquote(obj))
+    local cmd = string.format("%s %s %s %s -I%s -c %s -o %s", cc, opt, extra or "",
+      cflags, shquote(runtime), shquote(src), shquote(obj))
     local ok, code = run(cmd)
     if not ok then
       error("C compilation failed (exit " .. tostring(code) .. ")\n  command: " .. cmd ..
@@ -111,23 +114,35 @@ function M.build_units(units, opts)
     return obj
   end
 
-  for _, name in ipairs(RUNTIME_SOURCES) do
-    objects[#objects + 1] = compile_object(
-      { "luanc-runtime-object", name, rtsig, cc, opt, cflags },
-      runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""))
+  if not opts.shared then
+    for _, name in ipairs(RUNTIME_SOURCES) do
+      objects[#objects + 1] = compile_object(
+        { "luanc-runtime-object", name, rtsig, cc, opt, cflags },
+        runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""))
+    end
   end
+  -- Shared objects (Native Dynamic modules) are position independent and
+  -- carry no runtime: the host already has the only copy.
+  local extra = opts.shared and "-fPIC" or ""
   for i, u in ipairs(units) do
     local src = dir .. "/unit" .. (i - 1) .. ".c"
     write_file(src, u.code)
     objects[#objects + 1] = compile_object(
-      { "luanc-unit-object", u.code, hdrsig, cc, opt, cflags },
-      src, "unit" .. (i - 1))
+      { "luanc-unit-object", u.code, hdrsig, cc, opt, cflags, extra },
+      src, "unit" .. (i - 1), extra)
   end
 
   local quoted = {}
   for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
-  local link = string.format("%s %s %s -o %s %s -lm", cc, opt, cflags,
-    shquote(output), table.concat(quoted, " "))
+  local link
+  if opts.shared then
+    link = string.format("%s %s %s -shared -o %s %s -lm", cc, opt, cflags,
+      shquote(output), table.concat(quoted, " "))
+  else
+    local export = opts.mode == "dynamic" and " -rdynamic" or ""
+    link = string.format("%s %s %s%s -o %s %s -lm", cc, opt, cflags, export,
+      shquote(output), table.concat(quoted, " "))
+  end
   -- Kept in the build directory (removed on success) so a failing link can
   -- be inspected exactly as it was executed.
   local lf = io.open(dir .. "/link.sh", "wb")
@@ -155,6 +170,9 @@ function M.build(code, opts)
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
+  -- Native Dynamic host: loader compiled in, runtime symbols exported for
+  -- loaded modules (see build_units).
+  if opts.mode == "dynamic" then cflags = (cflags or "") .. " -DLNC_DYNAMIC=1" end
   local parts = { cc, opt }
   if cflags then parts[#parts + 1] = cflags end
   parts[#parts + 1] = "-I" .. shquote(runtime)
@@ -165,6 +183,7 @@ function M.build(code, opts)
   parts[#parts + 1] = shquote(runtime .. "/luanc_co.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_pattern.c")
   parts[#parts + 1] = "-lm"
+  if opts.mode == "dynamic" then parts[#parts + 1] = "-rdynamic" end
   local cmd = table.concat(parts, " ")
   local ok, code2 = run(cmd)
   if not ok then

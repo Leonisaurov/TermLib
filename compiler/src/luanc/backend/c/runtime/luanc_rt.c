@@ -2285,3 +2285,316 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
     return 0;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Native Dynamic loading (G4.3)                                       */
+/* ------------------------------------------------------------------ */
+
+#ifdef LNC_DYNAMIC
+#include <dlfcn.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#define LNC_DYNABI "luanc-dynamic-1"
+
+/* One loaded shared module per cache key; the handle stays open for the
+ * life of the process (its code may be referenced by live closures). */
+typedef struct lnc_dynmod {
+  struct lnc_dynmod *next;
+  uint64_t key;
+  void *handle;
+  int inited;
+} lnc_dynmod;
+
+static uint64_t lnc_hash64(const void *data, size_t len, uint64_t h) {
+  const unsigned char *p = (const unsigned char *)data;
+  size_t i;
+  for (i = 0; i < len; i++) { h ^= p[i]; h *= 1099511628211ULL; }
+  return h;
+}
+
+static char *lnc_readall(const char *path, size_t *len) {
+  FILE *f = fopen(path, "rb");
+  long n;
+  char *buf;
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END);
+  n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  if (n < 0) { fclose(f); return NULL; }
+  buf = (char *)malloc((size_t)n + 1);
+  if (!buf) { fclose(f); return NULL; }
+  if (fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); return NULL; }
+  fclose(f);
+  buf[n] = '\0';
+  *len = (size_t)n;
+  return buf;
+}
+
+static int lnc_writeall(const char *path, const char *data, size_t len) {
+  FILE *f = fopen(path, "wb");
+  if (!f) return 0;
+  if (fwrite(data, 1, len, f) != len) { fclose(f); return 0; }
+  return fclose(f) == 0;
+}
+
+static int lnc_mkdirs(const char *path) {
+  char tmp[1024];
+  size_t len = strlen(path), i;
+  if (len >= sizeof(tmp)) return 0;
+  memcpy(tmp, path, len + 1);
+  for (i = 1; i < len; i++) {
+    if (tmp[i] == '/') {
+      tmp[i] = '\0';
+      mkdir(tmp, 0777);
+      tmp[i] = '/';
+    }
+  }
+  mkdir(tmp, 0777);
+  return 1;
+}
+
+static void lnc_shquote(char *dst, size_t cap, const char *s) {
+  size_t n = 0;
+  if (cap > 2) dst[n++] = '\'';
+  for (; *s && n + 5 < cap; s++) {
+    if (*s == '\'') { memcpy(dst + n, "'\\''", 4); n += 4; }
+    else dst[n++] = *s;
+  }
+  if (n + 1 < cap) dst[n++] = '\'';
+  dst[n] = '\0';
+}
+
+/* The reference's chunk id for messages: "=name"/"@file" prefixes are
+ * stripped, anything else becomes [string "first line..."] truncated like
+ * luaO_chunkid.  Used as the compiled chunk's chunk name. */
+static void lnc_chunkid(char *dst, size_t cap, const char *src, size_t len, const char *name) {
+  if (name && name[0] == '=') { snprintf(dst, cap, "%s", name + 1); return; }
+  if (name && name[0] == '@') { snprintf(dst, cap, "%s", name + 1); return; }
+  {
+    const char *text = name ? name : src;
+    size_t tlen = name ? strlen(name) : len;
+    size_t max = cap > 20 ? cap - 13 : 0;
+    char tmp[512];
+    size_t i, n = 0;
+    if (max > sizeof(tmp) - 4) max = sizeof(tmp) - 4;
+    for (i = 0; i < tlen && text[i] != '\n'; i++) {}
+    if (i > max) i = max;
+    memcpy(tmp, text, i);
+    n = i;
+    if (i < tlen) { memcpy(tmp + n, "...", 3); n += 3; }
+    tmp[n] = '\0';
+    snprintf(dst, cap, "[string \"%s\"]", tmp);
+  }
+}
+#endif
+
+lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_value env, lnc_value *err) {
+  *err = lnc_nilv();
+#ifndef LNC_DYNAMIC
+  (void)chunk; (void)name; (void)env;
+  *err = lnc_newstr_c(S, "dynamic code loading is not available in strict AOT mode");
+  return lnc_nilv();
+#else
+  lnc_str *src = (lnc_str *)chunk.u.gc;
+  const char *compiler = getenv("LUANC_BIN");
+  const char *cc = getenv("CC");
+  char dir[1024], sopath[1200], hashpath[1200], tmpso[1200], tmpsrc[1200];
+  char chunkid[512];
+  uint64_t key = 1469598103934665603ULL;
+  char *so = NULL, *want = NULL;
+  size_t solen = 0, wantlen = 0;
+  int valid = 0, fresh = 0;
+  lnc_dynmod *mod;
+  void *handle = NULL;
+
+  (void)name;
+  if (!compiler || !*compiler) compiler = "luanc";
+  if (!cc || !*cc) cc = "cc";
+
+  /* Cache location. */
+  {
+    const char *cache = getenv("LUANC_DYNCACHE");
+    if (cache && *cache) {
+      snprintf(dir, sizeof dir, "%s", cache);
+    } else {
+      const char *xdg = getenv("XDG_CACHE_HOME");
+      const char *home = getenv("HOME");
+      if (xdg && *xdg) snprintf(dir, sizeof dir, "%s/luanc/dynamic", xdg);
+      else if (home && *home) snprintf(dir, sizeof dir, "%s/.cache/luanc/dynamic", home);
+      else snprintf(dir, sizeof dir, "/tmp/luanc-dynamic");
+    }
+  }
+
+  /* Identity of the artifact: chunk content (and name, which appears in
+   * error messages) plus everything that changes the generated module. */
+  lnc_chunkid(chunkid, sizeof chunkid, src->data, src->len,
+    name.tag == LNC_TSTR ? ((lnc_str *)name.u.gc)->data : NULL);
+  key = lnc_hash64(LNC_DYNABI, strlen(LNC_DYNABI), key);
+  key = lnc_hash64(chunkid, strlen(chunkid), key);
+  key = lnc_hash64(compiler, strlen(compiler), key);
+  key = lnc_hash64(cc, strlen(cc), key);
+#if defined(__linux__)
+  key = lnc_hash64("linux", 5, key);
+#elif defined(__APPLE__)
+  key = lnc_hash64("darwin", 6, key);
+#elif defined(__FreeBSD__)
+  key = lnc_hash64("freebsd", 7, key);
+#endif
+#if defined(__x86_64__)
+  key = lnc_hash64("x86_64", 6, key);
+#elif defined(__aarch64__)
+  key = lnc_hash64("aarch64", 7, key);
+#elif defined(__i386__)
+  key = lnc_hash64("i386", 4, key);
+#endif
+  key = lnc_hash64(src->data, src->len, key);
+  snprintf(sopath, sizeof sopath, "%s/%016llx.so", dir, (unsigned long long)key);
+  snprintf(hashpath, sizeof hashpath, "%s/%016llx.hash", dir, (unsigned long long)key);
+
+  /* A cached module is used only if its full content hash matches the one
+   * recorded when it was published (no magic-number-only checks). */
+  so = lnc_readall(sopath, &solen);
+  want = lnc_readall(hashpath, &wantlen);
+  if (so && want) {
+    uint64_t h = lnc_hash64(so, solen, 0x9e3779b97f4a7c15ULL);
+    char hex[32];
+    int n = snprintf(hex, sizeof hex, "%016llx", (unsigned long long)h);
+    if (wantlen >= (size_t)n && memcmp(want, hex, (size_t)n) == 0) valid = 1;
+  }
+  free(so);
+  free(want);
+
+  if (!valid) {
+    char *wrapper;
+    size_t wlen, n = 0;
+    /* The entry convention (emit.lua): the main chunk receives the
+     * environment and returns the loaded function, whose own varargs are
+     * exactly the caller's. */
+    const char *pre = "local __e = ... return function(...) local _ENV = __e; ";
+    const char *post = "\nend\n";
+    char qsrc[1400], qout[1400], qerr[1400], qname[600], cmd[4600], errfile[1200];
+    int st;
+    lnc_mkdirs(dir);
+    wrapper = (char *)malloc(src->len + strlen(pre) + strlen(post) + 1);
+    if (!wrapper) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    memcpy(wrapper, pre, strlen(pre)); n = strlen(pre);
+    if (src->len && src->data[0] == '#') {
+      /* a shebang line becomes a comment: line numbers are preserved */
+      wrapper[n++] = '-';
+      memcpy(wrapper + n, src->data + 1, src->len - 1); n += src->len - 1;
+    } else {
+      memcpy(wrapper + n, src->data, src->len); n += src->len;
+    }
+    memcpy(wrapper + n, post, strlen(post)); n += strlen(post);
+    wlen = n;
+    snprintf(tmpsrc, sizeof tmpsrc, "%s/tmp-%ld-%016llx.lua", dir,
+      (long)getpid(), (unsigned long long)key);
+    snprintf(tmpso, sizeof tmpso, "%s/tmp-%ld-%016llx.so", dir,
+      (long)getpid(), (unsigned long long)key);
+    snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+    if (!lnc_writeall(tmpsrc, wrapper, wlen)) {
+      free(wrapper);
+      *err = lnc_newstr_c(S, "cannot write the chunk for native compilation");
+      return lnc_nilv();
+    }
+    free(wrapper);
+    lnc_shquote(qsrc, sizeof qsrc, tmpsrc);
+    lnc_shquote(qout, sizeof qout, tmpso);
+    lnc_shquote(qerr, sizeof qerr, errfile);
+    lnc_shquote(qname, sizeof qname, chunkid);
+    snprintf(cmd, sizeof cmd, "%s compile %s --emit=dynamic --chunkname %s -o %s 2> %s",
+      compiler, qsrc, qname, qout, qerr);
+    st = system(cmd);
+    remove(tmpsrc);
+    if (st != 0) {
+      char *msg = lnc_readall(errfile, &wantlen);
+      remove(tmpso);
+      remove(errfile);
+      if (msg) {
+        *err = lnc_newstr_c(S, msg);
+        free(msg);
+      } else {
+        *err = lnc_newstr_c(S, "native compilation of the chunk failed");
+      }
+      return lnc_nilv();
+    }
+    remove(errfile);
+    {
+      size_t len = 0;
+      char *data = lnc_readall(tmpso, &len);
+      uint64_t h;
+      char hex[32];
+      int hn;
+      if (!data) {
+        *err = lnc_newstr_c(S, "the compiler produced no native module");
+        return lnc_nilv();
+      }
+      h = lnc_hash64(data, len, 0x9e3779b97f4a7c15ULL);
+      free(data);
+      hn = snprintf(hex, sizeof hex, "%016llx\n", (unsigned long long)h);
+      /* Publish atomically: the module first, the checksum after, so an
+       * interrupted publish is rejected as incomplete. */
+      if (rename(tmpso, sopath) != 0) {
+        remove(tmpso);
+        *err = lnc_newstr_c(S, "cannot publish the native module");
+        return lnc_nilv();
+      }
+      lnc_writeall(hashpath, hex, (size_t)hn);
+      fresh = 1;
+    }
+  }
+
+  /* One handle per module; loaded code is never unloaded. */
+  for (mod = (lnc_dynmod *)S->dynmods; mod; mod = mod->next) {
+    if (mod->key == key) { handle = mod->handle; break; }
+  }
+  if (!handle) {
+    const char *(*abi)(void);
+    handle = dlopen(sopath, RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {
+      const char *dlerr = dlerror();
+      *err = lnc_newstr_c(S, dlerr ? dlerr : "cannot load the native module");
+      return lnc_nilv();
+    }
+    abi = (const char *(*)(void))dlsym(handle, "lnc_dynabi");
+    if (!abi || strcmp(abi(), LNC_DYNABI) != 0) {
+      dlclose(handle);
+      *err = lnc_newstr_c(S, "incompatible native module ABI");
+      return lnc_nilv();
+    }
+    mod = (lnc_dynmod *)malloc(sizeof *mod);
+    if (!mod) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    mod->next = (lnc_dynmod *)S->dynmods;
+    mod->handle = handle;
+    mod->key = key;
+    mod->inited = 0;
+    S->dynmods = mod;
+  }
+  for (mod = (lnc_dynmod *)S->dynmods; mod; mod = mod->next) {
+    if (mod->key == key) break;
+  }
+  if (mod && !mod->inited) {
+    void (*initfn)(lnc_state *) = (void (*)(lnc_state *))dlsym(mod->handle, "lnc_dyninit");
+    if (initfn) initfn(S);
+    mod->inited = 1;
+  }
+  {
+    int (*openfn)(lnc_state *, lnc_value, lnc_value *) =
+      (int (*)(lnc_state *, lnc_value, lnc_value *))dlsym(handle, "lnc_dynopen");
+    lnc_value result;
+    if (!openfn) {
+      *err = lnc_newstr_c(S, "the native module has no entry point");
+      return lnc_nilv();
+    }
+    if (env.tag == LNC_TNIL) env = lnc_tablev(S->globals);
+    if (openfn(S, env, &result) != 0 || result.tag != LNC_TFUNC) {
+      *err = lnc_newstr_c(S, "the native module did not produce a function");
+      return lnc_nilv();
+    }
+    (void)fresh;
+    return result;
+  }
+#endif
+}

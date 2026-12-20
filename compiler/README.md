@@ -112,9 +112,14 @@ The mode is selected with `--aot=`:
 - **C - strict AOT** (`--aot=strict`, current default and the goal):
   the executable runs without a Lua interpreter, JIT, bytecode VM or Lua
   source. Unresolvable dynamic code is a compile-time diagnostic.
+- **D - Native Dynamic** (`--aot=dynamic`): strict plus a loader that
+  compiles new chunks to native shared modules at run time and executes
+  them in the same state (see `docs/contracts.md` and D-014). Needs LuaNC
+  and a C toolchain installed; produced executables are not self-contained.
 
-Today only strict mode is implemented; `bundle` and `compat` are accepted
-by the option parser and documented as pending, never silently downgraded.
+Today `strict` and `dynamic` are implemented; `bundle` and `compat` are
+accepted by the option parser and documented as pending, never silently
+downgraded.
 
 ## Design principles
 

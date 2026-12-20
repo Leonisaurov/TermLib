@@ -1,0 +1,146 @@
+-- Native Dynamic (G4.3): a natively compiled program loads new Lua code at
+-- run time by compiling it into a shared module and linking it into the
+-- same state (one heap, GC, globals and closure space).
+--
+-- The host program is compiled in "dynamic" mode and executed; its loads
+-- cannot be resolved statically (the chunk is a variable).  The compiler
+-- it invokes is a wrapper that counts invocations, so the test also proves
+-- the module cache is reused (a warm run compiles nothing) and that a
+-- corrupted cached module is rejected and rebuilt.
+--
+-- Linux only for now: the loader uses dlopen and the host must export its
+-- runtime symbols (-rdynamic).  A C toolchain and the LuaNC CLI are
+-- needed at run time, as the design says.
+--
+-- usage: lua5.4 compiler/tests/run_dynamic_tests.lua [--keep]
+
+local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
+package.path = here .. "/?.lua;" .. here .. "/../src/?.lua;" .. here .. "/../src/?/init.lua;" .. package.path
+
+local driver = require("luanc.driver")
+local backend = require("luanc.backend.c")
+local T = require("support")
+
+local uname = io.popen("uname -s 2>/dev/null")
+local system = uname and uname:read("*l") or nil
+if uname then uname:close() end
+if system ~= "Linux" then
+  print("Native Dynamic test skipped on this platform (" .. tostring(system) .. "); Linux is the validated one")
+  os.exit(0)
+end
+
+local srcdir = here .. "/../src"
+local runtime = srcdir .. "/luanc/backend/c/runtime"
+local cli = here .. "/../tools/luanc.lua"
+local host = here .. "/dynamic/host.lua"
+local ref = os.getenv("LUA") or "lua5.4"
+
+local function read_module(name)
+  local rel = name:gsub("%.", "/")
+  for _, cand in ipairs({ srcdir .. "/" .. rel .. ".lua", srcdir .. "/" .. rel .. "/init.lua" }) do
+    local src = T.readfile(cand)
+    if src then return src, "@" .. cand end
+  end
+  return nil
+end
+
+local base = os.getenv("TMPDIR") or "/tmp"
+local workdir = string.format("%s/luanc-dynamic-%d-%d", base:gsub("/$", ""), os.time(), math.random(1, 1000000))
+assert(T.run("mkdir -p " .. T.shquote(workdir)), "cannot create " .. workdir)
+
+local passed, failed = 0, 0
+local function fail(name, msg)
+  failed = failed + 1
+  io.write(string.format("FAIL %-30s %s\n", name, msg))
+end
+local function ok(name)
+  passed = passed + 1
+  io.write(string.format("ok   %s\n", name))
+end
+
+-- Compiler wrapper: counts successful invocations, then runs the real
+-- CLI.  A chunk that fails to compile has nothing cached (it is retried
+-- every time), so only successful builds count.
+local counter = workdir .. "/counter"
+local wrapper = workdir .. "/luanc-wrapper"
+T.writefile(wrapper, string.format(
+  "#!/bin/sh\n%s %s \"$@\"\nst=$?\n[ $st -eq 0 ] && echo x >> \"$COUNTER\"\nexit $st\n",
+  ref, T.shquote(cli)))
+T.run("chmod +x " .. T.shquote(wrapper))
+local function invocations()
+  local data = T.readfile(counter) or ""
+  local n = 0
+  for _ in data:gmatch("x") do n = n + 1 end
+  return n
+end
+
+local ehost = workdir .. "/host"
+local okc, cerr = pcall(function()
+  local source = assert(T.readfile(host))
+  local result = driver.compile_project(source, "@" .. host, {
+    emit = "exe", output = ehost, optimize = 1, mode = "dynamic",
+    read_module = read_module,
+    backend = function(lowered, o) return backend.compile(lowered, o) end,
+  })
+  assert(result.stage == "exe", "no host executable")
+end)
+if not okc then
+  fail("build-host", tostring(cerr):gsub("\n.*$", ""))
+else
+  local envprefix = string.format("LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s COUNTER=%s ",
+    T.shquote(wrapper), T.shquote(runtime), T.shquote(workdir .. "/cache"), T.shquote(counter))
+  local tmo = T.timeout_prefix(300)
+  local function run(tag)
+    return T.capture(envprefix .. tmo .. T.shquote(ehost),
+      workdir .. "/" .. tag .. ".out", workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
+  end
+
+  local refc, refo = T.capture(string.format("%s %s", ref, T.shquote(host)),
+    workdir .. "/ref.out", workdir .. "/ref.err", workdir .. "/ref.code")
+
+  local c1, o1 = run("cold")
+  if c1 ~= refc or o1 ~= refo then
+    fail("dynamic output", string.format("exit %s/%s or output differs (stderr: %s)",
+      T.exit_label(refc), T.exit_label(c1), (T.readfile(workdir .. "/cold.err") or ""):gsub("\n", " | ")))
+  else
+    ok("dynamic loads match the interpreter")
+  end
+  local n1 = invocations()
+  if n1 > 0 then ok("cold run compiled " .. n1 .. " chunks")
+  else fail("cold run", "no compilation happened - loads were not dynamic") end
+
+  local c2, o2 = run("warm")
+  if c2 == refc and o2 == refo and invocations() == n1 then
+    ok("warm run reuses the cache (no compilation)")
+  else
+    fail("warm run", string.format("exit %s, invocations %d -> %d",
+      T.exit_label(c2), n1, invocations()))
+  end
+
+  -- Corrupt one cached module: the full content hash must reject it and
+  -- rebuild only that module.
+  local sos = io.popen("ls " .. T.shquote(workdir .. "/cache") .. "/*.so 2>/dev/null")
+  local first = sos and sos:read("*l") or nil
+  if sos then sos:close() end
+  if not first then
+    fail("corrupt cache", "no cached module found")
+  else
+    local f = assert(io.open(first, "r+b"))
+    f:seek("set", 100)
+    f:write("X")
+    f:close()
+    local c3, o3 = run("corrupt")
+    if c3 == refc and o3 == refo and invocations() == n1 + 1 then
+      ok("corrupted module rejected and rebuilt once")
+    else
+      fail("corrupt cache", string.format("exit %s, invocations %d -> %d",
+        T.exit_label(c3), n1, invocations()))
+    end
+  end
+end
+
+local keep = false
+for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
+if not keep then T.run("rm -rf " .. T.shquote(workdir)) end
+io.write(string.format("\n%d passed, %d failed\n", passed, failed))
+os.exit(failed == 0 and 0 or 1)

@@ -57,6 +57,12 @@ jobs:
           LUA: lua
           CC: ${{ matrix.cc }}
         run: lua compiler/tests/run_project_tests.lua
+      - name: Native Dynamic loading (compile Lua at run time)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_dynamic_tests.lua
       - name: Real TermLib modules (ecosystem snapshots)
         if: matrix.cc == 'gcc'
         env:

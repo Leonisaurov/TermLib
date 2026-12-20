@@ -1,0 +1,30 @@
+local function run(s, ...)
+  local f, e = load(s)
+  if not f then return "err:" .. type(e) end
+  return f(...)
+end
+-- globals and the heap are shared with the host
+local g1 = "G = (G or 0) + 1; return G"
+print(run(g1), G)
+-- closures from a loaded chunk keep independent upvalues
+local counter = run("local n = 0 return function() n = n + 1 return n end")
+print(counter(), counter())
+-- coroutines inside the loaded chunk
+local co = "local co = coroutine.wrap(function() for i = 1, 3 do coroutine.yield(i) end end) return co() + co() + co()"
+print(run(co))
+-- varargs and multiple returns
+print(run("return ...", 1, 2, 3))
+-- errors inside the chunk are catchable
+print(pcall(function() return run("error('boom')") end))
+-- syntax errors give nil plus a message
+local bad = "return +"
+local f, msg = load(bad)
+print(f == nil, type(msg))
+-- the standard library is reachable through the shared globals
+print(run("return string.rep('a' .. 'b', 3)"))
+-- a chunk that creates and keeps tables (GC of dynamically loaded code)
+print(run("local t = {} for i = 1, 1000 do t[i] = { i } end return #t"))
+-- the same chunk twice shares the module but not the closures
+local same = "return (function() local x = 0 return function() x = x + 1 return x end end)()"
+local a, b = run(same), run(same)
+print(a(), a(), b())

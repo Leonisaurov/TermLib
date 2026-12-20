@@ -1004,29 +1004,107 @@ static int lib_os_exit(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
  * reference, raises here too.  Statically resolvable loads are a future
  * compiler feature (compile the literal chunk ahead of time), documented
  * in docs/contracts.md. */
-#define LNC_NOLOAD "dynamic code loading is not available in strict AOT mode"
-
 static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
-  (void)args; (void)nargs;
-  if (outcap >= 1) out[0] = lnc_nilv();
-  if (outcap >= 2) out[1] = lnc_newstr_c(S, LNC_NOLOAD);
-  return outcap >= 2 ? 2 : outcap;
+  lnc_value chunk = lnc_arg(args, nargs, 1);
+  lnc_value name = lnc_arg(args, nargs, 2);
+  lnc_value mode = lnc_arg(args, nargs, 3);
+  lnc_value env = lnc_arg(args, nargs, 4);
+  lnc_value vals[2], err = lnc_nilv();
+  if (chunk.tag != LNC_TSTR) {
+    vals[0] = lnc_nilv();
+    vals[1] = lnc_newstr_c(S, "load: reader functions are not supported by the native loader");
+    return lnc_return(out, outcap, vals, 2);
+  }
+  if (mode.tag == LNC_TSTR) {
+    lnc_str *m = (lnc_str *)mode.u.gc;
+    if (!memchr(m->data, 't', m->len)) {
+      vals[0] = lnc_nilv();
+      vals[1] = lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
+      return lnc_return(out, outcap, vals, 2);
+    }
+  }
+  vals[0] = lnc_load_dynamic(S, chunk, name, env, &err);
+  if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);
+  vals[1] = err;
+  return lnc_return(out, outcap, vals, 2);
+}
+
+/* Reads a file (or stdin when path is nil) into a fresh Lua string. */
+static lnc_value lnc_readsource(lnc_state *S, lnc_value path)
+{
+  FILE *fp = stdin;
+  char *buf = NULL;
+  size_t len = 0, cap = 0;
+  lnc_value result;
+  if (path.tag == LNC_TSTR) {
+    fp = fopen(((lnc_str *)path.u.gc)->data, "rb");
+    if (!fp) return lnc_nilv();
+  }
+  for (;;) {
+    size_t n;
+    if (len + 4096 > cap) {
+      char *nb;
+      cap = cap ? cap * 2 : 8192;
+      nb = (char *)realloc(buf, cap);
+      if (!nb) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+      buf = nb;
+    }
+    n = fread(buf + len, 1, cap - len, fp);
+    len += n;
+    if (n == 0) break;
+  }
+  if (fp != stdin) fclose(fp);
+  result = lnc_newstr(S, buf ? buf : "", len);
+  free(buf);
+  return result;
 }
 
 static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
-  (void)args; (void)nargs;
-  if (outcap >= 1) out[0] = lnc_nilv();
-  if (outcap >= 2) out[1] = lnc_newstr_c(S, LNC_NOLOAD);
-  return outcap >= 2 ? 2 : outcap;
+  lnc_value path = lnc_arg(args, nargs, 1);
+  lnc_value mode = lnc_arg(args, nargs, 2);
+  lnc_value env = lnc_arg(args, nargs, 3);
+  lnc_value vals[2], err = lnc_nilv();
+  if (path.tag != LNC_TSTR && path.tag != LNC_TNIL) {
+    vals[0] = lnc_nilv();
+    vals[1] = lnc_newstr_c(S, "loadfile: file name expected");
+    return lnc_return(out, outcap, vals, 2);
+  }
+  if (mode.tag == LNC_TSTR) {
+    lnc_str *m = (lnc_str *)mode.u.gc;
+    if (!memchr(m->data, 't', m->len)) {
+      vals[0] = lnc_nilv();
+      vals[1] = lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
+      return lnc_return(out, outcap, vals, 2);
+    }
+  }
+  vals[0] = lnc_readsource(S, path);
+  if (vals[0].tag != LNC_TSTR) {
+    vals[0] = lnc_nilv();
+    vals[1] = lnc_newstr_c(S, "cannot open file");
+    return lnc_return(out, outcap, vals, 2);
+  }
+  vals[0] = lnc_load_dynamic(S, vals[0], lnc_arg(args, nargs, 1), env, &err);
+  if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);
+  vals[1] = err;
+  return lnc_return(out, outcap, vals, 2);
 }
 
 static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
-  (void)args; (void)nargs; (void)out; (void)outcap;
-  lnc_runtime_error(S, "%s", LNC_NOLOAD);
-  return 0;
+  lnc_value path = lnc_arg(args, nargs, 1);
+  lnc_value env = lnc_arg(args, nargs, 2);
+  lnc_value err = lnc_nilv();
+  lnc_value f = lnc_load_dynamic(S, lnc_readsource(S, path), path, env, &err);
+  lnc_value spare[1];
+  lnc_value *base = outcap >= 1 ? out : spare;
+  int n;
+  if (f.tag != LNC_TFUNC) lnc_error(S, err);
+  base[0] = f;
+  n = lnc_call(S, base, 0, -1);
+  if (base != out) return 0;
+  return n < outcap ? n : outcap;
 }
 
 static int lib_str_dump(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)

@@ -53,29 +53,29 @@ cross-compiles only. Cross runs use `CC=aarch64-linux-gnu-gcc` and
 
 NC1 (frontend) and NC2 (native backend) done for the implemented subset.
 NC3: coroutines on separate C stacks (D-013), weak tables/ephemerons,
-`__gc` finalizers, file handles, utf8. NC4: manifests, assets,
-per-module separate compilation with cached objects and incremental
-linking. NC5: type-driven specialization, DCE, and a real -O2 (copy
-propagation + CSE). NC8: stage 2 reached - a natively compiled compiler
-rebuilds itself byte-identically and the native CLI compiles working
-programs. NC6/NC7 partial (see ROADMAP).
+`__gc` finalizers, file handles, utf8. NC4: manifests, assets, per-module
+separate compilation with cached objects and incremental linking, Native
+Dynamic modules (D-014/D-015). NC5: type-driven specialization, DCE, and a
+real -O2 (copy propagation + CSE). NC8: stage 2 reached - a natively
+compiled compiler rebuilds itself byte-identically and the native CLI
+compiles working programs. NC6/NC7 partial (see ROADMAP).
 
 The differential corpus (`compiler/tests/differential/`) is the
 compatibility oracle: add a program there before/with every semantic fix.
 
 ## Next steps, in order
 
-1. Close the `compile` benchmark gap (native ~0.56x of PUC Lua): the
-   profile points at table lookups and GC pauses, and every compiler
-   stage is ~2x slower per operation - measure before optimizing.
-2. NC5 continuation: inlining, unboxing, loop optimization; keep -O2
+1. LuaMake natively (G4.4): build luamake in `dynamic` mode and run real
+   projects; coordinate with the main TermLib agent (G9).
+2. Close the `compile` benchmark gap: the per-stage profile is in
+   `benchmarks/README.md`; types and parse are the next stages above the
+   interpreter's cost, and allocations are dominated by tables, closures
+   and upvalue cells - measure before optimizing.
+3. NC5 continuation: inlining, unboxing, loop optimization; keep -O2
    verified by the differential at -O2 and GC stress.
-3. Runtime tail: `debug` library/stack traces, `load` static resolution
-   (compile literal chunks ahead of time), recursion depth (L-033).
+4. Runtime tail: `debug` library/stack traces, recursion depth (L-033).
    Windows remains unvalidated (no MSVC audit, fibers written but not run).
-4. NC4 tail: distribution of libraries, C modules.
-5. Real projects: luamake compiles natively but cannot run because it
-   loads xmake.lua at run time (strict load contract). Static resolution
-   of project files would unlock it.
+5. NC4 tail: distribution of libraries, C modules, general userdata
+   (D-015).
 6. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and
    commit small verified steps.

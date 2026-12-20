@@ -45,7 +45,8 @@ collection and weak tables/ephemerons, coroutines on separate C stacks
 subset listed in README.
 
 Missing, tracked in `docs/limitations.md`: debug information and stack
-traces, userdata and C modules, run-time code loading (strict contract).
+traces, userdata and C modules, run-time code loading (strict contract;
+the `dynamic` mode implements a native loader, G4.3).
 
 ## NC4 - Whole projects: partial
 
@@ -68,6 +69,10 @@ content-addressed object cache and incremental linking; a corrupt cached
 object is rejected, and clean rebuilds are byte-identical.
 
 Pending: distribution of libraries, C modules.
+
+Native Dynamic (G4.3): in `dynamic` mode a program compiles new chunks at
+run time into native shared modules loaded into the same state (D-014),
+and `load("literal")` is resolved ahead of time (G4.2).
 Contract sketch in `docs/contracts.md`.
 
 ## NC5 - Optimizer: partial
@@ -135,5 +140,7 @@ Contract sketch in `docs/contracts.md`.
   compiler. No Lua interpreter runs any of these stages - only the C
   toolchain is external.
 - Remaining: stage-3 comparison against stage-2 across environments
-  (the test already checks byte identity on one host), and running
-  projects that need `load` at run time (luamake) via static resolution.
+  (the test already checks byte identity on one host). The distribution
+  CLI rebuilds itself byte-identically, and static resolution of
+  `load("literal")` plus the Native Dynamic loader cover projects that
+  load code at run time.

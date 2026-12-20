@@ -64,6 +64,8 @@ local function parse_args(argv, start)
         opts.output = val
       elseif key == "--root" then
         opts.root = val
+      elseif key == "--chunkname" then
+        opts.chunkname = val
       else
         return nil, "unknown option '" .. key .. "'"
       end
@@ -75,6 +77,8 @@ local function parse_args(argv, start)
       opts.output = argv[i + 1]; i = i + 1
     elseif a == "--root" then
       opts.root = argv[i + 1]; i = i + 1
+    elseif a == "--chunkname" then
+      opts.chunkname = argv[i + 1]; i = i + 1
     elseif a == "--explain" then
       opts.explain = true
     elseif a == "--keep" then
@@ -117,7 +121,9 @@ end
 local function run(opts)
   local source, err = read_file(opts.input)
   if not source then fail(err) end
-  local chunkname = "@" .. opts.input
+  -- --chunkname overrides the default "@input file" (a Native Dynamic module
+  -- passes the load() chunk name so error positions match the reference).
+  local chunkname = opts.chunkname or ("@" .. opts.input)
   local emit = opts.emit
   local root = opts.root or dirname(opts.input)
   opts.read_module = make_module_reader(root)
@@ -159,6 +165,7 @@ local function run(opts)
     local name = opts.input:match("([^/\\]+)$") or opts.input
     name = name:gsub("%.lua$", "")
     opts.output = name
+    if emit == "dynamic" then opts.output = name .. ".so" end
   end
   opts.backend = function(lowered, o) return backend.compile(lowered, o) end
   local result = driver.compile_project(source, chunkname, opts)

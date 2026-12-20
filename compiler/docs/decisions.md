@@ -150,3 +150,59 @@ Implemented shape:
   suspended threads, shared closures, GC of unreachable threads and
   cycles, and non-yieldable boundaries (`table.sort` comparator, `gsub`
   replacement; yields in `__close` are allowed like the reference).
+
+## D-014 - Native Dynamic: in-process native modules behind a versioned ABI
+
+A program compiled in `dynamic` mode may consume new Lua code at run
+time.  The chunk is compiled to a native shared object by the installed
+LuaNC and loaded into the *same process and state*: one heap, one GC,
+shared globals, tables, closures, upvalues, `_ENV`, coroutines and error
+handling.  No interpreter and no second runtime copy are involved.
+
+Two strategies were evaluated:
+
+- **A - in-process shared modules (chosen for the prototype).** The host
+  executable exports its runtime symbols (`-rdynamic`); a module is a
+  PIC shared object that leaves every `lnc_*` symbol undefined and
+  exports `lnc_dynabi()` (ABI version), `lnc_dyninit(state)` (constant
+  pools as roots, once) and `lnc_dynopen(state, env, out)` (build the
+  chunk closure on the host state).  ABI versioning is explicit: the
+  host compares `lnc_dynabi()` before calling anything and refuses a
+  mismatch.  Advantages: full `load` semantics (any Lua value crosses the
+  boundary because there is one heap), shared closures and coroutines.
+  Risks: the module is native code in the address space (same trust as
+  any linked code), the header/state layout is ABI, and the code can never
+  be unloaded safely.
+- **B - external compilation plus an auxiliary process protocol.** Useful
+  for build tools (a driver compiles a project out of process), but it
+  cannot implement `load`: closures and tables cannot cross a process
+  boundary without serialization limits, so it does not replace the
+  semantics.  It stays an option for tooling, not for the runtime.
+
+The cache identity is a content hash over the chunk bytes, the chunk
+name, the ABI string, the compiler command, `CC`, and OS/architecture;
+the artifact is published atomically (module first, checksum second) and
+accepted only when its full content hash matches the recorded checksum
+(not a magic number).  Loading code is not implicitly authorized: the
+program decides when to call `load`, and the module cache lives under
+the user's cache directory.
+
+The wrapper the loader compiles is `local __e = ... return
+function(...) local _ENV = __e; <chunk> end`: the environment is
+captured at load time, the loaded function's varargs are exactly its
+caller's, and every `load` call creates independent closures.
+`--chunkname` carries the reference's chunk id into diagnostics.
+
+## D-015 - Native library ABI: the same module interface
+
+The Native Dynamic module interface is also the library ABI (NC4/NC7):
+a compiled library is a shared object exporting `lnc_dynabi`,
+`lnc_dyninit` and `lnc_dynopen` (or plain `lnc_*` functions for a C
+extension), loaded into a host that owns the state.  Static libraries
+are the same objects linked into the executable.  There is deliberately
+no PUC-Lua C API compatibility claim: `lnc_value` is a tagged 16-byte
+struct, not `lua_State`/`lua_State*` stacks, so a PUC C module cannot be
+loaded without a compatibility layer that does not exist yet.  Userdata
+is a runtime object type (`LNC_TFILE` is the first one); a general
+`lnc_newuserdata` with metatables and `__gc` is the next step for C
+extensions.

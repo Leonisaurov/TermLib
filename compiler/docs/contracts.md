@@ -23,8 +23,11 @@ Options:
 | `--emit=ir` | IR dump (text, deterministic) |
 | `--emit=c` | generated C translation unit |
 | `--emit=exe` | native executable (default) |
-| `--aot=strict\|compat\|bundle` | compilation mode (strict implemented) |
+| `--emit=dynamic` | native shared module for the Native Dynamic loader (D-014) |
+| `--aot=strict\|dynamic\|compat\|bundle` | compilation mode (strict and dynamic implemented) |
 | `-o`, `--output <path>` | output file (default: input basename) |
+| `--root <dir>` | module root for `require` resolution (default: input directory) |
+| `--chunkname <name>` | override the chunk name used in diagnostics |
 | `--explain` | advisory report of dynamic slots, runtime operations, strict-mode concerns |
 | `--keep` | keep intermediate build files |
 | `-O0`, `-O1`, `-O2` | C optimization level (default `-O1`) |
@@ -101,7 +104,46 @@ a shadowed `_ENV` without env, and `loadfile`/`dofile` resources.
 Bundle/compat modes, which may carry an interpreter, are separate and
 not implemented yet.
 
+## Modes contract (G4.3)
+
+The modes are separate and never downgrade silently:
+
+| Mode | Meaning |
+| --- | --- |
+| `strict` (default) | code resolved at build time; no compilation or interpretation of arbitrary chunks at run time. `load` of unresolvable chunks returns nil plus the strict error. |
+| `dynamic` | strict plus the Native Dynamic loader (D-014): an unresolvable `load`/`loadfile` compiles the chunk to a native module at run time and executes it natively in the same state. Needs LuaNC and a C toolchain installed. |
+| `compat` | AOT with declared interpreter fallbacks - designed, not implemented. |
+| `bundle` | interpreter plus program packaged together - explicitly not native compilation, not implemented. |
+
+A request for an unimplemented mode is an error, never a fallback to
+another mode.
+
+## Native Dynamic contract (G4.3)
+
+- **Loader.** In a `dynamic` build the runtime's `load(chunk, name,
+  mode, env)` and `loadfile(path, mode, env)` fall back to the native
+  loader when static resolution does not apply. `LUANC_BIN` is the compiler
+  command (default `luanc`), `CC` the C compiler, `LUANC_RUNTIME_DIR`
+  the runtime sources, `LUANC_DYNCACHE` the module cache (default
+  `$XDG_CACHE_HOME/luanc/dynamic` or `~/.cache/luanc/dynamic`).
+- **ABI.** A module exports `lnc_dynabi()` (version string), `lnc_dyninit(lnc_state*)`
+  and `lnc_dynopen(lnc_state*, lnc_value env, lnc_value *out)`. The host
+  checks the ABI string before calling; a mismatch is an error. The host
+  exports its runtime symbols (`-rdynamic`); the module carries no
+  runtime of its own.
+- **Cache identity.** Chunk bytes, chunk name, ABI string, compiler
+  command, `CC`, OS and architecture. Publishing is atomic (module then
+  checksum); a cached module is used only when its full content hash
+  matches (a corrupted module is rejected and rebuilt).
+- **Trust.** Loading code is the program's decision, not an implicit
+  capability: nothing is loaded until `load` is called, and the cache is
+  under the user's own directory.
+- **Not covered by the prototype:** reader functions, loading modules
+  that `require` names absent from the host, unloading, Windows/macOS
+  validation (Linux is the validated platform).
+
 ## Manifest contract (NC4)
+
 `luanc build [manifest]` reads a Lua file (default `luanc.project.lua`)
 returning a table:
 

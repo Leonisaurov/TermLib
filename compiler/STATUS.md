@@ -30,6 +30,14 @@ what is verified today, not a promise.
 - `package` table (`config`, `loaded` and `preload` sharing the real
   `require` state); explicit strict-mode contract for `load`, `loadfile`,
   `dofile` and `string.dump`.
+- Static resolution of `load("literal")` (G4.2): the chunk is compiled
+  ahead of time into native closures when the program never rebinds the
+  global `load`, preserving `_ENV`, evaluation time, independent closures,
+  varargs, multiple returns and syntax errors as nil-plus-message.
+- Native Dynamic (G4.3, mode `dynamic`, Linux): unresolvable `load`/
+  `loadfile` chunks are compiled at run time into native shared modules and
+  executed in the same state (one heap, GC, globals and closures), with a
+  content-hashed, atomically published module cache (D-014).
 - Coroutines on separate C stacks with per-thread execution state
   (D-013): create/resume/yield/wrap/running/status/isyieldable/close,
   differentially tested (nested yields, pcall/xpcall, errors, closing,
@@ -37,10 +45,10 @@ what is verified today, not a promise.
 
 ## Evidence (commands and results)
 
-- `lua5.4 compiler/tests/run_tests.lua` -> 80 passed, 0 failed.
-- Same suite on LuaJIT -> 80 passed, 0 failed.
+- `lua5.4 compiler/tests/run_tests.lua` -> 93 passed, 0 failed.
+- Same suite on LuaJIT -> verified in CI (host matrix 5.1-5.5 + LuaJIT).
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 21 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 22 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results (including
   thousands of results through calls, constructors, pcall and tail
@@ -55,14 +63,24 @@ what is verified today, not a promise.
   genuine unmodified TermLib modules (luamake sha256/semver, termlib
   ansi/style/size/json) compiled from source and exercised by drivers
   whose output matches the reference interpreter.
-- `lua5.4 compiler/tests/run_selfhost.lua` -> 14 passed, 0 failed: the
+- `lua5.4 compiler/tests/run_selfhost.lua` -> 14 + 6 passed, 0 failed: the
   authentic lexer, parser, verifier (frontend + resolver + lowering), the
   whole frontend + optimizer + C generator, a natively compiled compiler
   that compiles and runs programs end to end, and stage 2/3: a native
   compiler rebuilds itself (stage2 and stage3 are byte-identical, emit
-  the same C and compile working programs), and the real CLI compiled
-  natively compiles a working program. All produce byte-identical output
-  to the interpreted versions.
+  the same C and compile working programs), and the real distribution CLI
+  (`tools/luanc.lua`) rebuilt by itself is byte-identical to a second
+  rebuild and compiles working programs, with no Lua interpreter in PATH
+  for any native stage (every stage also checks exit code 0, the stderr
+  confirmation and a valid executable image). All produce byte-identical
+  output to the interpreted versions.
+- `lua5.4 compiler/tests/run_dynamic_tests.lua` -> 4 passed, 0 failed:
+  a natively compiled program loads non-literal chunks at run time
+  (Native Dynamic), the output matches the interpreter (shared globals,
+  upvalue closures, coroutines, varargs, errors, syntax errors as nil plus
+  message, GC of loaded code), a warm run compiles nothing (cache), and a
+  corrupted cached module is rejected by its full content hash and rebuilt
+  once.
 - `lua5.4 compiler/tools/selfhost_audit.lua` -> the compiler library has
   no runtime gaps (tools/tests may use host-only io.popen/package.path).
 - `lua5.4 compiler/tools/aot_audit.lua` -> strict-AOT audit passed (no Lua
@@ -119,15 +137,19 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
 ## Modes
 
 - strict: implemented (default).
+- dynamic: implemented (Native Dynamic loader, Linux validated).
 - compat, bundle: accepted by the CLI, documented, not implemented.
 
 ## Next concrete action
 
-1. Close the `compile` benchmark gap (the compiler run natively is ~0.56x
-   of PUC Lua): profile the per-stage cost (parse/lower/types are each
-   ~2x), then tune table lookups and GC pauses with measurements.
-2. NC5 continuation: inlining, unboxing and loop optimization; keep the
-   differential green at -O2 and under GC stress.
-3. Runtime tail: `debug`/stack traces, static resolution for `load`,
-   recursion depth (L-033).
-4. NC4 tail: distribution of libraries; Windows remains unvalidated.
+1. LuaMake natively (G4.4): with Native Dynamic available, build
+   luamake in `dynamic` mode and run real projects; keep coordinating
+   with the main TermLib agent.
+2. Continue the `compile` benchmark work: types and parse are the next
+   stages above the interpreter's cost (per-stage profile in
+   `benchmarks/README.md`); allocations are dominated by tables, closures
+   and upvalue cells.
+3. Runtime tail: `debug`/stack traces, recursion depth (L-033), `%a/%p`,
+   NaN, Windows validation.
+4. NC4 tail: distribution of libraries, C modules (D-015), general
+   userdata.
