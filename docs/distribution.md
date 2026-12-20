@@ -116,7 +116,7 @@ From the archives in `build/dist`, unpacked under an isolated directory
 (`~/Develop/.tmp/dist-g9`, outside the repository):
 
 - TermLib archive (`termlib-0.5.0-dev.tar.gz`): `MANIFEST.sha256` verified
-  (376 files); `lua tests/run.lua` inside the unpacked archive passed (685 at
+  (377 files); `lua tests/run.lua` inside the unpacked archive passed (686 at
   this snapshot; the archive now ships `corpus/` because the suite includes
   `test_corpus`). The `termlib-0.5.0-1.rockspec` installed into an isolated
   LuaRocks tree (`--lua-version 5.4`), loaded from an unrelated directory

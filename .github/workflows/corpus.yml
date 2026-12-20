@@ -63,8 +63,11 @@ jobs:
             https://github.com/xmake-io/xmake/releases/download/v3.1.3/xmake-bundle-v3.1.3.linux.x86_64
           chmod +x build/xmake-ref/xmake
           build/xmake-ref/xmake --version
-      - name: Package repository for the luamake side
-        run: git clone --depth 1 https://github.com/xmake-io/xmake-repo build/xmake-repo
+      - name: Package repository shared by both sides
+        run: |
+          mkdir -p build/xmake-home/.xmake/repositories
+          git clone --depth 1 https://github.com/xmake-io/xmake-repo \
+            build/xmake-home/.xmake/repositories/xmake-repo
       - name: Differential run (shard ${{ matrix.shard }})
         env:
           SHARD: ${{ matrix.shard }}
@@ -79,7 +82,7 @@ jobs:
           XMAKE_CONFIGURE_TIMEOUT: "300"
           XMAKE_BUILD_TIMEOUT: "900"
           LUAMAKE_TIMEOUT: "1200"
-          LUAMAKE_XMAKE_REPO: ${{ github.workspace }}/build/xmake-repo
+          LUAMAKE_XMAKE_REPO: ${{ github.workspace }}/build/xmake-home/.xmake/repositories/xmake-repo
           LUAMAKE_PREFER_SYSTEM: "1"
           LUAMAKE_PACKAGE_CACHE: ${{ github.workspace }}/build/corpus/package-cache
         run: sh corpus/ci_run.sh
