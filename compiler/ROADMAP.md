@@ -63,8 +63,11 @@ modules with byte-exact content, build configuration (main, root, output,
 optimize, mode) and a reproducible whole-artifact cache keyed by the
 compiler, flags, runtime sources and every module source.
 
-Pending: per-module separate compilation and incremental linking (the
-cache is at artifact level), distribution of libraries, C modules.
+Separate compilation (G3.3): one translation unit per module, a
+content-addressed object cache and incremental linking; a corrupt cached
+object is rejected, and clean rebuilds are byte-identical.
+
+Pending: distribution of libraries, C modules.
 Contract sketch in `docs/contracts.md`.
 
 ## NC5 - Optimizer: partial

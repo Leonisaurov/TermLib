@@ -17,8 +17,9 @@ evidence.
 - **L-003** Module compilation covers static `require("literal")` plus
   project manifests (`luanc.project.lua`) that close the set of modules and
   embed static assets; dynamic `require` works only with a manifest.
-  Separate compilation and an incremental link cache are still pending
-  (the cache is whole-artifact). Modules written in C are not supported.
+  Separate compilation (one translation unit per module, content-addressed
+  object cache, incremental linking) is implemented (G3.3). Modules
+  written in C are not supported.
 - **L-004** Only the C backend exists. Linux x86-64 is the only platform
   executed locally; ARM64/QEMU and sanitizer runs belong to CI and are not
   claimed before they are observed.
@@ -43,9 +44,9 @@ evidence.
 - **L-007** Standard library subset: `io` covers file handles (open,
   close, read, write, lines, seek, flush, input/output, type, stdin/stdout/
   stderr), `utf8` is complete, and `require` exists for statically
-  resolved modules (NC4). Still absent: `load`/`loadfile`/`dofile`,
-  `package.path`-style search at run time, the `debug` library and
-  `io.popen`.
+  resolved modules (NC4). `load`/`loadfile`/`dofile` exist but cannot
+  execute code in strict mode (L-026). Still absent: `package.path`-style
+  search at run time, the `debug` library and `io.popen`.
 - **L-008** (resolved) Weak tables (keys, values and ephemerons) and
   `__gc` finalizers (order, resurrection, weak interaction, close of the
   state, errors swallowed) are implemented.  The GC is precise
@@ -73,8 +74,9 @@ evidence.
   `os.exit`, matching the reference.
 - **L-016** An error inside an `xpcall` message handler propagates to the
   outer protected call instead of Lua's handler-retry behavior.
-- **L-017** `error(msg)` does not prefix position information (level
-  argument is ignored beyond raising the value).
+- **L-017** (resolved) `error(msg, level)` prefixes position information
+  from the requested level (the caller by default), and `assert` reports
+  the position too. The entry is kept for numbering continuity.
 - **L-018** Metatables only apply to tables and strings (no number,
   boolean, function or nil metatables; no `debug.setmetatable`).
 - **L-019** `arg` has no negative indices; `arg[0]` is the executable
@@ -86,7 +88,9 @@ evidence.
 - **L-023** The GC is triggered by allocation thresholds only; there is no
   `collectgarbage("step")` granularity (it performs a full collection) and
   no generational mode.
-- **L-024** `__name` is ignored by `tostring` and error messages.
+- **L-024** (resolved) `tostring` honors a metatable `__name` (`type`
+  still does not, like the reference). Error messages do not use
+  `__name` yet. The entry is kept for numbering continuity.
 - **L-025** `string.format` supports `%d %i %u %o %x %X %c %f %F %e %E %g
   %G %s %q %%`; `%a`, `%A`, `%p`, `%n` are absent.  A plain `%s` keeps the
   whole byte string (embedded zeros included); with width or precision it
@@ -109,7 +113,9 @@ evidence.
   area to keep fuzzing.
 - **L-029** Numeric `for` follows Lua 5.4 semantics exactly by design;
   Lua 5.5's changes (const loop variables) are not part of the target.
-- **L-030** No incremental compilation cache; every build is from scratch.
+- **L-030** (resolved) Per-module object caching and incremental linking
+  exist (G3.3); the whole-artifact cache is still used for single-file
+  builds. The entry is kept for numbering continuity.
 - **L-031** (resolved) `io.stdin/stdout/stderr`, `io.input/output` and
   `io.read/write` exist; `print` writes to C stdout like the reference.
   The entry is kept for numbering continuity.

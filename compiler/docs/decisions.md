@@ -83,9 +83,13 @@ programs need, written for LuaNC in C.
 Precise roots (globals, registry, threads, frames, constant pools, temp
 roots, error object, tail buffer) with a real cycle collector. Weak
 tables (`__mode` keys/values) and ephemerons are integrated in the mark
-phase. Finalizers (`__gc`) and incremental stepping are future work;
-`collectgarbage` accepts the reference arguments but `step` performs a
-full collection.
+phase, and `__gc` finalizers (reverse order, resurrection, state close)
+run after the sweep. Short strings are interned in a weak table the
+sweep cleans. `collectgarbage` accepts the reference arguments but `step`
+performs a full collection: the collector is stop-the-world, not
+incremental. The heap target after a collection is `LUANC_GCPAUSE`
+percent of the live bytes (default 200, like the reference's pause);
+`LUANC_GCSTATS=1` prints allocation and collection counters at exit.
 
 ## D-010 - Host portability separate from target language
 

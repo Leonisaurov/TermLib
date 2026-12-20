@@ -64,9 +64,11 @@ parsing the text.
 
 ## Artifact contract
 
-- Generated C is a single translation unit including `luanc_rt.h`; it is
-  linked with `luanc_rt.c` and `luanc_lib.c` from
-  `src/luanc/backend/c/runtime/` plus `-lm`.
+- Generated C is one translation unit per module with separate
+  compilation (G3.3); they are linked with `luanc_rt.c` and
+  `luanc_lib.c` from `src/luanc/backend/c/runtime/` plus `-lm`, all
+  orchestrated by the driver (a single unit is still what `--emit=c`
+  prints for one chunk).
 - Strict-mode executables contain no Lua interpreter, no bytecode VM and
   no Lua source. Constants (string literals) are data, not source.
 - IR dumps are deterministic for the same input and stable enough for
@@ -108,9 +110,9 @@ returning a table:
 Dynamic `require(variable)` is a strict-mode diagnostic *unless* a
 manifest is used: then the manifest closes the set of modules and the
 lookup happens at run time in the compiled registry (a missing name is a
-runtime error, never code generation). `load`/`loadfile`/`dofile` are
-absent from the runtime: strict mode has no contract for them yet, and
-`--explain` reports references to them.
+runtime error, never code generation). `load`/`loadfile`/`dofile` exist
+in the runtime but raise or return an explicit strict-mode error (see the
+contract above); `--explain` reports references to them.
 
 The artifact cache (`LUANC_CACHE`, default `$XDG_CACHE_HOME/luanc` or
 `~/.cache/luanc`) is keyed by compiler version, mode, level, C compiler,
