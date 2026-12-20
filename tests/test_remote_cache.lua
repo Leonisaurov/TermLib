@@ -315,4 +315,44 @@ http.server.HTTPServer(('127.0.0.1', int(sys.argv[2])), Handler).serve_forever()
     t.eq(budgeted.remaining <= 50, true, "budget remaining " .. tostring(budgeted.remaining))
     t.eq(remote.remote_stats(dir).objects, 0)
   end)
+
+  t.it("compares HMAC tags without an early exit", function()
+    local sha = require("luamake.sha256")
+    t.ok(sha.secure_equals("abc", "abc"))
+    t.not_ok(sha.secure_equals("abc", "abd"))
+    t.not_ok(sha.secure_equals("abc", "ab"), "a prefix is not equal")
+    t.not_ok(sha.secure_equals("ab", "abc"))
+    t.not_ok(sha.secure_equals("", "a"))
+    t.ok(sha.secure_equals("", ""))
+    t.not_ok(sha.secure_equals(nil, "a"))
+  end)
+
+  t.it("keeps the secret and URL credentials out of descriptions and reports", function()
+    local base = fixture("redact")
+    local r = remote.new{ base = "https://user:token@example.com/cache",
+      secret = "super-secret-value", tmpdir = util.join(base, "tmp") }
+    t.not_contains(r:describe(), "token")
+    t.not_contains(r:describe(), "user")
+    t.contains(r:describe(), "***@example.com/cache")
+    t.not_contains(r:report(), "super-secret-value")
+    t.not_contains(r:describe(), "super-secret-value")
+  end)
+
+  t.it("isolates caches with different secrets", function()
+    local base = fixture("auth-isolation")
+    util.remove_all(base, ROOT)
+    local remote_dir = util.join(base, "remote")
+    local cache_a = objcache.new{ root = util.join(base, "cache-a"),
+      remote = remote.new{ base = remote_dir, secret = "secret a" } }
+    local cache_b = objcache.new{ root = util.join(base, "cache-b"),
+      remote = remote.new{ base = remote_dir, secret = "secret b" } }
+    local identity = cache_a:identity({ "isolated" })
+    local approx = cache_a:approx_identity({ "isolated" })
+    make_entry(base, cache_a, identity, approx)
+    t.ok(cache_a:remote_publish(identity), "published")
+    t.ok(cache_a:remote_push_index(approx, identity), "index published")
+    t.not_ok(cache_b:remote_fetch(identity, true), "another secret accepted the entry")
+    t.eq(cache_b:remote_pull_index(approx), 0)
+    t.ok(cache_b.remote.stats.auth_failures >= 1, "the rejection is counted")
+  end)
 end)

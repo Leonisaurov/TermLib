@@ -77,8 +77,14 @@ function Remote:authenticated()
   return self.secret ~= nil and self.secret ~= ""
 end
 
+-- Credentials embedded in a remote URL must never reach a log or a report.
+local function redact_credentials(url)
+  return (url:gsub("^(https?://)[^/@]+@", "%1***@"))
+end
+
 function Remote:describe()
-  return self.kind .. " " .. self.base .. (self.readonly and " (read-only)" or "")
+  return self.kind .. " " .. redact_credentials(self.base)
+    .. (self.readonly and " (read-only)" or "")
 end
 
 function Remote:_rel(rel)
@@ -151,7 +157,7 @@ function M.decode(text, secret)
     if magic ~= MAGIC_AUTH or not mac or mac == "-" then
       return nil, "unauthenticated"
     end
-    if mac ~= envelope_mac(secret, identity, meta, data, dep) then
+    if not sha256.secure_equals(mac, envelope_mac(secret, identity, meta, data, dep)) then
       return nil, "bad mac"
     end
     authenticated = true
@@ -186,7 +192,7 @@ function M.index_parse(approx, text, secret)
       if not secret or secret == "" then
         out[#out + 1] = id
       elseif #mac == 64
-        and mac == sha256.hmac_sha256(secret, "index\n" .. approx .. "\n" .. id) then
+        and sha256.secure_equals(mac, sha256.hmac_sha256(secret, "index\n" .. approx .. "\n" .. id)) then
         out[#out + 1] = id
       end
     end

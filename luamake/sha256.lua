@@ -224,4 +224,21 @@ function M.hmac_sha256(key, message)
   return M.sha256(xor_bytes(key, opad) .. raw)
 end
 
+--- Best-effort constant-time comparison of two strings.
+-- Pure Lua cannot guarantee constant time (the VM and the allocator are
+-- outside our control), but this never returns at the first difference: it
+-- walks every byte of both operands and accumulates the result. Used for the
+-- HMAC tags of the remote cache, whose comparison is otherwise an early-exit
+-- string equality.
+function M.secure_equals(a, b)
+  if type(a) ~= "string" or type(b) ~= "string" then return false end
+  local len = #a > #b and #a or #b
+  local diff = #a == #b and 0 or 1
+  for i = 1, len do
+    local x, y = a:byte(i) or 0, b:byte(i) or 0
+    diff = diff + (x == y and 0 or 1)
+  end
+  return diff == 0
+end
+
 return M
