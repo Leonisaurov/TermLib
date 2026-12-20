@@ -48,7 +48,7 @@ but keep independent versions in `src/termlib/init.lua` and
 - The G9 CI campaign (run 50599035585, 93 authentic projects in 4 shards)
   reported 3 equivalent builds, 7 incompatibilities and 0 missing clones or
   checkout mismatches. The 7 incompatibilities were each re-run selectively
-  after the fixes above (6 equivalent pairs and the LightUSD luamake build).
+  after the fixes above (5 full equivalent pairs, plus the LightUSD and cpu_offline_renderer luamake builds).
 - `tests/luanc_contract.lua`: a reusable 22-check functional contract for
   the LuaNC agent (load, includes, hooks, build, run, test, install and
   uninstall, packages, dependency resolution, incremental builds).
