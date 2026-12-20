@@ -42,6 +42,7 @@ local test_files = {
   "test_native",
   "test_objcache",
   "test_remote_cache",
+  "test_corpus",
   "test_pkgtool",
   "test_package",
   "test_sdk",

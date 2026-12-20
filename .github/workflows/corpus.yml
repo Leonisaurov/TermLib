@@ -13,14 +13,31 @@ on:
       max:
         description: Max projects per shard (0 = all)
         default: "0"
+      shards:
+        description: Number of shards (1 for a small calibration)
+        default: "4"
       only:
         description: Only project names containing this substring
         default: ""
+      manifest:
+        description: Manifest module (corpus/calibration_manifest.lua for the calibration)
+        default: "corpus/g9_manifest.lua"
+      require_builds:
+        description: Fail when fewer projects really build with Xmake (0 = off)
+        default: "0"
 
 permissions:
   contents: read
 
 jobs:
+  harness:
+    name: Harness regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell harness tests (exit propagation, path duplication, gates)
+        run: sh corpus/test_ci_run.sh
   corpus:
     name: Corpus shard ${{ matrix.shard }}
     strategy:
@@ -51,9 +68,11 @@ jobs:
       - name: Differential run (shard ${{ matrix.shard }})
         env:
           SHARD: ${{ matrix.shard }}
-          SHARDS: 4
+          SHARDS: ${{ github.event.inputs.shards || '4' }}
           MAX_PROJECTS: ${{ github.event.inputs.max || '0' }}
           ONLY: ${{ github.event.inputs.only }}
+          MANIFEST: ${{ github.event.inputs.manifest || 'corpus/g9_manifest.lua' }}
+          REQUIRE_BUILDS: ${{ github.event.inputs.require_builds || '0' }}
           XMAKE_BIN: ${{ github.workspace }}/build/xmake-ref/xmake
           XMAKE_HOME: ${{ github.workspace }}/build/xmake-home
           XMAKE_LIBS: ""
