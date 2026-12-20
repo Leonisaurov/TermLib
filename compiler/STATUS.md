@@ -90,6 +90,15 @@ what is verified today, not a promise.
   file trees and the produced program all match the reference LuaMake on
   PUC Lua, with no Lua interpreter in PATH, and a second pass reuses the
   dynamic cache.
+- `lua5.4 compiler/tests/run_dynamic_cache_tests.lua` -> 16 passed, 0
+  failed: the dynamic cache identity changes when the compiler content
+  changes at the same path (and the new identity is cached), a corrupted
+  module and a module without checksum are rejected and rebuilt once, an
+  interrupted compilation converges to a consistent cache, four
+  concurrent builds share one cold cache and it stays reusable, a
+  group/world-writable cache directory is refused, a cache path with
+  spaces and quotes works, and a module built by a different runtime or a
+  different ABI is refused with a clear error instead of being loaded.
 - `lua5.4 compiler/tools/selfhost_audit.lua` -> the compiler library has
   no runtime gaps (tools/tests may use host-only io.popen/package.path).
 - `lua5.4 compiler/tools/aot_audit.lua` -> strict-AOT audit passed (no Lua

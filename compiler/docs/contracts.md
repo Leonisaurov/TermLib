@@ -123,21 +123,31 @@ another mode.
 - **Loader.** In a `dynamic` build the runtime's `load(chunk, name,
   mode, env)` and `loadfile(path, mode, env)` fall back to the native
   loader when static resolution does not apply. `LUANC_BIN` is the compiler
-  command (default `luanc`), `CC` the C compiler, `LUANC_RUNTIME_DIR`
-  the runtime sources, `LUANC_DYNCACHE` the module cache (default
-  `$XDG_CACHE_HOME/luanc/dynamic` or `~/.cache/luanc/dynamic`).
-- **ABI.** A module exports `lnc_dynabi()` (version string), `lnc_dyninit(lnc_state*)`
-  and `lnc_dynopen(lnc_state*, lnc_value env, lnc_value *out)`. The host
-  checks the ABI string before calling; a mismatch is an error. The host
-  exports its runtime symbols (`-rdynamic`); the module carries no
-  runtime of its own.
-- **Cache identity.** Chunk bytes, chunk name, ABI string, compiler
-  command, `CC`, OS and architecture. Publishing is atomic (module then
-  checksum); a cached module is used only when its full content hash
-  matches (a corrupted module is rejected and rebuilt).
+  command (default `luanc`; it may be an executable or a command such as
+  `lua tools/luanc.lua` - every file it names is hashed), `CC` the C
+  compiler, `LUANC_RUNTIME_DIR` the runtime sources, `LUANC_DYNCACHE` the
+  module cache (default `$XDG_CACHE_HOME/luanc/dynamic` or
+  `~/.cache/luanc/dynamic`; it must be private to the user - owned by
+  them and not group/world writable - and is created with mode 0700).
+- **ABI.** A module exports `lnc_dynabi()` (version string, currently
+  `luanc-dynamic-3`), `lnc_dynruntime()` (content signature of the
+  runtime it was built with), `lnc_dyninit(lnc_state*)` and
+  `lnc_dynopen(lnc_state*, lnc_value env, lnc_value *out)`. The host
+  checks the ABI string and the runtime signature before calling; a
+  mismatch is an error. The host exports its runtime symbols
+  (`-rdynamic`); the module carries no runtime of its own.
+- **Cache identity.** Chunk bytes, chunk name, ABI string, runtime
+  signature, the content of the compiler command's files (a rebuilt
+  compiler at the same path is a different compiler), `CC`, codegen flags
+  (`LUANC_CFLAGS`, `LUANC_OPTIMIZE`), OS and architecture. Publishing is
+  atomic (module then checksum, and only when the published module is the
+  one this process built); a cached module is used only when its full
+  content hash matches (a corrupted module is rejected and rebuilt).
 - **Trust.** Loading code is the program's decision, not an implicit
   capability: nothing is loaded until `load` is called, and the cache is
-  under the user's own directory.
+  under the user's own directory. Hashes protect integrity, not
+  provenance: loading a native module trusts its code like any linked
+  library.
 - **Not covered by the prototype:** reader functions, loading modules
   that `require` names absent from the host, unloading, Windows/macOS
   validation (Linux is the validated platform).

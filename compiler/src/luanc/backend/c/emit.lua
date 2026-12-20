@@ -11,7 +11,20 @@ local types = require("luanc.analysis.types")
 local M = {}
 -- Version of the Native Dynamic ABI (entry points, value layout and state
 -- fields a loaded module may use).  Bump it on any incompatible change.
-M.DYNABI = "luanc-dynamic-2"
+M.DYNABI = "luanc-dynamic-3"
+
+-- Content signature of the runtime sources this compiler emits against.
+-- Every dynamic module exports it (lnc_dynruntime) and the host checks it
+-- before using the module: a host and a module from different runtimes are
+-- never mixed.
+local runtime_sig
+function M.runtime_signature()
+  if not runtime_sig then
+    local signature = require("luanc.backend.c.signature")
+    runtime_sig = signature.runtime(M.runtime_dir, signature.SOURCES)
+  end
+  return runtime_sig
+end
 
 -- Location of the C runtime sources that generated executables link
 -- against.  Resolved without the `debug` library so a self-hosted
@@ -443,6 +456,7 @@ local function emit_unit(lowered, fns, index, units, opts)
     -- function(...) <chunk> end end`, so calling it with the environment
     -- returns the loaded chunk.
     w('const char *lnc_dynabi(void) { return "' .. M.DYNABI .. '"; }')
+    w('const char *lnc_dynruntime(void) { return "' .. M.runtime_signature() .. '"; }')
     w("")
     w("void lnc_dyninit(lnc_state *S) {")
     w("  " .. unit_init(0) .. "(S);")

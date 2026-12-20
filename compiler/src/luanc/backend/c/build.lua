@@ -34,7 +34,7 @@ end
 
 local OPT_FLAGS = { [0] = "-O0", [1] = "-O1", [2] = "-O2", [3] = "-O3" }
 
-local RUNTIME_SOURCES = { "luanc_rt.c", "luanc_lib.c", "luanc_co.c", "luanc_pattern.c" }
+local RUNTIME_SOURCES = require("luanc.backend.c.signature").SOURCES
 
 local function readfile(path)
   local f = io.open(path, "rb")
@@ -57,21 +57,19 @@ end
 -- Everything the runtime objects depend on: a cached object built against
 -- different runtime text must never be reused.
 local function runtime_signature(runtime)
-  local parts = {}
-  for _, name in ipairs(RUNTIME_SOURCES) do
-    parts[#parts + 1] = name
-    parts[#parts + 1] = readfile(runtime .. "/" .. name) or ""
-  end
-  parts[#parts + 1] = readfile(runtime .. "/luanc_rt.h") or ""
-  parts[#parts + 1] = readfile(runtime .. "/luanc_pattern.h") or ""
-  return table.concat(parts, "\0")
+  return require("luanc.backend.c.signature").runtime(runtime, RUNTIME_SOURCES)
 end
 
 -- Module units include luanc_rt.h only, so a change to a runtime .c file
 -- does not invalidate them.
 local function header_signature(runtime)
-  return (readfile(runtime .. "/luanc_rt.h") or "") .. "\0" ..
-         (readfile(runtime .. "/luanc_pattern.h") or "")
+  return require("luanc.backend.c.signature").header(runtime)
+end
+
+-- The runtime knows its own content signature (see signature.lua): it is
+-- compiled in, exported by dynamic modules and checked when one is loaded.
+local function runtime_sig_define(runtime)
+  return "-DLNC_RUNTIME_SIG=" .. shquote('"' .. runtime_signature(runtime) .. '"')
 end
 
 -- Builds several C translation units (one per module, see emit.units) into
@@ -118,7 +116,8 @@ function M.build_units(units, opts)
     for _, name in ipairs(RUNTIME_SOURCES) do
       objects[#objects + 1] = compile_object(
         { "luanc-runtime-object", name, rtsig, cc, opt, cflags },
-        runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""))
+        runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""),
+        runtime_sig_define(runtime))
     end
   end
   -- Shared objects (Native Dynamic modules) are position independent and
@@ -178,6 +177,7 @@ function M.build(code, opts)
   if opts.mode == "dynamic" then cflags = (cflags or "") .. " -DLNC_DYNAMIC=1" end
   local parts = { cc, opt }
   if cflags then parts[#parts + 1] = cflags end
+  parts[#parts + 1] = runtime_sig_define(runtime)
   parts[#parts + 1] = "-I" .. shquote(runtime)
   parts[#parts + 1] = "-o " .. shquote(output)
   parts[#parts + 1] = shquote(gen)

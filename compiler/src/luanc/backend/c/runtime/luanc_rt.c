@@ -2306,7 +2306,13 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-2"
+#define LNC_DYNABI "luanc-dynamic-3"
+
+/* Content signature of the runtime this host carries (set by build.lua from
+ * the runtime sources); dynamic modules export theirs and must match. */
+#ifndef LNC_RUNTIME_SIG
+#define LNC_RUNTIME_SIG "unspecified"
+#endif
 
 /* One loaded shared module per cache key; the handle stays open for the
  * life of the process (its code may be referenced by live closures). */
@@ -2321,6 +2327,41 @@ static uint64_t lnc_hash64(const void *data, size_t len, uint64_t h) {
   const unsigned char *p = (const unsigned char *)data;
   size_t i;
   for (i = 0; i < len; i++) { h ^= p[i]; h *= 1099511628211ULL; }
+  return h;
+}
+
+static uint64_t lnc_hash_file(uint64_t h, const char *path) {
+  FILE *f = fopen(path, "rb");
+  char buf[65536];
+  size_t n;
+  if (!f) return h;
+  while ((n = fread(buf, 1, sizeof buf, f)) > 0) h = lnc_hash64(buf, n, h);
+  fclose(f);
+  return h;
+}
+
+/* Identity of a compiler command: every whitespace-separated word is hashed
+ * as text and, when it names an existing file, its content is hashed too.
+ * A rebuilt compiler at the same path therefore invalidates the cache - the
+ * command name alone does not identify it. */
+static uint64_t lnc_hash_command(uint64_t h, const char *cmd) {
+  const char *p = cmd;
+  while (p && *p) {
+    const char *start;
+    char tok[1024];
+    size_t n;
+    while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+    if (!*p) break;
+    start = p;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n') p++;
+    n = (size_t)(p - start);
+    if (n < sizeof tok) {
+      memcpy(tok, start, n);
+      tok[n] = '\0';
+      h = lnc_hash64(tok, n, h);
+      h = lnc_hash_file(h, tok);
+    }
+  }
   return h;
 }
 
@@ -2357,11 +2398,22 @@ static int lnc_mkdirs(const char *path) {
   for (i = 1; i < len; i++) {
     if (tmp[i] == '/') {
       tmp[i] = '\0';
-      mkdir(tmp, 0777);
+      mkdir(tmp, 0700);
       tmp[i] = '/';
     }
   }
-  mkdir(tmp, 0777);
+  mkdir(tmp, 0700);
+  return 1;
+}
+
+/* A cache of executable modules must be private to the user: a directory
+ * someone else can write to is a way to plant code in this process. */
+static int lnc_cache_private(const char *dir) {
+  struct stat st;
+  if (stat(dir, &st) != 0) return 1; /* absent: it will be created 0700 */
+  if (!S_ISDIR(st.st_mode)) return 0;
+  if (st.st_uid != geteuid()) return 0;
+  if (st.st_mode & 0077) return 0;
   return 1;
 }
 
@@ -2437,14 +2489,33 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     }
   }
 
+  /* Executable modules are loaded from here: the directory must be private
+   * to this user (see lnc_cache_private). */
+  if (!lnc_cache_private(dir)) {
+    char msg[1200];
+    snprintf(msg, sizeof msg,
+      "the dynamic cache directory is not private (owned by the user, not group/world writable): %s", dir);
+    *err = lnc_newstr_c(S, msg);
+    return lnc_nilv();
+  }
+
   /* Identity of the artifact: chunk content (and name, which appears in
-   * error messages) plus everything that changes the generated module. */
+   * error messages) plus everything that changes the generated module:
+   * the runtime signatures, the compiler and C toolchain content, the
+   * codegen flags, the platform and the source. */
   lnc_chunkid(chunkid, sizeof chunkid, src->data, src->len,
     name.tag == LNC_TSTR ? ((lnc_str *)name.u.gc)->data : NULL);
   key = lnc_hash64(LNC_DYNABI, strlen(LNC_DYNABI), key);
+  key = lnc_hash64(LNC_RUNTIME_SIG, strlen(LNC_RUNTIME_SIG), key);
   key = lnc_hash64(chunkid, strlen(chunkid), key);
-  key = lnc_hash64(compiler, strlen(compiler), key);
+  key = lnc_hash_command(key, compiler);
   key = lnc_hash64(cc, strlen(cc), key);
+  {
+    const char *cflags = getenv("LUANC_CFLAGS");
+    const char *optimize = getenv("LUANC_OPTIMIZE");
+    if (cflags && *cflags) key = lnc_hash64(cflags, strlen(cflags), key);
+    if (optimize && *optimize) key = lnc_hash64(optimize, strlen(optimize), key);
+  }
 #if defined(__linux__)
   key = lnc_hash64("linux", 5, key);
 #elif defined(__APPLE__)
@@ -2545,13 +2616,27 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       free(data);
       hn = snprintf(hex, sizeof hex, "%016llx\n", (unsigned long long)h);
       /* Publish atomically: the module first, the checksum after, so an
-       * interrupted publish is rejected as incomplete. */
+       * interrupted publish is rejected as incomplete.  Concurrent builds
+       * of the same chunk may race on the rename; the checksum is only
+       * written when the module now at the final path is the one we built
+       * (both are equivalent, but a checksum must match its file). */
       if (rename(tmpso, sopath) != 0) {
         remove(tmpso);
         *err = lnc_newstr_c(S, "cannot publish the native module");
         return lnc_nilv();
       }
-      lnc_writeall(hashpath, hex, (size_t)hn);
+      {
+        size_t nowlen = 0;
+        char *now = lnc_readall(sopath, &nowlen);
+        uint64_t nh = now ? lnc_hash64(now, nowlen, 0x9e3779b97f4a7c15ULL) : 0;
+        free(now);
+        if (nh == h) {
+          char hashtmp[1300];
+          snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
+          if (lnc_writeall(hashtmp, hex, (size_t)hn)) rename(hashtmp, hashpath);
+          else remove(hashtmp);
+        }
+      }
       fresh = 1;
     }
   }
@@ -2573,6 +2658,14 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       dlclose(handle);
       *err = lnc_newstr_c(S, "incompatible native module ABI");
       return lnc_nilv();
+    }
+    {
+      const char *(*rtsig)(void) = (const char *(*)(void))dlsym(handle, "lnc_dynruntime");
+      if (!rtsig || strcmp(rtsig(), LNC_RUNTIME_SIG) != 0) {
+        dlclose(handle);
+        *err = lnc_newstr_c(S, "the native module was built with a different LuaNC runtime than this host");
+        return lnc_nilv();
+      }
     }
     mod = (lnc_dynmod *)malloc(sizeof *mod);
     if (!mod) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }

@@ -180,12 +180,22 @@ Two strategies were evaluated:
   semantics.  It stays an option for tooling, not for the runtime.
 
 The cache identity is a content hash over the chunk bytes, the chunk
-name, the ABI string, the compiler command, `CC`, and OS/architecture;
-the artifact is published atomically (module first, checksum second) and
-accepted only when its full content hash matches the recorded checksum
-(not a magic number).  Loading code is not implicitly authorized: the
-program decides when to call `load`, and the module cache lives under
-the user's cache directory.
+name, the ABI string, the *content* of every file named by the compiler
+command (a rebuilt compiler at the same path invalidates it), the codegen
+flags, the runtime signature, `CC`, and OS/architecture.  The runtime
+signature is a hash of the runtime sources, compiled into the host
+(`LNC_RUNTIME_SIG`) and exported by each module (`lnc_dynruntime()`): a
+module built by a different runtime is refused before it can touch the
+host state, and the ABI (`lnc_dynabi()`, currently `luanc-dynamic-3`) is
+checked first.  The artifact is published atomically (module first,
+checksum second, checksum only when the published file is the one this
+process built) and accepted only when its full content hash matches the
+recorded checksum (not a magic number).  The cache holds executable code,
+so the directory must be private to the user (owned by them and not
+group/world writable; created 0700) and is refused otherwise.  Hashes
+protect integrity but do not authenticate provenance: loading a native
+library means trusting its code, exactly like any linked library, and the
+program decides when to call `load`.
 
 The wrapper the loader compiles is `local __e = ... return
 function(...) local _ENV = __e; <chunk> end`: the environment is
