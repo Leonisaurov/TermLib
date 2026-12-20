@@ -81,7 +81,7 @@ end
 local function build_xmake(dir)
   local env = xmake_env()
   local ccode, cout = run(env .. " timeout " .. XMAKE_CONFIGURE_TIMEOUT .. " "
-    .. quote(XMAKE) .. " f -P " .. quote(dir) .. " -m release")
+    .. quote(XMAKE) .. " f -P " .. quote(dir) .. " -m release -y")
   local bcode, bout = run(env .. " timeout " .. XMAKE_BUILD_TIMEOUT .. " "
     .. quote(XMAKE) .. " -P " .. quote(dir) .. " -y")
   return ccode, cout, bcode, bout
