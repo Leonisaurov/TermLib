@@ -116,6 +116,11 @@ case $(cat "$entries") in
     pass=$((pass + 1)); echo "ok - the root is not prefixed twice" ;;
 esac
 
+# 8. A shard beyond the requested shard count is a no-op, not a failure
+#    (a single-shard calibration still runs the fixed four-shard matrix).
+d=$(setup unused-shard)
+check "an unused shard exits 0" 0 "$(run_ci "$d" SHARD=2 SHARDS=1)"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

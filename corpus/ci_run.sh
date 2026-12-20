@@ -32,6 +32,11 @@ if [ ! -f "$ROOT/xmake.lua" ] || ! git -C "$ROOT" rev-parse --is-inside-work-tre
   exit 2
 fi
 
+if [ "$SHARD" -gt "$SHARDS" ]; then
+  echo "shard $SHARD/$SHARDS: not used"
+  exit 0
+fi
+
 CLONES=$ROOT/build/corpus/external-g5
 LOGS=$ROOT/build/corpus/logs
 ENTRIES=build/corpus/g9_entries_shard$SHARD.lua
