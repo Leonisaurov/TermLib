@@ -137,9 +137,12 @@ evidence.
 ## Native Dynamic (G4.3 prototype)
 
 - **L-035** Native Dynamic loading is validated on Linux x86-64 only
-  (dlopen + exported runtime symbols). `load` accepts string chunks, not
-  reader functions; a chunk that `require`s a module absent from the host
-  fails to compile; loaded code is never unloaded. The module cache must
+  (dlopen + exported runtime symbols). `load` accepts string chunks and
+  reader functions (collected into one source string); a chunk that
+  `require`s a module absent from the host
+  fails to compile; loaded code is never unloaded (each distinct loaded
+  module costs about 40 KB of RSS, measured, plus its constants in the
+  heap). The module cache must
   be private to the user (it is refused otherwise) and has no automatic
   pruning or storage budget: it is content-addressed, so removing it by
   hand is always safe. A killed compiler can leave `tmp-*` files (never a

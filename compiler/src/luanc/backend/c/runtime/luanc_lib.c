@@ -1007,6 +1007,53 @@ static int lib_os_exit(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
  * reference, raises here too.  Statically resolvable loads are a future
  * compiler feature (compile the literal chunk ahead of time), documented
  * in docs/contracts.md. */
+/* Collects a reader function's pieces into one source string (the
+ * reference calls it until it returns nil).  A piece that is not a string
+ * (or a number, which the reference accepts) yields nil plus a positioned
+ * error message. */
+static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value *err) {
+  char *buf = NULL;
+  size_t len = 0, cap = 0;
+  lnc_value result;
+  lnc_pushroot(S, reader);
+  for (;;) {
+    lnc_value base[1];
+    lnc_value piece;
+    base[0] = reader;
+    lnc_call(S, base, 0, 1);
+    piece = base[0];
+    if (piece.tag == LNC_TNIL) break;
+    /* The reference's reader check is lua_isstring: numbers are accepted
+     * and converted. */
+    if (lnc_isnum(piece)) piece = lnc_tostring(S, piece);
+    if (piece.tag != LNC_TSTR) {
+      char msg[768];
+      if (S->where) snprintf(msg, sizeof msg, "%s: reader function must return a string", S->where);
+      else snprintf(msg, sizeof msg, "reader function must return a string");
+      free(buf);
+      lnc_poproot(S);
+      *err = lnc_newstr_c(S, msg);
+      return lnc_nilv();
+    }
+    {
+      lnc_str *s = (lnc_str *)piece.u.gc;
+      if (len + s->len + 1 > cap) {
+        size_t ncap = (len + s->len + 1) * 2 + 64;
+        char *nb = (char *)realloc(buf, ncap);
+        if (!nb) { free(buf); lnc_poproot(S); fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+        buf = nb;
+        cap = ncap;
+      }
+      memcpy(buf + len, s->data, s->len);
+      len += s->len;
+    }
+  }
+  lnc_poproot(S);
+  result = lnc_newstr(S, buf ? buf : "", len);
+  free(buf);
+  return result;
+}
+
 static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
   lnc_value chunk = lnc_arg(args, nargs, 1);
@@ -1014,11 +1061,8 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value mode = lnc_arg(args, nargs, 3);
   lnc_value env = lnc_arg(args, nargs, 4);
   lnc_value vals[2], err = lnc_nilv();
-  if (chunk.tag != LNC_TSTR) {
-    vals[0] = lnc_nilv();
-    vals[1] = lnc_newstr_c(S, "load: reader functions are not supported by the native loader");
-    return lnc_return(out, outcap, vals, 2);
-  }
+  /* The mode check comes first, like the reference: a reader is text, so a
+   * 'b' mode must fail without consuming it (it may never return nil). */
   if (mode.tag == LNC_TSTR) {
     lnc_str *m = (lnc_str *)mode.u.gc;
     if (!memchr(m->data, 't', m->len)) {
@@ -1026,6 +1070,21 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
       vals[1] = lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
       return lnc_return(out, outcap, vals, 2);
     }
+  }
+  if (chunk.tag == LNC_TFUNC) {
+    lnc_value rerr = lnc_nilv();
+    chunk = lnc_readchunks(S, chunk, &rerr);
+    if (chunk.tag != LNC_TSTR) {
+      vals[0] = lnc_nilv();
+      vals[1] = rerr;
+      return lnc_return(out, outcap, vals, 2);
+    }
+    if (name.tag == LNC_TNIL) name = lnc_newstr_c(S, "=(load)");
+  }
+  if (chunk.tag != LNC_TSTR) {
+    vals[0] = lnc_nilv();
+    vals[1] = lnc_newstr_c(S, "bad argument #1 to 'load' (string expected)");
+    return lnc_return(out, outcap, vals, 2);
   }
   vals[0] = lnc_load_dynamic(S, chunk, name, env, &err);
   if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);

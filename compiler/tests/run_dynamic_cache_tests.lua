@@ -221,21 +221,27 @@ if buildok then
   else fail("compiler content warm", "expected 0 compilations, got " .. n4) end
   T.run("mv " .. T.shquote(ecli .. ".orig") .. " " .. T.shquote(ecli))
 
-  -- Corrupted module and missing checksum.
+  -- Corrupted module and missing checksum.  Its own cache, populated by a
+  -- cold run, so the corrupted entry is one the next run really loads.
+  local ccache = workdir .. "/cache-corrupt"
   local first
-  for _, f in ipairs(files_under(cache)) do
-    if not first and f:match("%.so$") then first = cache .. "/" .. f:gsub("^%./", "") end
+  do
+    local _, _, _, ncold = run_host("corrupt-cold", { cache = ccache })
+    if ncold ~= 2 then fail("corrupt", "cold run expected 2 compilations, got " .. tostring(ncold)) end
+    for _, f in ipairs(files_under(ccache)) do
+      if not first and f:match("%.so$") then first = ccache .. "/" .. f:gsub("^%./", "") end
+    end
   end
   if first then
     local f = assert(io.open(first, "r+b"))
     f:seek("set", 64)
     f:write("X")
     f:close()
-    local _, _, _, n5 = run_host("corrupt")
+    local _, _, _, n5 = run_host("corrupt", { cache = ccache })
     if n5 == 1 then ok("corrupted module rejected and rebuilt once")
     else fail("corrupt", "expected 1 compilation, got " .. n5) end
     T.run("rm -f " .. T.shquote(first:gsub("%.so$", ".hash")))
-    local _, _, _, n6 = run_host("no-hash")
+    local _, _, _, n6 = run_host("no-hash", { cache = ccache })
     if n6 == 1 then ok("module without checksum rejected and rebuilt")
     else fail("no hash", "expected 1 compilation, got " .. n6) end
   else

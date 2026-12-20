@@ -28,3 +28,17 @@ print(run("local t = {} for i = 1, 1000 do t[i] = { i } end return #t"))
 local same = "return (function() local x = 0 return function() x = x + 1 return x end end)()"
 local a, b = run(same), run(same)
 print(a(), a(), b())
+-- reader functions: the pieces are collected like the reference
+local pieces = { "return ", "1 + ", "2" }
+local ri = 0
+print(load(function() ri = ri + 1 return pieces[ri] end)())
+-- numbers are accepted as strings (lua_isstring in the reference)
+local vals = { "return ", 42 }
+local vi = 0
+print(load(function() vi = vi + 1 return vals[vi] end)())
+-- an empty reader is an empty chunk
+print(load(function() return nil end)())
+-- a non-string piece raises an error
+print(pcall(function() return load(function() return {} end) end))
+-- mode 'b' rejects a text reader
+print(load(function() return "return 1" end, "=rd", "b"))

@@ -82,13 +82,14 @@ what is verified today, not a promise.
   for any native stage (every stage also checks exit code 0, the stderr
   confirmation and a valid executable image). All produce byte-identical
   output to the interpreted versions.
-- `lua5.4 compiler/tests/run_dynamic_tests.lua` -> 4 passed, 0 failed:
+- `lua5.4 compiler/tests/run_dynamic_tests.lua` -> 5 passed, 0 failed:
   a natively compiled program loads non-literal chunks at run time
   (Native Dynamic), the output matches the interpreter (shared globals,
   upvalue closures, coroutines, varargs, errors, syntax errors as nil plus
-  message, GC of loaded code), a warm run compiles nothing (cache), and a
-  corrupted cached module is rejected by its full content hash and rebuilt
-  once.  The compiler invoked at run time is the distribution CLI compiled
+  message, GC of loaded code, reader functions), a warm run compiles
+  nothing (cache), a corrupted cached module is rejected by its full content
+  hash and rebuilt once, and a loaded module costs about 41 KB of RSS
+  (measured; loaded code is never unloaded).  The compiler invoked at run time is the distribution CLI compiled
   natively, with every Lua interpreter shadowed by a failing shim (G5.1).
 - `lua5.4 compiler/tests/run_luamake_tests.lua` -> 4 passed, 0 failed:
   LuaMake, compiled natively by LuaNC in dynamic mode, loads a pinned

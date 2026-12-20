@@ -148,7 +148,7 @@ another mode.
   under the user's own directory. Hashes protect integrity, not
   provenance: loading a native module trusts its code like any linked
   library.
-- **Not covered by the prototype:** reader functions, loading modules
+- **Not covered by the prototype:** loading modules
   that `require` names absent from the host, unloading, Windows/macOS
   validation (Linux is the validated platform).
 

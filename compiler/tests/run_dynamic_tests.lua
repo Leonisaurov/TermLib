@@ -165,6 +165,32 @@ else
           T.exit_label(c3), n1, invocations()))
       end
     end
+
+    -- Memory cost of loaded modules: loaded code is never unloaded, so the
+    -- per-module growth is a documented limit (L-035).
+    local memsrc = assert(T.readfile(here .. "/dynamic/memory.lua"))
+    local memexe = workdir .. "/memory"
+    local okm, merr = pcall(function()
+      local result = driver.compile_project(memsrc, "@" .. here .. "/dynamic/memory.lua", {
+        emit = "exe", output = memexe, optimize = 1, mode = "dynamic",
+        read_module = read_module,
+        backend = function(lowered, o) return backend.compile(lowered, o) end,
+      })
+      assert(result.stage == "exe", "no memory executable")
+    end)
+    if not okm then
+      fail("module memory", tostring(merr):gsub("\n.*$", ""))
+    else
+      local mc, _, me = T.capture(envprefix .. tmo .. T.shquote(memexe),
+        workdir .. "/mem.out", workdir .. "/mem.err", workdir .. "/mem.code")
+      local kb, rss = (me or ""):match("per%-module kb (%d+%.?%d*) rss (%d+%.?%d*)")
+      kb, rss = tonumber(kb), tonumber(rss)
+      if mc == "0" and kb and rss and kb < 64 and rss < 512 then
+        ok(string.format("a loaded module costs %.1f KB heap, %.1f KB RSS (never unloaded)", kb, rss))
+      else
+        fail("module memory", string.format("exit %s measure %s/%s", T.exit_label(mc), tostring(kb), tostring(rss)))
+      end
+    end
   end
 end
 
