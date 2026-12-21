@@ -122,7 +122,7 @@ C("metatable.protect", function()
   return getmetatable(t)
 end)
 C("metatable.protect.set", function() return setmetatable(setmetatable({}, { __metatable = 1 }), {}) end)
-C("pairs.ignores.pairs", function()
+C("pairs.honours.pairs", function()
   local t = setmetatable({ a = 1 }, { __pairs = function() return next, { z = 9 }, nil end })
   local keys = {}
   for k in pairs(t) do keys[#keys + 1] = k end

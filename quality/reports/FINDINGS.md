@@ -20,7 +20,7 @@ that lost one.
 
 | ID | Severity | Component | Summary | Status |
 | --- | --- | --- | --- | --- |
-| QA-001 | critical | LuaNC runtime (`luanc_lib.c:165`) | `pairs` honours `__pairs` (5.3 semantics) and overflows a 2-slot stack buffer with a 3-result call: stack smashing, SIGABRT | CONFIRMED |
+| QA-001 | critical | LuaNC runtime (`luanc_lib.c:165`) | `pairs` overflows a 2-slot stack buffer with a 3-result `__pairs` call: stack smashing, SIGABRT (`__pairs` itself is Lua 5.4 semantics, verified with PUC 5.4.9) | CONFIRMED |
 | QA-002 | medium | LuaNC `string.format` | `%q` quotes numbers/booleans/nil, so the result no longer round-trips as the same type | CONFIRMED |
 | QA-003 | high | LuaNC `coroutine.wrap` | an error raised inside a wrapped coroutine loses its error object (`false, nil` instead of `false, "wrapped"`); **non-deterministic across runs at the same level** | CONFIRMED |
 | QA-004 | medium | LuaNC GC | ephemeron tables do not converge: a cycle key<->value through weak keys is never collected | CONFIRMED |
@@ -49,15 +49,15 @@ for _ in pairs(t) do end
 print("survived")
 ```
 
-- Expected: `survived` (Lua 5.4 `pairs` ignores `__pairs`; it was removed in 5.4).
+- Expected: `survived`. PUC Lua 5.4.9 honours `__pairs` (checked: `pairs(t)`
+  returns the metamethod's iterator, not `next`), so the lookup is correct
+  semantics; only the buffer size is wrong.
 - Observed: `*** stack smashing detected ***: terminated`, SIGABRT (exit 134).
 - Cause: `lnc_value base[2]; lnc_call(S, base, 1, 3);` writes three results into
-  a two-element array and then reads `base[2]`. The `__pairs` lookup itself is
-  also Lua 5.3 behaviour, not 5.4.
-- Regression test: `quality/corpus/valid/04_meta.lua` (`pairs.ignores.pairs`).
-- Recommendation: drop the `__pairs` lookup for 5.4 parity; if it is kept for a
-  compatibility mode, size the buffer to the requested results and check
-  `outcap` on every write.
+  a two-element array and then reads `base[2]`.
+- Regression test: `quality/corpus/valid/04_meta.lua` (`pairs.honours.pairs`).
+- Recommendation: size the buffer to the requested results and check `outcap`
+  on every write. Keep the `__pairs` lookup: it is Lua 5.4 semantics.
 
 ## QA-002 - `string.format("%q", ...)` quotes everything (medium)
 

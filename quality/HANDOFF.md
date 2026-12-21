@@ -72,8 +72,8 @@ LuaMake; the LuaMake audit is green.
 
 ## Open decisions
 
-- QA-001: drop `__pairs` for Lua 5.4 parity, or keep a compatibility mode with
-  a correctly sized buffer.
+- QA-001: size the result buffer of `pairs` (and check `outcap` on writes);
+  `__pairs` stays, it is Lua 5.4 semantics.
 - QA-012: register standard modules in the runtime or in the static resolver.
 - QA-017: raise the register limit or free dead locals; report location.
 - LuaNC's branch moves quickly: never quote a branch name as evidence, always
