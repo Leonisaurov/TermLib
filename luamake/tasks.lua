@@ -91,7 +91,7 @@ local function run_test_target(project, target, opts)
       if lua_path then
         cmd = cmd .. "LUA_PATH=" .. util.shell_quote(lua_path) .. " "
       end
-      cmd = cmd .. util.shell_quote(luanc.interpreter_for(backend)) .. " " .. util.shell_quote(file)
+      cmd = cmd .. luanc.runner_for(backend) .. " " .. util.shell_quote(file)
     end
     log.step("test " .. file)
     if not util.exec(cmd) then
@@ -136,7 +136,7 @@ function M.run(project, args, opts)
           end
           cmd = prefix .. util.shell_quote(native_out) .. runargs
         else
-          cmd = prefix .. util.shell_quote(luanc.interpreter_for(backend))
+          cmd = prefix .. luanc.runner_for(backend)
             .. " " .. util.shell_quote(out) .. runargs
         end
         if not util.exec(cmd) then

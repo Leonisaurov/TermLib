@@ -173,13 +173,22 @@ function M.enabled(name)
   return name == "luanc"
 end
 
---- Interpreter command for the non-LuaNC backends. "lua" is the interpreter
--- running LuaMake (kept exactly as before); "luajit" is resolved on PATH.
-function M.interpreter_for(name)
+--- Command prefix (quoted) that runs a Lua file for the non-LuaNC backends.
+-- "lua" keeps the interpreter running LuaMake, or the native LuaMake itself
+-- when there is none; "luajit" is resolved on PATH.
+function M.runner_for(name)
   if name == "luajit" then
     local found = util.trim(util.exec_capture("command -v luajit 2>/dev/null") or "")
     if found == "" then error("LuaJIT not found on PATH (--lua-backend=luajit)", 0) end
-    return found
+    return util.shell_quote(found)
+  end
+  return util.lua_runner()
+end
+
+--- Interpreter path only (kept for callers that need one token).
+function M.interpreter_for(name)
+  if name == "luajit" then
+    return util.trim(util.exec_capture("command -v luajit 2>/dev/null") or "") 
   end
   return util.interpreter()
 end

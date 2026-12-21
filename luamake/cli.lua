@@ -189,6 +189,36 @@ end
 
 --- Entry point. argv is the standard Lua arg table (argv[1] = first user arg).
 function M.run(argv)
+  local util = require("luamake.util")
+  -- A native LuaMake has no interpreter behind it: register itself so Lua
+  -- subprocesses (package install driver, Lua launchers) can re-exec it.
+  if arg and arg[-1] == nil and not (os.getenv("LUA") and os.getenv("LUA") ~= "")
+    and arg[0] then
+    util.set_native_self(util.absolute(arg[0]))
+  end
+  -- Internal mode used by util.lua_runner(): run a Lua file as a program in
+  -- this same runtime. It is not part of the user interface.
+  if argv[1] == "--run-script" then
+    local script = argv[2]
+    if not script then
+      log.error("--run-script needs a Lua file")
+      os.exit(2)
+    end
+    local script_arg = { [0] = script }
+    for index = 3, #argv do script_arg[#script_arg + 1] = argv[index] end
+    arg = script_arg
+    local chunk, err = loadfile(script)
+    if not chunk then
+      log.error(tostring(err))
+      os.exit(1)
+    end
+    local ok, run_err = pcall(chunk)
+    if not ok then
+      log.error(tostring(run_err))
+      os.exit(1)
+    end
+    return
+  end
   local ok, opts, positional = pcall(M.parse_args, argv)
   if not ok then
     log.error(opts)

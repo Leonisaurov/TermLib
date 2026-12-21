@@ -27,8 +27,10 @@ end
 local function fake_luanc(root)
   util.mkdir_p(root)
   local path = util.join(root, "luanc")
-  write(root, "luanc", [[
-#!/bin/sh
+  -- Termux/Android has no /bin/sh: use the shell that is really on PATH.
+  local sh = util.trim(util.exec_capture("command -v sh 2>/dev/null") or "")
+  if sh == "" then sh = "/bin/sh" end
+  write(root, "luanc", "#!" .. sh .. "\n" .. [[
 if [ "$1" = "--version" ]; then echo "luanc 9.9.9-test"; exit 0; fi
 if [ -n "$ARGV_FILE" ]; then
   : > "$ARGV_FILE"

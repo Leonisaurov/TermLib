@@ -769,7 +769,7 @@ local function install_source_package(project, pkg, dest, opts)
   local log_path = absdest .. ".log"
   local cmd = "cd " .. quote(util.absolute(srcdir)) .. " && "
     .. table.concat(assignments, " ") .. " "
-    .. quote(util.interpreter()) .. " " .. quote(driver)
+    .. util.lua_runner() .. " " .. quote(driver)
     .. " > " .. quote(log_path) .. " 2>&1"
   if not util.exec(cmd) then
     local out = util.read_file(log_path) or ""

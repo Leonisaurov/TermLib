@@ -2569,9 +2569,15 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     if (!wrapper) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
     memcpy(wrapper, pre, strlen(pre)); n = strlen(pre);
     if (src->len && src->data[0] == '#') {
-      /* a shebang line becomes a comment: line numbers are preserved */
-      wrapper[n++] = '-';
-      memcpy(wrapper + n, src->data + 1, src->len - 1); n += src->len - 1;
+      /* A shebang line becomes a comment of the same length: line numbers
+       * are preserved and the result stays valid Lua ("-#!" would not). */
+      size_t i = 0;
+      while (i < src->len && src->data[i] != '\n') {
+        wrapper[n++] = (i < 2) ? '-' : ' ';
+        i++;
+      }
+      if (i < src->len) wrapper[n++] = src->data[i++];
+      if (i < src->len) { memcpy(wrapper + n, src->data + i, src->len - i); n += src->len - i; }
     } else {
       memcpy(wrapper + n, src->data, src->len); n += src->len;
     }

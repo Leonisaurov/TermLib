@@ -268,6 +268,29 @@ function M.interpreter()
   return "lua"
 end
 
+-- A natively compiled LuaMake has no interpreter behind it. It can still run
+-- Lua scripts (the launcher, the package install driver) by re-executing
+-- itself with --run-script, which cli.lua implements. init.lua registers the
+-- executable path when there is no interpreter.
+local native_self
+
+function M.set_native_self(path)
+  native_self = path
+end
+
+function M.native_self()
+  return native_self
+end
+
+--- Command prefix (already shell-quoted) that runs a Lua file with arguments.
+-- Conventional hosts use the interpreter; a native LuaMake uses itself.
+function M.lua_runner()
+  if native_self then
+    return M.shell_quote(native_self) .. " --run-script"
+  end
+  return M.shell_quote(M.interpreter())
+end
+
 function M.split_lines(s)
   local lines = {}
   for line in (s .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
