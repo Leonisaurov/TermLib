@@ -189,7 +189,7 @@ end
 if buildok then
   local function ext(tag, fn)
     local ok, err = pcall(fn)
-    if not ok then fail("scenario " .. tag, tostring(err)) end
+    if not ok then fail("scenario " .. tag, debug.traceback(tostring(err), 2)) end
   end
 
   local function ext_capture(cmd, tag)
@@ -378,6 +378,9 @@ exec gcc "$@"
       fail("remote reuse", string.format("exit %s, %d compiler calls: %s",
         T.exit_label(code2), n2, msg2:sub(-600)))
     end
+    -- Drop the local cache again: the successful reuse restored the objects
+    -- into it, and a local hit would hide whether the remote was rejected.
+    T.run("rm -rf " .. T.shquote(proj .. "/.luamake/objcache"))
     T.run("touch " .. T.shquote(proj .. "/src/a.c"))
     local code3, n3 = build("forged", "--remote-cache=" .. T.shquote(remote)
       .. " --remote-cache-secret=wrong-secret")
