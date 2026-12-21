@@ -194,9 +194,11 @@ if buildok then
       workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
   end
 
-  local function count_lines(path)
+  local function count_compiles(path)
     local n = 0
-    for _ in (T.readfile(path) or ""):gmatch("[^\n]+") do n = n + 1 end
+    for line in (T.readfile(path) or ""):gmatch("[^\n]+") do
+      if line:find("a.c", 1, true) and line:find(" -c", 1, true) then n = n + 1 end
+    end
     return n
   end
 
@@ -290,7 +292,9 @@ target("app")
     T.writefile(proj .. "/src/a.c",
       "#include <stdio.h>\nint main(void) { printf(\"remote %d\\n\", 42); return 0; }\n")
     local counter = workdir .. "/cc-count"
-    T.writefile(counter, "#!/bin/sh\nprintf 'x\\n' >> \"$CC_COUNT_FILE\"\nexec gcc \"$@\"\n")
+    -- Log every invocation with its arguments; only real compilations of
+    -- the source are counted later (the linker and compiler probes are not).
+    T.writefile(counter, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CC_COUNT_FILE\"\nexec gcc \"$@\"\n")
     T.run("chmod +x " .. T.shquote(counter))
     local remote = workdir .. "/remote-cache"
     T.run("mkdir -p " .. T.shquote(remote))
@@ -301,7 +305,7 @@ target("app")
         "cd %s && CC=%s CC_COUNT_FILE=%s %s%s -P %s build --objcache %s",
         T.shquote(proj), T.shquote(counter), T.shquote(countfile), native_env,
         T.shquote(eluamake), T.shquote(proj), extra or ""), "remote-" .. tag)
-      return code, count_lines(countfile), (out or "") .. (err or "")
+      return code, count_compiles(countfile), (out or "") .. (err or "")
     end
     local code, n1, msg = build("first", "--remote-cache=" .. T.shquote(remote)
       .. " --remote-cache-secret=s3cret")
@@ -310,7 +314,15 @@ target("app")
         T.exit_label(code), n1, msg:sub(-600)))
       return
     end
-    ok(string.format("first build compiles (%d compiler invocations) and publishes", n1))
+    local published = io.popen("find " .. T.shquote(remote) .. " -type f 2>/dev/null | wc -l")
+    local nfiles = tonumber((published and published:read("*l") or "0")) or 0
+    if published then published:close() end
+    if nfiles == 0 then
+      fail("remote publish", "the remote cache stayed empty after the first build")
+    else
+      ok(string.format("first build compiles (%d compiler invocations) and publishes %d remote file(s)",
+        n1, nfiles))
+    end
     -- Drop the local cache and change the source mtime: only the remote can
     -- satisfy the rebuild, so zero compiler calls prove real reuse.
     T.run("rm -rf " .. T.shquote(proj .. "/.luamake/objcache"))
@@ -368,7 +380,7 @@ target("sleeper")
       .. "wait $pid; echo $? > %s; ps -eo pgid= | grep -cw $pid > %s; true",
       inner, T.shquote(outpath), T.shquote(codepath), T.shquote(leftpath)))
     local code = (T.readfile(codepath) or ""):gsub("%s+$", "")
-    local count = tonumber((T.readfile(leftpath) or "0"):gsub("%s+$", "")) or 0
+    local count = tonumber(((T.readfile(leftpath) or "0"):gsub("%s+$", ""))) or 0
     if code ~= "0" and count == 0 then
       ok("interrupting a running target ends it and leaves no process")
     else

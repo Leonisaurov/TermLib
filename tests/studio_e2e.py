@@ -139,6 +139,28 @@ def make_project():
     return project
 
 
+def spread_after_esc(stages, gap=0.45):
+    """Push stages that come too soon after a payload ending in ESC.
+
+    A lone ESC is only dispatched when the input parser flushes it, one tick
+    after it is read; a key sent within that window is parsed as part of an
+    escape sequence (ESC + key), so the intended dialog never opens.  The
+    delays are absolute, so a delayed stage shifts the ones after it.
+    """
+    out = []
+    last_esc = None
+    shift = 0.0
+    for delay, name, payload in stages:
+        d = delay + shift
+        if last_esc is not None and d < last_esc + gap:
+            shift += last_esc + gap - d
+            d = last_esc + gap
+        out.append((d, name, payload))
+        if isinstance(payload, bytes) and payload.endswith(b"\x1b"):
+            last_esc = d
+    return out
+
+
 def run_stages(cmd, stages, timeout, cols=120, rows=35):
     """Like pty_test.run_pty but records where each named stage starts.
 
@@ -282,7 +304,11 @@ def main():
             (32.0, "close_diff2", ESC),
             (32.3, "quit", CTRL_Q),
         ]
-        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=38)
+        stages = spread_after_esc(stages)
+        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=44)
+        for _, name, _ in stages:
+            if name in marks:
+                print("stage %-22s offset %7d time %5.2fs" % (name, marks[name], times[name]))
         transcript = out.decode("utf-8", "replace")
         with open(os.path.join(ROOT, "build", "studio-e2e.log"), "w") as handle:
             handle.write(transcript)
@@ -311,7 +337,7 @@ def main():
             ("broken source really contained the error",
              "not valid c;" in saved.get("broken", "")),
             ("broken build produced a hello.c diagnostic",
-             re.search(r"hello\.c:\d+error", flat) is not None),
+             re.search(r"hello\.c:\d+:(?:\d+:)?error", flat) is not None),
             ("fixed source is exactly the original",
              saved.get("fixed") == HELLO_C),
             ("rebuild after the fix succeeded",
