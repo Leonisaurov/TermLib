@@ -187,6 +187,13 @@ jobs:
           lua5.4 quality/repro/run.lua --levels=0,1,2 --baseline=quality/repro/baseline.txt \
             --json="$CI_REPORTS/repro-standard.json" --md="$CI_REPORTS/repro-standard.md"
 
+      - name: Differential corpus, Native Dynamic (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/harness/run_corpus.lua --only-dynamic --dynamic --levels=1 \
+            --json="$CI_REPORTS/corpus-dynamic.json" --md="$CI_REPORTS/corpus-dynamic.md"
+
       - name: Native artifact audit (AOT vs Native Dynamic)
         if: steps.rev.outputs.profile != 'quick'
         continue-on-error: true

@@ -120,6 +120,22 @@ if opts.profile == "deep" then
   if opts.official_all then
     expect("official-all.json", check_zero("new", "NEW official-suite results (full)"))
   end
+  -- Native Dynamic corpus: exploratory while it has no baseline, but a
+  -- crash or a sanitizer report always blocks.
+  local dyn, dyn_err = load("corpus-dynamic.json")
+  if not dyn then
+    notes[#notes + 1] = dyn_err
+  else
+    for _, r in ipairs(dyn.results or {}) do
+      if r.status == "CRASH" or r.status == "SANITIZER" then
+        failures[#failures + 1] = string.format("corpus-dynamic.json: %s %s", r.file, r.status)
+      end
+    end
+    local n = dyn.summary and dyn.summary.new_failed or 0
+    if n > 0 then
+      notes[#notes + 1] = string.format("corpus-dynamic.json: %d new dynamic failure(s), triage in FINDINGS", n)
+    end
+  end
   -- perf is exploratory: a missing report is noted, not fatal.
   local perf, err = load("perf.json")
   if not perf then notes[#notes + 1] = err

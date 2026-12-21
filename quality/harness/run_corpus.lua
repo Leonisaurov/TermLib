@@ -32,6 +32,7 @@ for _, a in ipairs(arg or {}) do
     for n in levels:gmatch("%d+") do opts.levels[#opts.levels + 1] = tonumber(n) end
   elseif gs then opts.gcstress = tonumber(gs)
   elseif a == "--dynamic" then opts.dynamic = true
+  elseif a == "--only-dynamic" then opts.only_dynamic = true
   elseif a == "--reduce" then opts.reduce = true
   elseif a == "--keep" then opts.keep = true
   elseif a == "--update-baseline" then opts.update_baseline = true
@@ -111,7 +112,7 @@ local function record(entry)
   print(tag)
 end
 
-local valid = list(lab.quality .. "/corpus/valid")
+local valid = (not opts.only_dynamic) and list(lab.quality .. "/corpus/valid") or {}
 local dynamic = opts.dynamic and list(lab.quality .. "/corpus/dynamic") or {}
 
 for _, file in ipairs(valid) do
