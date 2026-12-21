@@ -355,6 +355,9 @@ def main():
                 print("snapshot %s tail: %r" % (name, data[-100:]))
         if code != 0:
             print("FAIL clean exit (Ctrl-Q): code %r" % (code,))
+            # Keep the state that did not quit: the last screen is the only
+            # evidence of what was still open when Ctrl-Q was sent.
+            print("final screen tail: %r" % (plain[-800:],))
             ok = False
         else:
             print("PASS clean exit (Ctrl-Q)")
