@@ -189,7 +189,8 @@ if buildok then
   end
 
   local function ext_capture(cmd, tag)
-    return T.capture(cmd, workdir .. "/" .. tag .. ".out",
+    -- Braces so the redirects cover a whole `a && b` chain, not just b.
+    return T.capture("{ " .. cmd .. "; }", workdir .. "/" .. tag .. ".out",
       workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
   end
 
@@ -231,8 +232,8 @@ if buildok then
         ok("demo repository resolves transitive packages and writes the lockfile (" .. tag .. ")")
       end
       local rcode, rout = ext_capture(string.format(
-        "cd %s && LUA=%s ./build/bin/demo", T.shquote(consumer), T.shquote(lua)),
-        "demo-run-" .. tag)
+        "cd %s && %sLUA=%s ./build/bin/demo", T.shquote(consumer),
+        extra_env or "", T.shquote(lua)), "demo-run-" .. tag)
       if rcode == "0" and rout:find("mixed channel", 1, true) then
         ok("the Lua target built by LuaMake runs (" .. tag .. ")")
       else
@@ -253,7 +254,8 @@ if buildok then
     -- B. AOT compilation of the application LuaMake managed.
     if nconsumer then
       local srcs = {}
-      local list = io.popen("ls -d " .. T.shquote(nconsumer .. "/.luamake/packages") .. "/*/src 2>/dev/null")
+      local list = io.popen("ls -d " .. T.shquote(nconsumer .. "/.luamake/packages")
+        .. "/* " .. T.shquote(nconsumer .. "/.luamake/packages") .. "/*/src 2>/dev/null")
       if list then
         for line in list:lines() do srcs[#srcs + 1] = line end
         list:close()
@@ -296,8 +298,8 @@ target("app")
       local countfile = workdir .. "/count-" .. tag
       T.run("rm -f " .. T.shquote(countfile))
       local code, out, err = ext_capture(string.format(
-        "cd %s && CC=%s CC_COUNT_FILE=%s %s -P %s build --objcache %s",
-        T.shquote(proj), T.shquote(counter), T.shquote(countfile),
+        "cd %s && CC=%s CC_COUNT_FILE=%s %s%s -P %s build --objcache %s",
+        T.shquote(proj), T.shquote(counter), T.shquote(countfile), native_env,
         T.shquote(eluamake), T.shquote(proj), extra or ""), "remote-" .. tag)
       return code, count_lines(countfile), (out or "") .. (err or "")
     end
@@ -355,18 +357,18 @@ target("sleeper")
     -- starts LuaMake in its own session and signals that group: signalling
     -- only the parent would leave the target running by construction.
     local outpath, codepath = workdir .. "/cancel.out", workdir .. "/cancel.code"
+    local leftpath = workdir .. "/cancel.left"
     local inner = string.format("cd %s && %sLUA=%s %s -P %s run sleeper",
       T.shquote(proj), native_env, T.shquote(launcher), T.shquote(eluamake),
       T.shquote(proj))
+    -- Job control gives the background command its own process group; the
+    -- SIGINT then reaches LuaMake and its children, like a terminal Ctrl-C.
     T.run(string.format(
-      "setsid sh -c %s > %s 2>&1 & pid=$!; sleep 2; kill -INT -- -$pid 2>/dev/null; "
-      .. "wait $pid; echo $? > %s",
-      T.shquote(inner), T.shquote(outpath), T.shquote(codepath)))
+      "set -m; ( %s ) > %s 2>&1 & pid=$!; sleep 2; kill -INT -- -$pid 2>/dev/null; "
+      .. "wait $pid; echo $? > %s; ps -eo pgid= | grep -cw $pid > %s; true",
+      inner, T.shquote(outpath), T.shquote(codepath), T.shquote(leftpath)))
     local code = (T.readfile(codepath) or ""):gsub("%s+$", "")
-    -- The bracket keeps pgrep from matching this very shell command line.
-    local leftovers = io.popen("pgrep -f " .. T.shquote("[s]leep 30") .. " 2>/dev/null | wc -l")
-    local count = tonumber(leftovers and leftovers:read("*l") or "0") or 0
-    if leftovers then leftovers:close() end
+    local count = tonumber((T.readfile(leftpath) or "0"):gsub("%s+$", "")) or 0
     if code ~= "0" and count == 0 then
       ok("interrupting a running target ends it and leaves no process")
     else
