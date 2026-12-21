@@ -51,6 +51,7 @@ CTRL_S = b"\x13"
 CTRL_F = b"\x06"
 TAB = b"\t"
 DOWN = b"\x1b[B"
+F12 = b"\x1b[24~"
 
 COLS, ROWS = 100, 30
 RESIZE = (120, 32)
@@ -83,6 +84,22 @@ def longest_run(text, char="\u2500"):
             if run > best:
                 best = run
     return best
+
+
+# Rendered text of every app/mode, for the normalized visual comparison.
+RENDERED = {}
+
+
+def normalized_lines(text, workdir):
+    """Stable line multiset: no ANSI, no path or per-run timestamp noise."""
+    text = text.replace(workdir, "<WORK>")
+    text = re.sub(r"note-[\d-]+", "note-<TS>", text)
+    lines = []
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        if line:
+            lines.append(line)
+    return sorted(lines)
 
 
 class Run:
@@ -188,6 +205,16 @@ def notes_scenario(ctx):
     notes_dir = ctx["dir"]
     with open(os.path.join(notes_dir, "a.md"), "w") as handle:
         handle.write("# existing\n")
+    # A plugin from the notes directory registers a command on Ctrl-K: this
+    # exercises configuration loading as well as the plugin contract.
+    os.makedirs(os.path.join(notes_dir, "plugins"), exist_ok=True)
+    with open(os.path.join(notes_dir, "plugins", "g12.lua"), "w") as handle:
+        handle.write(
+            'return { name = "g12", setup = function(ctx)\n'
+            '  ctx.register_command("g12", { keys = { "f12" },\n'
+            '    run = function() ctx.set_status("G12OK") end })\n'
+            'end }\n')
+    unicode_text = "áé漢"
     env = {"NOTES_DIR": notes_dir}
     sc = {
         "main": "apps/notes/main.lua",
@@ -195,6 +222,12 @@ def notes_scenario(ctx):
         "start": ["Notes", "a.md"],
         "steps": [
             {"name": "new note", "settle": 0.8, "send": CTRL_N, "expect": ["note-"]},
+            # A click inside the editor pane gives it the keyboard focus.
+            {"name": "focus editor", "settle": 0.4,
+             "send": b"\x1b[<0;60;10M\x1b[<0;60;10m"},
+            {"name": "type unicode", "settle": 0.5, "send": unicode_text.encode()},
+            {"name": "plugin command", "settle": 0.5, "send": F12,
+             "expect": ["G12OK"]},
             {"name": "save note", "settle": 0.5, "send": CTRL_S},
             {"name": "resize", "settle": 0.5, "resize": RESIZE, "expect_output": False},
             {"name": "new note after resize", "settle": 0.6, "send": CTRL_N,
@@ -211,9 +244,15 @@ def notes_scenario(ctx):
         # persistence failure.
         if not made:
             problems.append("no saved note found")
+        saved_unicode = False
         for name in made:
-            if "# New note" not in open(os.path.join(notes_dir, name)).read():
+            content = open(os.path.join(notes_dir, name)).read()
+            if "# New note" not in content:
                 problems.append("saved note %s does not contain its template" % name)
+            if unicode_text in content:
+                saved_unicode = True
+        if not saved_unicode:
+            problems.append("the unicode input was not saved")
         return problems, made
 
     sc["after"] = after
@@ -305,7 +344,9 @@ def studio_scenario(ctx):
     return {
         "main": "studio/main.lua",
         "args": [ROOT],
-        "start": ["Studio"],
+        # The editor draws no product title; the Files panel is its stable
+        # first screen marker.
+        "start": ["Files"],
         "steps": [
             {"name": "resize", "settle": 0.8, "resize": RESIZE, "expect_output": False},
             {"name": "key after resize", "settle": 0.6, "send": TAB},
@@ -358,6 +399,8 @@ def run_app(name, mode, lua, native_dir, keep):
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     label = "%s (%s)" % (name, mode)
+    if name != "monitor":  # the dashboard clock and spinner change every run
+        RENDERED.setdefault(name, {})[mode] = normalized_lines(run.text(), workdir)
     if problems:
         print("FAIL " + label + ": " + "; ".join(problems))
         if keep:
@@ -406,6 +449,19 @@ def main():
             ok = run_app(name, "reference", lua, native_dir, keep) and ok
         if native_dir:
             ok = run_app(name, "native", lua, native_dir, keep) and ok
+    # Normalized visual equivalence: the same scenario must render the same
+    # lines through the reference interpreter and the native executable.
+    for name in sorted(RENDERED):
+        modes = RENDERED[name]
+        if "reference" in modes and "native" in modes:
+            if modes["reference"] == modes["native"]:
+                print("ok   %s visual equivalence (normalized lines match)" % name)
+            else:
+                ref_only = [l for l in modes["reference"] if l not in modes["native"]][:5]
+                nat_only = [l for l in modes["native"] if l not in modes["reference"]][:5]
+                print("FAIL %s visual equivalence: reference-only %r native-only %r"
+                      % (name, ref_only, nat_only))
+                ok = False
     return 0 if ok else 1
 
 
