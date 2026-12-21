@@ -1,0 +1,46 @@
+-- File handles, utf8 and the extended os functions.
+local path = os.tmpname()
+
+local f = assert(io.open(path, "wb"))
+assert(f:write("line one\n", "line ", 2, "\n", "bin\0data\n"))
+assert(f:close())
+print(io.type(f))
+print(io.type(42))
+
+local r = assert(io.open(path, "rb"))
+print(r:read("l"))
+print(r:read("L"))
+print(r:read(2))
+print((r:read("a")):byte(4)) -- embedded zero preserved
+print(r:read("a"))          -- nil at EOF
+r:seek("set", 0)
+print(r:read("n"))
+r:close()
+
+local n = 0
+for line in io.lines(path) do n = n + 1 end
+print("lines", n)
+
+local out = assert(io.open(path, "w"))
+io.output(out)
+io.write("via output\n")
+io.close()
+print(io.type(out))
+
+print(os.remove(path))
+print((io.open(path)))
+print(io.open("luanc_missing_file"))
+print(os.remove("luanc_missing_file"))
+
+print(utf8.char(72, 0x20AC, 0x1F600))
+local s = "h\195\169llo w\195\182rld"
+print(utf8.len(s))
+print(utf8.len("h\255x"))
+for p, c in utf8.codes(s) do if p <= 6 then print(p, c) end end
+print(utf8.codepoint(s, 1, 3))
+print(utf8.offset(s, 2), utf8.offset(s, -1), utf8.offset(s, 0, 2))
+
+print(os.date("!%Y", 0))
+print(os.difftime(100, 40))
+print(os.execute("exit 0"))
+print(os.execute("exit 3"))

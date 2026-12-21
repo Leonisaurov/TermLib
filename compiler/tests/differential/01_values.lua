@@ -1,0 +1,10 @@
+print(nil, true, false, 1, 1.5, "x")
+print(type(nil), type(true), type(1), type(1.0), type("s"), type({}), type(print))
+print(1 == 1.0, 1 < 1.5, "a" < "b", "abc" < "abd", 2 <= 2)
+print(tostring(1), tostring(1.0), tostring(-0.0), tostring(1e20), tostring(0.1))
+print(math.type(1), math.type(1.0), math.type("1"))
+print(0 / 0 ~= 0 / 0, 1 / 0 > 0, -1 / 0 < 0)
+print("abc" == "ab" .. "c", "a" ~= "b")
+local t = {}
+local ts, ps = tostring(t), tostring(print)
+print(ts:sub(1, 7) == "table: ", ps:sub(1, 10) == "function: ")

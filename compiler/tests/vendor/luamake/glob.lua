@@ -1,0 +1,88 @@
+-- luamake: glob matching ("*.lua", "src/**.lua", "src/*/?.lua", "[ab].lua").
+
+local M = {}
+
+local function escape(c)
+  return c:gsub("(%W)", "%%%1")
+end
+
+--- Convert a glob to an anchored Lua pattern.
+function M.to_pattern(glob)
+  glob = tostring(glob)
+  if package.config:sub(1, 1) == "\\" then glob = glob:gsub("\\", "/") end
+  local out = { "^" }
+  local i = 1
+  while i <= #glob do
+    local c = glob:sub(i, i)
+    if c == "*" then
+      if glob:sub(i + 1, i + 1) == "*" then
+        out[#out + 1] = ".*"
+        i = i + 1
+      else
+        out[#out + 1] = "[^/]*"
+      end
+    elseif c == "?" then
+      out[#out + 1] = "[^/]"
+    elseif c == "[" then
+      local j = glob:find("]", i + 1, true)
+      if j then
+        local class = glob:sub(i, j):gsub("^%[!", "[^")
+        out[#out + 1] = class
+        i = j
+      else
+        out[#out + 1] = "%["
+      end
+    else
+      out[#out + 1] = escape(c)
+    end
+    i = i + 1
+  end
+  out[#out + 1] = "$"
+  return table.concat(out)
+end
+
+function M.match(glob, path)
+  path = tostring(path):gsub("\\", "/")
+  return path:match(M.to_pattern(glob)) ~= nil
+end
+
+local file_cache = {}
+
+local function all_files(root)
+  local key = root or "."
+  if file_cache[key] then return file_cache[key] end
+  local util = require("luamake.util")
+  local files = {}
+  for _, f in ipairs(util.list_files(key)) do
+    files[#files + 1] = util.relative(key, f)
+  end
+  table.sort(files)
+  file_cache[key] = files
+  return files
+end
+
+--- Expand a pattern relative to root. Returns paths relative to root, sorted.
+function M.expand(root, pattern)
+  local util = require("luamake.util")
+  pattern = tostring(pattern):gsub("\\", "/")
+  local base = root or "."
+
+  if not pattern:find("[*?[]") then
+    if util.exists(util.join(base, pattern)) then return { util.normalize(pattern) } end
+    return {}
+  end
+
+  local files = all_files(base)
+  local matches = {}
+  for _, f in ipairs(files) do
+    if M.match(pattern, f) then matches[#matches + 1] = f end
+  end
+  return matches
+end
+
+--- Forget the cached file listing (after creating/removing files).
+function M.invalidate()
+  file_cache = {}
+end
+
+return M

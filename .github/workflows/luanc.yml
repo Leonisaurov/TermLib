@@ -1,0 +1,256 @@
+name: luanc
+# Independent workflow for the Lua Native Compiler (compiler/**).
+# Heavy work (multi-version hosts, sanitizers, cross-architecture runs
+# under QEMU) belongs here, not on the developer machine.
+
+on:
+  push:
+    branches: [feat/lua-native-compiler, main]
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc.yml"
+  pull_request:
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: luanc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit (Lua ${{ matrix.lua }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ["5.1.5", "5.2.4", "5.3.6", "5.4.9", "5.5.1", "luajit-2.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: ${{ matrix.lua }}
+      - name: Frontend, IR and codegen unit tests
+        run: lua compiler/tests/run_tests.lua
+
+  native:
+    name: native differential (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Compile and compare against the reference interpreter
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_differential.lua
+      - name: Multi-module projects
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_project_tests.lua
+      - name: Native Dynamic loading (compile Lua at run time)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Native Dynamic cache identity, ABI and integrity
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_dynamic_cache_tests.lua
+      - name: Native Dynamic with GC stress
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_GCSTRESS: "200"
+        run: lua compiler/tests/run_dynamic_tests.lua
+      - name: LuaMake runs natively (dynamic mode, no Lua interpreter)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_luamake_tests.lua
+      - name: Real TermLib modules (ecosystem snapshots)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_ecosystem_tests.lua
+      - name: Self-compilation stage 1 (lexer, parser, verifier, codegen)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_selfhost.lua
+      - name: Strict-AOT artifact audit
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+        run: lua compiler/tools/aot_audit.lua
+      - name: Differential without optimizations
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_OPTIMIZE: "0"
+        run: lua compiler/tests/run_differential.lua
+      - name: Differential at -O2
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_OPTIMIZE: "2"
+        run: lua compiler/tests/run_differential.lua
+      - name: Differential with GC stress
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_GCSTRESS: "200"
+        run: lua compiler/tests/run_differential.lua
+      - name: Deterministic differential fuzzing
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          for seed in 1 2 3; do
+            lua compiler/tests/fuzz.lua --seed=$seed --count=20
+          done
+      - name: Strict artifact links no Lua interpreter
+        run: |
+          lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello
+          ./hello
+          if ldd hello | grep -i lua; then
+            echo "strict executable links a Lua library" >&2
+            exit 1
+          fi
+          if nm hello | grep -E ' (lua_|luaL_|luaV_)'; then
+            echo "strict executable contains Lua VM symbols" >&2
+            exit 1
+          fi
+
+  sanitizers:
+    name: ASan + UBSan differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Run the corpus with sanitized runtime
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          ASAN_OPTIONS: "detect_leaks=1"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_differential.lua
+      - name: Native Dynamic with sanitized runtime
+        env:
+          LUA: lua
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # Loaded modules are never unloaded by design (L-035): leak
+          # detection is off, memory errors and UB are still checked.
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_dynamic_tests.lua
+
+  cross-aarch64:
+    name: cross aarch64 (QEMU user)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install cross toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Cross-compile and execute under QEMU
+        env:
+          LUA: lua
+          CC: aarch64-linux-gnu-gcc
+          LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
+        run: lua compiler/tests/run_differential.lua
+
+  distribution:
+    name: distribution (clean prefix)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Build the distribution candidate
+        run: lua compiler/tools/dist.lua --out dist-out --stage dist-stage
+      - name: Install into a clean prefix and verify every capability
+        env:
+          LUA: lua
+          CC: gcc
+        run: LUANC_DIST=$(ls dist-out/*.tar.gz) lua compiler/tests/run_dist_tests.lua
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luanc-dist
+          path: dist-out/*.tar.gz
+          if-no-files-found: error
+
+  # Android/Bionic: compile only.  Executing the artifact would need an
+  # Android device or emulator, and an ARM64 GNU/Linux QEMU run is NOT an
+  # Android validation - so this job only proves the runtime builds
+  # against the NDK sysroot and never claims execution.
+  cross-android:
+    name: cross Android (NDK, compile only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Cross-compile a program and the coroutine corpus for Bionic
+        run: |
+          NDK=""
+          for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+            [ -n "$base" ] || continue
+            if [ -d "$base" ]; then NDK=$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1); fi
+            [ -n "$NDK" ] && [ -d "$NDK/toolchains" ] && break
+          done
+          if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
+          echo "NDK: $NDK"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TC/aarch64-linux-android21-clang" \
+            lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello-android
+          CC="$TC/aarch64-linux-android21-clang" \
+            lua compiler/tools/luanc.lua compile compiler/tests/differential/20_coroutines.lua -o coroutines-android
+          file hello-android coroutines-android
+          # compiled, not executed - see the job comment
+
+  # A second real operating system: executes the corpus on macOS (Mach-O,
+  # arm64 on recent runners, so it validates the assembly switch there too).
+  macos:
+    name: macOS (clang)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Frontend, IR and codegen unit tests
+        run: lua compiler/tests/run_tests.lua
+      - name: Compile and compare against the reference interpreter
+        env:
+          LUA: lua
+        run: lua compiler/tests/run_differential.lua
