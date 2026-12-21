@@ -38,8 +38,11 @@ compiler/interop/love/aot_smoke.sh "$LOVE_SRC" "$WORK/aot-smoke"
 
 # 2. Configure and build.  Megasource provides every third-party library;
 # LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.
+# No build RPATH: the test sets LD_LIBRARY_PATH, and a distribution must not
+# point back at the build tree (package_love_native.sh checks that).
 cmake -S "$LOVE_SRC" -B "$WORK/build" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SKIP_RPATH=ON \
   -DLOVE_JIT=OFF \
   -DLUANC_SDK_DIR="$REPO/compiler/interop" \
   -DLUANC_AOT_SOURCE="$WORK/love_aot.c"

@@ -123,6 +123,7 @@ check_native() {
 
 # 4. First native run (saves the high score), second run (loads it).
 HOME1="$WORK/home1"
+rm -rf "$HOME1" "$WORK/homeref" "$WORK/homepkg"
 NATIVE1=$(run_native "$HOME1" native1)
 check_native "$WORK/native1.log" "native run 1"
 NATIVE2=$(run_native "$HOME1" native2)
@@ -132,6 +133,26 @@ LOADED=$(field "$WORK/native2.log" highscore_loaded)
 [ "$LOADED" -ge "$SCORE" ] && [ "$LOADED" -gt 0 ] \
   || fail "the high score did not survive between runs (saved $SCORE, loaded $LOADED)"
 echo "persistence: score $SCORE saved by run 1, loaded by run 2 ($LOADED)"
+
+# 4b. Packaging: the portable distribution runs on its own, outside the build
+# tree, with no game source.
+PKG="$WORK/pkg"
+mkdir -p "$WORK/licenses"
+cp "$LOVE_SRC/license.txt" "$WORK/licenses/LOVE.txt" 2>/dev/null || true
+compiler/interop/love/package_love_native.sh portable "$BIN" "$GAMEDIR" "$PKG" "$WORK/licenses"
+if readelf -d "$PKG/love" | grep -E "RUNPATH|RPATH" | grep -qF "$BUILD"; then
+  fail "the packaged executable still has a build-tree RUNPATH"
+fi
+[ -d "$PKG/licenses" ] || fail "the package did not carry the license texts"
+PKGHOME="$WORK/homepkg"; mkdir -p "$PKGHOME"
+HOME="$PKGHOME" LOVE_NATIVE_AUTO_FRAMES=300 timeout 60 "$PKG/run.sh" \
+  > "$WORK/pkg.out" 2> "$WORK/pkg.err" \
+  || { cat "$WORK/pkg.out" "$WORK/pkg.err" >&2; fail "the packaged game did not exit cleanly"; }
+pklog=$(find "$PKGHOME" -name run.log | head -1)
+[ -n "$pklog" ] || fail "the packaged game wrote no run.log"
+cp "$pklog" "$WORK/pkg.log"
+grep -q "canvas=true" "$WORK/pkg.log" || fail "the packaged game did not start: $(cat "$WORK/pkg.log")"
+echo "package: $(du -sh "$PKG" | cut -f1) portable tree, runs from its own directory"
 
 # 5. Reference: the same game source under conventional LÖVE, when installed.
 if command -v love > /dev/null 2>&1; then
