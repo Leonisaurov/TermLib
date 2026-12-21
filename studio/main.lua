@@ -44,7 +44,7 @@ package.path = root .. "/?.lua;"
   .. root .. "/?/init.lua;"
   .. root .. "/src/?.lua;"
   .. root .. "/src/?/init.lua;"
-  .. package.path
+  .. (package.path or "")
 
 -- Optional project directory: `lua studio/main.lua [project]` (or
 -- STUDIO_PROJECT). The repository root stays the source of the luamake

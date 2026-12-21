@@ -4,7 +4,7 @@
 local here = (arg and arg[0]) or ""
 local root_dir = here:match("^(.*)[/\\]examples[/\\][^/\\]*$")
 if root_dir == nil or root_dir == "" then root_dir = "." end
-package.path = root_dir .. "/src/?.lua;" .. root_dir .. "/src/?/init.lua;" .. package.path
+package.path = root_dir .. "/src/?.lua;" .. root_dir .. "/src/?/init.lua;" .. (package.path or "")
 
 local tui = require("termlib")
 

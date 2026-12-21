@@ -612,16 +612,21 @@ local function serialize_value(value, indent)
   return "nil"
 end
 
-local function first_archive_url(pkg)
+--- URL and expected SHA-256 for the package's archive, paired by alias.
+-- Xmake namespaces versions per URL alias ("cmake:1.93.0"); a URL with an
+-- alias must be checked against that alias' hash, never another URL's.
+function M.archive_url_and_hash(pkg)
   local urls = pkg.def and pkg.def.urls or {}
+  local versions = pkg.def and pkg.def.versions or {}
+  local plain
   local git_url
   for _, raw in ipairs(urls) do
     local template = raw
+    local alias
     local version = pkg.version
     if type(raw) == "table" then
       template = raw.url or raw[1]
-      -- add_urls(url, {version = function (v) ... end}) rewrites $(version)
-      -- for this URL only (xmake-repo's lua package strips the leading "v").
+      alias = raw.alias
       if type(raw.version) == "function" then
         local ok, transformed = pcall(raw.version, pkg.version)
         if ok and transformed then version = transformed end
@@ -630,15 +635,23 @@ local function first_archive_url(pkg)
     local vars = { version = version, plat = require("luamake.toolchain").os(),
       arch = require("luamake.toolchain").arch() }
     local url = require("luamake.pkgdef").substitute(template, vars)
+    local hash = alias and versions[alias .. ":" .. pkg.version] or versions[pkg.version]
     if url:match("%.git$") then
+      -- git sources are pinned by commit, not by archive hash
       git_url = git_url or url
     elseif url:match("^https?://") or url:match("^file://") or util.is_absolute(url) then
-      return url
+      if hash then return url, hash end
+      plain = plain or { url = url }
     end
   end
-  return git_url
+  if plain then return plain.url, versions[pkg.version] end
+  return git_url, nil
 end
-M.first_archive_url = first_archive_url
+
+--- First archive URL only (kept for callers that just need the location).
+function M.first_archive_url(pkg)
+  return (M.archive_url_and_hash(pkg))
+end
 
 --- Scan an install prefix for headers and libraries a consumer needs.
 local function export_from_prefix(prefix, def)
@@ -694,7 +707,7 @@ end
 
 local function install_source_package(project, pkg, dest, opts)
   local def = pkg.def
-  local url = first_archive_url(pkg)
+  local url, expected_hash = M.archive_url_and_hash(pkg)
   if not url then error("package " .. pkg.name .. " has no installable URL", 0) end
 
   local hash
@@ -729,9 +742,10 @@ local function install_source_package(project, pkg, dest, opts)
       if not util.exists(archive) then error("package archive not found: " .. archive, 0) end
     end
     hash = sha256.sha256_file(archive)
-    if pkg.sha256 and pkg.sha256 ~= "" and hash ~= pkg.sha256 then
+    local want = expected_hash or pkg.sha256
+    if want and want ~= "" and hash ~= want then
       error("integrity check failed for " .. pkg.name .. " " .. pkg.version
-        .. ": expected " .. pkg.sha256 .. ", got " .. hash, 0)
+        .. ": expected " .. want .. ", got " .. hash, 0)
     end
     pkg.sha256 = hash
 

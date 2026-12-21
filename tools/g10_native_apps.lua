@@ -97,7 +97,7 @@ end
 -- PTY smoke: spawn the binary on a pseudo terminal, require output, send
 -- Ctrl-C and require it to exit.
 local PTY = [[
-import os, pty, select, subprocess, sys, time, fcntl, struct, termios
+import os, pty, select, subprocess, sys, time, fcntl, struct, termios, signal
 exe, wait = sys.argv[1], float(sys.argv[2])
 master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
@@ -107,42 +107,50 @@ p = subprocess.Popen([exe], stdin=slave, stdout=slave, stderr=slave,
                      cwd=sys.argv[3] if len(sys.argv) > 3 else None)
 os.close(slave)
 buf = b""
-end = time.time() + wait
-while time.time() < end:
-    r, _, _ = select.select([master], [], [], 0.1)
+start = time.time()
+sent = False
+exited_at = None
+while time.time() - start < wait + 10:
+    r, _, _ = select.select([master], [], [], 0.05)
     if r:
         try:
             chunk = os.read(master, 65536)
         except OSError:
-            break
+            chunk = b""
         if not chunk:
             break
         buf += chunk
-os.write(master, b"\x11")
-try:
-    code = p.wait(timeout=8)
-except subprocess.TimeoutExpired:
-    os.write(master, b"\x03")
+    if not sent and time.time() - start >= wait:
+        os.write(master, b"\x11")
+        sent = True
+    if p.poll() is not None:
+        exited_at = time.time()
+        time.sleep(0.1)
+        while True:
+            r, _, _ = select.select([master], [], [], 0.1)
+            if not r:
+                break
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                break
+            buf += chunk
+        break
+code = p.poll()
+if code is None:
+    p.terminate()
     try:
         code = p.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        p.kill(); p.wait(); code = -9
-# Drain what is left.
-while True:
-    r, _, _ = select.select([master], [], [], 0.1)
-    if not r: break
-    try:
-        chunk = os.read(master, 65536)
-    except OSError:
-        break
-    if not chunk: break
-    buf += chunk
+        p.kill(); code = p.wait()
 sys.stdout.buffer.write(buf)
-sys.stderr.write("exit %d, %d bytes\n" % (code, len(buf)))
+sys.stderr.write("exit %s, %d bytes\n" % (code, len(buf)))
 # The application's own exit code is reported, not judged here: the native and
 # interpreted runs must agree, and the smoke test only requires that the TUI
 # terminated by itself (a signal kill is negative) after drawing something.
-sys.exit(0 if code >= 0 and len(buf) > 200 else 1)
+sys.exit(0 if code is not None and code >= 0 and len(buf) > 200 else 1)
 ]]
 
 local helper = outdir .. "/pty_smoke.py"

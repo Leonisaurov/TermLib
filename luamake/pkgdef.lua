@@ -70,18 +70,38 @@ function M.new_proxy(def)
   function proxy:set_homepage(text) def.homepage = text end
   function proxy:set_license(text) def.license = text end
   function proxy:set_author(text) def.author = text end
-  function proxy:add_urls(...)
-    for _, item in ipairs({ ... }) do
-      -- Xmake keeps the option table: add_urls(url, {version = function ...})
-      -- transforms $(version) for that URL.
+  -- Xmake keeps the option table attached to its URL:
+  -- add_urls(url, {version = function ...}) transforms $(version) for that
+  -- URL only.
+  local function add_urls(_, ...)
+    local args = { ... }
+    local i = 1
+    while i <= #args do
+      local item = args[i]
       if type(item) == "table" then
         def.urls[#def.urls + 1] = item
+        i = i + 1
+      elseif type(item) == "string" then
+        local opt = args[i + 1]
+        if type(opt) == "table" then
+          local entry = { url = item }
+          for key, value in pairs(opt) do entry[key] = value end
+          def.urls[#def.urls + 1] = entry
+          i = i + 2
+        else
+          def.urls[#def.urls + 1] = item
+          i = i + 1
+        end
       else
-        def.urls[#def.urls + 1] = tostring(item)
+        i = i + 1
       end
     end
   end
-  function proxy:set_urls(...) def.urls = { ... } end
+  function proxy:add_urls(...) add_urls(proxy, ...) end
+  function proxy:set_urls(...)
+    def.urls = {}
+    add_urls(proxy, ...)
+  end
   function proxy:add_versions(version, hash)
     def.versions[tostring(version)] = hash and tostring(hash) or nil
   end
