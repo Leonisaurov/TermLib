@@ -41,10 +41,10 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CONFIRMED |
 | QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED (environment condition recorded) |
 | QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONFIRMED |
-| QA-022 | medium | LuaNC `__eq` | at `1c1ec00`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CONFIRMED |
-| QA-023 | high | LuaNC runtime | at `1c1ec00`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
+| QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CONFIRMED |
+| QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
 
-## Status at LuaNC `1c1ec00` (run 50893984444, 2026-12-21)
+## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
 Executed classification of the repro cases at `-O0/-O1/-O2`:
 
@@ -398,7 +398,7 @@ Component: Studio. Revision: product `5158159`, CI run 50888323359.
 
 ## QA-022 - `__eq` is not tried on the first operand (medium)
 
-Component: LuaNC equality. Commit: LuaNC `1c1ec00` (run 50893984444).
+Component: LuaNC equality. Commit: LuaNC `e0860e2` (run 50893984444).
 
 ```lua
 local a = setmetatable({}, { __eq = function() return true end })
@@ -416,7 +416,7 @@ print(a == b, a == a)
 
 ## QA-023 - official `closure.lua` exceeds 120 s natively (high)
 
-Component: LuaNC runtime/compiler. Commit: LuaNC `1c1ec00`, official suite.
+Component: LuaNC runtime/compiler. Commit: LuaNC `e0860e2`, official suite.
 
 - Expected: the file finishes; PUC Lua passes it in seconds.
 - Observed: native run exceeded the 120 s timeout (`TIMEOUT`, not a wrong

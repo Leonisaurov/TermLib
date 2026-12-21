@@ -44,7 +44,7 @@ A cell marked *not executed* is exactly that, never a pass.
 - QA-001's fix exists only in the integration branch; the standalone LuaNC
   branch still had the 2-slot buffer at G7.
 
-## Update: LuaNC `1c1ec00` (standard run 50893984444)
+## Update: LuaNC `e0860e2` (standard run 50893984444)
 
 - **Corrected** (repro cases pass at `-O0/-O1/-O2`): QA-001, QA-002, QA-005,
   QA-006, QA-008, QA-009, QA-010 (diagnostic now has `:line:col:`), QA-011,
