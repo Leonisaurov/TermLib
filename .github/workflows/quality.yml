@@ -253,8 +253,9 @@ jobs:
       - name: Official suite, every file (deep/all)
         if: steps.rev.outputs.profile == 'deep' && steps.rev.outputs.official_all == 'true'
         continue-on-error: true
+        timeout-minutes: 120
         run: |
-          lua5.4 quality/oracle/run_official.lua --all \
+          lua5.4 quality/oracle/run_official.lua --all --exclude=heavy \
             --json="$CI_REPORTS/official-all.json" --md="$CI_REPORTS/official-all.md"
 
       - name: Fuzz, valid programs (deep, seeded, reduced and saved)

@@ -44,6 +44,9 @@ for _, a in ipairs(arg or {}) do
   elseif a:match("^%-%-shard=(%d+)/(%d+)") then
     opts.shard, opts.shards = tonumber(a:match("^%-%-shard=(%d+)/(%d+)")),
       tonumber(a:match("/(%d+)$"))
+  elseif a:match("^%-%-exclude=") then
+    opts.exclude = {}
+    for name in a:sub(11):gmatch("[^,]+") do opts.exclude[name] = true end
   elseif a:match("^%-%-json=") then opts.json = a:sub(8)
   elseif a:match("^%-%-md=") then opts.md = a:sub(6)
   else error("unknown option " .. a) end
@@ -127,6 +130,15 @@ if opts.shard then
   end
   files = selected
 end
+-- Excluded files stay visible in the report as EXCLUDED, never silently gone.
+local excluded = {}
+if opts.exclude then
+  local kept = {}
+  for _, name in ipairs(files) do
+    if opts.exclude[name] then excluded[#excluded + 1] = name else kept[#kept + 1] = name end
+  end
+  files = kept
+end
 
 local work = lab.workdir("official")
 lab.scratch = work
@@ -172,9 +184,15 @@ for _, name in ipairs(files) do
   end
 end
 
+for _, name in ipairs(excluded) do
+  record({ file = name, status = "EXCLUDED",
+    detail = "resource-limit file; run on demand with --files=" .. name })
+end
+
 -- Category: what kind of gap a result exposes, for the per-revision matrix.
 local function category(r)
   if r.status == "SKIP" then return "environment" end
+  if r.status == "EXCLUDED" then return "excluded" end
   if r.status == "PASS" then return "pass" end
   local d = (r.detail or ""):lower()
   if r.status == "COMPILE_ERROR" then
@@ -208,8 +226,10 @@ for _, r in ipairs(results) do
     summary.pass = summary.pass + 1
     if baseline[r.file] then r.verdict = "XPASS"; summary.xpass = summary.xpass + 1
     else r.verdict = "PASS" end
-  elseif r.status == "SKIP" then
-    r.verdict = "SKIP"; summary.skip = summary.skip + 1
+  elseif r.status == "SKIP" or r.status == "EXCLUDED" then
+    r.verdict = r.status
+    if r.status == "SKIP" then summary.skip = summary.skip + 1
+    else summary.excluded = (summary.excluded or 0) + 1 end
   else
     local b = baseline[r.file]
     local sig = signature(r)
