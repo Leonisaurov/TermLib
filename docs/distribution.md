@@ -133,6 +133,35 @@ From the archives in `build/dist`, unpacked under an isolated directory
   corpus tooling and docs; the luamake archive contains luamake, the
   extension/repository examples and the compatibility docs.
 
+## TermLib Native distribution (`tools/dist.lua native`)
+
+A second, separate candidate for the native stack (LuaNC + natively compiled
+LuaMake):
+
+```sh
+lua tools/dist.lua native                       # build/dist/termlib-native-0.5.0-dev.tar.gz
+lua tools/dist.lua native-install PREFIX TREE    # TREE = unpacked archive
+lua tools/dist.lua native-uninstall PREFIX
+lua tools/dist.lua verify TREE
+```
+
+It ships `bin/luamake` and `bin/luanc` (both native), the LuaMake sources the
+runtime needs (the package install driver and module lookup), the LuaNC C
+runtime under `share/luanc/runtime`, and the LuaNC/installation docs. The
+native LuaMake finds its sibling `luanc` and its sources relative to its own
+executable, so the prefix is relocatable.
+
+Verified from an archive restored outside the checkout
+(`~/Develop/.tmp/g10-native-dist`): `MANIFEST.sha256` verified (41 files);
+`native-install` put 41 files in a clean prefix; the installed
+`PREFIX/bin/luamake` built a C project in an unrelated directory with no
+`PATH` or environment setup, and the produced program ran; `native-uninstall`
+left the prefix empty (0 entries).
+
+Requirements (documented, not bundled): a C compiler (`cc`) and the C
+development headers for the target, because dynamic chunks are compiled at
+run time - that is the same `cc` the LuaMake build itself uses.
+
 Both distributions are **internal candidates**: nothing is published.
 
 ## Name conflict: `luamake`

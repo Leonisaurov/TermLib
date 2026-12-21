@@ -19,7 +19,7 @@ this branch; a documented limitation is named, never counted as PASS.
 | External corpus (30 pinned) | 22 equivalent of 30 after the fixes | `corpus/g10_manifest.lua`, campaign 50710840593; remaining causes in `external-projects.md` | 108f486 |
 | Security audit | PASS (2 partials documented) | `docs/G10_SECURITY_AUDIT.md` | 615d63d |
 | Studio repeated E2E | RUNNING | ten sequential runs in `.github/workflows/g10.yml` | - |
-| Native distribution | NOT DONE | the conventional 0.5.0-dev candidate is verified; TermLib Native packaging is the next step | - |
+| Native distribution | PASS | `termlib-native-0.5.0-dev.tar.gz`: 41 files verified; install, consumer C build+run without PATH setup, uninstall leaves 0 entries | a109118 |
 
 # G9 verification matrix
 

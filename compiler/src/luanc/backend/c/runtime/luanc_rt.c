@@ -2459,6 +2459,34 @@ static void lnc_chunkid(char *dst, size_t cap, const char *src, size_t len, cons
 }
 #endif
 
+static const char *lnc_compiler_path(void) {
+  const char *env = getenv("LUANC_BIN");
+  static char buf[1300];
+  if (env && *env) return env;
+#if defined(__linux__)
+  /* The compiler shipped next to this executable is the one to use: the
+   * native distribution installs bin/luamake and bin/luanc together, so no
+   * PATH or environment setup is required. */
+  {
+    char exe[1024];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (len > 0) {
+      char *slash;
+      exe[len] = '\0';
+      slash = strrchr(exe, '/');
+      if (slash) {
+        *slash = '\0';
+        snprintf(buf, sizeof buf, "%s/luanc", exe);
+        if (access(buf, X_OK) == 0) return buf;
+        snprintf(buf, sizeof buf, "%s/../bin/luanc", exe);
+        if (access(buf, X_OK) == 0) return buf;
+      }
+    }
+  }
+#endif
+  return "luanc";
+}
+
 lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_value env, lnc_value *err) {
   *err = lnc_nilv();
 #ifndef LNC_DYNAMIC
@@ -2467,7 +2495,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   return lnc_nilv();
 #else
   lnc_str *src = (lnc_str *)chunk.u.gc;
-  const char *compiler = getenv("LUANC_BIN");
+  const char *compiler = lnc_compiler_path();
   const char *cc = getenv("CC");
   char dir[1024], sopath[1200], hashpath[1200], tmpso[1200], tmpsrc[1200];
   char chunkid[512];

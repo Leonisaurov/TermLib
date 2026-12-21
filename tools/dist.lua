@@ -183,6 +183,94 @@ local function cmd_uninstall(prefix)
   print(string.format("removed %d files from %s", removed, prefix))
 end
 
+-- ---------------------------------------------------------------------------
+-- native distribution (LuaNC + natively compiled LuaMake)
+-- ---------------------------------------------------------------------------
+-- Built from this checkout with tools/native_build.lua; installed from an
+-- unpacked archive so the prefix never depends on the development tree.
+
+local NATIVE_MANIFEST_REL = "share/luamake-native/installed.manifest"
+
+local function cmd_native()
+  package.path = root .. "/tools/?.lua;" .. package.path
+  local built = require("native_build").build({ root = root })
+  local name = "termlib-native-" .. termlib_version()
+  package_one(name, {}, function(stage)
+    util.mkdir_p(util.join(stage, "bin"))
+    util.copy_file(built.cli, util.join(stage, "bin/luanc"))
+    util.chmod_x(util.join(stage, "bin/luanc"))
+    util.copy_file(built.luamake, util.join(stage, "bin/luamake"))
+    util.chmod_x(util.join(stage, "bin/luamake"))
+    -- LuaMake sources: the package install driver is a separate script and
+    -- the runtime locates them next to the executable.
+    for _, file in ipairs(util.list_files(util.join(root, "luamake"))) do
+      util.copy_file(file, util.join(stage, util.relative(root, file)))
+    end
+    -- C runtime used when compiling dynamic chunks.
+    for _, file in ipairs(util.list_files(built.runtime)) do
+      util.copy_file(file, util.join(stage, "share/luanc/runtime",
+        util.relative(built.runtime, file)))
+    end
+    for _, rel in ipairs({ "docs/luanc.md", "docs/HANDOFF_G10.md", "docs/INSTALL.md",
+      "README.md", "LICENSE" }) do
+      if exists(rel) then util.copy_file(util.join(root, rel), util.join(stage, rel)) end
+    end
+  end)
+end
+
+local function cmd_native_install(prefix, tree)
+  prefix = util.normalize(prefix or "")
+  if prefix == "" or not tree then
+    error("native-install needs PREFIX and an unpacked native tree", 0)
+  end
+  if not util.is_dir(tree) then error("not a directory: " .. tostring(tree), 0) end
+  local manifest = {}
+  for _, file in ipairs(util.list_files(tree)) do
+    local rel = util.relative(tree, file)
+    if rel ~= "MANIFEST.sha256" then
+      local dest = util.join(prefix, rel)
+      util.copy_file(file, dest)
+      if rel:match("^bin/") then util.chmod_x(dest) end
+      manifest[#manifest + 1] = rel
+    end
+  end
+  table.sort(manifest)
+  util.write_file(util.join(prefix, NATIVE_MANIFEST_REL),
+    table.concat(manifest, "\n") .. "\n")
+  print(string.format("installed %d files under %s", #manifest, prefix))
+end
+
+local function cmd_native_uninstall(prefix)
+  prefix = util.normalize(prefix or "")
+  if prefix == "" then error("native-uninstall needs a prefix", 0) end
+  local text = util.read_file(util.join(prefix, NATIVE_MANIFEST_REL))
+  if not text then error("no native luamake installation under " .. prefix, 0) end
+  local removed, dirs = 0, {}
+  for rel in text:gmatch("[^\n]+") do
+    local path = util.join(prefix, rel)
+    if util.exists(path) then
+      os.remove(path)
+      removed = removed + 1
+    end
+    local dir = util.dirname(path)
+    while dir ~= "." and dir ~= prefix do
+      dirs[dir] = true
+      dir = util.dirname(dir)
+    end
+  end
+  os.remove(util.join(prefix, NATIVE_MANIFEST_REL))
+  local manifest_dir = util.dirname(util.join(prefix, NATIVE_MANIFEST_REL))
+  while manifest_dir ~= "." and manifest_dir ~= prefix do
+    dirs[manifest_dir] = true
+    manifest_dir = util.dirname(manifest_dir)
+  end
+  local sorted = {}
+  for dir in pairs(dirs) do sorted[#sorted + 1] = dir end
+  table.sort(sorted, function(a, b) return #a > #b end)
+  for _, dir in ipairs(sorted) do util.exec("rmdir " .. util.shell_quote(dir) .. " 2>/dev/null") end
+  print(string.format("removed %d files from %s", removed, prefix))
+end
+
 local function cmd_verify(dir)
   local text = util.read_file(util.join(dir, "MANIFEST.sha256"))
   if not text then error("no MANIFEST.sha256 in " .. dir, 0) end
@@ -204,10 +292,14 @@ end
 
 local command = arg[1] or "package"
 if command == "package" then cmd_package()
+elseif command == "native" then cmd_native()
+elseif command == "native-install" then cmd_native_install(arg[2], arg[3])
+elseif command == "native-uninstall" then cmd_native_uninstall(arg[2])
 elseif command == "install" then cmd_install(arg[2])
 elseif command == "uninstall" then cmd_uninstall(arg[2])
 elseif command == "verify" then cmd_verify(arg[2])
 else
-  io.stderr:write("usage: lua tools/dist.lua package|install PREFIX|uninstall PREFIX|verify DIR\n")
+  io.stderr:write("usage: lua tools/dist.lua package|native|install PREFIX|uninstall PREFIX"
+    .. "|native-install PREFIX TREE|native-uninstall PREFIX|verify DIR\n")
   os.exit(2)
 end
