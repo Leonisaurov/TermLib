@@ -3,84 +3,85 @@
 ## Where this lives
 
 - Repository: `Leonisaurov/TermLib`, branch `feat/quality-lab`, worktree
-  `../TermLib-quality`. Pull request #2.
+  `../TermLib-quality`, pull request #2.
 - Everything is under `quality/`; product trees are read through materialized
   snapshots (`quality/scripts/setup.sh REF DIR`), never another agent's
   working tree.
 - **No compile on the developer host**: `quality.yml` in GitHub Actions is the
   only executor (`quality/AGENTS.md`).
 
-## Acceptance mechanism (round 2)
+## What this round added
 
-- `quality/scripts/provenance.lua` records the lab, TermLib, LuaNC and Interop
-  commits, platform, configuration and tool versions before anything runs.
-- Campaign steps use `quality/scripts/record.sh`; the **acceptance gate**
-  (`quality/scripts/gate.lua`) is blocking and reads only this run's reports:
-  NEW corpus/repro/official results, audit or PTY FAILs, fuzz crashes and
-  sanitizer reports, and any missing report fail the job. XPASS entries and
-  exploratory fuzz diffs are listed for triage.
-- Baselines carry a **cause signature** (`module:debug`, `c-runtime`,
-  `signal 6`): a different cause under the same coarse status is NEW. No level
-  wildcards.
-- Profiles: `quick` (PR), `standard` (push), `deep` (`quality-deep-*`), `all`
-  (`quality-all-*`: every official file), `g11` (`quality-g11-*`), `interop`
+- **Acceptance gate** (`quality/scripts/gate.lua`, blocking): reads only this
+  run's reports and `record.sh` statuses. Missing report = failure, NEW
+  corpus/repro/official = failure, audit/PTY FAIL = failure, fuzz
+  crash/sanitizer = failure. XPASS and exploratory diffs are listed for
+  triage. `quick`/`standard`/`deep` are separated from exploratory campaigns.
+- **Provenance** (`quality/scripts/provenance.lua`): lab, TermLib, LuaNC and
+  Interop commits, platform, configuration and tool versions, written before
+  the tests and repeated in the run summary.
+- **Exact product selection**: the product tree is always materialized and
+  every product-dependent test uses `PRODUCT_ROOT` (TermLib suite,
+  `bin/luamake`, PTY audit); LuaNC tests use `LUANC_ROOT`.
+- **Baselines with cause signatures** (`module:debug`, `c-runtime`,
+  `signal 6`, `fail:calls:21`): a different cause under the same status is
+  NEW. No level wildcards.
+- **Profiles**: `quick` (PR), `standard` (push), `deep` (`quality-deep-*`),
+  `all` (`quality-all-*`), `g11` (`quality-g11-*`), `interop`
   (`quality-interop-*`).
+- **Native Dynamic corpus** (8 programs) and **PTY audit** of the apps.
+- **`lab.exec` pipeline fix**: `< /dev/null` no longer clobbers the stdin of a
+  pipeline's last command.
 
-## Current evidence
-
-Latest campaigns (each report pins its own commits):
+## Campaign evidence
 
 | Campaign | Run | Revision | Result |
 | --- | --- | --- | --- |
-| standard | 50887142799 | LuaNC `353915b` | corpus **0 OK / 96 NEW**: the tip's runtime does not compile (QA-018) |
-| g11 | 50888323359 | product `5158159` | distribution, real terminals, soaks, PTY 12/12 pass; **native contract, Studio E2E and TermLib suite fail** (QA-019..021) |
-| deep-5 | 50752531559 | LuaNC `ec99150` | fully green; official suite 2 pass, 3 skip, 16 known |
-| quick | PR #2 | varies | TermLib suite + corpus `-O1` + findings `-O1` |
+| standard | 50899617358 | LuaNC `e0860e2` | gate PASS: 0 NEW everywhere |
+| interop | 50899681408 | Interop `8082131`, LuaNC `7d9201a` | gate PASS: SDK suite, artifact audit, no-regression suite |
+| g11 (twice) | 50888323359, 50894133684 | product `5158159` | gate REJECTS: QA-019, QA-020, QA-021 |
+| all | 50908284891 | LuaNC `b88f697` | full official suite ran (32 files: 6 pass, 5 skip, 16 known, 4 newly reachable, `heavy` EXCLUDED); fuzz 200/0 valid and 50/0 invalid; benchmarks valid; Studio PTY failed (QA-026) |
 
-## Findings (registry: `reports/FINDINGS.md`, 21 entries)
+## Findings
 
-- QA-001..QA-016 inherited from LuaNC; QA-001 was corrected: `__pairs` is
-  Lua 5.4 semantics (verified with PUC 5.4.9), only the 2-slot buffer is the
-  bug; it is fixed in the integration branch (`05ee4eb`).
-- QA-017 register limit (LuaNC).
-- QA-018 the published LuaNC tip `353915b` does not compile its runtime.
-- QA-019 G12 resolver test failure at `5158159`.
-- QA-020 masked-interpreter contract modality invokes `lua5.4`.
-- QA-021 Studio completion/diagnostics dialogs do not open.
+`reports/FINDINGS.md`: 26 entries. At LuaNC `e0860e2` (executed):
+
+- Corrected: QA-001, 002, 005, 006, 008, 009, 010, 011, 012, 014, 015, 016,
+  017, 018.
+- Pending in LuaNC: QA-004 (ephemeron), QA-007 (`io.lines`), QA-013 (`gsub`),
+  QA-022 (`__eq`), QA-023 (`closure.lua` timeout), QA-024 (`string.pack`),
+  QA-025 (Native Dynamic scope leak), QA-026 (native Studio startup).
+- Nondeterministic: QA-003.
+- Product side: QA-019 (G12 resolver), QA-020 (masked contract modality),
+  QA-021 (Studio dialogs).
 
 ## Recommendation (Q2.7)
 
-**REJECT the integrated candidate `5158159` as-is; ACCEPT nothing as final
-until the blockers are resolved.**
+- **REJECT the integrated candidate `5158159`** (and any successor with the
+  same three failures): QA-019 is a deterministic resolver failure, QA-020
+  breaks the "no interpreter after bootstrap" claim, QA-021 is Studio.
+- **LuaNC branch**: accepted no longer blocks on compilation (QA-018 fixed),
+  but remains **conditional** on QA-004/007/013/023/024/025/026.
+- **Quality lab itself**: accepted - quick, standard and interop profiles pass
+  their gate; g11/deep reject for the product reasons above.
 
-Blocking:
+## Not verified
 
-1. QA-019 - deterministic resolver failure in the product suite (G12).
-2. QA-020 - the "no interpreter after bootstrap" claim fails in the masked
-   modality.
-3. QA-021 - Studio dialogs (may be timing; must be separated by repetition).
-4. QA-018 - the LuaNC branch tip does not compile: it blocks LuaNC acceptance
-   and the full official campaign.
-
-Already passing at `5158159`: native distribution restore/relocate/use/
-uninstall, real terminals, bounded soaks, PTY 12/12, and QA-001's fix.
-
-## Not verified yet
-
-- The full official campaign (`quality-all-*`): blocked by QA-018; needs a
-  fixed LuaNC commit.
-- The interop profile: implemented, never executed.
+- G8: not published at the time of this handoff; the matrix covers the latest
+  observed LuaNC revision (`OFFICIAL_MATRIX.md`).
+- LÖVE-Native L1: audited only by the Interop agent's own CI, not re-run here.
 - Cross-platform (ARM64, Bionic, Windows): product `matrix.yml` only.
-- Visual parity of the six apps (facts, not pixels).
+- Visual parity of the apps; `heavy.lua` (resource-limit file, excluded).
 
 ## How to resume
 
 ```sh
 gh run list --workflow quality.yml
-git tag quality-g11-2 && git push origin quality-g11-2   # G11/G12 campaign
-git tag quality-all-2 && git push origin quality-all-2   # full official suite
-git tag quality-interop-1 && git push origin quality-interop-1
-gh workflow run quality.yml -f profile=deep -f fuzz_count=500   # after merge to main
+git tag quality-g11-3 && git push origin quality-g11-3    # G11/G12 campaign
+git tag quality-all-4 && git push origin quality-all-4    # full official suite
+git tag quality-interop-2 && git push origin quality-interop-2
+# after this workflow exists on main:
+gh workflow run quality.yml -f profile=deep -f fuzz_count=500 -f official_all=true
 ```
 
 Locally (no builds): read `reports/`, edit, syntax-check with

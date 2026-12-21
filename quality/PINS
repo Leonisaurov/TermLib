@@ -10,9 +10,9 @@ is never audited.
 | TermLib main | `main` | `e56c1ec` | current main (docs/corpus only since G9-Final) |
 | TermLib G9-Final | checkpoint | `2f56c16` | base of this branch; identical product code |
 | TermLib G11-Final | checkpoint | `5bb169d` | G11 checkpoint (inside the integration branch) |
-| Integration (current) | `integration/g10-luanc` | `96d8c38` | TermLib + LuaNC G7 + G11 fixes + G12 resolver |
-| LuaNC G7 (current) | `feat/lua-native-compiler` | `beba6cf` | current LuaNC revision |
-| Interop | `feat/luanc-interop` | `4921b3a` | tip observed (no verifiable checkpoint claimed yet) |
+| Integration (moving tip) | `integration/g10-luanc` | `5158159` | last observed by a campaign (G11); each report pins its own |
+| LuaNC (moving tip) | `feat/lua-native-compiler` | `b88f697` | last observed by a campaign; each report pins its own |
+| Interop | `feat/luanc-interop` | `8082131` | audited by the interop profile (run 50899681408) |
 | LuaNC G6 | `feat/lua-native-compiler` | `82073ee` | previous revision, local reports |
 | LuaNC G5 | checkpoint | `34a754e` | previous revision, regression comparison |
 | G10 checkpoint | checkpoint | `c9b8338` | historical integration record |
