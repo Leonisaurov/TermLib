@@ -44,7 +44,7 @@
 
 ## Findings
 
-`reports/FINDINGS.md`: 26 entries. At LuaNC `e0860e2` (executed):
+`reports/FINDINGS.md`: 27 entries. At LuaNC `e0860e2` (executed):
 
 - Corrected: QA-001, 002, 005, 006, 008, 009, 010, 011, 012, 014, 015, 016,
   017, 018 (at `e0860e2`), plus QA-013 and QA-024 at a later tip
@@ -62,9 +62,13 @@
   same three failures): QA-019 is a deterministic resolver failure, QA-020
   breaks the "no interpreter after bootstrap" claim, QA-021 is Studio.
 - **LuaNC branch**: accepted no longer blocks on compilation (QA-018 fixed),
-  but remains **conditional** on QA-004/007/013/023/024/025/026.
+  but remains **conditional** on QA-004/007/022/023/025/026/027.
 - **Quality lab itself**: accepted - quick, standard and interop profiles pass
   their gate; g11/deep reject for the product reasons above.
+- The last standard run at `b4e8289` was red only because the LuaNC tip moved
+  again: the four corpus and seven official NEW results were all *progressions*
+  (later failing lines, fixed `__eq`), triaged into the baselines, and
+  `le.fallback` became QA-027. No regression was observed.
 
 ## Not verified
 

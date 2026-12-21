@@ -46,6 +46,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
 | QA-025 | high | LuaNC Native Dynamic | a chunk loaded without env mutated the loader's local `t` (PUC: global) | CONFIRMED |
 | QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED |
+| QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CONFIRMED |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -496,3 +497,21 @@ Component: LuaNC-compiled Studio. Commit: LuaNC `b88f697`, run 50908284891.
 - QA-003 is still flaky and QA-022 still fails.
 - Official suite: `pm` now fails at line 193 instead of 184; the baseline
   records the new signature (`fail:pm:193`). No other file changed status.
+
+## QA-027 - `<=` does not fall back to `__lt` (medium)
+
+Component: LuaNC comparison metamethods. Commit: latest LuaNC tip (standard
+run 50920971154), corpus `04_meta` case `le.fallback`.
+
+```lua
+local mt = { __lt = function(a, b) return a.v < b.v end }
+local x, y = setmetatable({ v = 1 }, mt), setmetatable({ v = 2 }, mt)
+print(x <= y, y <= x)
+```
+
+- Expected (PUC 5.4.9): `true	false` - with no `__le`, `a <= b` is evaluated as
+  `not (b < a)`.
+- Observed: a runtime error instead.
+- Regression test: `quality/corpus/valid/04_meta.lua` (line 28 of the oracle
+  output), tracked in the baseline with signature `line 28`.
+- Owner: LuaNC agent.

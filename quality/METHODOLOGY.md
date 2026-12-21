@@ -108,6 +108,11 @@ missing dependencies and runner problems are reported separately.
 
 ## Acceptance policy
 
+- **Acceptance is decided on a pinned candidate.** Every report pins its
+  commits; when the audited branch moves, the run reports changed statuses as
+  NEW/XPASS and a triage updates the baselines or declares a regression.
+  Tip-following runs are exploratory until their triage; a candidate is
+  accepted only when its pinned run is green.
 - **XFAIL** is a baseline entry verified at a named revision: it is reported
   as KNOWN and does not block.
 - **XPASS** (a baseline entry that now passes) is reported and must be

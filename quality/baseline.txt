@@ -6,10 +6,10 @@
 02_strings	1	STDOUT_DIFF
 02_strings	2	STDOUT_DIFF
 02_strings	gc50	STDOUT_DIFF
-04_meta	0	STDOUT_DIFF	line 24
-04_meta	1	STDOUT_DIFF	line 24
-04_meta	2	STDOUT_DIFF	line 24
-04_meta	gc50	STDOUT_DIFF	line 24
+04_meta	0	STDOUT_DIFF	line 28
+04_meta	1	STDOUT_DIFF	line 28
+04_meta	2	STDOUT_DIFF	line 28
+04_meta	gc50	STDOUT_DIFF	line 28
 06_coroutines	0	STDOUT_DIFF
 06_coroutines	1	STDOUT_DIFF
 06_coroutines	2	STDOUT_DIFF
