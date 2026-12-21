@@ -69,7 +69,7 @@ drive() {
   xdotool click 1
   xdotool key a b c
   xdotool windowsize "$wid" 800 600
-  sleep 4
+  sleep 8
   import -window root "$shot"
   xdotool key Escape
 }
@@ -92,7 +92,7 @@ run_native() {
   local game=$!
   local wid start=$EPOCHREALTIME
   wid=$(wait_window) || { cat "$WORK/$log.out" "$WORK/$log.err" >&2; fail "no window in $log"; }
-  awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "startup native:    %.2f s to window\n", b - a }' 
+  awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "startup native:    %.2f s to window\n", b - a }' >&2
   drive "$wid" "$WORK/$log.screen.png"
   wait "$game" || { cat "$WORK/$log.out" "$WORK/$log.err" >&2; fail "the game did not exit cleanly in $log"; }
   local logpath
@@ -166,7 +166,7 @@ if command -v love > /dev/null 2>&1; then
   refgame=$!
   start=$EPOCHREALTIME
   wid=$(wait_window) || { cat "$WORK/ref.out" "$WORK/ref.err" >&2; fail "no window in the reference run"; }
-  awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "startup reference: %.2f s to window\n", b - a }' 
+  awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "startup reference: %.2f s to window\n", b - a }' >&2
   drive "$wid" "$WORK/reference.screen.png"
   wait "$refgame" || { cat "$WORK/ref.out" "$WORK/ref.err" >&2; fail "the reference game did not exit cleanly"; }
   reflog=$(find "$REFHOME" -name run.log | head -1)

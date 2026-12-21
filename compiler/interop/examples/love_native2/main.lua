@@ -78,6 +78,7 @@ local function finish(reason)
     ("resizes=%d"):format(state.resizes),
     ("resize_last=%s"):format(state.resize_last),
     ("highscore_loaded=%d"):format(state.highscore_loaded),
+    ("ship=%.0f,%.0f"):format(ship_body:getPosition()),
     ("saved=" .. tostring(state.saved)),
   }, " ") .. "\n"
   love.filesystem.write("run.log", log)
@@ -171,7 +172,9 @@ function love.load()
   end
 
   ship_body = love.physics.newBody(world, VW / 2, VH - 40, "kinematic")
-  local ship_shape = love.physics.newRectangleShape(24, 16)
+  -- A wide collector: the game is catching falling stars, so the ship is a
+  -- paddle-like sensor, not a pinpoint.
+  local ship_shape = love.physics.newRectangleShape(96, 16)
   ship_fixture = love.physics.newFixture(ship_body, ship_shape)
   ship_fixture:setSensor(true)
   ship_fixture:setUserData({ kind = "ship" })

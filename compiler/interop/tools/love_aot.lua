@@ -539,7 +539,7 @@ w("")
 
 local f = assert(io.open(opts.out, "wb"))
 f:write(table.concat(out, "\n"))
-f:close()
+f:close() -- flush now: a reader that stops early must not truncate the registry
 
 local ngame = 0
 for _, r in ipairs(registry) do if r.key:match("^game:") then ngame = ngame + 1 end end

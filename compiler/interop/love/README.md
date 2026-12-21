@@ -52,8 +52,16 @@ with:
 - `lnc_aot_open(S, name, out)`: resolves `script:<file>` and
   `game:<relative path>` to a native closure;
 - `lnc_aot_push_named(L, name)`: the entry used by `luax_runwrapper`;
-- `lnc_aot_setup(L)`: registers the game modules in `package.preload`, sets
-  `love._aot_game` and the safe Lua 5.1 conveniences (`unpack`).
+- `lnc_aot_setup(L)`: registers the game modules in `package.preload` and the
+  safe Lua 5.1 conveniences (`unpack`); the patch marks `love._aot_game`.
+- `lnc_aot_build_identity()`: the manifest name, engine version and commit,
+  target, optimize level, compiler version and runtime signature.
+
+A project is described by `love.project.lua` (format `luanc-love-project`
+v1: entry point, modules, assets with their hashes, engine, target,
+optimize).  The registry is byte-identical for the same manifest and engine,
+which the CI script checks by generating it twice; `love/manifest_checks.sh`
+checks the diagnostics for incomplete or irreproducible manifests.
 
 The SDK's `luaL_loadbufferx`/`luaL_loadfilex` consult the registry through
 `lnc_sdk_set_aot_open`.  A chunk that was not compiled ahead of time is
@@ -73,12 +81,23 @@ the registry alone (every snippet resolves, an unknown chunk is rejected)
 under ASan/UBSan with GC stress, and `audit_love_native.sh` checks the final
 binary for VM symbols, bytecode and embedded game source.
 
-## Known limits of L1
+## L2
+
+`love_native_l2.sh` rebuilds the executable from the L2 manifest
+(`examples/love_native2`) and drives the second game: images, quads, fonts,
+canvas, shader, camera, audio effects and music, `love.physics` contacts,
+keyboard, mouse, a window resize and a high score persisted between two runs.
+The same game runs under conventional LÖVE as the reference (`BENCHMARKS.md`
+records how the two are compared).  `package_love_native.sh` assembles the
+distribution shapes (`PACKAGING.md`).
+
+## Known limits
 
 - One Lua state for the AOT registry: engine threads (L4) that load snippets
-  in a second state are refused with a clear message.
+  in a second state are refused with a clear message.  The SDK bridge itself
+  is per state.
 - `love.thread` code loaded from strings, `luaL_loadstring` users and any
   other run-time compilation are rejected by contract.
-- Coroutine API states are kept until process exit (like a `lua_State*` that
-  outlives its thread), and continuations (`lua_pcallk` with a `KFunction`)
-  run to completion without resumption.
+- Continuations (`lua_pcallk` with a `KFunction`) run to completion without
+  resumption; coroutine API states are now freed when their runtime state
+  closes.

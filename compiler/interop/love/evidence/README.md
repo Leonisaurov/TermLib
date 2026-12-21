@@ -10,7 +10,10 @@ because the CI artifacts are ephemeral and the claim must be checkable.
 | --- | --- |
 | `frame.png` | the game's own framebuffer capture (`love.graphics.captureScreenshot`), 640x480, 227 unique colours |
 | `screen.png` | an independent X11 screenshot of the virtual display (`import -window root`), 800x600 |
-| `run.log` | the game's state log at exit |
+| `run.log` | the L1 game's state log at exit |
+| `l2_frame.png` | L2 (Starfall) framebuffer capture, 800x600 after the resize |
+| `l2_screen.png` | L2 independent X11 screenshot |
+| `l2_run.log`, `l2_run2.log` | L2 state logs of two consecutive runs (persistence) |
 
 `run.log`:
 
@@ -27,5 +30,21 @@ code 0.  The two captures are non-blank and come from different paths (the GL
 framebuffer read-back and the X server), so "a window was drawn" does not
 rest on a single source.
 
-This is L1 only: physics, audio, shaders, video, threading and networking
-are linked but not exercised by this game (roadmap L2-L4).
+## L2
+
+`l2_run.log` (first run):
+
+```
+reason=escape frames=686 elapsed=9.172 score=5 collected=5 spawned=21 contacts=36 anim_frames=58 image=32x32 sheet_frames=4 canvas=true shader=true font_sizes=2 audio_blips=5 music=true physics_bodies=20 keys=7 mouse_moves=3 clicks=1 resizes=1 resize_last=800x600 highscore_loaded=0 ship=400,440 saved=true
+```
+
+`l2_run2.log` (second run, same save directory): `collected=7`,
+`highscore_loaded=5` - the score saved by the first run was read back, and
+`saved=true` again.  Between the two runs the drive sends three Right keys,
+moves the mouse, clicks once, types three unhandled keys and resizes the
+window to 800x600; the logs show every one of them (`keys=7` includes
+Escape, `clicks=1`, `resizes=1`, `resize_last=800x600`).
+
+The numbers of frames and collected stars depend on the machine's speed;
+the checks are on the capabilities being exercised, not on exact counts.
+Video, threads and networking are still not exercised (roadmap L3-L4).
