@@ -15,8 +15,8 @@ Owner of all entries: the LuaNC agent (runtime, libraries, diagnostics).
 
 The previous agent's handoff mentioned 17 findings; 16 stable IDs were
 inherited (QA-001..QA-016). The claimed seventeenth was never written down and
-cannot be recovered; QA-017 below is a *new* finding from the seeded fuzzer, not
-that lost one.
+cannot be recovered. QA-017 (register limit) and QA-018 (a published tip whose
+runtime does not compile) are *new* findings of this lab, not that lost one.
 
 | ID | Severity | Component | Summary | Status |
 | --- | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ that lost one.
 | QA-015 | medium | LuaNC table library | `table.sort` accepts an invalid order function instead of raising; a huge `__len` is not rejected | CONFIRMED |
 | QA-016 | low | LuaNC table library | `table.insert` accepts a non-integer `__len` | CONFIRMED |
 | QA-017 | medium | LuaNC register allocation | valid Lua rejected: "function or expression needs too many registers" (no `line:col`) | CONFIRMED |
+| QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 
 ## QA-001 - `__pairs` stack buffer overflow (critical)
 
@@ -309,3 +310,23 @@ end
 - Recommendation: Lua allows up to 255 registers per function; report the
   offending function and location, and either raise the limit or release
   registers of dead locals.
+
+## QA-018 - the published LuaNC tip does not compile its runtime (critical)
+
+Component: `compiler/src/luanc/backend/c/runtime/luanc_lib.c`. Commit: LuaNC
+`353915b` (tip of `feat/lua-native-compiler` on 2026-12-21; may be fixed by a
+later commit - the affected revision stays recorded).
+
+- Observed: every differential program fails at C compile time with an error
+  in `lnc_openlibs` at `luanc_lib.c:2683:12` (the definition of
+  `lib_package_searchpath`). The corpus went from 47 OK to **0 OK, 96 NEW**
+  (`quality/reports/corpus-353915b-broken.*`, CI run 50887142799).
+- Independent static evidence (no compiler needed): with comments and
+  strings stripped, the brace depth before line 2683 is 1, i.e. the new
+  function is defined *inside* `lnc_openlibs`; the closing brace of
+  `lnc_openlibs` is missing before it.
+- Impact: any consumer of that revision cannot build a native program.
+- Process note: the run's gate was still non-blocking at that moment, so the
+  job looked green despite 96 new failures; the gate now fails the job.
+- Recommendation: close `lnc_openlibs` before `lib_package_searchpath` (and
+  check the surrounding merge).

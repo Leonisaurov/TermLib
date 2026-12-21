@@ -1,24 +1,21 @@
 # Known results of the official Lua 5.4.9 suite at the pinned LuaNC revision.
-# Format: file<TAB>status. A listed failure is KNOWN; a listed file that now
-# passes is XPASS (triaged and promoted, never silently dropped); anything
-# else that is not PASS is NEW and fails the gate. SKIP (the oracle itself
-# cannot run the file here) is never a product result and is not listed.
-#
-# Seeded from the quality-deep-5 run (LuaNC ec99150). Re-run with
-# --update-baseline after re-verifying when the LuaNC revision changes.
-bitwise	COMPILE_ERROR
-calls	COMPILE_ERROR
-closure	COMPILE_ERROR
-constructs	COMPILE_ERROR
-coroutine	COMPILE_ERROR
-errors	COMPILE_ERROR
-gc	COMPILE_ERROR
-goto	COMPILE_ERROR
-literals	COMPILE_ERROR
-locals	COMPILE_ERROR
-math	FAIL
-nextvar	COMPILE_ERROR
-pm	FAIL
-sort	FAIL
-strings	FAIL
-utf8	FAIL
+# Format: file<TAB>status<TAB>signature. Signature is a short cause token.
+# A listed result is KNOWN; a listed file that passes is XPASS; anything
+# else that is not PASS is NEW. Regenerate with --baseline-from=REPORT.json
+# after re-verifying, never to make a red run green.
+bitwise	COMPILE_ERROR	module:bit32
+calls	COMPILE_ERROR	module:debug
+closure	COMPILE_ERROR	module:debug
+constructs	COMPILE_ERROR	module:debug
+coroutine	COMPILE_ERROR	module:debug
+errors	COMPILE_ERROR	module:debug
+gc	COMPILE_ERROR	module:debug
+goto	COMPILE_ERROR	module:debug
+literals	COMPILE_ERROR	module:debug
+locals	COMPILE_ERROR	close
+math	FAIL	FAIL
+nextvar	COMPILE_ERROR	module:debug
+pm	FAIL	FAIL
+sort	FAIL	FAIL
+strings	FAIL	FAIL
+utf8	FAIL	FAIL

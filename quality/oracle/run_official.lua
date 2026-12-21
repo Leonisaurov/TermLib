@@ -40,6 +40,7 @@ for _, a in ipairs(arg or {}) do
   elseif a == "--keep" then opts.keep = true
   elseif a == "--update-baseline" then opts.update_baseline = true
   elseif a:match("^%-%-baseline=") then opts.baseline = a:sub(12)
+  elseif a:match("^%-%-baseline%-from=") then opts.baseline_from = a:sub(17)
   elseif a:match("^%-%-shard=(%d+)/(%d+)") then
     opts.shard, opts.shards = tonumber(a:match("^%-%-shard=(%d+)/(%d+)")),
       tonumber(a:match("/(%d+)$"))
@@ -50,6 +51,47 @@ end
 opts.baseline = opts.baseline or (lab.quality .. "/oracle/baseline.txt")
 opts.json = opts.json or (lab.quality .. "/reports/official-latest.json")
 opts.md = opts.md or (lab.quality .. "/reports/official-latest.md")
+
+-- Short cause token of a result, so a baseline entry matches the same failure
+-- and not merely the same coarse status (a C runtime that no longer compiles
+-- must not hide behind a known "module not found" COMPILE_ERROR).
+local function signature(r)
+  local d = (r.detail or ""):lower()
+  if d:find("luanc_lib%.c") and d:find("error:") then return "c-runtime" end
+  local mod = d:match("module '([^']+)' not found")
+  if mod then return "module:" .. mod end
+  if d:find("too many registers") then return "registers" end
+  if d:find("too many local") then return "locals" end
+  if d:find("to%-be%-closed") then return "close" end
+  if r.status == "CRASH" then return "crash" end
+  if r.status == "TIMEOUT" then return "timeout" end
+  return r.status
+end
+
+-- Regenerate the baseline from an earlier report with the SAME signature
+-- function, without running anything: --baseline-from=REPORT.json
+if opts.baseline_from then
+  local data = lab.readfile(opts.baseline_from)
+  if not data then error("cannot read " .. opts.baseline_from) end
+  local report = json.decode(data)
+  if not report then error("not JSON: " .. opts.baseline_from) end
+  local entries = {}
+  for _, r in ipairs(report.results or {}) do
+    if r.status ~= "PASS" and r.status ~= "SKIP" then
+      entries[#entries + 1] = r.file .. "\t" .. r.status .. "\t" .. signature(r)
+    end
+  end
+  table.sort(entries)
+  lab.writefile(opts.baseline, table.concat({
+    "# Known results of the official Lua 5.4.9 suite at the pinned LuaNC revision.",
+    "# Format: file<TAB>status<TAB>signature. Signature is a short cause token.",
+    "# A listed result is KNOWN; a listed file that passes is XPASS; anything",
+    "# else that is not PASS is NEW. Regenerate with --baseline-from=REPORT.json",
+    "# after re-verifying, never to make a red run green.",
+  }, "\n") .. "\n" .. table.concat(entries, "\n") .. "\n")
+  print(string.format("baseline written: %s (%d entries)", opts.baseline, #entries))
+  os.exit(0)
+end
 
 local suite = lab.quality .. "/.work/official/lua-5.4.9-tests"
 local probe = io.open(suite .. "/all.lua", "r")
@@ -104,7 +146,7 @@ for _, name in ipairs(files) do
     else
       local exe, err = lab.compile(path, { level = opts.level, outdir = work .. "/build" })
       if not exe then
-        record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 300) })
+        record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 2000) })
       else
         local rc, out, stderr = lab.run_exe(exe, { cwd = suite, timeout = 120 })
         if rc == 124 then
@@ -142,13 +184,15 @@ local function category(r)
 end
 for _, r in ipairs(results) do r.category = category(r) end
 
--- Baseline verdicts: KNOWN (listed), NEW (unlisted or changed), XPASS (listed
--- and now passing), SKIP (oracle/environment, never a product result).
+-- Baseline verdicts: KNOWN (listed with the same cause signature), NEW
+-- (unlisted or changed), XPASS (listed and now passing), SKIP (oracle or
+-- environment, never a product result).
 local baseline = {}
 for line in (lab.readfile(opts.baseline) or ""):gmatch("[^\n]+") do
   if line:sub(1, 1) ~= "#" then
-    local f, s = line:match("^(.-)\t(.-)$")
-    if f then baseline[f] = s end
+    local f, s, g = line:match("^(.-)\t(.-)\t(.-)$")
+    if not f then f, s = line:match("^(.-)\t(.-)$") end
+    if f then baseline[f] = { status = s, sig = g } end
   end
 end
 local summary = { total = #results, pass = 0, skip = 0, known = 0, new = 0, xpass = 0,
@@ -162,19 +206,25 @@ for _, r in ipairs(results) do
     else r.verdict = "PASS" end
   elseif r.status == "SKIP" then
     r.verdict = "SKIP"; summary.skip = summary.skip + 1
-  elseif baseline[r.file] == r.status then
-    r.verdict = "KNOWN"; summary.known = summary.known + 1
   else
-    r.verdict = "NEW"; summary.new = summary.new + 1
+    local b = baseline[r.file]
+    local sig = signature(r)
+    if b and b.status == r.status and (not b.sig or sig:find(b.sig, 1, true)) then
+      r.verdict = "KNOWN"; summary.known = summary.known + 1
+    else
+      r.verdict = "NEW"; summary.new = summary.new + 1
+    end
   end
 end
 
 if opts.update_baseline then
   for _, r in ipairs(results) do
-    if r.status ~= "PASS" and r.status ~= "SKIP" then baseline[r.file] = r.status end
+    if r.status ~= "PASS" and r.status ~= "SKIP" then
+      baseline[r.file] = { status = r.status, sig = signature(r) }
+    end
   end
   local entries = {}
-  for f, s in pairs(baseline) do entries[#entries + 1] = f .. "\t" .. s end
+  for f, b in pairs(baseline) do entries[#entries + 1] = f .. "\t" .. b.status .. "\t" .. (b.sig or "") end
   table.sort(entries)
   lab.writefile(opts.baseline, table.concat(entries, "\n") .. "\n")
   print("baseline written: " .. opts.baseline .. " (" .. #entries .. " entries)")

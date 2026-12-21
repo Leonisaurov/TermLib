@@ -358,7 +358,6 @@ jobs:
       # --- Acceptance gate ------------------------------------------------
       - name: Acceptance gate
         if: always() && steps.rev.outputs.profile != ''
-        continue-on-error: true
         run: |
           extra=""
           if [ "${{ steps.rev.outputs.official_all }}" = "true" ]; then extra="--official-all"; fi
