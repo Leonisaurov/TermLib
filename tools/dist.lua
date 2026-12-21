@@ -225,6 +225,15 @@ local function cmd_native()
       util.copy_file(path, util.join(appdir, app.name))
       util.chmod_x(util.join(appdir, app.name))
     end
+    -- Self-contained installer: a small POSIX C program, so installing and
+    -- uninstalling a prefix never needs a Lua interpreter.
+    local installer = util.join(OUT, "luamake-native-install")
+    if not util.exec("cc -O2 -o " .. util.shell_quote(installer) .. " "
+      .. util.shell_quote(util.join(root, "tools/native_install.c"))) then
+      error("cannot build the native installer", 0)
+    end
+    util.copy_file(installer, util.join(stage, "bin/luamake-native-install"))
+    util.chmod_x(util.join(stage, "bin/luamake-native-install"))
     for _, rel in ipairs({ "docs/luanc.md", "docs/HANDOFF_G10.md", "docs/INSTALL.md",
       "README.md", "LICENSE" }) do
       if exists(rel) then util.copy_file(util.join(root, rel), util.join(stage, rel)) end

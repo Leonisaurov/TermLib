@@ -1,5 +1,5 @@
 #!/bin/sh
-# G11.4: restore and exercise the native TermLib distribution.
+# G12.4: restore and exercise the native TermLib distribution.
 #
 #   sh tools/dist_native_check.sh
 #
@@ -7,12 +7,13 @@
 # into a clean prefix, relocated, and then used as the ONLY toolchain:
 #   - a C project and a Lua project compile and run through bin/luamake,
 #   - packages install from a local repository,
-#   - bin/luanc-run runs a script,
-#   - every bundled application executes on a PTY and draws,
+#   - bin/luanc-run runs a script and strict AOT compiles one,
+#   - every bundled application passes its PTY contract (marker, reaction,
+#     exit code, termios, idle CPU),
 #   - every Lua interpreter is masked: the native flow never invokes one,
+#   - install, reinstall and uninstall are done by the artifact's own native
+#     installer, so they need no interpreter either,
 #   - the prefix uninstalls back to empty.
-# Application *termination* on a key is a separate G11.3 contract, reported
-# here but not hidden: an app that does not exit is printed as such.
 set -eu
 
 ROOT=$(pwd)
@@ -35,10 +36,16 @@ dir=$(ls -d "$tree"/termlib-native-*)
 lua tools/dist.lua verify "$dir"
 
 prefix="$WORK/prefix"
-# Install with the artifact's own copy of the installer, then throw the
-# unpacked tree away: everything below uses only the installed prefix.
-NATIVE_ROOT="$dir" lua -e 'package.path=os.getenv("NATIVE_ROOT").."/?.lua;"..package.path' \
-  "$dir/share/luamake-native/dist.lua" native-install "$prefix" "$dir"
+# Install with the artifact's own native installer: no Lua interpreter.
+"$dir/bin/luamake-native-install" install "$dir" "$prefix"
+# Reinstalling repairs a damaged prefix (the upgrade path).
+echo "damaged" > "$prefix/README.md"
+"$dir/bin/luamake-native-install" install "$dir" "$prefix"
+if grep -q "^damaged$" "$prefix/README.md"; then
+  echo "reinstall did not restore README.md" >&2
+  exit 1
+fi
+# From here on the unpacked tree is gone.
 rm -rf "$dir"
 # Relocation: the whole prefix moves and must keep working.
 mv "$prefix" "$prefix-moved"
@@ -46,7 +53,6 @@ prefix="$prefix-moved"
 echo "== relocated prefix: $prefix"
 
 # Mask every Lua interpreter: the native flow must not invoke one.
-ORIG_PATH=$PATH
 shims="$WORK/no-lua"
 mkdir -p "$shims"
 for name in lua lua5.1 lua5.2 lua5.3 lua5.4 lua5.5 luajit; do
@@ -238,11 +244,9 @@ out=$("$aot/prog")
 [ "$out" = "aot-mode 42" ] || { echo "AOT program printed '$out'" >&2; exit 1; }
 
 echo "== uninstall"
-# The uninstaller is the artifact's own copy, run with a host Lua: the
-# installed stack needs no interpreter, but these two operations are Lua
-# scripts. It reads only the prefix manifest, never the original checkout.
-PATH="$ORIG_PATH" NATIVE_ROOT="$prefix" lua -e 'package.path=os.getenv("NATIVE_ROOT").."/?.lua;"..package.path' \
-  "$prefix/share/luamake-native/dist.lua" native-uninstall "$prefix"
+# The relocated prefix's own native installer, under the masked PATH:
+# neither install nor uninstall needs any interpreter.
+"$prefix/bin/luamake-native-install" uninstall "$prefix"
 if [ -n "$(find "$prefix" -mindepth 1 -print -quit 2>/dev/null)" ]; then
   echo "prefix not empty after uninstall:" >&2
   find "$prefix" -mindepth 1 | head -10 >&2
