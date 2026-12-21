@@ -97,3 +97,9 @@ for _, bad in ipairs({ "%100.3d", "%1.100d", "%t", "%010c", "%.10c", "%0.34s", "
 end
 print("fmt F", (pcall(string.format, "%F", 10)))
 print("fmt pad", string.format("%-5c|", 97), string.format("%.0s", "alo"), string.format("%.s", "alo"))
+
+-- next and the ipairs iterator return one nil (or the index) at the end,
+-- not zero results: the count is observable through select('#').
+print("next count", select("#", next({})))
+local aux = ipairs({})
+print("ipairs count", select("#", aux({}, 0)), select("#", aux({ 1 }, 0)))

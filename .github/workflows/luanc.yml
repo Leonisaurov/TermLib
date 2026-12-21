@@ -175,7 +175,7 @@ jobs:
           path: build/quality/
           if-no-files-found: ignore
       - name: Ephemeron trace (temporary diagnostic)
-        if: matrix.cc == 'gcc'
+        if: matrix.cc == 'gcc' && !cancelled()
         continue-on-error: true
         env:
           LUA: lua

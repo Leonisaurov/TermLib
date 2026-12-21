@@ -214,7 +214,11 @@ static int lib_next(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value key;
   if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'next' (table expected, got %s)", lnc_typename(t));
   key = lnc_next(S, t, k);
-  if (key.tag == LNC_TNIL) return 0;
+  if (key.tag == LNC_TNIL) {
+    /* the reference returns one nil, not zero results (next(t) is nil) */
+    if (outcap >= 1) out[0] = lnc_nilv();
+    return outcap >= 1 ? 1 : 0;
+  }
   if (outcap >= 1) out[0] = key;
   if (outcap >= 2) out[1] = lnc_rawget(S, t, key);
   return outcap < 2 ? outcap : 2;
@@ -252,8 +256,8 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   } else {
     n = lnc_gettable(S, t, lnc_intv(i));
   }
-  if (n.tag == LNC_TNIL) return 0;
   if (outcap >= 1) out[0] = lnc_intv(i);
+  if (n.tag == LNC_TNIL) return outcap >= 1 ? 1 : 0;  /* the index, no value */
   if (outcap >= 2) out[1] = n;
   return outcap < 2 ? outcap : 2;
 }
