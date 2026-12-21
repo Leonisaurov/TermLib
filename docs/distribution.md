@@ -154,10 +154,15 @@ under `share/luanc/runtime`, and the LuaNC/installation docs. The native
 LuaMake finds its sibling `luanc` and its sources relative to its own
 executable, so the prefix is relocatable.
 
-Install and uninstall use only the artifact: `share/luamake-native/dist.lua`
-inside the unpacked tree installs into a prefix, and the prefix's own copy
-uninstalls it. Both are Lua scripts, so they need a host Lua interpreter;
-the installed stack (LuaMake, LuaNC, the applications) never invokes one.
+Install and uninstall use only the artifact: `bin/luamake-native-install`
+(a small POSIX C program built with the distribution) installs an unpacked
+tree into a prefix and removes it again, so neither operation needs a host
+Lua interpreter. `share/luamake-native/dist.lua` keeps the equivalent Lua
+commands (`native-install`/`native-uninstall`) for a host that prefers them.
+The installed stack (LuaMake, LuaNC, the applications) never invokes an
+interpreter; the only external requirement to *build new programs* is a C
+compiler and the target's C headers, because both static and dynamic
+compilation emit C.
 
 `tools/dist_native_check.sh` (run by the `g10.yml` native-distribution job)
 is the acceptance check: build, `MANIFEST.sha256` verification, install from
