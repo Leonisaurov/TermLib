@@ -1769,7 +1769,9 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         lnc_runtime_error(S, "attempt to perform arithmetic on a %s value", lnc_typename(bad));
       }
     }
-    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call1(S, mm, a);
+    /* Unary operators call the metamethod with the operand twice,
+     * like the reference (its callbinTM always passes two arguments). */
+    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call2(S, mm, a, a);
     return lnc_call2(S, mm, a, b);
   }
 }
@@ -1954,13 +1956,13 @@ lnc_value lnc_len(lnc_state *S, lnc_value a) {
     lnc_table *t = (lnc_table *)a.u.gc;
     lnc_value mm = lnc_table_getcstr(t->metatable, "__len");
     if (mm.tag != LNC_TNIL) {
-      return lnc_call1(S, mm, a);
+      return lnc_call2(S, mm, a, a);  /* the operand twice, like the reference */
     }
     return lnc_intv(lnc_rawlen(S, a));
   }
   {
     lnc_value mm = lnc_metamethod(S, a, "__len");
-    if (mm.tag != LNC_TNIL) return lnc_call1(S, mm, a);
+    if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, a, a);
   }
   lnc_runtime_error(S, "attempt to get length of a %s value", lnc_typename(a));
   return lnc_nilv();
