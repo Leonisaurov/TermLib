@@ -212,6 +212,38 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
             break
     code = proc.poll()
     if code is None:
+        # The state that did not quit: process state, wait channel and live
+        # children are what distinguish a busy loop, a blocked read and a
+        # child that is still running.
+        try:
+            fields = {}
+            for line in open("/proc/%d/status" % proc.pid):
+                key, _, value = line.partition(":")
+                fields[key] = value.strip()
+            children = []
+            for task in os.listdir("/proc/%d/task" % proc.pid):
+                try:
+                    children += open("/proc/%d/task/%s/children" % (proc.pid, task)).read().split()
+                except OSError:
+                    pass
+            grand = []
+            for child in children:
+                try:
+                    cmd = open("/proc/%s/cmdline" % child).read().replace("\0", " ").strip()
+                    state = ""
+                    for line in open("/proc/%s/status" % child):
+                        if line.startswith("State:"):
+                            state = line.strip()
+                except OSError:
+                    cmd, state = "(gone)", ""
+                grand.append("%s %s [%s]" % (child, state, cmd[:120]))
+            sys.stderr.write("DIAG no exit: state=%s wchan=%s threads=%s children=%d\n"
+                             % (fields.get("State", "?"), fields.get("Wchan", "?"),
+                                fields.get("Threads", "?"), len(children)))
+            for line in grand:
+                sys.stderr.write("  child: %s\n" % line)
+        except OSError as exc:
+            sys.stderr.write("DIAG no exit: cannot read /proc: %s\n" % exc)
         proc.kill()
         proc.wait()
     os.close(master)
@@ -358,6 +390,7 @@ def main():
             # Keep the state that did not quit: the last screen is the only
             # evidence of what was still open when Ctrl-Q was sent.
             print("final screen tail: %r" % (plain[-800:],))
+            print("stage times: %r" % (times,))
             ok = False
         else:
             print("PASS clean exit (Ctrl-Q)")

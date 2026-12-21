@@ -199,6 +199,9 @@ local function cmd_native()
     util.mkdir_p(util.join(stage, "bin"))
     util.copy_file(built.cli, util.join(stage, "bin/luanc"))
     util.chmod_x(util.join(stage, "bin/luanc"))
+    -- Single-executable form of `luanc run`: build tools quote it as LUA.
+    util.copy_file(util.join(root, "compiler/tools/luanc-run"), util.join(stage, "bin/luanc-run"))
+    util.chmod_x(util.join(stage, "bin/luanc-run"))
     util.copy_file(built.luamake, util.join(stage, "bin/luamake"))
     util.chmod_x(util.join(stage, "bin/luamake"))
     -- LuaMake sources: the package install driver is a separate script and
@@ -210,6 +213,17 @@ local function cmd_native()
     for _, file in ipairs(util.list_files(built.runtime)) do
       util.copy_file(file, util.join(stage, "share/luanc/runtime",
         util.relative(built.runtime, file)))
+    end
+    -- The six applications, compiled natively from the same manifests the
+    -- PTY smoke test uses.
+    local apps = require("native_apps")
+    local appdir = util.join(stage, "apps")
+    for _, app in ipairs(apps.APPS) do
+      local path, err = apps.compile(root, util.join(OUT, "apps-build"), app)
+      if not path then error("native app " .. app.name .. " failed: " .. tostring(err), 0) end
+      util.mkdir_p(appdir)
+      util.copy_file(path, util.join(appdir, app.name))
+      util.chmod_x(util.join(appdir, app.name))
     end
     for _, rel in ipairs({ "docs/luanc.md", "docs/HANDOFF_G10.md", "docs/INSTALL.md",
       "README.md", "LICENSE" }) do

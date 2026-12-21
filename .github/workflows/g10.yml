@@ -29,6 +29,21 @@ jobs:
       - name: Build native LuaNC CLI and LuaMake, run the contract three times
         run: lua tools/g10_native_contract.lua
 
+  native-distribution:
+    name: Native distribution restore and use
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y build-essential python3
+      # The native artifact is the toolchain: extract, install, relocate, and
+      # use it with every Lua interpreter masked (see the script).
+      - name: Restore, relocate, use and uninstall
+        run: sh tools/dist_native_check.sh
+
   studio-repeat:
     name: Studio E2E repeated (flake research)
     runs-on: ubuntu-latest
