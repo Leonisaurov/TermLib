@@ -642,6 +642,50 @@ tools["package.tools.xmake"] = {
   end,
 }
 
+-- Boost's own build system, used by the boost recipe when cmake is off. It is
+-- the upstream b2 tool, not an emulation of Xmake internals: bootstrap the
+-- source tree, point it at the host C++ compiler and install headers and
+-- static libraries into the package prefix. Optional compressors are disabled
+-- (no dependency wiring here), which the recipe's default configs do not need.
+tools["b2.install"] = {
+  install = function(package, args, opt)
+    opt = opt or {}
+    local prefix = package:installdir()
+    local cxx = os.getenv("CXX") or "g++"
+    local toolset = cxx:find("clang", 1, true) and "clang" or "gcc"
+    util.write_file("user-config.jam", string.format("using %s : : %s ;\n", toolset, cxx))
+    if not util.exists("b2") and util.exists("bootstrap.sh") then
+      if not util.exec("./bootstrap.sh --prefix=" .. util.shell_quote(prefix)
+        .. " --without-icu") then
+        error("boost bootstrap failed", 2)
+      end
+    end
+    if not util.exists("b2") then error("b2 was not bootstrapped", 2) end
+    local jobs = tostring(opt.jobs or 4)
+    local argv = {
+      "--prefix=" .. prefix,
+      "--libdir=" .. prefix .. "/lib",
+      "-d2", "-j" .. jobs, "--hash", "-q",
+      "--layout=tagged-1.66",
+      "--user-config=user-config.jam",
+      "install",
+      "threading=multi",
+      "link=static",
+      "variant=" .. (package:is_debug() and "debug" or "release"),
+      "-sNO_ZLIB=1", "-sNO_BZIP2=1", "-sNO_LZMA=1", "-sNO_ZSTD=1",
+    }
+    if not util.exec("./b2 " .. table.concat(argv, " ")) then
+      error("b2 install failed", 2)
+    end
+    package:_record_engine("b2")
+  end,
+}
+
+-- The boost recipe's on_load adds one link name per configured library; the
+-- installed prefix is scanned for its real libraries afterwards, so this shim
+-- only has to keep the definition loadable.
+tools["b2.load"] = function() end
+
 tools["package.tools.meson"] = {
   install = function(package, args, opt)
     opt = opt or {}
