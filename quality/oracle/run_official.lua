@@ -8,7 +8,13 @@
 --
 -- usage: lua5.4 quality/oracle/run_official.lua [--all] [--files=a,b,c]
 --          [--json=PATH] [--md=PATH] [--level=N] [--keep]
+--          [--baseline=PATH] [--update-baseline] [--shard=N/M]
 -- Requires quality/oracle/fetch_official.sh to have run first.
+--
+-- Baseline: one "file<TAB>status" per known result. A failure listed there
+-- is KNOWN, a listed file that now passes is XPASS (reported, never silently
+-- dropped), and anything else that is not PASS is NEW and fails the run.
+-- SKIP (the oracle itself cannot run the file here) is never a product result.
 
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 package.path = here .. "/../harness/?.lua;" .. package.path
@@ -26,16 +32,22 @@ local DEFAULT_FILES = {
 -- (C API/internal builds, the C debug library, string.pack, multi-GB or
 -- C-stack stress, or debug hooks - all documented gaps or host limits).
 
-local opts = { level = 1, files = nil, keep = false }
+local opts = { level = 1, files = nil, keep = false, update_baseline = false }
 for _, a in ipairs(arg or {}) do
   if a == "--all" then opts.files = "ALL"
   elseif a:match("^%-%-files=") then opts.files = a:sub(9)
   elseif a:match("^%-%-level=(%d)") then opts.level = tonumber(a:sub(9))
   elseif a == "--keep" then opts.keep = true
+  elseif a == "--update-baseline" then opts.update_baseline = true
+  elseif a:match("^%-%-baseline=") then opts.baseline = a:sub(12)
+  elseif a:match("^%-%-shard=(%d+)/(%d+)") then
+    opts.shard, opts.shards = tonumber(a:match("^%-%-shard=(%d+)/(%d+)")),
+      tonumber(a:match("/(%d+)$"))
   elseif a:match("^%-%-json=") then opts.json = a:sub(8)
   elseif a:match("^%-%-md=") then opts.md = a:sub(6)
   else error("unknown option " .. a) end
 end
+opts.baseline = opts.baseline or (lab.quality .. "/oracle/baseline.txt")
 opts.json = opts.json or (lab.quality .. "/reports/official-latest.json")
 opts.md = opts.md or (lab.quality .. "/reports/official-latest.md")
 
@@ -61,6 +73,13 @@ elseif opts.files then
   for name in opts.files:gmatch("[^,]+") do files[#files + 1] = name:gsub("%.lua$", "") end
 else
   files = DEFAULT_FILES
+end
+if opts.shard then
+  local selected = {}
+  for i, name in ipairs(files) do
+    if (i - 1) % opts.shards == opts.shard - 1 then selected[#selected + 1] = name end
+  end
+  files = selected
 end
 
 local work = lab.workdir("official")
@@ -107,32 +126,86 @@ for _, name in ipairs(files) do
   end
 end
 
-local summary = { total = #results, pass = 0, skip = 0, failed = 0, by_status = {} }
+-- Category: what kind of gap a result exposes, for the per-revision matrix.
+local function category(r)
+  if r.status == "SKIP" then return "environment" end
+  if r.status == "PASS" then return "pass" end
+  local d = (r.detail or ""):lower()
+  if r.status == "COMPILE_ERROR" then
+    if d:find("module '.-' not found") then return "stdlib-module" end
+    if d:find("too many registers") or d:find("too many local") then return "compile-limit" end
+    return "compile-semantics"
+  end
+  if r.status == "CRASH" or r.status == "TIMEOUT" then return "runtime" end
+  if d:find("attempt to call a nil value") then return "stdlib-missing" end
+  return "semantics"
+end
+for _, r in ipairs(results) do r.category = category(r) end
+
+-- Baseline verdicts: KNOWN (listed), NEW (unlisted or changed), XPASS (listed
+-- and now passing), SKIP (oracle/environment, never a product result).
+local baseline = {}
+for line in (lab.readfile(opts.baseline) or ""):gmatch("[^\n]+") do
+  if line:sub(1, 1) ~= "#" then
+    local f, s = line:match("^(.-)\t(.-)$")
+    if f then baseline[f] = s end
+  end
+end
+local summary = { total = #results, pass = 0, skip = 0, known = 0, new = 0, xpass = 0,
+  by_status = {}, by_category = {} }
 for _, r in ipairs(results) do
   summary.by_status[r.status] = (summary.by_status[r.status] or 0) + 1
-  if r.status == "PASS" then summary.pass = summary.pass + 1
-  elseif r.status == "SKIP" then summary.skip = summary.skip + 1
-  else summary.failed = summary.failed + 1 end
+  summary.by_category[r.category] = (summary.by_category[r.category] or 0) + 1
+  if r.status == "PASS" then
+    summary.pass = summary.pass + 1
+    if baseline[r.file] then r.verdict = "XPASS"; summary.xpass = summary.xpass + 1
+    else r.verdict = "PASS" end
+  elseif r.status == "SKIP" then
+    r.verdict = "SKIP"; summary.skip = summary.skip + 1
+  elseif baseline[r.file] == r.status then
+    r.verdict = "KNOWN"; summary.known = summary.known + 1
+  else
+    r.verdict = "NEW"; summary.new = summary.new + 1
+  end
 end
+
+if opts.update_baseline then
+  for _, r in ipairs(results) do
+    if r.status ~= "PASS" and r.status ~= "SKIP" then baseline[r.file] = r.status end
+  end
+  local entries = {}
+  for f, s in pairs(baseline) do entries[#entries + 1] = f .. "\t" .. s end
+  table.sort(entries)
+  lab.writefile(opts.baseline, table.concat(entries, "\n") .. "\n")
+  print("baseline written: " .. opts.baseline .. " (" .. #entries .. " entries)")
+end
+
 lab.writefile(opts.json, json.encode({
   pin = lab.pins(),
   suite = { version = "lua-5.4.9-tests", sha256 = "7d971845f545ffc09fbb3128a86b2c6524161c70d0fdf0154a16e8c00c343fca" },
-  level = opts.level, summary = summary, results = results,
+  level = opts.level, shard = opts.shard, shards = opts.shards,
+  summary = summary, results = results,
 }) .. "\n")
 
+local counts = {}
+for cat, n in pairs(summary.by_category) do counts[#counts + 1] = string.format("%s=%d", cat, n) end
+table.sort(counts)
 local md = { "# Official Lua 5.4.9 suite adapted to LuaNC", "",
   string.format("- Pins: product `%s`, LuaNC `%s`; oracle `lua5.4`; level -O%d",
     lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7), opts.level),
-  "- Suite: `lua-5.4.9-tests` (MIT, fetched, hash-verified, never edited)",
-  string.format("- Result: **%d files, %d pass, %d skip, %d failed**",
-    summary.total, summary.pass, summary.skip, summary.failed), "",
-  "| Status | File | Detail |", "| --- | --- | --- |" }
+  "- Suite: `lua-5.4.9-tests` (MIT, fetched, hash-verified, never edited)" ..
+    (opts.shard and string.format("; shard %d/%d", opts.shard, opts.shards) or ""),
+  string.format("- Result: **%d files, %d pass, %d skip, %d known, %d NEW, %d XPASS**",
+    summary.total, summary.pass, summary.skip, summary.known, summary.new, summary.xpass),
+  "- By category: " .. table.concat(counts, ", "), "",
+  "| Verdict | Status | Category | File | Detail |", "| --- | --- | --- | --- | --- |" }
 for _, r in ipairs(results) do
-  md[#md + 1] = string.format("| %s | `%s` | %s |", r.status, r.file,
-    (r.detail or ""):gsub("\n", " "):gsub("|", "\\|"):sub(1, 240))
+  md[#md + 1] = string.format("| %s | %s | %s | `%s` | %s |", r.verdict, r.status, r.category,
+    r.file, (r.detail or ""):gsub("\n", " "):gsub("|", "\\|"):sub(1, 240))
 end
 lab.writefile(opts.md, table.concat(md, "\n") .. "\n")
 
-print(string.format("\n%d files, %d pass, %d skip, %d failed", summary.total, summary.pass, summary.skip, summary.failed))
+print(string.format("\n%d files, %d pass, %d skip, %d known, %d NEW, %d XPASS",
+  summary.total, summary.pass, summary.skip, summary.known, summary.new, summary.xpass))
 if opts.keep then print("work directory kept: " .. work) else os.execute("rm -rf " .. lab.shquote(work)) end
-os.exit(summary.failed == 0 and 0 or 1)
+os.exit(summary.new == 0 and 0 or 1)

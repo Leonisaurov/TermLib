@@ -96,7 +96,7 @@ if opts.mode == "valid" then
       detail = string.format("%d -> %d bytes in %d probes: %s",
         #source, #minimal, calls, mfile), file = mfile })
     if opts.save then
-      local dir = lab.quality .. "/corpus/fuzz-regressions"
+      local dir = os.getenv("FUZZ_REGRESSIONS_DIR") or (lab.quality .. "/corpus/fuzz-regressions")
       lab.mkdirp(dir)
       local saved = string.format("%s/seed%d_O%d_%s.lua", dir, seed, level, status)
       lab.writefile(saved, minimal)

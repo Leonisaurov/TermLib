@@ -190,34 +190,45 @@ if opts.dynamic then
   end
 end
 
--- Baseline: one "file<TAB>level<TAB>status" per known failure. A failure in
--- the baseline is KNOWN (reported, not fatal); an unlisted failure is NEW
--- (fatal); a baseline entry that no longer fails is FIXED (reported).
+-- Baseline: one "file<TAB>level<TAB>status[<TAB>signature]" per known
+-- failure. A failure in the baseline is KNOWN (reported, not fatal); an
+-- unlisted failure is NEW (fatal); a baseline entry that no longer fails is
+-- FIXED/XPASS (reported). An optional 4th field must appear in the failure
+-- detail (e.g. "signal 6"): a crash that changed signal is NEW, not KNOWN.
 local baseline_path = opts.baseline or (lab.quality .. "/baseline.txt")
-local known, baseline_text = {}, lab.readfile(baseline_path)
+local known, known_sig, baseline_text = {}, {}, lab.readfile(baseline_path)
 if baseline_text then
   for line in baseline_text:gmatch("[^\n]+") do
     if line:sub(1, 1) ~= "#" then
-      local f, l, s = line:match("^(.-)\t(.-)\t(.-)$")
-      if f then known[f .. "|" .. l .. "|" .. s] = true end
+      local f, l, s, sig = line:match("^(.-)\t(.-)\t(.-)\t(.-)$")
+      if not f then f, l, s = line:match("^(.-)\t(.-)\t(.-)$") end
+      if f then
+        local key = f .. "|" .. l .. "|" .. s
+        known[key] = true
+        known_sig[key] = sig
+      end
     end
   end
 end
 local seen, new_failures, known_failures, fixed = {}, {}, {}, {}
--- A baseline entry may use "*" as the level: a tracked flaky finding (same
--- file and failure class at any level). See 06_coroutines (QA-003).
-local function lookup(key)
-  if known[key] then return key end
+-- Signature check: a baseline entry with a 4th field only matches when that
+-- text is part of the failure detail.
+local function signature_ok(key, detail)
+  local sig = known_sig[key]
+  return not sig or (detail or ""):find(sig, 1, true) ~= nil
+end
+local function lookup(key, detail)
+  if known[key] and signature_ok(key, detail) then return key end
   -- Third capture is the failure status; the level is what "*" replaces.
   local f, _, s = key:match("^(.-)|(.-)|(.-)$")
   local wildcard = f .. "|*|" .. s
-  if known[wildcard] then return wildcard end
+  if known[wildcard] and signature_ok(wildcard, detail) then return wildcard end
   return nil
 end
 for _, r in ipairs(results) do
   if r.status ~= "OK" and r.status ~= "REDUCED" then
     local key = r.file .. "|" .. tostring(r.level) .. "|" .. r.status
-    local matched = lookup(key)
+    local matched = lookup(key, r.detail)
     if matched then known_failures[#known_failures + 1] = r; seen[matched] = true
     else new_failures[#new_failures + 1] = r end
   end
@@ -232,7 +243,9 @@ if opts.update_baseline then
   local entries = {}
   for _, r in ipairs(results) do
     if r.status ~= "OK" and r.status ~= "REDUCED" then
+      local sig = r.status == "CRASH" and (r.detail or ""):match("signal %d+") or nil
       entries[#entries + 1] = r.file .. "\t" .. tostring(r.level) .. "\t" .. r.status
+        .. (sig and ("\t" .. sig) or "")
     end
   end
   table.sort(entries)
@@ -280,7 +293,7 @@ if summary.new_failed + summary.known > 0 then
   for _, r in ipairs(results) do
     if r.status ~= "OK" and r.status ~= "REDUCED" then
       local key = r.file .. "|" .. tostring(r.level) .. "|" .. r.status
-      md[#md + 1] = string.format("| %s | %s | `%s` | %s | %s |", lookup(key) and "KNOWN" or "NEW",
+      md[#md + 1] = string.format("| %s | %s | `%s` | %s | %s |", lookup(key, r.detail) and "KNOWN" or "NEW",
         r.status, r.file, tostring(r.level),
         (r.detail or ""):gsub("\n", " "):gsub("|", "\\|"):sub(1, 300))
     end

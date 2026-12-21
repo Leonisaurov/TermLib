@@ -161,29 +161,37 @@ end
 
 -- Baseline: "QA-ID<TAB>level<TAB>status"; level "*" is any level. Independent
 -- of the tree label so the same baseline serves every revision compared.
-local known = {}
+local known, listed_any = {}, {}
 if opts.baseline then
   for line in (lab.readfile(opts.baseline) or ""):gmatch("[^\n]+") do
     if line:sub(1, 1) ~= "#" then
       local qa, level, status = line:match("^(.-)\t(.-)\t(.-)$")
-      if qa then known[qa .. "|" .. level .. "|" .. status] = true end
+      if qa then
+        known[qa .. "|" .. level .. "|" .. status] = true
+        listed_any[qa .. "|" .. level] = true
+      end
     end
   end
 end
 local function verdict(r)
-  if r.status == "OK" then return "PASS" end
-  if not opts.baseline then return r.status end
-  if known[r.qa .. "|" .. r.level .. "|" .. r.status]
-    or known[r.qa .. "|*|" .. r.status] then
-    return "KNOWN"
+  local listed = known[r.qa .. "|" .. r.level .. "|" .. r.status]
+    or known[r.qa .. "|*|" .. r.status]
+  if r.status == "OK" then
+    -- A case that was listed as failing and now passes is an XPASS: it must
+    -- be triaged and promoted, never silently counted as a plain pass.
+    if listed_any[r.qa .. "|" .. r.level] or listed_any[r.qa .. "|*"] then return "XPASS" end
+    return "PASS"
   end
+  if not opts.baseline then return r.status end
+  if listed then return "KNOWN" end
   return "NEW"
 end
-local summary = { total = #results, by_status = {}, new = 0, known = 0, pass = 0 }
+local summary = { total = #results, by_status = {}, new = 0, known = 0, pass = 0, xpass = 0 }
 for _, r in ipairs(results) do
   r.verdict = verdict(r)
   summary.by_status[r.status] = (summary.by_status[r.status] or 0) + 1
   if r.verdict == "PASS" then summary.pass = summary.pass + 1
+  elseif r.verdict == "XPASS" then summary.xpass = summary.xpass + 1
   elseif r.verdict == "KNOWN" then summary.known = summary.known + 1
   elseif r.verdict == "NEW" then summary.new = summary.new + 1 end
 end
@@ -202,8 +210,8 @@ local md = { "# Inherited findings: minimal reproductions", "",
       for _, tr in ipairs(opts.trees) do t[#t + 1] = tr.label .. "=`" .. tr.path .. "`" end
       return table.concat(t, ", ")
     end)(), lab.reference),
-  string.format("- Result: **%d checks, %d pass, %d known failures, %d new**",
-    summary.total, summary.pass, summary.known, summary.new), "",
+  string.format("- Result: **%d checks, %d pass, %d XPASS, %d known failures, %d new**",
+    summary.total, summary.pass, summary.xpass, summary.known, summary.new), "",
   "| Verdict | QA | Tree | Level | Status | Detail |", "| --- | --- | --- | --- | --- | --- |" }
 for _, r in ipairs(results) do
   md[#md + 1] = string.format("| %s | %s | %s | O%s | %s | %s |", r.verdict, r.qa, r.tree,
@@ -211,7 +219,7 @@ for _, r in ipairs(results) do
 end
 lab.writefile(opts.md, table.concat(md, "\n") .. "\n")
 
-print(string.format("\n%d checks, %d pass, %d known failures, %d new",
-  summary.total, summary.pass, summary.known, summary.new))
+print(string.format("\n%d checks, %d pass, %d XPASS, %d known failures, %d new",
+  summary.total, summary.pass, summary.xpass, summary.known, summary.new))
 if opts.keep then print("work directory kept: " .. work) else os.execute("rm -rf " .. lab.shquote(work)) end
 os.exit(summary.new == 0 and 0 or 1)
