@@ -833,6 +833,8 @@ local function install_source_package(project, pkg, dest, opts)
   local configs = package_configs(project, pkg)
   local configs_path = absdest .. ".configs.lua"
   util.write_file(configs_path, "return " .. serialize_value(configs) .. "\n")
+  local deps_path = absdest .. ".deps.lua"
+  util.write_file(deps_path, "return " .. serialize_value(pkg._dep_manifests or {}) .. "\n")
   local result_path = absdest .. ".result.lua"
 
   local env = {
@@ -840,6 +842,7 @@ local function install_source_package(project, pkg, dest, opts)
     LUAMAKE_PKG_PREFIX = absdest,
     LUAMAKE_PKG_VERSION = pkg.version,
     LUAMAKE_PKG_CONFIGS = configs_path,
+    LUAMAKE_PKG_DEPS = deps_path,
     LUAMAKE_PKG_RESULT = result_path,
     LUAMAKE_PKG_MODE = project:mode(),
   }
@@ -1357,7 +1360,18 @@ function M.resolve(project, opts)
   local lock = not opts.ignore_lock and M.read_lock(project) or nil
   local resolved, err = M.resolve_graph(project, requirements, lock, opts)
   if not resolved then error(err, 0) end
+  local by_name = {}
+  for _, pkg in ipairs(resolved) do by_name[pkg.name] = pkg end
   for _, pkg in ipairs(resolved) do
+    -- Recipes read their dependencies' install info (package:dep("x")), and
+    -- install order is dependency-first, so each dep is already installed.
+    for _, name in ipairs(pkg.dep_names or {}) do
+      local dep = by_name[name]
+      if dep and dep.kind ~= "optional" then
+        pkg._dep_manifests = pkg._dep_manifests or {}
+        pkg._dep_manifests[name] = M.manifest(project, dep)
+      end
+    end
     M.install(project, pkg, opts)
   end
   table.sort(resolved, function(a, b) return a.name < b.name end)

@@ -124,6 +124,18 @@ t.describe("package scripts", function()
     t.eq(urls[1].hash, "abc")
     t.eq(urls[2].url, "https://x.org/pkg-1.2.3.tar.gz")
   end)
+
+  t.it("os.trycp and os.tryrm ignore missing sources", function()
+    local osops = require("luamake.osops")
+    local dir = fixture("osops")
+    util.mkdir_p(dir)
+    util.write_file(dir .. "/a.txt", "x")
+    t.ok(osops.trycp(dir .. "/a.txt", dir .. "/b.txt"))
+    t.ok(util.exists(dir .. "/b.txt"))
+    t.not_ok(osops.trycp(dir .. "/missing.txt", dir .. "/c.txt"))
+    t.not_ok(util.exists(dir .. "/c.txt"))
+    t.ok(osops.tryrm(dir .. "/missing-*.txt") == nil)
+  end)
 end)
 
 -- Minimal ustar writer used to build malicious archives. typeflag: "0" file,

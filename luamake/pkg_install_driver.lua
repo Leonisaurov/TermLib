@@ -8,6 +8,7 @@
 --   LUAMAKE_PKG_PREFIX   install prefix (package:installdir())
 --   LUAMAKE_PKG_VERSION  resolved version
 --   LUAMAKE_PKG_CONFIGS  Lua file returning the configuration table
+--   LUAMAKE_PKG_DEPS     Lua file returning the dependency manifests
 --   LUAMAKE_PKG_RESULT   where to write { engines = {...} }
 --   LUAMAKE_PKG_MODE     debug/release
 
@@ -46,9 +47,24 @@ if configs_path then
   configs = require("luamake.evaluator").load_data(text, "@configs") or {}
 end
 
+local deps = {}
+local deps_path = os.getenv("LUAMAKE_PKG_DEPS")
+if deps_path then
+  local text = require("luamake.util").read_file(deps_path)
+  deps = require("luamake.evaluator").load_data(text, "@deps") or {}
+  -- package:dep(name) returns a package-like object; fetch() gives its
+  -- install manifest (includedirs, linkdirs, links, ...), as in Xmake.
+  for _, dep in pairs(deps) do
+    if type(dep) == "table" and dep.fetch == nil then
+      dep.fetch = function(self) return self end
+    end
+  end
+end
+
 local pkg = pkgdef.new_package(def, prefix, version, configs, {
   mode = os.getenv("LUAMAKE_PKG_MODE") or "release",
   srcdir = ".",
+  deps = deps,
 })
 
 local fn = def.hooks.install

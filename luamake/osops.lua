@@ -58,7 +58,24 @@ function M.rm(path)
 end
 
 function M.tryrm(path)
-  each(path, "rm", function(item) util.remove_all(item, ".") end)
+  for _, item in ipairs(expand(path)) do util.remove_all(item, ".") end
+end
+
+-- os.trycp: copy when the source exists, do nothing (false) when it does not.
+function M.trycp(src, dst)
+  local list = {}
+  for _, item in ipairs(expand(src)) do
+    if util.exists(item) then list[#list + 1] = item end
+  end
+  if #list == 0 then return false end
+  if #list > 1 then util.mkdir_p(dst) end
+  util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
+  for _, source in ipairs(list) do
+    if not util.exec("cp -R " .. util.shell_quote(source) .. " " .. util.shell_quote(dst)) then
+      error("os.trycp failed: " .. tostring(source) .. " -> " .. tostring(dst), 2)
+    end
+  end
+  return true
 end
 
 return M
