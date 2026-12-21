@@ -98,7 +98,9 @@ in both `lnc_pcall` and `lnc_xpcall`.
 - Interop `apitest` (including thread resume, C -> Lua -> C reentrancy and
   a retained callback) at `GCSTRESS=1` under ASan/UBSan: clean.
 - `run_tests.lua` 93/93 and `run_differential.lua` 24/24.
-- The full interop suite at `GCSTRESS=50` and `500`: clean (I1 evidence).
+- The full interop suite (17 checks, C++ module included) at `GCSTRESS=50`:
+  clean, and the same suite under `-fsanitize=address,undefined` with
+  `detect_leaks=1`: 17 passed, 0 failed.
 - A full-suite run at `GCSTRESS=1` is not practical for the long
   LuaFileSystem suite (every allocation collects: it exceeded 20 minutes),
   so the stress-1 evidence is the small corpus above and the stress-50
@@ -106,5 +108,6 @@ in both `lnc_pcall` and `lnc_xpcall`.
 
 ## Open
 
-- A remaining ARM64-only LPeg failure is tracked in `HANDOFF.md`; it is
-  not attributed to these defects.
+- A remaining ARM64-only LPeg failure is tracked in `HANDOFF.md` and
+  `PORTABILITY.md`; it is not attributed to these defects (it reproduces
+  with the fixes applied, only on aarch64/macOS arm64).

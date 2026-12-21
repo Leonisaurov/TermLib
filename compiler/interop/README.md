@@ -85,9 +85,12 @@ return {
 
 - No full Lua 5.4 API compatibility: `CAPI_MATRIX.md` is the exact claim.
 - No binary compatibility with PUC Lua `.so` modules.
-- No `lua_newthread`/`lua_resume` yet (per-coroutine API state is roadmap).
+- Thread/coroutine API states exist (one per runtime thread) but are kept
+  until process exit, and continuations run to completion; L4 still owns the
+  full thread/continuation semantics.
 - No `lua_load`/`lua_dump` by AOT contract.
-- The LÖVE Native phase has research and a roadmap, not a working engine.
+- LÖVE Native L1 is proven locally end to end (authentic LÖVE 11.5 + AOT
+  game under Xvfb); the graphical CI run is pending the runner queue.
 
 ## Documents
 
@@ -100,6 +103,10 @@ return {
 | `PORTABILITY.md` | platform matrix and what is validated where |
 | `ROADMAP.md` | next phases, including LÖVE Native |
 | `LOVE_NATIVE.md` | LÖVE research, 5.1 compat design, milestones |
+| `COMPAT_51.md` | Lua 5.1/LuaJIT game features on a 5.4 runtime |
+| `LUAMAKE_LOVE.md` | proposed LuaMake contract for LÖVE native projects |
+| `RUNTIME_GC_REPORT.md` | GC defects reproduced with GCSTRESS=1 + ASan |
+| `BENCHMARKS.md` | SDK microbenchmarks and methodology |
 | `LICENSES.md` | licenses and provenance of every component |
 | `HANDOFF.md` | state of the branch, evidence and next actions |
 
@@ -107,5 +114,6 @@ return {
 
 The SDK is part of TermLib (see the repository license).  Vendored
 LuaFileSystem keeps its MIT license (`vendor/luafilesystem/LICENSE`) and its
-provenance is recorded in `vendor/luafilesystem/PROVENANCE.md`.  LÖVE is only
-referenced in `LOVE_NATIVE.md`; nothing from it is copied into this branch.
+provenance is recorded in `vendor/luafilesystem/PROVENANCE.md`.  LÖVE is
+referenced by `LOVE_NATIVE.md` and `love/` (a patch and build scripts applied
+to a pinned checkout); nothing from it is copied into this branch.
