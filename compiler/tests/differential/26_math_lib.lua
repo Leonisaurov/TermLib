@@ -7,7 +7,10 @@ local function show(tag, ...)
     if math.type(v) == "integer" then
       parts[i] = ("%di"):format(v)
     elseif type(v) == "number" then
-      parts[i] = ("%.17g"):format(v)
+      -- 14 digits: libm implementations differ in the last ulp across
+      -- architectures, and the cross job compares an ARM64 build with the
+      -- x86-64 reference.
+      parts[i] = ("%.14g"):format(v)
     else
       parts[i] = tostring(v)
     end

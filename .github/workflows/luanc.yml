@@ -127,7 +127,8 @@ jobs:
           LUANC_GCSTRESS: "200"
         run: lua compiler/tests/run_differential.lua
       - name: Quality Lab differential corpus (independent lab)
-        if: matrix.cc == 'gcc'
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
         env:
           LUA: lua
           HOST_LUA: lua
@@ -138,7 +139,8 @@ jobs:
           lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=200 \
             --json=build/quality/corpus-g8.json --md=build/quality/corpus-g8.md
       - name: Quality Lab inherited findings (independent lab)
-        if: matrix.cc == 'gcc'
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
         env:
           LUA: lua
           HOST_LUA: lua
@@ -152,7 +154,8 @@ jobs:
       # has tracked differences: this step is diagnostic until a full run is
       # clean (the report lists every file's exact status).
       - name: Official Lua 5.4 suite (independent oracle, diagnostic)
-        if: matrix.cc == 'gcc'
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
         continue-on-error: true
         env:
           LUA: lua
