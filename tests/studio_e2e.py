@@ -156,7 +156,8 @@ def spread_after_esc(stages, gap=0.45):
             shift += last_esc + gap - d
             d = last_esc + gap
         out.append((d, name, payload))
-        if isinstance(payload, bytes) and payload.endswith(b"\x1b"):
+        sent = payload.get("send") if isinstance(payload, dict) else payload
+        if isinstance(sent, bytes) and sent.endswith(b"\x1b"):
             last_esc = d
     return out
 
@@ -165,14 +166,22 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
     """Like pty_test.run_pty but records where each named stage starts.
 
     stages: list of (absolute_delay, name, payload). Each payload is bytes, a
-    callable(master), or None (a marker). Returns (output bytes, exit code,
-    {name: output length at that moment}, {name: wall time}).
+    callable(master), None (a marker), or a table {await = text, send = bytes,
+    max = seconds}: it waits until `text` has been rendered (at most `max`
+    seconds after its delay) and then sends the bytes.  A stage that fires
+    late shifts the ones after it, so absolute delays stay relative to what
+    actually happened.  Returns (output bytes, exit code, {name: output
+    length at that moment}, {name: wall time}).
     """
     import fcntl
     import pty
+    import re
     import select
     import struct
     import termios
+
+    def plain(data):
+        return re.sub(r"\x1b\[[0-9;?<>=]*[A-Za-z~]", "", data.decode("utf-8", "replace"))
 
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -184,6 +193,7 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
     marks = {}
     times = {}
     pending = list(stages)
+    shift = 0.0
     start = time.time()
     while time.time() - start < timeout:
         ready, _, _ = select.select([master], [], [], 0.05)
@@ -195,14 +205,24 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
             if not data:
                 break
             output += data
-        if pending and time.time() - start >= pending[0][0]:
-            _, name, payload = pending.pop(0)
-            marks[name] = len(output)
-            times[name] = time.time() - start
-            if callable(payload):
-                payload(master)
-            elif payload:
-                os.write(master, payload)
+        if pending:
+            now = time.time() - start
+            target = pending[0][0] + shift
+            entry = pending[0][2]
+            if now >= target:
+                await_text = entry.get("await") if isinstance(entry, dict) else None
+                max_wait = entry.get("max", 6.0) if isinstance(entry, dict) else 0.0
+                if await_text and await_text not in plain(output) and now < target + max_wait:
+                    continue  # keep reading until the dialog is really there
+                _, name, payload = pending.pop(0)
+                marks[name] = len(output)
+                times[name] = now
+                shift += now - target  # later stages keep their relative delay
+                action = payload.get("send") if isinstance(payload, dict) else payload
+                if callable(action):
+                    action(master)
+                elif action:
+                    os.write(master, action)
         if proc.poll() is not None:
             time.sleep(0.1)
             while True:
@@ -263,16 +283,16 @@ def main():
             (9.7, "newline", ENTER),
             (9.9, "type_m", b"M."),
             (10.2, "completion", CTRL_SPACE),
-            (12.2, "accept_completion", ENTER),
+            (12.2, "accept_completion", {"await": "Completion (", "send": ENTER}),
             (12.4, "save_completion", CTRL_S),
             (12.6, "snap_completion", snapshot("completion", "src/module.lua")),
             (12.8, "close_completion", ESC),
             # Targets and dependency graph.
             (13.0, "targets", CTRL_T),
-            (13.8, "close_targets", ESC),
+            (13.8, "close_targets", {"await": "Targets (", "send": ESC}),
             (14.1, "close_targets2", ESC),
             (14.4, "graph", CTRL_G),
-            (15.2, "close_graph", ESC),
+            (15.2, "close_graph", {"await": "Dependency graph", "send": ESC}),
             (15.5, "close_graph2", ESC),
             # Open hello.c, break it, build, then fix it and build again.
             (15.9, "open_hello", mouse(8, 4)),
@@ -283,7 +303,7 @@ def main():
             (17.5, "snap_broken", snapshot("broken", "src/hello.c")),
             (17.7, "build_broken", F3),
             (20.1, "diagnostics", F9),
-            (20.9, "close_diag", ESC),
+            (20.9, "close_diag", {"await": "Diagnostics", "send": ESC}),
             (21.4, "undo_error", CTRL_Z * 20),
             (21.6, "save_fixed", CTRL_S),
             (21.8, "snap_fixed", snapshot("fixed", "src/hello.c")),
@@ -300,12 +320,12 @@ def main():
             # Git status and the diff of the first entry.
             (29.9, "git_status", CTRL_U),
             (30.7, "git_enter", ENTER),
-            (31.7, "close_diff", ESC),
+            (31.7, "close_diff", {"await": "Diff ", "send": ESC}),
             (32.0, "close_diff2", ESC),
             (32.3, "quit", CTRL_Q),
         ]
         stages = spread_after_esc(stages)
-        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=44)
+        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=50)
         for _, name, _ in stages:
             if name in marks:
                 print("stage %-22s offset %7d time %5.2fs" % (name, marks[name], times[name]))

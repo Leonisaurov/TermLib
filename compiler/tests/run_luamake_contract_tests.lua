@@ -264,7 +264,6 @@ if buildok then
       end
       local roots = {}
       for _, d in ipairs(srcs) do roots[#roots + 1] = "--root " .. T.shquote(d) end
-      roots[#roots + 1] = "--root " .. T.shquote(here .. "/../../src")
       local aot = workdir .. "/demo-aot"
       local code, out, err = ext_capture(string.format(
         "cd %s && %s%s compile main.lua --aot=strict %s -o %s && %s",
@@ -294,7 +293,12 @@ target("app")
     local counter = workdir .. "/cc-count"
     -- Log every invocation with its arguments; only real compilations of
     -- the source are counted later (the linker and compiler probes are not).
-    T.writefile(counter, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CC_COUNT_FILE\"\nexec gcc \"$@\"\n")
+    T.writefile(counter, [[#!/bin/sh
+printf '%s
+' "$*" >> "$CC_COUNT_FILE"
+for a in "$@"; do case "$a" in @*) cat "${a#@}" >> "$CC_COUNT_FILE" 2>/dev/null;; esac; done
+exec gcc "$@"
+]])
     T.run("chmod +x " .. T.shquote(counter))
     local remote = workdir .. "/remote-cache"
     T.run("mkdir -p " .. T.shquote(remote))
@@ -375,10 +379,21 @@ target("sleeper")
       T.shquote(proj))
     -- Job control gives the background command its own process group; the
     -- SIGINT then reaches LuaMake and its children, like a terminal Ctrl-C.
-    T.run(string.format(
-      "set -m; ( %s ) > %s 2>&1 & pid=$!; sleep 2; kill -INT -- -$pid 2>/dev/null; "
-      .. "wait $pid; echo $? > %s; ps -eo pgid= | grep -cw $pid > %s; true",
-      inner, T.shquote(outpath), T.shquote(codepath), T.shquote(leftpath)))
+    -- bash is explicit: dash has no job control in scripts.
+    local script = workdir .. "/cancel.sh"
+    T.writefile(script, string.format([[
+#!/bin/bash
+set -m
+( %s ) > %s 2>&1 &
+pid=$!
+sleep 2
+kill -INT -- -$pid
+echo $? > %s
+wait $pid
+echo $? > %s
+ps -eo pgid= | grep -cw $pid > %s
+]], inner, outpath, workdir .. "/cancel.kill", codepath, leftpath))
+    T.run("bash " .. T.shquote(script))
     local code = (T.readfile(codepath) or ""):gsub("%s+$", "")
     local count = tonumber(((T.readfile(leftpath) or "0"):gsub("%s+$", ""))) or 0
     if code ~= "0" and count == 0 then
