@@ -238,6 +238,7 @@ local function os_helpers()
       return dirs
     end,
     curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
+    tmpfile = function() return os.tmpname() end,
     execv = function(program, args)
       local cmd = util.shell_quote(program)
       for _, value in ipairs(args or {}) do cmd = cmd .. " " .. util.shell_quote(tostring(value)) end
@@ -532,6 +533,14 @@ function M.new_package(def, prefix, version, configs, opts)
     local dep = (opts.deps or {})[name]
     if not dep then error("package dependency not resolved: " .. tostring(name), 0) end
     return dep
+  end
+  function pkg:addenv(name, ...)
+    -- Recorded for completeness: the install driver exports the prefix by
+    -- scanning it, so an environment entry is informational only.
+    def.exports.env = def.exports.env or {}
+    local list = def.exports.env[name] or {}
+    for _, value in ipairs({ ... }) do list[#list + 1] = tostring(value) end
+    def.exports.env[name] = list
   end
   function pkg:_record_engine(name) pkg._engines[name] = true end
   -- Runtime package:add() used by on_load/on_install hooks (deps, links...).
