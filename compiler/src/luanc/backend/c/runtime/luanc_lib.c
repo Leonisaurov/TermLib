@@ -168,7 +168,10 @@ static int lib_pairs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, i
   lnc_value t = lnc_arg(args, nargs, 1);
   lnc_value mm = lnc_metamethod(S, t, "__pairs");
   if (mm.tag != LNC_TNIL) {
-    lnc_value base[2];
+    /* Lua 5.4 still honours __pairs (only __ipairs was removed), and the call
+       is requested with three results: the buffer must hold three values
+       (QA-001: a 2-slot buffer was smashed). */
+    lnc_value base[3];
     base[0] = mm; base[1] = t;
     lnc_call(S, base, 1, 3);
     if (outcap >= 1) out[0] = base[0];
