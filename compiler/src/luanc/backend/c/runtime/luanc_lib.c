@@ -527,6 +527,12 @@ static int lib_str_rep(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
   int64_t i;
   if (n <= 0) return lnc_ret1(out, outcap, lnc_newstr(S, "", 0));
   if (nargs >= 3 && lnc_arg(args, nargs, 3).tag != LNC_TNIL) sep = lnc_checkstr(S, args, nargs, 3);
+  {
+    /* Same bound as the reference: a string cannot exceed INT_MAX bytes. */
+    size_t piece = s->len + (sep ? sep->len : 0);
+    if (piece < s->len || piece > (size_t)INT_MAX / (size_t)n)
+      lnc_runtime_error(S, "bad argument #2 to 'rep' (resulting string too large)");
+  }
   total = (size_t)n * s->len + (size_t)(n - 1) * (sep ? sep->len : 0);
   buf = (char *)malloc(total);
   if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
@@ -728,12 +734,14 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
           ENSURE((size_t)n2);
           memcpy(buf + len, tmp, (size_t)n2);
           len += (size_t)n2;
-        } else {
+        } else if (v.tag == LNC_TNIL || v.tag == LNC_TBOOL) {
           lnc_value sv = lnc_tostring(S, v);
           lnc_str *ss = (lnc_str *)sv.u.gc;
           ENSURE(ss->len);
           memcpy(buf + len, ss->data, ss->len);
           len += ss->len;
+        } else {
+          lnc_runtime_error(S, "bad argument #%d to 'format' (value has no literal form)", argi);
         }
         i++;
         continue;

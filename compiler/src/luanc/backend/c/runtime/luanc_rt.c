@@ -1983,7 +1983,12 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
     case LNC_TSTR: return v;
     case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD: {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
-      if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
+      if (mm.tag != LNC_TNIL) {
+        lnc_value r = lnc_call2(S, mm, v, v);
+        if (r.tag != LNC_TSTR && r.tag != LNC_TINT && r.tag != LNC_TNUM)
+          lnc_runtime_error(S, "'__tostring' must return a string");
+        return r;
+      }
       {
         char buf[64];
         const char *name = lnc_typename(v);

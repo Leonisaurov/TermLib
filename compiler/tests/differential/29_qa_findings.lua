@@ -85,3 +85,8 @@ local sum = 0
 for a, b in io.lines(lp, "n", "n") do sum = sum + a + b end
 os.remove(lp)
 print("lines formats", sum)
+
+-- The reference's size and literal-form checks
+print("rep too large", (pcall(string.rep, "aa", 1 << 30)))
+print("q table", (pcall(string.format, "%q", {})))
+print("bad __tostring", (pcall(tostring, setmetatable({}, { __tostring = function() return {} end }))))
