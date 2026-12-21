@@ -106,6 +106,7 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Compatibility](docs/compatibility.md) | Lua interpreters and platforms |
 | [Distribution](docs/distribution.md) | install/uninstall/package, CLI manual, LuaRocks, name conflict |
 | [Tutorial](docs/tutorial.md) | first TermLib application, reactivity, headless tests, extensions |
+| [Getting started](docs/getting-started.md) | install (conventional and native), a Lua project, machine code, packages, Studio, the LuaNC backend, strict AOT vs dynamic, migrating from Xmake |
 | [LuaNC integration](docs/luanc.md) | optional native compiler contract and the audit of runtime dependencies |
 | [Stability and security](docs/stability.md) | API stability levels, versioning, trust model |
 | [Changelog](CHANGELOG.md) | per-generation changes |
