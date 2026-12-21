@@ -52,6 +52,7 @@ function M.new_definition(name)
   return {
     name = name,
     urls = {},
+    ext_sources = {},
     versions = {},
     deps = {},
     configs = {},
@@ -104,6 +105,14 @@ function M.new_proxy(def)
   end
   function proxy:add_versions(version, hash)
     def.versions[tostring(version)] = hash and tostring(hash) or nil
+  end
+  -- add_extsources("apt::libxcb1-dev", "pkgconfig::xcb"): system alternatives
+  -- to building the package. Only pkgconfig:: is acted on (the system package
+  -- manager names a package LuaMake cannot query portably).
+  function proxy:add_extsources(...)
+    for _, item in ipairs({ ... }) do
+      def.ext_sources[#def.ext_sources + 1] = tostring(item)
+    end
   end
   function proxy:add_versionfiles() end
   function proxy:add_configs(name, opt) def.configs[name] = opt or {} end

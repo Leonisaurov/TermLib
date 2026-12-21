@@ -182,6 +182,16 @@ local function load_definition(path)
   return definition_cache[path]
 end
 
+--- The package definition of `name` in any repository of the project (or an
+-- inline one), without building a candidate list.
+local function definition_for(project, name)
+  for _, repo in ipairs(project.repositories or {}) do
+    local path = xmake_definition_path(project, repo, name)
+    if path then return load_definition(path) end
+  end
+  return (project.package_defs or {})[name]
+end
+
 local function repo_candidates(project, repo, name, opts)
   local candidates = {}
   if repo.kind == "local" then
@@ -1109,6 +1119,18 @@ local function candidates_for(project, name, opts)
     local kind, path = repo_kind(repo.url)
     for _, cand in ipairs(repo_candidates(project, { url = repo.url, kind = kind, path = path }, name, opts)) do
       list[#list + 1] = cand
+    end
+  end
+  -- Xmake ext sources: a package already installed on the system is a valid
+  -- candidate (raylib's X11 packages declare pkgconfig:: entries).
+  local definition = definition_for(project, name)
+  if definition then
+    for _, ext in ipairs(definition.ext_sources or {}) do
+      local kind, extname = tostring(ext):match("^(%w+)::(.+)$")
+      if kind == "pkgconfig" then
+        local system = system_candidate(extname)
+        if system then list[#list + 1] = system end
+      end
     end
   end
   -- Package definitions declared inline in xmake.lua (package("x") ...
