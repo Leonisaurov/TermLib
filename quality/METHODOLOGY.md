@@ -106,6 +106,28 @@ byte-identical reproducibility, and the Xmake differential on identical
 sources when `xmake` is available (deep profile). LuaMake incompatibilities,
 missing dependencies and runner problems are reported separately.
 
+## Acceptance policy
+
+- **XFAIL** is a baseline entry verified at a named revision: it is reported
+  as KNOWN and does not block.
+- **XPASS** (a baseline entry that now passes) is reported and must be
+  triaged: either the fix is real (remove the entry and make the case a
+  mandatory test) or the case is nondeterministic (keep it explicit, never a
+  wildcard).
+- **NEW** (unlisted failure, or a listed one whose status changed) blocks
+  acceptance.
+- A baseline entry may carry a **signature** (for a crash, `signal 6`): a
+  crash that changed signal is NEW, not KNOWN.
+- **No wildcards**: levels are listed explicitly for every entry.
+- **Memory errors and unexpected aborts** (CRASH, SANITIZER) always block,
+  including in exploratory fuzz campaigns.
+- **Unexecuted is never PASS**: a missing report or status file is a gate
+  failure; SKIP means the oracle itself could not run the case and is never
+  counted as a product result.
+- Exploratory campaigns (fuzz diffs, dynamic corpus, benchmarks, full
+  official suite) publish their reports and are triaged in `FINDINGS.md`;
+  they do not silently turn green either.
+
 ## Performance
 
 Same source for every engine; the printed checksum must equal the oracle's or

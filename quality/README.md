@@ -18,12 +18,22 @@ host (see `AGENTS.md`).
 | Profile | Trigger | Contents |
 | --- | --- | --- |
 | `quick` | pull request | TermLib suite, corpus at `-O1` + GC stress, inherited findings at `-O1` |
-| `standard` | push to `feat/quality-lab` | quick + corpus at `-O0/-O1/-O2`, findings at every level, native, security and LuaMake audits, adapted official suite |
-| `deep` | `workflow_dispatch` | standard + every official-suite file, seeded fuzzing with reduction, Xmake differential, benchmarks |
+| `standard` | push to `feat/quality-lab` | quick + corpus at `-O0/-O1/-O2`, findings at every level, native/security/LuaMake audits, adapted official suite, PTY audit |
+| `deep` | tag `quality-deep-*` | standard + Native Dynamic corpus, seeded fuzzing with reduction, Xmake differential, benchmarks; also LuaNC's PTY regression suites |
+| `all` | tag `quality-all-*` | deep + every file of the official suite |
+| `g11` | tag `quality-g11-*` | integrated product campaign: four LuaMake contract modalities, native distribution, Studio E2E, real terminals, soaks |
 
-Manual dispatch accepts `luanc_ref`, `product_ref`, `fuzz_count`, `fuzz_seed`
-and `official_all`, so any revision in the repository can be audited without
-touching another agent's worktree.
+Every campaign step records a report and the **acceptance gate**
+(`quality/scripts/gate.lua`) decides from this run's reports only: a missing
+report fails, NEW corpus/repro/official results fail, audit or PTY FAILs
+fail, fuzz crashes and sanitizers fail. XPASS entries and exploratory fuzz
+diffs are listed for triage. `quality/scripts/provenance.lua` records the lab,
+TermLib, LuaNC and Interop commits, the platform and the tool versions before
+anything runs.
+
+Manual dispatch accepts `luanc_ref`, `product_ref`, `interop_ref`,
+`fuzz_count`, `fuzz_seed` and `official_all`, so any revision in the
+repository can be audited without touching another agent's worktree.
 
 ## Layout
 
