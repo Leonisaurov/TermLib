@@ -104,8 +104,9 @@ local function host_info()
   local info = {}
   local function first(cmd, pattern)
     local rc, out = lab.exec(cmd)
-    if rc == 0 and pattern then return out:match(pattern) end
-    return rc == 0 and out:gsub("%s+$", "") or nil
+    if rc ~= 0 then return nil end
+    local value = pattern and out:match(pattern) or out
+    return value and (value:gsub("%s+$", "")) or nil
   end
   info.cpu = first("grep -m1 'model name' /proc/cpuinfo", "model name%s*:%s*(.+)") or "unknown"
   info.cores = first("nproc") or "?"

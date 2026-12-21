@@ -137,7 +137,7 @@ function M.program(seed)
     if choice == 1 then return "(" .. a .. " < " .. b .. ")"
     elseif choice == 2 then return "(" .. a .. " == " .. b .. ")"
     elseif choice == 3 then return "(" .. strexpr(1) .. " ~= \"\")"
-    elseif choice == 4 then return "((" .. a .. " & 1) == 0)"
+    elseif choice == 4 then return "(((math.tointeger(" .. a .. ") or 0) & 1) == 0)"
     else return "((" .. a .. " < " .. b .. ") and (" .. b .. " < " .. a .. "))"
     end
   end

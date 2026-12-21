@@ -59,6 +59,33 @@ local function record(entry)
 end
 
 if opts.mode == "valid" then
+  -- Reduce a failing program while the exact failure class is preserved, and
+  -- optionally keep the result as a regression. Works for COMPILE_ERROR too.
+  local function reduce_and_save(source, seed, level, status, ref_rc, ref_out)
+    if not opts.reduce then return end
+    local function predicate(candidate)
+      local probe = work .. "/probe.lua"
+      lab.writefile(probe, candidate)
+      local pexe = lab.compile(probe, { level = level, outdir = work .. "/reduce_build" })
+      if not pexe then return status == "COMPILE_ERROR" end
+      local prc, pout, perr = lab.run_exe(pexe)
+      return lab.classify(ref_rc, ref_out, prc, pout, perr) == status
+    end
+    local minimal, calls = reducer.reduce(source, predicate)
+    local mfile = string.format("%s/min_%d_O%d.lua", work, seed, level)
+    lab.writefile(mfile, minimal)
+    record({ seed = seed, level = level, status = "REDUCED",
+      detail = string.format("%d -> %d bytes in %d probes: %s",
+        #source, #minimal, calls, mfile), file = mfile })
+    if opts.save then
+      local dir = lab.quality .. "/corpus/fuzz-regressions"
+      lab.mkdirp(dir)
+      local saved = string.format("%s/seed%d_O%d_%s.lua", dir, seed, level, status)
+      lab.writefile(saved, minimal)
+      print("saved regression: " .. saved)
+    end
+  end
+
   for i = 0, opts.count - 1 do
     local seed = opts.seed + i
     local source = gen.program(seed)
@@ -74,33 +101,12 @@ if opts.mode == "valid" then
         local exe, err = lab.compile(file, { level = level, outdir = work .. "/build" })
         if not exe then
           record({ seed = seed, level = level, status = "COMPILE_ERROR", detail = err, file = file })
+          reduce_and_save(source, seed, level, "COMPILE_ERROR", ref_rc, ref_out)
         else
           local rc, out, stderr = lab.run_exe(exe)
           local status, detail = lab.classify(ref_rc, ref_out, rc, out, stderr)
           record({ seed = seed, level = level, status = status, detail = detail, file = file, exe = exe })
-          if status ~= "OK" and opts.reduce then
-            local function predicate(candidate)
-              local probe = work .. "/probe.lua"
-              lab.writefile(probe, candidate)
-              local pexe = lab.compile(probe, { level = level, outdir = work .. "/reduce_build" })
-              if not pexe then return status == "COMPILE_ERROR" end
-              local prc, pout, perr = lab.run_exe(pexe)
-              return lab.classify(ref_rc, ref_out, prc, pout, perr) == status
-            end
-            local minimal, calls = reducer.reduce(source, predicate)
-            local mfile = string.format("%s/min_%d_O%d.lua", work, seed, level)
-            lab.writefile(mfile, minimal)
-            record({ seed = seed, level = level, status = "REDUCED",
-              detail = string.format("%d -> %d bytes in %d probes: %s",
-                #source, #minimal, calls, mfile), file = mfile })
-            if opts.save then
-              local dir = lab.quality .. "/corpus/fuzz-regressions"
-              lab.mkdirp(dir)
-              local saved = string.format("%s/seed%d_O%d_%s.lua", dir, seed, level, status)
-              lab.writefile(saved, minimal)
-              print("saved regression: " .. saved)
-            end
-          end
+          if status ~= "OK" then reduce_and_save(source, seed, level, status, ref_rc, ref_out) end
         end
       end
       if opts.gcstress > 0 and #opts.levels > 0 then

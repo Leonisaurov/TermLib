@@ -172,7 +172,7 @@ jobs:
           lua5.4 quality/oracle/run_official.lua --all \
             --json=quality/reports/official-deep.json --md=quality/reports/official-deep.md
 
-      - name: Fuzz (deep, seeded, reduced and saved)
+      - name: Fuzz, valid programs (deep, seeded, reduced and saved)
         if: steps.rev.outputs.profile == 'deep'
         continue-on-error: true
         env:
@@ -182,6 +182,14 @@ jobs:
           lua5.4 quality/fuzz/run.lua --mode=valid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
             --levels=0,1,2 --gcstress=50 --reduce --save \
             --json=quality/reports/fuzz-valid.json --md=quality/reports/fuzz-valid.md
+
+      - name: Fuzz, invalid inputs (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        env:
+          FUZZ_COUNT: ${{ github.event.inputs.fuzz_count || '50' }}
+          FUZZ_SEED: ${{ github.event.inputs.fuzz_seed || '1' }}
+        run: |
           lua5.4 quality/fuzz/run.lua --mode=invalid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
             --json=quality/reports/fuzz-invalid.json --md=quality/reports/fuzz-invalid.md
 
