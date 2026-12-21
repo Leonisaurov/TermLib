@@ -1202,6 +1202,12 @@ local function copy_map(map)
   return out
 end
 
+local function debug_resolution(...)
+  if os.getenv("LUAMAKE_RESOLVE_DEBUG") then
+    print("[resolve] " .. table.concat({ ... }, " "))
+  end
+end
+
 --- One resolution attempt. `seeded` holds constraints learned from an earlier
 -- attempt (name -> constraint list). Returns the ordered solution, or nil plus
 -- the error, and the constraints whose conflicts were recorded.
@@ -1370,8 +1376,7 @@ local function solve_graph(project, requirements, lock, opts, seeded)
   end
 
   local ok = search()
-  if not ok then
-    local missing = {}
+  if not ok then    local missing = {}
     for name, entry in pairs(constraints) do
       if not resolved[name] then
         missing[#missing + 1] = name .. " (" .. table.concat(entry.list, ", ") .. ")"
@@ -1431,9 +1436,17 @@ end
 function M.resolve_graph(project, requirements, lock, opts)
   local learned = {}
   local last
-  for _ = 1, 8 do
+  for attempt = 1, 8 do
     local solution, err, conflicts = solve_graph(project, requirements, lock, opts, learned)
     if solution then last = solution end
+    if os.getenv("LUAMAKE_RESOLVE_DEBUG") then
+      local parts = {}
+      for _, pkg in ipairs(solution or {}) do parts[#parts + 1] = pkg.name .. "=" .. tostring(pkg.version) end
+      debug_resolution("attempt", tostring(attempt), table.concat(parts, " "))
+      for name, list in pairs(conflicts or {}) do
+        debug_resolution("conflict", name, table.concat(list, ","))
+      end
+    end
     if not solution then
       if last then
         log.warn("package resolution: the preferred constraints cannot all be met; "

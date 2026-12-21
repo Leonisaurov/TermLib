@@ -104,6 +104,19 @@ local function satisfies_one(version, part)
       local prefix = rest:gsub("[xX].*$", "")
       return tostring(version):sub(1, #prefix) == prefix
     end
+    local wanted = M.parse(rest)
+    local have = M.parse(version)
+    if wanted and have and not wanted.prerelease then
+      -- Missing components are wildcards, as in Xmake: "5.4" matches any
+      -- 5.4.x (add_requires("lua 5.4") must select a 5.4 release).
+      local core = rest:gsub("^v", ""):match("^[%d%.]+") or ""
+      local components = 1
+      for _ in core:gmatch("%.") do components = components + 1 end
+      if components <= 1 then return have.major == wanted.major end
+      if components == 2 then
+        return have.major == wanted.major and have.minor == wanted.minor
+      end
+    end
     return M.compare(version, rest) == 0
   end
 end

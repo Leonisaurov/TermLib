@@ -83,6 +83,11 @@ t.describe("semver", function()
     t.ok(semver.satisfies("1.2.7", "1.2.x"))
     t.ok(semver.satisfies("3.0.0", "1.0 || 3.0"))
     t.ok(semver.satisfies("9.9.9", "*"))
+    -- Missing components are wildcards (Xmake): "5.4" is any 5.4.x.
+    t.ok(semver.satisfies("5.4.8", "5.4"))
+    t.not_ok(semver.satisfies("5.5.1", "5.4"))
+    t.ok(semver.satisfies("5.5.1", "5"))
+    t.not_ok(semver.satisfies("5.4.8", "5.5"))
     -- Non-semver version tags (git branches like "dev") match literally and
     -- never raise "invalid version".
     t.ok(semver.satisfies("dev", "dev"))
