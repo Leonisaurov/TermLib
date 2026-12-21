@@ -146,11 +146,14 @@ function M.compile_project(entry_source, entry_name, opts)
             if not seen[first.value] then
               local source, chunkname
               if read_module then source, chunkname = read_module(first.value) end
-              if not source then
+              if source then
+                add(first.value, source, chunkname or ("@" .. first.value))
+              elseif mode ~= "dynamic" then
                 diagnostics.raise("semantic", m.chunkname, first.line, first.col,
                   "module '" .. first.value .. "' not found")
               end
-              add(first.value, source, chunkname or ("@" .. first.value))
+              -- In dynamic mode an unresolved module stays a runtime
+              -- require: the native runtime searches package.path.
             end
           elseif first and mode == "strict" and not opts.manifest then
             diagnostics.raise("semantic", m.chunkname, first.line, first.col,
