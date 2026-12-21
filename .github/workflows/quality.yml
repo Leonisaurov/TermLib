@@ -1,0 +1,229 @@
+name: Quality lab
+
+# Independent quality gate for TermLib / LuaMake / LuaNC.
+#
+# Profiles:
+#   quick     fast, deterministic gate for pull requests
+#   standard  extended conformance, AOT/security audits, confirmed regressions
+#   deep      long fuzzing, every official-suite file, Xmake differential,
+#             benchmarks; dispatched on demand
+#
+# Every build and every campaign runs here, never on the developer host.
+# Results (JSON and Markdown reports, reduced reproductions) are uploaded even
+# when a step fails. Blocking steps carry a verified baseline; exploratory
+# campaigns (official suite, fuzzing) report into the artifacts while the
+# known findings stay tracked in quality/reports/FINDINGS.md.
+
+on:
+  pull_request:
+    paths:
+      - "quality/**"
+      - "compiler/**"
+      - "luamake/**"
+      - "src/**"
+      - "apps/**"
+      - "tests/**"
+      - ".github/workflows/quality.yml"
+  push:
+    branches: ["feat/quality-lab"]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Profile to run"
+        type: choice
+        options: [quick, standard, deep]
+        default: deep
+      luanc_ref:
+        description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
+        default: ""
+      product_ref:
+        description: "TermLib revision to audit; empty = the checked-out tree"
+        default: ""
+      fuzz_count:
+        description: "Fuzz programs per mode (deep)"
+        default: "200"
+      fuzz_seed:
+        description: "First fuzz seed (deep)"
+        default: "1"
+      official_all:
+        description: "Run every file of the official suite (deep)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Quality lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit strace curl tar git
+
+      - name: Resolve profile and materialize revisions
+        id: rev
+        env:
+          PROFILE_INPUT: ${{ github.event.inputs.profile }}
+          LUANC_INPUT: ${{ github.event.inputs.luanc_ref }}
+          PRODUCT_INPUT: ${{ github.event.inputs.product_ref }}
+        run: |
+          set -eu
+          profile=${PROFILE_INPUT:-}
+          if [ -z "$profile" ]; then
+            if [ "${{ github.event_name }}" = "pull_request" ]; then profile=quick; else profile=standard; fi
+          fi
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          luanc=${LUANC_INPUT:-origin/feat/lua-native-compiler}
+          sh quality/scripts/setup.sh "$luanc" quality/.work/luanc
+          echo "LUANC_ROOT=$GITHUB_WORKSPACE/quality/.work/luanc" >> "$GITHUB_ENV"
+          echo "LUANC_COMMIT=$(cat quality/.work/luanc/.quality-ref)" >> "$GITHUB_OUTPUT"
+          if [ -n "${PRODUCT_INPUT:-}" ]; then
+            sh quality/scripts/setup.sh "$PRODUCT_INPUT" quality/.work/product
+            echo "PRODUCT_ROOT=$GITHUB_WORKSPACE/quality/.work/product" >> "$GITHUB_ENV"
+          fi
+          mkdir -p quality/.work/logs quality/.work/tmp
+          echo "product=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          lua5.4 -v
+          gcc --version | head -1
+          clang --version | head -1
+
+      - name: Official Lua 5.4.9 suite (hash-verified)
+        if: steps.rev.outputs.profile != 'quick'
+        run: sh quality/oracle/fetch_official.sh
+
+      - name: TermLib suite
+        run: lua5.4 tests/run.lua
+
+      - name: Differential corpus (quick)
+        if: steps.rev.outputs.profile == 'quick'
+        run: |
+          lua5.4 quality/harness/run_corpus.lua --levels=1 --gcstress=50 \
+            --json=quality/reports/corpus-quick.json --md=quality/reports/corpus-quick.md
+
+      - name: Inherited findings (quick)
+        if: steps.rev.outputs.profile == 'quick'
+        run: |
+          lua5.4 quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
+            --json=quality/reports/repro-quick.json --md=quality/reports/repro-quick.md
+
+      - name: "Differential corpus (standard: -O0/-O1/-O2 + GC stress)"
+        if: steps.rev.outputs.profile != 'quick'
+        run: |
+          lua5.4 quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=50 \
+            --json=quality/reports/corpus-standard.json --md=quality/reports/corpus-standard.md
+
+      - name: "Inherited findings (standard: every level)"
+        if: steps.rev.outputs.profile != 'quick'
+        run: |
+          lua5.4 quality/repro/run.lua --levels=0,1,2 --baseline=quality/repro/baseline.txt \
+            --json=quality/reports/repro-standard.json --md=quality/reports/repro-standard.md
+
+      - name: Native artifact audit (AOT vs Native Dynamic)
+        if: steps.rev.outputs.profile != 'quick'
+        run: lua5.4 quality/native/audit.lua
+
+      - name: Security audit
+        if: steps.rev.outputs.profile != 'quick'
+        run: lua5.4 quality/security/audit.lua
+
+      - name: LuaMake audit (Xmake differential when xmake is on PATH)
+        if: steps.rev.outputs.profile != 'quick'
+        run: lua5.4 quality/luamake/audit.lua
+
+      - name: Official suite adapted to LuaNC (standard)
+        if: steps.rev.outputs.profile == 'standard'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/oracle/run_official.lua \
+            --json=quality/reports/official-standard.json --md=quality/reports/official-standard.md
+
+      - name: Reference Xmake 3.1.3 (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          mkdir -p quality/.work/tools
+          curl -fsSL -o quality/.work/tools/xmake \
+            https://github.com/xmake-io/xmake/releases/download/v3.1.3/xmake-bundle-v3.1.3.linux.x86_64
+          chmod +x quality/.work/tools/xmake
+          echo "$GITHUB_WORKSPACE/quality/.work/tools" >> "$GITHUB_PATH"
+          quality/.work/tools/xmake --version
+
+      - name: LuaMake audit with Xmake (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          PATH="$GITHUB_WORKSPACE/quality/.work/tools:$PATH" \
+            lua5.4 quality/luamake/audit.lua \
+              --json=quality/reports/luamake-deep.json --md=quality/reports/luamake-deep.md
+
+      - name: Official suite, every file (deep)
+        if: steps.rev.outputs.profile == 'deep' && github.event.inputs.official_all != 'false'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/oracle/run_official.lua --all \
+            --json=quality/reports/official-deep.json --md=quality/reports/official-deep.md
+
+      - name: Fuzz (deep, seeded, reduced and saved)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        env:
+          FUZZ_COUNT: ${{ github.event.inputs.fuzz_count || '200' }}
+          FUZZ_SEED: ${{ github.event.inputs.fuzz_seed || '1' }}
+        run: |
+          lua5.4 quality/fuzz/run.lua --mode=valid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
+            --levels=0,1,2 --gcstress=50 --reduce --save \
+            --json=quality/reports/fuzz-valid.json --md=quality/reports/fuzz-valid.md
+          lua5.4 quality/fuzz/run.lua --mode=invalid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
+            --json=quality/reports/fuzz-invalid.json --md=quality/reports/fuzz-invalid.md
+
+      - name: Benchmarks (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/perf/bench.lua --samples="${BENCH_SAMPLES:-7}" \
+            --json=quality/reports/perf.json --md=quality/reports/perf.md
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Quality lab (${{ steps.rev.outputs.profile }})"
+            echo "- product: \`${{ steps.rev.outputs.product }}\`"
+            echo "- LuaNC: \`${{ steps.rev.outputs.LUANC_COMMIT }}\`"
+            echo "- profile: ${{ steps.rev.outputs.profile }}"
+            for f in quality/reports/corpus-*.md quality/reports/repro-*.md \
+                     quality/reports/native-audit.md quality/reports/security-audit.md \
+                     quality/reports/luamake-audit.md quality/reports/official-*.md \
+                     quality/reports/fuzz-*.md quality/reports/perf.md; do
+              [ -f "$f" ] || continue
+              echo "#### $f"
+              head -8 "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports and reproductions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-${{ steps.rev.outputs.profile }}-${{ github.run_id }}
+          path: |
+            quality/reports/
+            quality/.work/logs/
+            quality/corpus/fuzz-regressions/
+            quality/repro/cases/
+          if-no-files-found: warn
