@@ -200,7 +200,9 @@ local function repo_candidates(project, repo, name, opts)
     local def_path = xmake_definition_path(project, repo, name)
     if def_path then
       local def = load_definition(def_path)
+      local versioned = 0
       for version, hash in pairs(def.versions or {}) do
+        versioned = versioned + 1
         candidates[#candidates + 1] = {
           name = name,
           version = version,
@@ -211,6 +213,28 @@ local function repo_candidates(project, repo, name, opts)
           source = repo.url,
           deps = def.deps,
         }
+      end
+      if versioned == 0 then
+        -- Xmake accepts a package defined only by its URLs. Without any
+        -- add_versions() entry a git source resolves to its default branch;
+        -- the install checks out whatever HEAD the clone has.
+        local git_url
+        for _, raw in ipairs(def.urls or {}) do
+          local url = type(raw) == "table" and (raw.url or raw[1]) or raw
+          if type(url) == "string" and url:match("%.git$") then git_url = url; break end
+        end
+        if git_url then
+          candidates[#candidates + 1] = {
+            name = name,
+            version = "latest",
+            kind = "source",
+            def = def,
+            def_path = def_path,
+            source = repo.url,
+            deps = def.deps,
+            git_default_branch = true,
+          }
+        end
       end
     end
   end
@@ -612,6 +636,37 @@ local function serialize_value(value, indent)
   return "nil"
 end
 
+--- Every archive URL of the package with its expected SHA-256, in the order
+-- Xmake declares them. A dead mirror must not hide the next URL of the same
+-- package (util-macros lists a dead mirror before x.org).
+function M.archive_urls(pkg)
+  local out = {}
+  local versions = pkg.def and pkg.def.versions or {}
+  for _, raw in ipairs(pkg.def and pkg.def.urls or {}) do
+    local template, alias = raw, nil
+    local version = pkg.version
+    if type(raw) == "table" then
+      template = raw.url or raw[1]
+      alias = raw.alias
+      if type(raw.version) == "function" then
+        local ok, transformed = pcall(raw.version, pkg.version)
+        if ok and transformed then version = transformed end
+      end
+    end
+    local vars = { version = version, plat = require("luamake.toolchain").os(),
+      arch = require("luamake.toolchain").arch() }
+    local url = require("luamake.pkgdef").substitute(template, vars)
+    if not url:match("%.git$") and (url:match("^https?://") or url:match("^file://")
+      or util.is_absolute(url)) then
+      out[#out + 1] = {
+        url = url,
+        hash = alias and versions[alias .. ":" .. pkg.version] or versions[pkg.version],
+      }
+    end
+  end
+  return out
+end
+
 --- URL and expected SHA-256 for the package's archive, paired by alias.
 -- Xmake namespaces versions per URL alias ("cmake:1.93.0"); a URL with an
 -- alias must be checked against that alias' hash, never another URL's.
@@ -700,6 +755,7 @@ M.is_git_url = is_git_url
 -- lockfile, else the value add_versions() recorded (tag/commit), else the
 -- package version itself.
 local function git_ref(pkg)
+  if pkg.git_default_branch then return nil end
   if pkg.git_commit and pkg.git_commit ~= "" then return pkg.git_commit end
   local versions = pkg.def and pkg.def.versions or {}
   return versions[pkg.version] or pkg.version
@@ -736,7 +792,24 @@ local function install_source_package(project, pkg, dest, opts)
   else
     local archive
     if url:match("^https?://") then
-      archive = M.download(project, url, opts)
+      -- Try every declared archive URL, not just the first: a dead mirror is
+      -- a download failure, not a package that cannot be built.
+      local errors = {}
+      for _, candidate in ipairs(M.archive_urls(pkg)) do
+        if candidate.url:match("^https?://") then
+          local ok, result = pcall(M.download, project, candidate.url, opts)
+          if ok then
+            archive, url = result, candidate.url
+            expected_hash = candidate.hash or expected_hash
+            break
+          end
+          errors[#errors + 1] = candidate.url .. ": " .. tostring(result):gsub("%s+$", "")
+        end
+      end
+      if not archive then
+        error("package " .. pkg.name .. ": every URL failed:\n  "
+          .. table.concat(errors, "\n  "), 0)
+      end
     else
       archive = url:match("^file://(.*)$") or url
       if not util.exists(archive) then error("package archive not found: " .. archive, 0) end

@@ -404,6 +404,53 @@ local function config_value(def, configs, name)
   return nil
 end
 
+-- Xmake package scripts treat package:version() as a version object with
+-- comparison methods (sol2 calls version():ge("3.3")), while string methods
+-- must keep working. The object forwards everything it does not define to
+-- string, with the raw version as the string.
+local version_methods = {}
+local function version_compare(a, b)
+  local semver = require("luamake.semver")
+  a, b = tostring(a), tostring(b)
+  if semver.valid(a) and semver.valid(b) then return semver.compare(a, b) end
+  return a < b and -1 or (a > b and 1 or 0)
+end
+for method, test in pairs({
+  ge = function(c) return c >= 0 end,
+  gt = function(c) return c > 0 end,
+  le = function(c) return c <= 0 end,
+  lt = function(c) return c < 0 end,
+  eq = function(c) return c == 0 end,
+  ne = function(c) return c ~= 0 end,
+}) do
+  version_methods[method] = function(self, other)
+    return test(version_compare(self.raw, tostring(other)))
+  end
+end
+for _, field in ipairs({ "major", "minor", "patch" }) do
+  version_methods[field] = function(self)
+    local parsed = require("luamake.semver").parse(self.raw)
+    return parsed and parsed[field] or nil
+  end
+end
+
+function M.version_object(raw)
+  raw = tostring(raw)
+  return setmetatable({ raw = raw }, {
+    __tostring = function(self) return self.raw end,
+    __concat = function(a, b) return tostring(a) .. tostring(b) end,
+    __index = function(self, key)
+      local method = version_methods[key]
+      if method then return method end
+      local string_method = string[key]
+      if type(string_method) == "function" then
+        return function(_, ...) return string_method(self.raw, ...) end
+      end
+      return string_method
+    end,
+  })
+end
+
 function M.new_package(def, prefix, version, configs, opts)
   opts = opts or {}
   configs = configs or {}
@@ -417,7 +464,7 @@ function M.new_package(def, prefix, version, configs, opts)
   }
 
   function pkg:name() return def.name end
-  function pkg:version() return version end
+  function pkg:version() return M.version_object(version) end
   function pkg:installdir(...)
     local dir = util.join(prefix, ...)
     -- Xmake package scripts copy into installdir("include") before it exists;

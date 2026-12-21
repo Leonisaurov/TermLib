@@ -4,6 +4,7 @@ local util = require("luamake.util")
 local sha256 = require("luamake.sha256")
 local semver = require("luamake.semver")
 local package = require("luamake.package")
+local pkgdef = require("luamake.pkgdef")
 local Project = require("luamake.project")
 local build = require("luamake.build")
 
@@ -94,6 +95,34 @@ t.describe("semver", function()
   t.it("picks the max satisfying version", function()
     t.eq(semver.max_satisfying({ "1.0.0", "1.2.0", "2.0.0", "1.3.1" }, "^1.0"), "1.3.1")
     t.eq(semver.max_satisfying({ "1.0.0" }, "^2.0"), nil)
+  end)
+end)
+
+t.describe("package scripts", function()
+  t.it("version objects compare like Xmake's", function()
+    local v = pkgdef.version_object("3.5.0")
+    t.ok(v:ge("3.3"))
+    t.not_ok(v:ge("3.6"))
+    t.ok(v:lt("4.0"))
+    t.eq(v:major(), 3)
+    t.eq(tostring(v), "3.5.0")
+    t.eq(v:sub(1, 1), "3")
+  end)
+
+  t.it("keeps every archive URL with its hash", function()
+    local pkg = { version = "1.2.3", def = {
+      urls = {
+        "https://mirror.example/dead-$(version).tar.gz",
+        "https://x.org/pkg-$(version).tar.gz",
+        { url = "https://git.example/pkg.git" },
+      },
+      versions = { ["1.2.3"] = "abc" },
+    } }
+    local urls = package.archive_urls(pkg)
+    t.eq(#urls, 2)
+    t.eq(urls[1].url, "https://mirror.example/dead-1.2.3.tar.gz")
+    t.eq(urls[1].hash, "abc")
+    t.eq(urls[2].url, "https://x.org/pkg-1.2.3.tar.gz")
   end)
 end)
 
