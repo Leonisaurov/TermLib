@@ -251,9 +251,17 @@ jobs:
             name=${prog%%:*}; src=${prog#*:}
             lua compiler/tools/luanc.lua compile "$src" -o "$name-android"
             file "$name-android"
-            qemu-aarch64 "./$name-android" > "$name-bionic.out" 2> "$name-bionic.err" || {
-              echo "Bionic execution of $name failed" >&2; cat "$name-bionic.err" >&2; exit 1; }
-            lua "$src" > "$name-reference.out"
+            # Compare stdout and the exit code (a corpus program may end in a
+            # deliberate error); stderr wording is not a contract.
+            ncode=0
+            qemu-aarch64 "./$name-android" > "$name-bionic.out" 2> "$name-bionic.err" || ncode=$?
+            rcode=0
+            lua "$src" > "$name-reference.out" 2>/dev/null || rcode=$?
+            if [ "$ncode" != "$rcode" ]; then
+              echo "$name: Bionic exit $ncode, reference $rcode" >&2
+              cat "$name-bionic.err" >&2
+              exit 1
+            fi
             diff -u "$name-reference.out" "$name-bionic.out" || {
               echo "$name: Bionic output differs from the reference" >&2; exit 1; }
           done

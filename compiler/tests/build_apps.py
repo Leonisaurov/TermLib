@@ -21,14 +21,20 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
-# name -> (main, [(source directory, logical module prefix)])
+# name -> main, module roots (beyond src) and [(module source dir, prefix)].
+# The root of an application is the directory its modules are named from:
+# apps/notes/notes/keybindings.lua is required as notes.keybindings, so the
+# root is apps/notes.  Studio's modules resolve from the repository root.
 APPS = {
-    "notes": ("apps/notes/main.lua", [("apps/notes/notes", "notes")]),
-    "files": ("examples/filemanager.lua", []),
-    "monitor": ("examples/dashboard.lua", []),
-    "dbexplorer": ("apps/dbexplorer/main.lua", [("apps/dbexplorer/dbexplorer", "dbexplorer")]),
-    "logviewer": ("apps/logviewer/main.lua", [("apps/logviewer/logviewer", "logviewer")]),
-    "studio": ("studio/main.lua", [("studio", "studio")]),
+    "notes": {"main": "apps/notes/main.lua", "roots": ["apps/notes"],
+              "mods": [("apps/notes/notes", "notes")]},
+    "files": {"main": "examples/filemanager.lua"},
+    "monitor": {"main": "examples/dashboard.lua"},
+    "dbexplorer": {"main": "apps/dbexplorer/main.lua", "roots": ["apps/dbexplorer"],
+                   "mods": [("apps/dbexplorer/dbexplorer", "dbexplorer")]},
+    "logviewer": {"main": "apps/logviewer/main.lua", "roots": ["apps/logviewer"],
+                  "mods": [("apps/logviewer/logviewer", "logviewer")]},
+    "studio": {"main": "studio/main.lua", "mods": [("studio", "studio")]},
 }
 
 
@@ -56,14 +62,14 @@ def termlib_modules():
 
 
 def manifest(name):
-    main, extra_dirs = APPS[name]
+    app = APPS[name]
+    main = app["main"]
     main_path = os.path.join(ROOT, main)
     modules = sorted(set(termlib_modules()))
-    roots = ["src"]
-    for directory, prefix in extra_dirs:
+    roots = ["src"] + app.get("roots", [])
+    for directory, prefix in app.get("mods", []):
         modules = sorted(set(modules)
                          | set(module_files(directory, prefix, skip=(main_path,))))
-        roots.append(directory)
     lines = ["return {", '  name = "%s",' % name, '  main = "%s",' % main,
              "  roots = { %s }," % ", ".join('"%s"' % r for r in roots),
              '  output = "%s",' % os.path.join(OUT_DIR, name), "  modules = {"]

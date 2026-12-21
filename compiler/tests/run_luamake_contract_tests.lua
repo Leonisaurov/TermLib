@@ -212,8 +212,9 @@ if buildok then
       T.run(string.format("cp -a %s %s", T.shquote(repo), T.shquote(tree)))
       local consumer = tree .. "/consumer"
       local code, out, err = ext_capture(string.format(
-        "cd %s && %sLUA=%s %s make",
-        T.shquote(consumer), extra_env or "", T.shquote(lua), luamake_cmd), "demo-" .. tag)
+        "cd %s && %sLUA=%s %s -P %s build",
+        T.shquote(consumer), extra_env or "", T.shquote(lua), luamake_cmd,
+        T.shquote(consumer)), "demo-" .. tag)
       if code ~= "0" then
         fail("demo repository (" .. tag .. ")", string.format("exit %s: %s",
           T.exit_label(code), ((out or "") .. (err or "")):sub(-700)))
@@ -295,9 +296,9 @@ target("app")
       local countfile = workdir .. "/count-" .. tag
       T.run("rm -f " .. T.shquote(countfile))
       local code, out, err = ext_capture(string.format(
-        "cd %s && CC=%s CC_COUNT_FILE=%s %s make --objcache %s",
+        "cd %s && CC=%s CC_COUNT_FILE=%s %s -P %s build --objcache %s",
         T.shquote(proj), T.shquote(counter), T.shquote(countfile),
-        T.shquote(eluamake), extra or ""), "remote-" .. tag)
+        T.shquote(eluamake), T.shquote(proj), extra or ""), "remote-" .. tag)
       return code, count_lines(countfile), (out or "") .. (err or "")
     end
     local code, n1, msg = build("first", "--remote-cache=" .. T.shquote(remote)
@@ -350,11 +351,20 @@ target("sleeper")
 ]])
     T.writefile(proj .. "/sleeper.lua",
       "io.write(\"sleeping\\n\")\nio.flush()\nos.execute(\"sleep 30\")\nprint(\"finished\")\n")
-    -- SIGINT after two seconds, while the target sleeps.
-    local code = select(1, ext_capture(string.format(
-      "cd %s && %sLUA=%s timeout -s INT 2 %s run", T.shquote(proj), native_env,
-      T.shquote(launcher), T.shquote(eluamake)), "cancel"))
-    local leftovers = io.popen("pgrep -f " .. T.shquote("sleep 30") .. " 2>/dev/null | wc -l")
+    -- A terminal Ctrl-C signals the whole foreground group, so the test
+    -- starts LuaMake in its own session and signals that group: signalling
+    -- only the parent would leave the target running by construction.
+    local outpath, codepath = workdir .. "/cancel.out", workdir .. "/cancel.code"
+    local inner = string.format("cd %s && %sLUA=%s %s -P %s run sleeper",
+      T.shquote(proj), native_env, T.shquote(launcher), T.shquote(eluamake),
+      T.shquote(proj))
+    T.run(string.format(
+      "setsid sh -c %s > %s 2>&1 & pid=$!; sleep 2; kill -INT -- -$pid 2>/dev/null; "
+      .. "wait $pid; echo $? > %s",
+      T.shquote(inner), T.shquote(outpath), T.shquote(codepath)))
+    local code = (T.readfile(codepath) or ""):gsub("%s+$", "")
+    -- The bracket keeps pgrep from matching this very shell command line.
+    local leftovers = io.popen("pgrep -f " .. T.shquote("[s]leep 30") .. " 2>/dev/null | wc -l")
     local count = tonumber(leftovers and leftovers:read("*l") or "0") or 0
     if leftovers then leftovers:close() end
     if code ~= "0" and count == 0 then
