@@ -20,7 +20,7 @@ extern "C" {
  * (compiler/interop/tools/love_aot.lua) and registered by the launcher. */
 typedef int (*lnc_aot_open_fn)(lnc_state *S, const char *name, lnc_value *out);
 
-void lnc_sdk_set_aot_open(lnc_aot_open_fn fn);
+void lnc_sdk_set_aot_open(lua_State *L, lnc_aot_open_fn fn);
 
 /* Called by luaL_loadbufferx/luaL_loadfilex: pushes the precompiled chunk
  * when the registry knows `name`. */

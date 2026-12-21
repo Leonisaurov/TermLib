@@ -182,6 +182,12 @@ if command -v love > /dev/null 2>&1; then
     [ -n "$nv" ] && [ "$nv" -gt 0 ] || fail "native: $n is not positive ($nv)"
   done
   echo "reference comparison: the same capabilities are exercised under LÖVE $(love --version 2>/dev/null | head -1)"
+  # Informative only (shared CI machine, software GL): average frame cost.
+  for pair in "native:$WORK/native1.log" "reference:$WORK/reference.log"; do
+    label=${pair%%:*}; log=${pair#*:}
+    nf=$(field "$log" frames); ne=$(field "$log" elapsed)
+    awk -v l="$label" -v f="$nf" -v e="$ne" 'BEGIN { if (f > 0) printf "frame cost %-9s %6d frames in %6.3f s = %6.2f ms/frame\n", l, f, e, e*1000/f }'
+  done
 else
   echo "reference: conventional LÖVE is not installed here; the comparison needs it (the workflow installs it)"
   exit 1

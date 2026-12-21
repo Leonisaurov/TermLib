@@ -25,6 +25,7 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_copy` | yes | registry cannot be replaced |
 | `lua_checkstack` | yes | grows the API stack; bounded by memory |
 | `lua_xmove` | part | only between states of the same LuaNC runtime |
+| independent states | part | the C API and the AOT registry bridge are keyed by runtime state, so two states in one process do not share stacks or registries; the generated AOT registry itself is one-state-per-process (its constant pools are static) and refuses a second state with a diagnostic |
 | `lua_upvalueindex` (macro) | yes | |
 
 ### Access and conversion
@@ -86,7 +87,7 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_upvalueid`, `lua_upvaluejoin` | yes | |
 | `lua_status` | part | `LUA_OK` or `LUA_YIELD` from the runtime thread status; a dead thread with an error reports `LUA_OK` (the error is returned by `lua_resume`) |
 | `lua_isyieldable` | yes | false on the main thread or at a non-yieldable C boundary |
-| `lua_newthread`, `lua_resume`, `lua_yield(k)` | part | one API state per runtime thread, created on demand and kept until process exit; `lua_resume` on the main state runs the function below the arguments (the shape LOVE's boot relies on); continuations (`lua_KFunction`) run to completion without resumption; results are capped at 64 values per resume/yield |
+| `lua_newthread`, `lua_resume`, `lua_yield(k)` | part | one API state per runtime thread, created on demand and freed with the runtime state (the thread is rooted while its `lua_State*` exists); `lua_resume` on the main state runs the function below the arguments (the shape LOVE's boot relies on); continuations (`lua_KFunction`) run to completion without resumption; results are capped at 64 values per resume/yield |
 | `lua_close` | yes | host entry point: closes a state created by `luaL_newstate` |
 | `lua_arith`, `lua_compare`, `lua_atpanic`, `lua_version`, `lua_getallocf`, `lua_setallocf`, `lua_setwarnf`, `lua_warning`, `lua_getextraspace`, `lua_newstate` | no | the runtime creates the state (`luaL_newstate` is the host entry point) |
 | `lua_objlen` (5.1 alias) | yes | macro over `lua_rawlen` |

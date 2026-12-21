@@ -88,17 +88,61 @@ static void lnc_pushapi(lua_State *L, lnc_value v) {
   lnc_topset(L, L->top + 1);
 }
 
-/* AOT registry bridge (see lnc_internal.h). */
-static lnc_aot_open_fn lnc_aot_open;
+/* AOT registry bridge (see lnc_internal.h).  The registry function belongs to
+ * one runtime state, not to the process: two independent states (an embedded
+ * engine, a restarted application) must not see each other's registry. */
+typedef struct lnc_aotentry {
+  lnc_state *S;
+  lnc_aot_open_fn fn;
+  struct lnc_aotentry *next;
+} lnc_aotentry;
 
-void lnc_sdk_set_aot_open(lnc_aot_open_fn fn) {
-  lnc_aot_open = fn;
+static lnc_aotentry *lnc_aot_entries;
+
+static lnc_aot_open_fn lnc_aot_for(lnc_state *S) {
+  lnc_aotentry *e;
+  for (e = lnc_aot_entries; e; e = e->next) if (e->S == S) return e->fn;
+  return NULL;
+}
+
+void lnc_sdk_set_aot_open(lua_State *L, lnc_aot_open_fn fn) {
+  lnc_aotentry *e;
+  for (e = lnc_aot_entries; e; e = e->next)
+    if (e->S == L->S) { e->fn = fn; return; }
+  e = (lnc_aotentry *)malloc(sizeof(*e));
+  if (!e) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  e->S = L->S;
+  e->fn = fn;
+  e->next = lnc_aot_entries;
+  lnc_aot_entries = e;
+}
+
+static void lnc_sdk_drop_state(lnc_state *S) {
+  lnc_aotentry **pe;
+  lnc_apithread **pt;
+  for (pe = &lnc_aot_entries; *pe;) {
+    lnc_aotentry *e = *pe;
+    if (e->S == S) { *pe = e->next; free(e); } else pe = &e->next;
+  }
+  for (pt = &lnc_apithreads; *pt;) {
+    lnc_apithread *t = *pt;
+    if (t->S == S) {
+      *pt = t->next;
+      if (t->L->rb) { t->L->rb->values = NULL; t->L->rb->n = 0; }
+      free(t->L->stk);
+      free(t->L);
+      free(t);
+    } else {
+      pt = &t->next;
+    }
+  }
 }
 
 int lnc_sdk_push_aot(lua_State *L, const char *name) {
   lnc_value fn;
-  if (!lnc_aot_open || !name) return 0;
-  if (!lnc_aot_open(L->S, name, &fn)) return 0;
+  lnc_aot_open_fn open = lnc_aot_for(L->S);
+  if (!open || !name) return 0;
+  if (!open(L->S, name, &fn)) return 0;
   lnc_pushapi(L, fn);
   return 1;
 }
@@ -107,7 +151,8 @@ static int lnc_aot_module_loader(lua_State *L) {
   const char *key = lua_tostring(L, lua_upvalueindex(1));
   lnc_value fn;
   int nargs = lua_gettop(L);
-  if (!lnc_aot_open || !key || !lnc_aot_open(L->S, key, &fn))
+  lnc_aot_open_fn open = lnc_aot_for(L->S);
+  if (!open || !key || !open(L->S, key, &fn))
     return luaL_error(L, "module '%s' is not compiled into this executable (strict AOT)",
                       key ? key : "?");
   lnc_pushapi(L, fn);
@@ -188,7 +233,11 @@ static int lnc_api_free_state(lnc_state *S, lnc_value *args, int nargs,
                               lnc_value *out, int outcap) {
   lua_State *L = (lua_State *)lnc_touserdata(args[0]);
   if (L) L = *(lua_State **)L;
-  (void)S; (void)nargs; (void)out; (void)outcap;
+  (void)nargs; (void)out; (void)outcap;
+  /* Everything the SDK allocated for this state goes with it: the AOT
+   * registry association and every coroutine API state.  A restarted
+   * application starts clean. */
+  lnc_sdk_drop_state(S);
   if (L) {
     if (L->rb) { L->rb->values = NULL; L->rb->n = 0; }
     free(L->stk);
@@ -276,6 +325,11 @@ static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
   t->L = L;
   t->next = lnc_apithreads;
   lnc_apithreads = t;
+  /* The thread must outlive its API state: a raw pointer in this list would
+   * dangle (and a new coroutine at the same address would inherit the old
+   * stack) once the collector frees it.  The reference cannot free a thread
+   * while a lua_State* points at it either; the root makes that true here. */
+  lnc_pushroot(S, lnc_threadv(co));
   return L;
 }
 

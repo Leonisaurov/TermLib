@@ -73,10 +73,10 @@ jobs:
         env:
           CC: clang
           LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
-          # The native CLI is spawned as a subprocess by the dynamic loader and
-          # long-lived runtime state is never unloaded (L-035): leak detection
-          # is off, memory errors and UB are still checked.
-          ASAN_OPTIONS: "detect_leaks=0"
+          # Leak detection is on for every test executable.  The one exception
+          # is the LPeg run, which spawns the short-lived native compiler CLI:
+          # the runner sets detect_leaks=0 for that subprocess only.
+          ASAN_OPTIONS: "detect_leaks=1"
           UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
           LUANC_TIMEOUT: "300"
         run: lua compiler/interop/tests/run_interop_tests.lua
@@ -84,14 +84,35 @@ jobs:
         env:
           CC: clang
           LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
-          # The native CLI is spawned as a subprocess by the dynamic loader and
-          # long-lived runtime state is never unloaded (L-035): leak detection
-          # is off, memory errors and UB are still checked.
-          ASAN_OPTIONS: "detect_leaks=0"
+          ASAN_OPTIONS: "detect_leaks=1"
           UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
           LUANC_GCSTRESS: "50"
           LUANC_TIMEOUT: "600"
         run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: The sanitizers themselves are effective
+        run: |
+          # A green sanitizer job is only evidence if the sanitizers can fail:
+          # two known-bad programs must be caught with the same flags.
+          cat > "$RUNNER_TEMP/ub.c" <<'EOF'
+          #include <stdio.h>
+          int main(void) { int x = 2147483647; x += 1; printf("%d\n", x); return 0; }
+          EOF
+          cat > "$RUNNER_TEMP/as.c" <<'EOF'
+          #include <stdlib.h>
+          int main(void) { char *p = malloc(4); p[4] = 1; free(p); return 0; }
+          EOF
+          clang -fsanitize=address,undefined -fno-omit-frame-pointer -g "$RUNNER_TEMP/ub.c" -o "$RUNNER_TEMP/ub"
+          if UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/ub" 2>&1 | grep -q "runtime error"; then
+            echo "UBSan reports the signed overflow"
+          else
+            echo "UBSan did not report a signed overflow" >&2; exit 1
+          fi
+          clang -fsanitize=address -fno-omit-frame-pointer -g "$RUNNER_TEMP/as.c" -o "$RUNNER_TEMP/as"
+          if ASAN_OPTIONS=detect_leaks=0 "$RUNNER_TEMP/as" 2>&1 | grep -q "AddressSanitizer"; then
+            echo "ASan reports the heap-buffer-overflow"
+          else
+            echo "ASan did not report a heap overflow" >&2; exit 1
+          fi
 
   cross-aarch64:
     name: cross aarch64 (QEMU user)
