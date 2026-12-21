@@ -301,6 +301,171 @@ target("app")
     t.eq(by_name.beta.version, "1.0")
   end)
 
+  -- Inline package definitions resolve offline: no network, no compiler.
+  -- Every successful resolution is also checked against the invariant that a
+  -- returned solution satisfies each root requirement and each selected
+  -- package's dependencies.
+  local function resolve_inline(name, source, lock)
+    local root = fixture(name)
+    util.remove_all(root, ROOT)
+    util.write_file(util.join(root, "project/xmake.lua"), source)
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local requirements = package.collect_requirements(project)
+    local resolved, err = package.resolve_graph(project, requirements, lock, { offline = true })
+    local by_name = {}
+    for _, pkg in ipairs(resolved or {}) do by_name[pkg.name] = pkg end
+    if resolved then
+      local valid, why = package.validate_graph(project, requirements, resolved)
+      t.ok(valid, "the solution satisfies every requirement: " .. tostring(why))
+    end
+    return by_name, err
+  end
+
+  local function pkg_source(name, versions, extra)
+    local lines = {
+      'package("' .. name .. '")',
+      '    add_urls("https://example.invalid/' .. name .. '-$(version).tar.gz")',
+    }
+    for _, version in ipairs(versions) do
+      lines[#lines + 1] = '    add_versions("' .. version .. '", "' .. version .. '")'
+    end
+    if extra then lines[#lines + 1] = extra end
+    lines[#lines + 1] = '    on_install(function() end)'
+    lines[#lines + 1] = 'package_end()'
+    return table.concat(lines, "\n")
+  end
+
+  local app_target = '\ntarget("app")\n    set_kind("phony")\n'
+
+  t.it("rejects contradictory transitive constraints with a full diagnostic", function()
+    local by_name, err = resolve_inline("conflict-transitive", table.concat({
+      pkg_source("gamma", { "2.0", "1.0" }),
+      pkg_source("beta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "gamma >=2.0") end)'),
+      pkg_source("delta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "gamma <2.0") end)'),
+      'add_requires("beta", "delta")',
+    }, "\n") .. app_target)
+    t.ok(by_name == nil or next(by_name) == nil, "no invalid solution is reported")
+    t.ok(err, "the resolution fails")
+    for _, expected in ipairs({ "gamma", ">=2.0", "<2.0", "beta 1.0", "delta 1.0", "available 2.0, 1.0" }) do
+      t.ok(err:find(expected, 1, true), "diagnostic mentions " .. expected .. ": " .. tostring(err))
+    end
+  end)
+
+  t.it("intersects the constraints of a diamond dependency", function()
+    local by_name, err = resolve_inline("diamond", table.concat({
+      pkg_source("gamma", { "3.0", "2.0", "1.0" }),
+      pkg_source("beta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "gamma >=1.0") end)'),
+      pkg_source("delta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "gamma <=2.0") end)'),
+      'add_requires("beta", "delta")',
+    }, "\n") .. app_target)
+    t.eq(err, nil)
+    -- The highest version satisfying both parents, not the highest overall.
+    t.eq(by_name.gamma.version, "2.0")
+  end)
+
+  t.it("treats a partial version in a requirement as a wildcard", function()
+    local by_name, err = resolve_inline("partial-version", table.concat({
+      pkg_source("alpha", { "1.1.0", "1.0.5" }),
+      'add_requires("alpha 1.0")',
+    }, "\n") .. app_target)
+    t.eq(err, nil)
+    t.eq(by_name.alpha.version, "1.0.5")
+  end)
+
+  t.it("drops an optional package that cannot be resolved", function()
+    local by_name, err = resolve_inline("optional-missing",
+      'add_requires("ghost", {optional = true})' .. app_target)
+    t.eq(err, nil)
+    t.eq(by_name.ghost, nil)
+  end)
+
+  t.it("keeps a resolvable optional package", function()
+    local by_name, err = resolve_inline("optional-present", table.concat({
+      pkg_source("alpha", { "1.0" }),
+      'add_requires("alpha", {optional = true})',
+    }, "\n") .. app_target)
+    t.eq(err, nil)
+    t.eq(by_name.alpha.version, "1.0")
+  end)
+
+  t.it("a hard requirement is never dropped as optional", function()
+    local by_name, err = resolve_inline("optional-then-required", table.concat({
+      pkg_source("beta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "ghost") end)'),
+      'add_requires("ghost", {optional = true})',
+      'add_requires("beta")',
+    }, "\n") .. app_target)
+    t.ok(by_name == nil or next(by_name) == nil)
+    t.ok(err and err:find("ghost", 1, true), "the hard requirement is reported: " .. tostring(err))
+  end)
+
+  t.it("ignores a stale lockfile entry", function()
+    local by_name, err = resolve_inline("stale-lock", table.concat({
+      pkg_source("alpha", { "2.0", "1.0" }),
+      'add_requires("alpha >=2.0")',
+    }, "\n") .. app_target, { alpha = { version = "1.0" } })
+    t.eq(err, nil)
+    t.eq(by_name.alpha.version, "2.0")
+  end)
+
+  t.it("prefers a lockfile version that still satisfies the constraints", function()
+    local by_name, err = resolve_inline("fresh-lock", table.concat({
+      pkg_source("alpha", { "2.0", "1.0" }),
+      'add_requires("alpha")',
+    }, "\n") .. app_target, { alpha = { version = "1.0" } })
+    t.eq(err, nil)
+    t.eq(by_name.alpha.version, "1.0")
+  end)
+
+  t.it("resolves a dependency cycle without looping", function()
+    local by_name, err = resolve_inline("cycle", table.concat({
+      pkg_source("alpha", { "1.0" },
+        '    on_load(function(package) package:add("deps", "beta") end)'),
+      pkg_source("beta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "alpha") end)'),
+      'add_requires("alpha")',
+    }, "\n") .. app_target)
+    t.eq(err, nil)
+    t.eq(by_name.alpha.version, "1.0")
+    t.eq(by_name.beta.version, "1.0")
+  end)
+
+  t.it("reports an unsatisfiable cycle instead of looping", function()
+    local by_name, err = resolve_inline("cycle-conflict", table.concat({
+      pkg_source("alpha", { "1.0" }),
+      pkg_source("beta", { "1.0" },
+        '    on_load(function(package) package:add("deps", "alpha >=2.0") end)'),
+      'add_requires("alpha", "beta")',
+    }, "\n") .. app_target)
+    t.ok(by_name == nil or next(by_name) == nil)
+    t.ok(err and err:find("alpha", 1, true), "the cycle's constraint is reported: " .. tostring(err))
+  end)
+
+  t.it("is deterministic and independent of the declaration order", function()
+    local definitions = table.concat({
+      pkg_source("alpha", { "3.0", "2.0" }),
+      pkg_source("beta", { "3.0", "2.0", "1.0" },
+        '    on_load(function(package)\n'
+        .. '        if package:version():ge("3.0") then package:add("deps", "alpha 2.0") end\n'
+        .. '    end)'),
+    }, "\n")
+    local first = resolve_inline("order-a", definitions .. '\nadd_requires("alpha", "beta")\n' .. app_target)
+    local second = resolve_inline("order-b", definitions .. '\nadd_requires("beta", "alpha")\n' .. app_target)
+    local repeat_first = resolve_inline("order-a", definitions .. '\nadd_requires("alpha", "beta")\n' .. app_target)
+    t.eq(first.alpha.version, "2.0")
+    t.eq(first.beta.version, "3.0")
+    -- The later constraint revises the earlier choice, and the result does
+    -- not depend on the order the requirements were declared in.
+    t.eq(second.alpha.version, first.alpha.version)
+    t.eq(second.beta.version, first.beta.version)
+    t.eq(repeat_first.alpha.version, first.alpha.version)
+    t.eq(repeat_first.beta.version, first.beta.version)
+  end)
+
   t.it("reuses the lockfile in offline mode", function()
     local root = fixture("resolve")
     local project = Project.new(util.join(root, "project"), "xmake.lua"):load()

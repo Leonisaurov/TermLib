@@ -1190,8 +1190,11 @@ end
 local function copy_constraints(map)
   local out = {}
   for name, entry in pairs(map) do
-    local copy = { list = {}, configs = {}, optional = entry.optional, required = entry.required }
-    for index, constraint in ipairs(entry.list) do copy.list[index] = constraint end
+    local copy = { list = {}, by = {}, configs = {}, optional = entry.optional, required = entry.required }
+    for index, constraint in ipairs(entry.list) do
+      copy.list[index] = constraint
+      copy.by[index] = entry.by and entry.by[index]
+    end
     for key, value in pairs(entry.configs) do copy.configs[key] = value end
     out[name] = copy
   end
@@ -1226,24 +1229,27 @@ local function solve_graph(project, requirements, lock, opts, seeded)
   -- a failed resolution even when no single branch held all of them.
   local constraint_history = {}
 
-  local function remember(name, constraint)
+  local function remember(name, constraint, by)
     constraint = constraint or "*"
     local list = constraint_history[name]
     if not list then list = {}; constraint_history[name] = list end
-    for _, existing in ipairs(list) do if existing == constraint then return end end
-    list[#list + 1] = constraint
+    for _, existing in ipairs(list) do
+      if existing.constraint == constraint then return end
+    end
+    list[#list + 1] = { constraint = constraint, by = by or "project" }
   end
 
   local function push(req)
     local name = req.name
     if not name or name == "" then error("invalid requirement: " .. tostring(req), 0) end
-    remember(name, req.constraint)
+    remember(name, req.constraint, req.from)
     local entry = constraints[name]
     if not entry then
-      entry = { list = {}, configs = {}, optional = req.optional }
+      entry = { list = {}, by = {}, configs = {}, optional = req.optional }
       constraints[name] = entry
     end
     entry.list[#entry.list + 1] = req.constraint or "*"
+    entry.by[#entry.by + 1] = req.from or "project"
     for key, value in pairs(req.configs or {}) do entry.configs[key] = value end
     -- Optional is per requirement, not per name: a hard requirement of the
     -- same package (from another dependency) must never be dropped silently.
@@ -1296,7 +1302,7 @@ local function solve_graph(project, requirements, lock, opts, seeded)
   table.sort(seeded_names)
   for _, name in ipairs(seeded_names) do
     for _, constraint in ipairs(seeded[name]) do
-      if not push({ name = name, constraint = constraint }) then
+      if not push({ name = name, constraint = constraint, from = "learned from a conflict" }) then
         return nil, "version conflict for '" .. name .. "'"
       end
     end
@@ -1307,7 +1313,11 @@ local function solve_graph(project, requirements, lock, opts, seeded)
     for name in pairs(constraints) do
       if not resolved[name] then
         local count = #safe_candidates_for(project, name, opts)
-        if not best or count < best_count then best, best_count = name, count end
+        -- Deterministic tie-break: the declaration order and pairs() must not
+        -- change which package is chosen first.
+        if not best or count < best_count or (count == best_count and name < best) then
+          best, best_count = name, count
+        end
       end
     end
     return best
@@ -1354,6 +1364,8 @@ local function solve_graph(project, requirements, lock, opts, seeded)
         for _, dep in ipairs(candidate_deps(project, cand)) do
           local dep_req = M.normalize_requirement(dep)
           if type(dep_req) == "table" and dep_req.name then
+            -- Who asks for it: the diagnostics name both sides of a conflict.
+            dep_req.from = cand.name .. " " .. tostring(cand.version)
             -- Build-tool dependencies are provided by the host when present.
             local tool = BUILD_TOOLS[dep_req.name]
             if tool and util.exec("command -v " .. tool .. " >/dev/null 2>&1") then
@@ -1378,10 +1390,16 @@ local function solve_graph(project, requirements, lock, opts, seeded)
   end
 
   local ok = search()
-  if not ok then    local missing = {}
+  if not ok then
+    local missing = {}
     for name, entry in pairs(constraints) do
       if not resolved[name] then
-        missing[#missing + 1] = name .. " (" .. table.concat(entry.list, ", ") .. ")"
+        local parts = {}
+        for index, constraint in ipairs(entry.list) do
+          local by = entry.by and entry.by[index]
+          parts[#parts + 1] = constraint .. (by and (" (" .. by .. ")") or "")
+        end
+        missing[#missing + 1] = name .. " (" .. table.concat(parts, ", ") .. ")"
       end
     end
     table.sort(missing)
@@ -1393,7 +1411,8 @@ local function solve_graph(project, requirements, lock, opts, seeded)
     end
     table.sort(details)
     -- Name the likely cause: a package whose seen constraints no available
-    -- version can satisfy (heuristic across attempts, only on failure).
+    -- version can satisfy (heuristic across attempts, only on failure). Every
+    -- constraint carries the package (or "project") that asked for it.
     local conflicts = {}
     for name, list in pairs(constraint_history) do
       if #list > 1 then
@@ -1403,12 +1422,20 @@ local function solve_graph(project, requirements, lock, opts, seeded)
         end
         local satisfiable = false
         for _, version in ipairs(versions) do
-          if satisfies_all(version, list) then satisfiable = true; break end
+          local all = true
+          for _, item in ipairs(list) do
+            if not semver.satisfies(version, item.constraint) then all = false; break end
+          end
+          if all then satisfiable = true; break end
         end
         if not satisfiable then
+          local parts = {}
+          for _, item in ipairs(list) do
+            parts[#parts + 1] = item.constraint .. " (" .. item.by .. ")"
+          end
           conflicts[#conflicts + 1] = string.format(
-            "version conflict for %s: constraints %s; available %s",
-            name, table.concat(list, " and "),
+            "version conflict for %s: %s; available %s",
+            name, table.concat(parts, " and "),
             #versions > 0 and table.concat(versions, ", ") or "none")
         end
       end
@@ -1427,6 +1454,41 @@ local function solve_graph(project, requirements, lock, opts, seeded)
   end
   -- order contains dependencies before dependents (post-order)
   return list, nil, conflict_requests
+end
+
+--- Check a complete solution against every hard requirement: the root
+-- requirements and every dependency of every selected package (an absent
+-- optional dependency is allowed, as is a build tool the host provides). The
+-- resolver never reports a solution that fails this check.
+local function solution_is_valid(project, requirements, solution)
+  local by_name = {}
+  for _, pkg in ipairs(solution) do by_name[pkg.name] = pkg end
+  local function satisfied(req)
+    local pkg = by_name[req.name]
+    if not pkg then return req.optional == true end
+    return semver.satisfies(pkg.version, req.constraint or "*")
+  end
+  for _, req in ipairs(requirements) do
+    if not satisfied(req) then
+      local pkg = by_name[req.name]
+      return false, string.format("%s %s does not satisfy %s",
+        req.name, pkg and tostring(pkg.version) or "(missing)", req.constraint or "*")
+    end
+  end
+  for _, pkg in ipairs(solution) do
+    for _, dep in ipairs(candidate_deps(project, pkg)) do
+      local req = M.normalize_requirement(dep)
+      if type(req) == "table" and req.name then
+        local tool = BUILD_TOOLS[req.name]
+        local provided = tool and util.exec("command -v " .. tool .. " >/dev/null 2>&1")
+        if not provided and not satisfied(req) then
+          return false, string.format("%s %s requires %s %s",
+            pkg.name, tostring(pkg.version), req.name, req.constraint or "*")
+        end
+      end
+    end
+  end
+  return true
 end
 
 --- Resolve with reconsideration. A constraint that conflicted with an already
@@ -1451,9 +1513,14 @@ function M.resolve_graph(project, requirements, lock, opts)
     end
     if not solution then
       if last then
-        log.warn("package resolution: the preferred constraints cannot all be met; "
-          .. "keeping a valid solution")
-        return last
+        local valid, why = solution_is_valid(project, requirements, last)
+        if valid then
+          log.warn("package resolution: the preferred constraints cannot all be met; "
+            .. "keeping a valid solution")
+          return last
+        end
+        return nil, (err or "cannot resolve package")
+          .. "\n  the kept solution is not valid: " .. tostring(why)
       end
       return nil, err
     end
@@ -1474,10 +1541,25 @@ function M.resolve_graph(project, requirements, lock, opts)
         end
       end
     end
-    if not forced then return solution end
+    if not forced then
+      local valid, why = solution_is_valid(project, requirements, solution)
+      if valid then return solution end
+      return nil, "package resolution produced an invalid solution: " .. tostring(why)
+    end
   end
-  if last then return last end
+  if last then
+    local valid, why = solution_is_valid(project, requirements, last)
+    if valid then return last end
+    return nil, "package resolution: the kept solution is not valid: " .. tostring(why)
+  end
   return nil, "package resolution did not converge"
+end
+
+--- Public invariant: a resolved list satisfies the root requirements and the
+-- dependencies of every selected package. Returns true, or false plus the
+-- first violation. Exposed so callers and tests can check what was returned.
+function M.validate_graph(project, requirements, solution)
+  return solution_is_valid(project, requirements, solution)
 end
 
 --- Collect requirements from the project and its targets.
