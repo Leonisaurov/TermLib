@@ -107,6 +107,12 @@ function M.compile_project(entry_source, entry_name, opts)
   if not M.MODES[mode] then error("unknown compilation mode '" .. tostring(mode) .. "'") end
   local ENTRY = "@entry"
   local modules, seen, queue = {}, {}, {}
+  -- Modules the runtime preloads (package.loaded): require("math") is
+  -- valid Lua even though there is no math.lua to compile.
+  local preloaded = {
+    _G = true, coroutine = true, table = true, io = true, os = true,
+    string = true, math = true, utf8 = true, package = true, debug = true,
+  }
 
   local function add(name, source, chunkname)
     if seen[name] then return end
@@ -148,16 +154,15 @@ function M.compile_project(entry_source, entry_name, opts)
               if read_module then source, chunkname = read_module(first.value) end
               if source then
                 add(first.value, source, chunkname or ("@" .. first.value))
-              elseif not (opts.runtime_modules and opts.runtime_modules[first.value]) then
+              elseif mode ~= "dynamic" and not preloaded[first.value]
+                     and not (opts.runtime_modules and opts.runtime_modules[first.value]) then
                 -- A native module preloaded by the executable resolves at
                 -- run time through package.preload; the graph does not
                 -- need a Lua source for it.  In dynamic mode an unresolved
                 -- module stays a runtime require: the native runtime
                 -- searches package.path.
-                if mode ~= "dynamic" then
-                  diagnostics.raise("semantic", m.chunkname, first.line, first.col,
-                    "module '" .. first.value .. "' not found")
-                end
+                diagnostics.raise("semantic", m.chunkname, first.line, first.col,
+                  "module '" .. first.value .. "' not found")
               end
             end
           elseif first and mode == "strict" and not opts.manifest then

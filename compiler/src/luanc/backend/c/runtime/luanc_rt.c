@@ -1007,7 +1007,6 @@ lnc_value lnc_rawget(lnc_state *S, lnc_value tv, lnc_value kv) {
 void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   lnc_table *t = lnc_as_table(tv);
   lnc_value k = lnc_normkey(kv);
-  int idx;
   if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
   if (k.tag == LNC_TNIL) lnc_runtime_error(S, "table index is nil");
   if (k.tag == LNC_TNUM && k.u.n != k.u.n) lnc_runtime_error(S, "table index is NaN");

@@ -12,7 +12,8 @@ Read this first if you continue the work in a new session.
   `ROADMAP.md` and `ARCHITECTURE.md` before changing code.
 - Decisions: `docs/decisions.md` (D-###). Limitations:
   `docs/limitations.md` (L-###). Contracts: `docs/contracts.md`.
-  Research: `docs/research.md`.
+  Conformance with Lua 5.4: `docs/CONFORMANCE.md`. Research:
+  `docs/research.md`.
 
 ## Environment
 

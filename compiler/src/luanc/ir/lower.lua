@@ -33,6 +33,9 @@ local function is_multi(node)
 end
 
 function Lowering:error(node, message)
+  -- Without an explicit node, report the innermost expression being lowered:
+  -- a register-limit diagnostic must still carry its line and column.
+  node = node or self.current_node
   diagnostics.raise("semantic", self.source, node and node.line, node and node.col, message)
 end
 
@@ -174,6 +177,7 @@ end
 -- Lower `node` so that its single value lands exactly in slot `dst`.
 function Lowering:lower_into(node, dst)
   if node.line then self.line = node.line end
+  self.current_node = node
   local kind = node.kind
   if kind == "Nil" then
     self:emit("LOADK", { dst = dst, k = self:const({ kind = "nil" }) })
@@ -938,7 +942,7 @@ function Lowering:lower_function(fninfo)
   self.irfn.nslots = fninfo.next_slot + self.max_temp
   if self.irfn.nslots < 1 then self.irfn.nslots = 1 end
   if self.irfn.nslots > ir.MAX_SLOTS then
-    self:error(nil, "function needs too many registers (" .. self.irfn.nslots .. ")")
+    self:error(fninfo.ast, "function needs too many registers (" .. self.irfn.nslots .. ")")
   end
   return self.irfn
 end

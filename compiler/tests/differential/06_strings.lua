@@ -16,6 +16,11 @@ line two]==]
 print(#long, long:sub(1, 20))
 print(("x"):byte(), ("\65\66"):upper())
 print(string.format("%q", 'he said "hi"\n'))
+-- %q of non-strings keeps the type: numbers load back as numbers.
+print(string.format("%q %q %q %q", 1.5, 42, true, nil))
+print(string.format("%q", math.mininteger))
+print(string.format("%q %q", 1/0, -1/0))
+print(string.format("%q", "\1a"), string.format("%q", "\1" .. "2"))
 -- format must handle values longer than any internal buffer
 local big = string.rep("ab", 500)
 local f = string.format("<%s>", big)

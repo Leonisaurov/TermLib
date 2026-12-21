@@ -127,9 +127,11 @@ jobs:
           LUANC_GCSTRESS: "200"
         run: lua compiler/tests/run_differential.lua
       - name: Quality Lab differential corpus (independent lab)
-        if: matrix.cc == 'gcc'
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
         env:
           LUA: lua
+          HOST_LUA: lua
           CC: gcc
           LUANC_ROOT: ${{ github.workspace }}
         run: |
@@ -137,15 +139,41 @@ jobs:
           lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=200 \
             --json=build/quality/corpus-g8.json --md=build/quality/corpus-g8.md
       - name: Quality Lab inherited findings (independent lab)
-        if: matrix.cc == 'gcc'
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
         env:
           LUA: lua
+          HOST_LUA: lua
           CC: gcc
           LUANC_ROOT: ${{ github.workspace }}
         run: |
           mkdir -p build/quality
           lua quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
             --json=build/quality/repro-g8.json --md=build/quality/repro-g8.md
+      # The official suite is the broadest semantic oracle, but LuaNC still
+      # has tracked differences: this step is diagnostic until a full run is
+      # clean (the report lists every file's exact status).
+      - name: Official Lua 5.4 suite (independent oracle, diagnostic)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          sh quality/oracle/fetch_official.sh
+          lua quality/oracle/run_official.lua --level=1 \
+            --json=build/quality/official-g8.json --md=build/quality/official-g8.md
+      - name: Quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-reports
+          path: build/quality/
+          if-no-files-found: ignore
       - name: Deterministic differential fuzzing
         if: matrix.cc == 'gcc'
         env:
@@ -278,7 +306,9 @@ jobs:
           export LUANC_CFLAGS="-static"   # qemu-aarch64 has no Bionic linker
           for prog in hello:compiler/examples/hello.lua \
                       coroutines:compiler/tests/differential/20_coroutines.lua \
-                      patterns:compiler/tests/differential/13_patterns.lua; do
+                      patterns:compiler/tests/differential/13_patterns.lua \
+                      tables:compiler/tests/differential/05_tables.lua \
+                      pack:compiler/tests/differential/28_pack.lua; do
             name=${prog%%:*}; src=${prog#*:}
             lua compiler/tools/luanc.lua compile "$src" -o "$name-android"
             file "$name-android"
