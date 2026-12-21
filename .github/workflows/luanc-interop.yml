@@ -193,7 +193,8 @@ jobs:
             lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
             libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
             libmpg123-dev \
-            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox \
+            love
       - name: Pinned LÖVE source
         run: |
           # 11.5 tag (annotated) -> commit; a stable release is the first base.
@@ -227,3 +228,7 @@ jobs:
             ${{ runner.temp }}/love-build/screen.png
             ${{ runner.temp }}/love-build/build/**/love
             ${{ runner.temp }}/love-build/home/.local/share/love/**/*
+            ${{ runner.temp }}/love-build/l2/*.log
+            ${{ runner.temp }}/love-build/l2/*.png
+            ${{ runner.temp }}/love-build/l2/*.out
+            ${{ runner.temp }}/love-build/l2/*.err

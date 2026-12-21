@@ -14,7 +14,7 @@ RT=compiler/src/luanc/backend/c/runtime
 mkdir -p "$WORK"
 
 "$LUA" compiler/interop/tools/love_aot.lua \
-  --love "$LOVE_SRC" --game compiler/interop/examples/love_native \
+  --love "$LOVE_SRC" --manifest compiler/interop/examples/love_native/love.project.lua \
   --out "$WORK/aot_smoke_registry.c"
 
 cc -O1 -g -fsanitize=address,undefined -DLNC_INTEROP=1 \

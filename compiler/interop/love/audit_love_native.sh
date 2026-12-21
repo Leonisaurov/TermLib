@@ -78,6 +78,14 @@ else
   bad "AOT-compiled functions are present as code"
 fi
 
+# 7. The build identity of the AOT registry is embedded (manifest name, engine,
+#    runtime signature): an audit can tell exactly what this binary contains.
+if strings "$BIN" | grep -q "love-native .* love=.* runtime="; then
+  ok "the AOT build identity is embedded ($(strings "$BIN" | grep -m1 -o 'love-native [^ ]* love=[0-9.]*')"
+else
+  bad "the AOT build identity is embedded"
+fi
+
 echo "--- dynamic dependencies"
 ldd "$BIN" || true
 

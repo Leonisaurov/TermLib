@@ -16,10 +16,21 @@ REPO=$(pwd)
 LUA=${LUA:-lua5.4}
 mkdir -p "$WORK"
 
-# 1. AOT registry: the engine's embedded snippets and the game modules.
+# 1. AOT registry: the engine's embedded snippets and the game modules,
+# generated from the project manifest (deterministic: built twice and compared).
 "$LUA" compiler/interop/tools/love_aot.lua \
-  --love "$LOVE_SRC" --game compiler/interop/examples/love_native \
-  --out "$WORK/love_aot.c"
+  --love "$LOVE_SRC" --manifest compiler/interop/examples/love_native/love.project.lua \
+  --out "$WORK/love_aot.c" --print-meta > "$WORK/love_aot.meta"
+cat "$WORK/love_aot.meta"
+"$LUA" compiler/interop/tools/love_aot.lua \
+  --love "$LOVE_SRC" --manifest compiler/interop/examples/love_native/love.project.lua \
+  --out "$WORK/love_aot.again.c"
+cmp "$WORK/love_aot.c" "$WORK/love_aot.again.c" \
+  || { echo "the AOT registry is not deterministic" >&2; exit 1; }
+echo "AOT registry: deterministic for the same manifest and engine"
+
+# 1a. Manifest diagnostics: a bad manifest must be rejected with the reason.
+compiler/interop/love/manifest_checks.sh "$LOVE_SRC" "$WORK/manifest-checks"
 
 # 1b. Fast registry check (no engine needed): every snippet resolves and an
 # unknown chunk is rejected, under ASan/UBSan with GC stress.
@@ -148,3 +159,8 @@ compiler/interop/love/audit_love_native.sh \
   "$BIN" compiler/interop/examples/love_native
 
 echo "LOVE Native L1: window, rendering, input, update and clean exit verified"
+
+# 8. L2: the capabilities L1 does not exercise (images, quads, fonts, canvas,
+# shader, camera, audio, physics, mouse, resize, persistence), and the same
+# game under conventional LÖVE as the reference.
+compiler/interop/love/love_native_l2.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/l2"

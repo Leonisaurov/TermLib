@@ -6,7 +6,8 @@
 --   * lnc_aot_open(S, name, out)  resolves "script:<file>" and
 --     "game:<relative path>" to a native closure;
 --   * lnc_aot_setup(L)           registers the game modules in
---     package.preload (the launcher marks love._aot_game).
+--     package.preload (the launcher marks love._aot_game);
+--   * lnc_aot_build_identity()    returns the identity of this build.
 --
 -- Nothing is parsed or compiled at run time: the executable only contains the
 -- generated C functions.  The SDK's luaL_loadbufferx consults this registry
@@ -14,7 +15,13 @@
 --
 -- usage:
 --   lua5.4 compiler/interop/tools/love_aot.lua \
+--     --love <love source> --manifest <love.project.lua> --out <love_aot.c>
+--   lua5.4 compiler/interop/tools/love_aot.lua \
 --     --love <love source> --game <game dir> --out <love_aot.c>
+--
+-- The manifest is the versioned, reproducible description of a LÖVE Native
+-- project (LUAMAKE_LOVE.md, LOVE_NATIVE.md).  The ad-hoc --game form compiles
+-- every *.lua under a directory and is kept for experiments.
 
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local compiler = here .. "/../.."
@@ -24,6 +31,9 @@ package.path = compiler .. "/src/?.lua;" ..
 local driver = require("luanc.driver")
 local emit = require("luanc.backend.c.emit")
 
+local MANIFEST_FORMAT = "luanc-love-project"
+local MANIFEST_VERSION = 1
+
 local opts = {}
 do
   local i = 1
@@ -31,13 +41,25 @@ do
     local a = arg[i]
     if a == "--love" then opts.love = arg[i + 1]; i = i + 2
     elseif a == "--game" then opts.game = arg[i + 1]; i = i + 2
+    elseif a == "--manifest" then opts.manifest = arg[i + 1]; i = i + 2
     elseif a == "--out" then opts.out = arg[i + 1]; i = i + 2
-    else io.stderr:write("love_aot: unknown argument " .. a .. "\n"); os.exit(1) end
+    elseif a == "--print-meta" then opts.print_meta = true; i = i + 1
+    else io.stderr:write("love_aot: unknown argument " .. tostring(a) .. "\n"); os.exit(1) end
   end
   if not opts.love or not opts.out then
-    io.stderr:write("usage: love_aot.lua --love <love source> --out <file> [--game <dir>]\n")
+    io.stderr:write("usage: love_aot.lua --love <love source> --out <file> " ..
+      "[--manifest <love.project.lua> | --game <dir>]\n")
     os.exit(1)
   end
+  if opts.manifest and opts.game then
+    io.stderr:write("love_aot: --manifest and --game are mutually exclusive\n")
+    os.exit(1)
+  end
+end
+
+local function fail(fmt, ...)
+  io.stderr:write("love_aot: " .. string.format(fmt, ...) .. "\n")
+  os.exit(1)
 end
 
 local function readfile(path)
@@ -46,6 +68,162 @@ local function readfile(path)
   local s = f:read("*a")
   f:close()
   return s
+end
+
+local function exists(path)
+  local f = io.open(path, "rb")
+  if f then f:close(); return true end
+  return false
+end
+
+-- Single-quoted for the shell: %q does not escape $ or backticks.
+local function shquote(x) return "'" .. tostring(x):gsub("'", "'\\''") .. "'" end
+
+local function dirname(path) return (path:match("^(.*)[/\\][^/\\]*$") or ".") end
+
+local function join(dir, rel) return dir:gsub("/+$", "") .. "/" .. rel end
+
+-- FNV-1a 64 with 16-bit limbs: every intermediate stays below 2^53, so the
+-- result is exact in doubles and identical on every platform (a plain
+-- `h * prime % 2^64` in doubles would silently lose the low bits).  It is a
+-- content identity, not a signature.
+local function hash64(s)
+  local h0, h1, h2, h3 = 0x2325, 0x8422, 0x9CE4, 0xCBF2 -- 0xcbf29ce484222325
+  local p0, p1, p2 = 0x01B3, 0x0000, 0x0001           -- 0x100000001B3
+  for i = 1, #s do
+    h0 = h0 ~ s:byte(i)
+    local r0 = h0 * p0
+    local r1 = h1 * p0 + h0 * p1
+    local r2 = h2 * p0 + h1 * p1 + h0 * p2
+    local r3 = h3 * p0 + h2 * p1 + h1 * p2
+    local carry = math.floor(r0 / 65536); h0 = r0 % 65536; r1 = r1 + carry
+    carry = math.floor(r1 / 65536); h1 = r1 % 65536; r2 = r2 + carry
+    carry = math.floor(r2 / 65536); h2 = r2 % 65536; r3 = r3 + carry
+    h3 = r3 % 65536
+  end
+  return string.format("%04x%04x%04x%04x", h3, h2, h1, h0)
+end
+
+local function sorted_keys(t)
+  local ks = {}
+  for k in pairs(t) do ks[#ks + 1] = k end
+  table.sort(ks)
+  return ks
+end
+
+------------------------------------------------------------------ manifest --
+
+local MANIFEST_FIELDS = {
+  format = true, version = true, name = true, entry = true, modules = true,
+  assets = true, engine = true, runtime = true, native = true, target = true,
+  optimize = true, identity = true,
+}
+local ENGINE_FIELDS = { love = true, love_commit = true, snippets = true }
+local RUNTIME_FIELDS = { mode = true }
+local TARGET_FIELDS = { os = true, arch = true }
+
+local function check_fields(t, allowed, what)
+  if type(t) ~= "table" then fail("%s must be a table", what) end
+  for _, k in ipairs(sorted_keys(t)) do
+    if not allowed[k] then
+      fail("%s: unknown field %q (accepted: %s)", what, k,
+        table.concat(sorted_keys(allowed), ", "))
+    end
+  end
+end
+
+-- A path relative to the project root: no absolute path, no "..", no empty
+-- component.  Absolute paths would make the registry depend on where the
+-- project lives, which breaks reproducibility.
+local function check_relpath(path, what)
+  if type(path) ~= "string" or path == "" then fail("%s must be a non-empty string", what) end
+  if path:sub(1, 1) == "/" or path:match("^%a:[/\\]") then
+    fail("%s must be relative to the project root, got %q", what, path)
+  end
+  for part in path:gmatch("[^/]+") do
+    if part == ".." or part == "." then fail("%s must not contain %q: %q", what, part, path) end
+  end
+  if path:find("\\", 1, true) then fail("%s must use '/' separators: %q", what, path) end
+end
+
+-- Sorted Lua files under a directory, relative to it.
+local function find_lua_files(root, exclude)
+  local files = {}
+  local p = io.popen('find ' .. shquote(root) .. ' -name "*.lua" -type f 2>/dev/null')
+  if p then
+    for line in p:lines() do
+      local rel = line:sub(#root + 2):gsub("^%./", "")
+      if not exclude[rel] then files[#files + 1] = rel end
+    end
+    p:close()
+  end
+  table.sort(files)
+  return files
+end
+
+local function load_manifest(path)
+  local chunk, err = loadfile(path)
+  if not chunk then fail("cannot load %s: %s", path, tostring(err)) end
+  local ok, m = pcall(chunk)
+  if not ok then fail("%s raised: %s", path, tostring(m)) end
+  if type(m) ~= "table" then fail("%s must return a table", path) end
+  check_fields(m, MANIFEST_FIELDS, "manifest")
+  if m.format ~= MANIFEST_FORMAT then
+    fail("format must be %q, got %q", MANIFEST_FORMAT, tostring(m.format))
+  end
+  if m.version ~= MANIFEST_VERSION then
+    fail("unsupported manifest version %s (this tool reads %d)",
+      tostring(m.version), MANIFEST_VERSION)
+  end
+  if type(m.name) ~= "string" or not m.name:match("^[%w_%-%.]+$") then
+    fail("name must be a non-empty identifier ([A-Za-z0-9_-.])")
+  end
+  if m.entry ~= "main.lua" then
+    -- LÖVE's boot requires the module "main"; anything else would not be the
+    -- program the engine starts.
+    fail("entry must be \"main.lua\" (LÖVE boots the module 'main'), got %q",
+      tostring(m.entry))
+  end
+  check_fields(m.engine or {}, ENGINE_FIELDS, "engine")
+  if type((m.engine or {}).love) ~= "string" then
+    fail("engine.love must be the LÖVE version string, e.g. \"11.5\"")
+  end
+  check_fields(m.runtime or {}, RUNTIME_FIELDS, "runtime")
+  local mode = (m.runtime or {}).mode or "strict"
+  if mode ~= "strict" then
+    -- A LÖVE Native executable is strict AOT: no compiler in the shipped game.
+    fail("runtime.mode must be \"strict\" for LÖVE Native, got %q", tostring(mode))
+  end
+  check_fields(m.target or {}, TARGET_FIELDS, "target")
+  if m.optimize ~= nil then
+    if type(m.optimize) ~= "number" or m.optimize < 0 or m.optimize > 3 then
+      fail("optimize must be a number 0..3")
+    end
+  end
+  if m.identity ~= nil and type(m.identity) ~= "string" then
+    fail("identity must be a string")
+  end
+  return m
+end
+
+-- The LÖVE tree's own version, so a manifest cannot claim an engine it was
+-- not compiled against.
+local function love_tree_version(love)
+  local h = readfile(love .. "/src/common/version.h") or ""
+  local v = h:match('LOVE_VERSION_STRING%s+"([^"]+)"')
+  return v
+end
+
+------------------------------------------------------------------------ main --
+
+local manifest
+if opts.manifest then manifest = load_manifest(opts.manifest) end
+
+local tree_version = love_tree_version(opts.love)
+if not tree_version then fail("%s is not a LÖVE source tree (no src/common/version.h)", opts.love) end
+local declared = manifest and manifest.engine.love or nil
+if declared and declared ~= tree_version then
+  fail("manifest declares LÖVE %s but the tree is %s", declared, tree_version)
 end
 
 -- LÖVE embeds its Lua files as C++ raw string literals so they can be
@@ -60,7 +238,7 @@ local function strip_wrapper(s)
 end
 
 -- Every embedded snippet, keyed by the name the engine loads it under.
-local snippets = {
+local SNIPPETS = {
   { key = "boot.lua", path = "src/modules/love/boot.lua" },
   { key = "arg.lua", path = "src/modules/love/arg.lua" },
   { key = "callbacks.lua", path = "src/modules/love/callbacks.lua" },
@@ -78,40 +256,116 @@ local snippets = {
   { key = "SoundData.lua", path = "src/modules/sound/wrap_SoundData.lua" },
 }
 
-local extras, registry = {}, {}
-local function add(regkey, source, chunkname, modname)
+local extras, registry, module_meta = {}, {}, {}
+local function add(regkey, source, chunkname, modname, relpath)
   -- Game modules keep their require name so boot's `require("main")`, a
   -- literal, resolves statically to the compiled module.
   modname = modname or ("aot_" .. tostring(#extras + 1))
   extras[#extras + 1] = { name = modname, source = source, chunkname = chunkname }
   registry[#registry + 1] = { key = regkey, mod = modname }
+  module_meta[#module_meta + 1] = { key = regkey, path = relpath or chunkname,
+    hash = hash64(source), bytes = #source }
 end
 
-for _, s in ipairs(snippets) do
-  local path = opts.love .. "/" .. s.path
+-- Engine snippets, from the tree.  `only` is an optional whitelist from the
+-- manifest; a snippet the tree does not have is reported, never invented.
+local only = manifest and manifest.engine.snippets
+local only_set = nil
+if only ~= nil and only ~= "auto" then
+  if type(only) ~= "table" then fail("engine.snippets must be \"auto\" or a list") end
+  only_set = {}
+  for _, k in ipairs(only) do only_set[k] = true end
+end
+local present = {}
+for _, s in ipairs(SNIPPETS) do
+  local path = join(opts.love, s.path)
   local src = readfile(path)
-  if not src then
-    -- The snippet list covers several pinned LÖVE versions; a file that a
-    -- version does not have is reported, never silently invented.
-    io.stderr:write("love_aot: " .. path .. " not in this LÖVE tree, skipped\n")
-  else
-    add("script:" .. s.key, strip_wrapper(src), "@" .. s.path)
+  if src then
+    present[s.key] = true
+    if not only_set or only_set[s.key] then
+      local body = strip_wrapper(src)
+      -- A wrapped snippet that is not unwrapped compiles to a call of the
+      -- global R with the string "luastring": it would fail at startup (or,
+      -- silently, never do what the engine expects).
+      if body:sub(1, 10) == 'R"luastring"' then
+        fail("cannot unwrap the embedded Lua of %s", path)
+      end
+      add("script:" .. s.key, body, "@" .. s.path, nil, s.path)
+    end
+  elseif only_set and only_set[s.key] then
+    fail("engine snippet %q was requested but %s does not exist", s.key, path)
+  end
+end
+if only_set then
+  for k in pairs(only_set) do
+    if not present[k] then fail("engine snippet %q is not part of LÖVE %s", k, tree_version) end
   end
 end
 
-if opts.game then
-  -- Single-quoted for the shell: %q does not escape $ or backticks.
-  local function shquote(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
-  opts.game = opts.game:gsub("/+$", "")
-  local p = io.popen('find ' .. shquote(opts.game) .. ' -name "*.lua" -type f | sort')
-  local files = {}
-  for line in p:lines() do files[#files + 1] = line end
-  p:close()
-  for _, path in ipairs(files) do
-    local rel = path:sub(#opts.game + 2)
-    local src = readfile(path)
-    if not src then error("love_aot: cannot read " .. path) end
-    add("game:" .. rel, src, "@" .. rel, (rel:gsub("%.lua$", ""):gsub("/", ".")))
+-- Game modules.  With a manifest they are the declared list (or, by default,
+-- every *.lua under the project root); without one, every *.lua under --game.
+local game_root, game_files = nil, {}
+local excluded = {}
+if opts.manifest then
+  game_root = dirname(opts.manifest)
+  excluded[(opts.manifest:gsub("^%./", ""):sub(#game_root + 2))] = true
+  game_files = find_lua_files(game_root, excluded)
+  if manifest.modules then
+    if type(manifest.modules) ~= "table" then fail("modules must be a list") end
+    local declared_set, seen = {}, {}
+    for i, rel in ipairs(manifest.modules) do
+      check_relpath(rel, "modules[" .. i .. "]")
+      if seen[rel] then fail("module %q is declared twice", rel) end
+      seen[rel] = true
+      declared_set[rel] = true
+      if not exists(join(game_root, rel)) then fail("module %q does not exist", rel) end
+    end
+    local kept = {}
+    for _, rel in ipairs(game_files) do
+      if declared_set[rel] then kept[#kept + 1] = rel end
+    end
+    for _, rel in ipairs(manifest.modules) do
+      if not rel:match("%.lua$") then fail("module %q is not a .lua file", rel) end
+    end
+    game_files = kept
+  end
+else
+  game_root = (opts.game:gsub("/+$", ""))
+  game_files = find_lua_files(game_root, {})
+end
+
+if manifest then
+  local has_entry = false
+  for _, rel in ipairs(game_files) do if rel == manifest.entry then has_entry = true end end
+  if not has_entry then fail("the entry point %q is not among the modules", manifest.entry) end
+end
+
+-- One key per module; a module required by two names would be compiled twice
+-- with different chunk names and one of them would shadow the other.
+local seen_keys = {}
+for _, rel in ipairs(game_files) do
+  local key = "game:" .. rel
+  if seen_keys[key] then fail("duplicate module key %q", key) end
+  seen_keys[key] = true
+  local src = readfile(join(game_root, rel))
+  if not src then fail("cannot read module %s", join(game_root, rel)) end
+  add(key, src, "@" .. rel, (rel:gsub("%.lua$", ""):gsub("/", ".")), rel)
+end
+if #game_files == 0 then fail("no game module found under %s", game_root) end
+
+-- Assets: listed, checked and hashed.  The registry does not embed them (LÖVE
+-- reads them through love.filesystem); the hash pins what the project ships.
+local assets = {}
+if manifest and manifest.assets then
+  if type(manifest.assets) ~= "table" then fail("assets must be a list") end
+  local seen = {}
+  for i, rel in ipairs(manifest.assets) do
+    check_relpath(rel, "assets[" .. i .. "]")
+    if seen[rel] then fail("asset %q is declared twice", rel) end
+    seen[rel] = true
+    local data = readfile(join(game_root, rel))
+    if not data then fail("asset %q does not exist", rel) end
+    assets[#assets + 1] = { path = rel, hash = hash64(data), bytes = #data }
   end
 end
 
@@ -130,25 +384,52 @@ for _, name in ipairs({
   "conf",
 }) do runtime_modules[name] = true end
 
+local optimize = manifest and manifest.optimize or 1
 local result = driver.compile_project("return true", "@love_aot", {
   mode = "strict",
   manifest = true,
+  optimize = optimize,
   extra_modules = extras,
   runtime_modules = runtime_modules,
   backend = function(merged) return { stage = "ir", ir = merged } end,
 })
 
-local units = emit.units(result.ir, {})
+local units = emit.units(result.ir, { optimize = optimize })
 if #units ~= #extras + 1 then
   error(string.format("love_aot: expected %d units, got %d", #extras + 1, #units))
 end
+
+-- Build identity: what was compiled, from where, with which engine/runtime.
+local signature = require("luanc.backend.c.signature")
+local runtime_sig = signature.runtime(emit.runtime_dir, signature.SOURCES)
+local love_commit = manifest and manifest.engine.love_commit or "unspecified"
+local target = (manifest and manifest.target) or {}
+local identity = string.format(
+  "love-native %s love=%s commit=%s optimize=%d target=%s-%s compiler=%s%s",
+  manifest and manifest.name or "ad-hoc", tree_version, love_commit, optimize,
+  target.os or "host", target.arch or "host", driver.VERSION,
+  (manifest and manifest.identity) and (" " .. manifest.identity) or "")
+-- The runtime signature is a content hash of the runtime sources: it changes
+-- whenever the engine underneath changes.
+identity = identity .. " runtime=" .. runtime_sig
 
 local out = {}
 local function w(s) out[#out + 1] = s end
 w("/* Generated by compiler/interop/tools/love_aot.lua - do not edit.")
 w(" *")
 w(" * AOT-compiled LÖVE engine snippets and game modules.  No Lua source is")
-w(" * embedded: every module is native code emitted by LuaNC. */")
+w(" * embedded: every module is native code emitted by LuaNC.")
+w(" *")
+w(" * build identity: " .. identity)
+w(" *")
+w(" * modules (key, sha-less content hash, bytes):")
+for _, m in ipairs(module_meta) do
+  w(string.format(" *   %-40s %s %8d  %s", m.key, m.hash, m.bytes, m.path))
+end
+for _, a in ipairs(assets) do
+  w(string.format(" *   asset %-34s %s %8d", a.path, a.hash, a.bytes))
+end
+w(" */")
 w('#include "luanc_rt.h"')
 w('#include "luanc/lnc.h"')
 w("#include <stdio.h>")
@@ -173,6 +454,11 @@ w("  }")
 w("  lnc_aot_state = S;")
 for i = 2, #units do w(string.format("  lnc_unit_%d_init(S);", i - 1)) end
 w("  return 1;")
+w("}")
+w("")
+w("/* The identity of this build, for audits and diagnostics. */")
+w("const char *lnc_aot_build_identity(void) {")
+w(string.format("  return %q;", identity))
 w("}")
 w("")
 w("/* luax_runwrapper lives in liblove, a shared library, while this registry")
@@ -247,5 +533,17 @@ w("")
 local f = assert(io.open(opts.out, "wb"))
 f:write(table.concat(out, "\n"))
 f:close()
+
+local ngame = 0
+for _, r in ipairs(registry) do if r.key:match("^game:") then ngame = ngame + 1 end end
 io.stderr:write(string.format("love_aot: wrote %s (%d modules, %d game modules)\n",
-  opts.out, #registry, (function() local n = 0 for _, r in ipairs(registry) do if r.key:match("^game:") then n = n + 1 end end return n end)()))
+  opts.out, #registry, ngame))
+if opts.print_meta then
+  io.write(identity, "\n")
+  for _, m in ipairs(module_meta) do
+    io.write(string.format("module %-40s %s %8d\n", m.key, m.hash, m.bytes))
+  end
+  for _, a in ipairs(assets) do
+    io.write(string.format("asset  %-40s %s %8d\n", a.path, a.hash, a.bytes))
+  end
+end
