@@ -20,6 +20,7 @@ for _, a in ipairs(arg or {}) do
   if a:match("^%-%-reports=") then opts.reports = a:sub(11)
   elseif a:match("^%-%-profile=") then opts.profile = a:sub(11)
   elseif a == "--g11" then opts.g11 = true
+  elseif a == "--interop" then opts.interop = true
   elseif a == "--official-all" then opts.official_all = true
   else error("unknown option " .. a) end
 end
@@ -178,6 +179,11 @@ if opts.g11 then
   status("g11-terminals")
   status("g11-soak-luamake")
   status("g11-soak")
+end
+if opts.interop then
+  status("interop-suite")
+  status("interop-audit")
+  status("interop-suite-regressions")
 end
 
 print("== acceptance gate (" .. opts.profile .. (opts.g11 and ", g11" or "") .. ")")

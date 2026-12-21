@@ -27,7 +27,7 @@ on:
       - ".github/workflows/quality.yml"
   push:
     branches: ["feat/quality-lab"]
-    tags: ["quality-deep-*", "quality-all-*", "quality-g11-*"]
+    tags: ["quality-deep-*", "quality-all-*", "quality-g11-*", "quality-interop-*"]
   workflow_dispatch:
     inputs:
       profile:
@@ -104,6 +104,7 @@ jobs:
             elif [ "${{ github.ref_type }}" = "tag" ]; then
               case "${{ github.ref_name }}" in
                 quality-g11-*) profile=g11 ;;
+                quality-interop-*) profile=interop ;;
                 quality-all-*) profile=deep; official_all=true ;;
                 *) profile=deep ;;
               esac
@@ -114,7 +115,7 @@ jobs:
             official_all=false
           fi
           gate_profile=$profile
-          [ "$profile" = "g11" ] && gate_profile=standard
+          if [ "$profile" = "g11" ] || [ "$profile" = "interop" ]; then gate_profile=standard; fi
           echo "profile=$profile" >> "$GITHUB_OUTPUT"
           echo "gate_profile=$gate_profile" >> "$GITHUB_OUTPUT"
           echo "official_all=$official_all" >> "$GITHUB_OUTPUT"
@@ -138,9 +139,11 @@ jobs:
           sh quality/scripts/setup.sh "$luanc" quality/.work/luanc
           echo "LUANC_ROOT=$GITHUB_WORKSPACE/quality/.work/luanc" >> "$GITHUB_ENV"
 
-          # Interop tree, recorded when requested.
-          if [ -n "${INTEROP_INPUT:-}" ]; then
-            sh quality/scripts/setup.sh "$INTEROP_INPUT" quality/.work/interop
+          # Interop tree, recorded when requested (or for the interop profile).
+          interop=${INTEROP_INPUT:-}
+          if [ -z "$interop" ] && [ "$profile" = "interop" ]; then interop=origin/feat/luanc-interop; fi
+          if [ -n "$interop" ]; then
+            sh quality/scripts/setup.sh "$interop" quality/.work/interop
             echo "INTEROP_ROOT=$GITHUB_WORKSPACE/quality/.work/interop" >> "$GITHUB_ENV"
           fi
 
@@ -333,6 +336,25 @@ jobs:
           quality/scripts/record.sh g11-soak-luamake quality/scripts/run-product.sh lua5.4 tests/soak_luamake.lua 30
           quality/scripts/record.sh g11-soak quality/scripts/run-product.sh lua5.4 tests/soak.lua 30
 
+      # --- Interop SDK campaign (tag quality-interop-*) ---------------------
+      - name: Interop SDK suite (LuaFileSystem, bindings, package format)
+        if: steps.rev.outputs.profile == 'interop'
+        run: |
+          quality/scripts/record.sh interop-suite quality/scripts/run-in.sh "$INTEROP_ROOT" \
+            lua compiler/interop/tests/run_interop_tests.lua
+
+      - name: Interop artifact audit (no interpreter, no bytecode)
+        if: steps.rev.outputs.profile == 'interop'
+        run: |
+          quality/scripts/record.sh interop-audit quality/scripts/run-in.sh "$INTEROP_ROOT" \
+            lua compiler/interop/tools/interop_audit.lua
+
+      - name: Interop, no regressions in the existing suite
+        if: steps.rev.outputs.profile == 'interop'
+        run: |
+          quality/scripts/record.sh interop-suite-regressions quality/scripts/run-in.sh "$INTEROP_ROOT" \
+            lua compiler/tests/run_tests.lua
+
       # --- Acceptance gate ------------------------------------------------
       - name: Acceptance gate
         if: always() && steps.rev.outputs.profile != ''
@@ -342,8 +364,10 @@ jobs:
           if [ "${{ steps.rev.outputs.official_all }}" = "true" ]; then extra="--official-all"; fi
           g11=""
           if [ "${{ steps.rev.outputs.profile }}" = "g11" ]; then g11="--g11"; fi
+          interop=""
+          if [ "${{ steps.rev.outputs.profile }}" = "interop" ]; then interop="--interop"; fi
           lua5.4 quality/scripts/gate.lua --reports="$CI_REPORTS" \
-            --profile="${{ steps.rev.outputs.gate_profile }}" $extra $g11
+            --profile="${{ steps.rev.outputs.gate_profile }}" $extra $g11 $interop
 
       - name: Summary
         if: always()
