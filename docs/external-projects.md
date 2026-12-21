@@ -231,7 +231,45 @@ feature, and re-run selectively with the same runner.
 | star-hengxing/cpu_offline_renderer | `is_host` was missing (then `os.cp("*.h", ...)` in a package recipe) | truthful `is_host`, wildcard `os.cp` | equivalent-build (CI; the Xmake side needed a non-interactive configure) |
 | ziyangfu/TinyNetFlow | the root script only calls `set_project`, and luamake treated "no targets" as an error | a project with no targets is a successful no-op like Xmake | equivalent-build |
 
-### Target of 30 Xmake-buildable projects
+### G10: the 30-repository compatibility campaign
+
+The 30 distinct repositories that the reference Xmake built at least once are
+pinned by commit in `corpus/g10_manifest.lua` and built twice per project
+(reference Xmake and luamake) in CI with the same package repository on both
+sides, `-y` for non-interactive configures and a 900 s configure timeout.
+
+| Run | Tree | Equivalent | Incompatible | Both fail | Divergent | Xmake config fail |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 50705315992 | `main` baseline | 21 | 5 | 2 | 1 | 1 |
+| 50710840593 | after the general fixes | 22 | 4 | 2 | 1 | 1 |
+| 50713974841 (selective) | after URL/hash pairing | +1 (`pybind11_xmake`) = **23** | | | | |
+
+General causes fixed from these projects: `add_patches` (all Xmake forms),
+`includes()` inside package definitions, URL-attached option tables
+(`add_urls(url, {version = fn})`), alias-namespaced versions paired with
+their URL hash, `set_group`, `os.scriptdir`, `before_link`/`after_link`,
+`before_clean`/`after_clean`, wildcard `os.cp`/`os.mv`/`os.rm`, and package
+`debug()`.
+
+The seven that are not equivalent yet, with their measured cause:
+
+| Project | Class | Cause |
+| --- | --- | --- |
+| benchbox | incompatible | several package definitions still use unsupported recipe APIs |
+| fantasy-peak_frpc | incompatible | boost is required with `cmake = false`, so its recipe needs `b2.install` |
+| yig_GMU-CS425 | incompatible | the lua package recipe builds with `xmake`, which is not on PATH for the luamake side |
+| xmake-template | incompatible | its `lbyte.stx` recipe also builds with `xmake` |
+| AmelieHeinrich_Termina | both-fail | missing `GL/gl.h` in the runner image (environment); `set_group` is fixed |
+| ttp | both-fail | Xmake itself cannot build the pinned tbox; luamake rejects the non-semver `dev` version |
+| raylib-xmake-starter | Xmake config fail | the raylib package is not available in the runner (environment) |
+
+30/30 is therefore **not reached**: 23 of 30 are equivalent with evidence,
+and the remaining causes are named. The next concrete step is putting the
+reference Xmake on the luamake side's PATH and installing GL headers in the
+CI image, then re-running those four projects; `b2.install` is the one real
+luamake feature still missing.
+
+
 
 **Target reached: 30 distinct repositories** are known to have built with the
 reference Xmake at least once across the campaigns (union per repository
