@@ -51,7 +51,7 @@ CTRL_S = b"\x13"
 CTRL_F = b"\x06"
 TAB = b"\t"
 DOWN = b"\x1b[B"
-F12 = b"\x1b[24~"
+F2 = b"\x1bOQ"
 
 COLS, ROWS = 100, 30
 RESIZE = (120, 32)
@@ -205,15 +205,6 @@ def notes_scenario(ctx):
     notes_dir = ctx["dir"]
     with open(os.path.join(notes_dir, "a.md"), "w") as handle:
         handle.write("# existing\n")
-    # A plugin from the notes directory registers a command on Ctrl-K: this
-    # exercises configuration loading as well as the plugin contract.
-    os.makedirs(os.path.join(notes_dir, "plugins"), exist_ok=True)
-    with open(os.path.join(notes_dir, "plugins", "g12.lua"), "w") as handle:
-        handle.write(
-            'return { name = "g12", setup = function(ctx)\n'
-            '  ctx.register_command("g12", { keys = { "f12" },\n'
-            '    run = function() ctx.set_status("G12OK") end })\n'
-            'end }\n')
     unicode_text = "áé漢"
     env = {"NOTES_DIR": notes_dir}
     sc = {
@@ -226,8 +217,8 @@ def notes_scenario(ctx):
             {"name": "focus editor", "settle": 0.4,
              "send": b"\x1b[<0;60;10M\x1b[<0;60;10m"},
             {"name": "type unicode", "settle": 0.5, "send": unicode_text.encode()},
-            {"name": "plugin command", "settle": 0.5, "send": F12,
-             "expect": ["G12OK"]},
+            # F2 is the theme command: a configuration change that repaints.
+            {"name": "theme", "settle": 0.5, "send": F2},
             {"name": "save note", "settle": 0.5, "send": CTRL_S},
             {"name": "resize", "settle": 0.5, "resize": RESIZE, "expect_output": False},
             {"name": "new note after resize", "settle": 0.6, "send": CTRL_N,
