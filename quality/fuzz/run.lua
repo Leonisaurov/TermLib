@@ -153,8 +153,7 @@ end
 local summary = { total = #results, failed = #failures, by_status = {} }
 for _, r in ipairs(results) do summary.by_status[r.status] = (summary.by_status[r.status] or 0) + 1 end
 local report = {
-  pin = { termlib = "2f56c1698b2a600d1d30db23587e3399c6d7e8c4",
-          luanc = "34a754edac583836c468a5570799c375cfc8e990" },
+  pin = lab.pins(),
   mode = opts.mode, seed = opts.seed, count = opts.count, levels = opts.levels,
   gcstress = opts.gcstress, summary = summary, results = results,
 }
@@ -165,7 +164,7 @@ local md = {
   string.format("- Seed range: %d..%d; levels: %s; GC stress: %s",
     opts.seed, opts.seed + opts.count - 1, table.concat(opts.levels, ","),
     opts.gcstress > 0 and tostring(opts.gcstress) or "off"),
-  "- Pins: TermLib `2f56c16`, LuaNC `34a754e`",
+  "- Pins: product `" .. lab.pins().product:sub(1, 7) .. "`, LuaNC `" .. lab.pins().luanc:sub(1, 7) .. "`",
   string.format("- Result: **%d runs, %d failed**", summary.total, summary.failed),
 }
 if summary.failed > 0 then

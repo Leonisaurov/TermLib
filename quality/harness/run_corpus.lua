@@ -208,7 +208,8 @@ local seen, new_failures, known_failures, fixed = {}, {}, {}, {}
 -- file and failure class at any level). See 06_coroutines (QA-003).
 local function lookup(key)
   if known[key] then return key end
-  local f, s = key:match("^(.-)|(.-)|(.-)$")
+  -- Third capture is the failure status; the level is what "*" replaces.
+  local f, _, s = key:match("^(.-)|(.-)|(.-)$")
   local wildcard = f .. "|*|" .. s
   if known[wildcard] then return wildcard end
   return nil
@@ -252,8 +253,7 @@ for _, r in ipairs(known_failures) do print("KNOWN " .. r.file .. " " .. tostrin
 for _, key in ipairs(fixed) do print("FIXED " .. key) end
 
 local report = {
-  pin = { termlib = "2f56c1698b2a600d1d30db23587e3399c6d7e8c4",
-          luanc = "34a754edac583836c468a5570799c375cfc8e990" },
+  pin = lab.pins(),
   reference = lab.reference,
   host_lua = lab.host_lua,
   levels = opts.levels,
@@ -267,7 +267,8 @@ lab.writefile(opts.json, json.encode(report) .. "\n")
 local md = {}
 md[#md + 1] = "# Differential corpus report\n"
 md[#md + 1] = string.format("- Reference: `%s`; host: `%s`", lab.reference, lab.host_lua)
-md[#md + 1] = "- Pins: TermLib `2f56c16`, LuaNC `34a754e`"
+md[#md + 1] = string.format("- Pins: product `%s`, LuaNC `%s`",
+  lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7))
 md[#md + 1] = string.format("- Levels: %s; GC stress: %s; dynamic: %s",
   table.concat(opts.levels, ","), opts.gcstress > 0 and tostring(opts.gcstress) or "off",
   tostring(opts.dynamic))
@@ -279,7 +280,7 @@ if summary.new_failed + summary.known > 0 then
   for _, r in ipairs(results) do
     if r.status ~= "OK" and r.status ~= "REDUCED" then
       local key = r.file .. "|" .. tostring(r.level) .. "|" .. r.status
-      md[#md + 1] = string.format("| %s | %s | `%s` | %s | %s |", known[key] and "KNOWN" or "NEW",
+      md[#md + 1] = string.format("| %s | %s | `%s` | %s | %s |", lookup(key) and "KNOWN" or "NEW",
         r.status, r.file, tostring(r.level),
         (r.detail or ""):gsub("\n", " "):gsub("|", "\\|"):sub(1, 300))
     end

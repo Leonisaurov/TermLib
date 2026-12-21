@@ -115,14 +115,14 @@ for _, r in ipairs(results) do
   else summary.failed = summary.failed + 1 end
 end
 lab.writefile(opts.json, json.encode({
-  pin = { termlib = "2f56c1698b2a600d1d30db23587e3399c6d7e8c4",
-          luanc = "34a754edac583836c468a5570799c375cfc8e990" },
+  pin = lab.pins(),
   suite = { version = "lua-5.4.9-tests", sha256 = "7d971845f545ffc09fbb3128a86b2c6524161c70d0fdf0154a16e8c00c343fca" },
   level = opts.level, summary = summary, results = results,
 }) .. "\n")
 
 local md = { "# Official Lua 5.4.9 suite adapted to LuaNC", "",
-  "- Pins: TermLib `2f56c16`, LuaNC `34a754e`; oracle `lua5.4`; level -O" .. opts.level,
+  string.format("- Pins: product `%s`, LuaNC `%s`; oracle `lua5.4`; level -O%d",
+    lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7), opts.level),
   "- Suite: `lua-5.4.9-tests` (MIT, fetched, hash-verified, never edited)",
   string.format("- Result: **%d files, %d pass, %d skip, %d failed**",
     summary.total, summary.pass, summary.skip, summary.failed), "",

@@ -3,3 +3,5 @@
 .work/
 out/
 .oracle/
+reports/*-latest.json
+reports/*-latest.md

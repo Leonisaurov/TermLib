@@ -61,6 +61,9 @@ end
 
 M.quality = find_root()
 M.repo = normalize(M.quality .. "/..")
+-- Product tree under audit. Defaults to this worktree; PRODUCT_ROOT points it
+-- at a materialized snapshot of another revision (quality/scripts/setup.sh).
+M.product = absolute(os.getenv("PRODUCT_ROOT") or M.repo)
 M.luanc = absolute(os.getenv("LUANC_ROOT") or (M.quality .. "/.work/luanc"))
 M.reference = os.getenv("LUA") or "lua5.4"
 M.host_lua = os.getenv("HOST_LUA") or "lua5.4"
@@ -71,6 +74,23 @@ M.scratch = nil
 
 function M.shquote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+-- Exact commit of a tree: the pin written by setup.sh, else git HEAD.
+-- Never guesses: returns "" when the tree carries no provenance.
+function M.ref_of(root)
+  root = root or M.product
+  local pinned = M.readfile(root .. "/.quality-ref")
+  if pinned then return (pinned:gsub("%s+$", "")) end
+  local p = io.popen("git -C " .. M.shquote(root) .. " rev-parse HEAD 2>/dev/null")
+  if not p then return "" end
+  local head = p:read("*l") or ""
+  p:close()
+  return head
+end
+
+function M.pins()
+  return { product = M.ref_of(M.product), luanc = M.ref_of(M.luanc) }
 end
 
 function M.readfile(path)
@@ -162,6 +182,7 @@ function M.compile(file, opts)
     "--aot=" .. mode, "-O" .. level,
     "-o", M.shquote(exe),
   }, " ")
+  if opts.env then cmd = "env " .. opts.env .. " " .. cmd end
   if opts.extra then cmd = cmd .. " " .. opts.extra end
   local rc, out, err = M.exec(cmd, { timeout = opts.timeout or 120, dir = outdir })
   if rc ~= 0 then
