@@ -259,7 +259,13 @@ int luaL_loadbuffer(lua_State *L, const char *buff, size_t sz,
 }
 
 int luaL_loadstring(lua_State *L, const char *s) {
-  return luaL_loadbufferx(L, s, s ? strlen(s) : 0, s, NULL);
+  /* Never consult the AOT registry: the registry is keyed by chunk name, and
+   * a string chunk whose text happens to be a module name must not resolve
+   * to that module.  Strict AOT has no run-time compiler. */
+  (void)s;
+  lua_pushfstring(L, "unable to load a string chunk: this LuaNC executable "
+                     "was compiled ahead of time and has no run-time loader");
+  return LUA_ERRSYNTAX;
 }
 
 int luaL_loadfilex(lua_State *L, const char *filename, const char *mode) {

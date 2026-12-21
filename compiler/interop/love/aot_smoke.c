@@ -6,6 +6,10 @@
  * unknown chunk is rejected by the strict-AOT loader instead of being
  * interpreted.
  *
+ * Both engine paths are exercised: chunks loaded by chunk name
+ * (luaL_loadbufferx) and wrapper files resolved by filename
+ * (lnc_aot_push_named, used by luax_runwrapper).
+ *
  * Built and run by aot_smoke.sh; it does not need the LÖVE engine.
  */
 #include <stdio.h>
@@ -16,25 +20,27 @@
 #include "luanc/lnc_host.h"
 
 void lnc_aot_setup(lua_State *L);
+int lnc_aot_push_named(lua_State *L, const char *name);
 
-typedef struct { const char *name; int loadable; } probe;
+static const char *by_chunkname[] = {
+  "=[love \"boot.lua\"]",
+  "=[love \"arg.lua\"]",
+  "=[love \"callbacks.lua\"]",
+  "=[love \"jitsetup.lua\"]",
+  "=[love \"nogame.lua\"]",
+  "=[love \"wrap_Event.lua\"]",
+  "=[love \"wrap_Math.lua\"]",
+  "=[love \"wrap_Graphics.lua\"]",
+  "=[love \"Video.lua\"]",
+  "@main.lua",
+};
 
-static const probe probes[] = {
-  { "=[love \"boot.lua\"]", 1 },
-  { "=[love \"arg.lua\"]", 1 },
-  { "=[love \"callbacks.lua\"]", 1 },
-  { "=[love \"jitsetup.lua\"]", 1 },
-  { "=[love \"nogame.lua\"]", 1 },
-  { "=[love \"wrap_Event.lua\"]", 1 },
-  { "=[love \"wrap_Math.lua\"]", 1 },
-  { "=[love \"wrap_Graphics.lua\"]", 1 },
-  { "=[love \"Video.lua\"]", 1 },
-  { "ImageData.lua", 1 },
-  { "RandomGenerator.lua", 1 },
-  { "Data.lua", 1 },
-  { "SoundData.lua", 1 },
-  { "@main.lua", 1 },
-  { "@not_compiled.lua", 0 },
+/* Files LÖVE loads through luax_runwrapper with only a filename. */
+static const char *by_filename[] = {
+  "ImageData.lua",
+  "RandomGenerator.lua",
+  "Data.lua",
+  "SoundData.lua",
 };
 
 int main(void) {
@@ -42,16 +48,35 @@ int main(void) {
   int i, failures = 0;
   luaL_openlibs(L);
   lnc_aot_setup(L);
-  for (i = 0; i < (int)(sizeof(probes) / sizeof(probes[0])); i++) {
-    int st = luaL_loadbufferx(L, "", 0, probes[i].name, NULL);
-    int ok = probes[i].loadable ? st == 0 && lua_isfunction(L, -1)
-                                : st != 0 && !lua_isfunction(L, -1);
-    printf("%-28s status=%d %-10s %s\n", probes[i].name, st,
+
+  for (i = 0; i < (int)(sizeof(by_chunkname) / sizeof(by_chunkname[0])); i++) {
+    int st = luaL_loadbufferx(L, "", 0, by_chunkname[i], NULL);
+    int ok = st == 0 && lua_isfunction(L, -1);
+    printf("%-28s status=%d %-10s %s\n", by_chunkname[i], st,
            st == 0 ? luaL_typename(L, -1) : lua_tostring(L, -1),
            ok ? "" : "<-- UNEXPECTED");
     if (!ok) failures++;
     lua_pop(L, 1);
   }
+
+  for (i = 0; i < (int)(sizeof(by_filename) / sizeof(by_filename[0])); i++) {
+    int ok = lnc_aot_push_named(L, by_filename[i]) && lua_isfunction(L, -1);
+    printf("%-28s named lookup %s\n", by_filename[i], ok ? "" : "<-- UNEXPECTED");
+    if (!ok) failures++;
+    lua_pop(L, 1);
+  }
+
+  {
+    const char *unknown = "@not_compiled.lua";
+    int st = luaL_loadbufferx(L, "", 0, unknown, NULL);
+    int ok = st != 0 && !lua_isfunction(L, -1);
+    printf("%-28s status=%d %-10s %s\n", unknown, st,
+           st == 0 ? luaL_typename(L, -1) : lua_tostring(L, -1),
+           ok ? "" : "<-- UNEXPECTED");
+    if (!ok) failures++;
+    lua_pop(L, 1);
+  }
+
   lua_close(L);
   printf("aot smoke: %d failures\n", failures);
   return failures != 0;

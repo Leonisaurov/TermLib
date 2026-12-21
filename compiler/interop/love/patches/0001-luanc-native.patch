@@ -162,6 +162,32 @@ index 97673a3..e8b7a8c 100644
  
  	retval = 0;
  	DoneAction done = DONE_QUIT;
+diff --git a/src/modules/filesystem/wrap_Filesystem.cpp b/src/modules/filesystem/wrap_Filesystem.cpp
+index 6a448f4..f20f81e 100644
+--- a/src/modules/filesystem/wrap_Filesystem.cpp
++++ b/src/modules/filesystem/wrap_Filesystem.cpp
+@@ -611,10 +611,21 @@ int w_lines(lua_State *L)
+ 	return 1;
+ }
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: resolves a game module precompiled into the executable.
++extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
++#endif
++
+ int w_load(lua_State *L)
+ {
+ 	std::string filename = std::string(luaL_checkstring(L, 1));
+ 
++#ifdef LOVE_LUANC
++	// Strict AOT: a compiled module loads without its source on disk.
++	if (lnc_aot_push_game(L, filename.c_str()))
++		return 1;
++#endif
++
+ 	Data *data = nullptr;
+ 	try
+ 	{
 diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
 index 038cab6..946403f 100644
 --- a/src/modules/love/boot.lua
