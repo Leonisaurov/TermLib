@@ -107,6 +107,12 @@ function M.compile_project(entry_source, entry_name, opts)
   if not M.MODES[mode] then error("unknown compilation mode '" .. tostring(mode) .. "'") end
   local ENTRY = "@entry"
   local modules, seen, queue = {}, {}, {}
+  -- Modules the runtime preloads (package.loaded): require("math") is
+  -- valid Lua even though there is no math.lua to compile.
+  local preloaded = {
+    _G = true, coroutine = true, table = true, io = true, os = true,
+    string = true, math = true, utf8 = true, package = true, debug = true,
+  }
 
   local function add(name, source, chunkname)
     if seen[name] then return end
@@ -148,7 +154,7 @@ function M.compile_project(entry_source, entry_name, opts)
               if read_module then source, chunkname = read_module(first.value) end
               if source then
                 add(first.value, source, chunkname or ("@" .. first.value))
-              elseif mode ~= "dynamic" then
+              elseif mode ~= "dynamic" and not preloaded[first.value] then
                 diagnostics.raise("semantic", m.chunkname, first.line, first.col,
                   "module '" .. first.value .. "' not found")
               end

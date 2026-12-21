@@ -148,6 +148,29 @@ jobs:
           mkdir -p build/quality
           lua quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
             --json=build/quality/repro-g8.json --md=build/quality/repro-g8.md
+      # The official suite is the broadest semantic oracle, but LuaNC still
+      # has tracked differences: this step is diagnostic until a full run is
+      # clean (the report lists every file's exact status).
+      - name: Official Lua 5.4 suite (independent oracle, diagnostic)
+        if: matrix.cc == 'gcc'
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          sh quality/oracle/fetch_official.sh
+          lua quality/oracle/run_official.lua --level=1 \
+            --json=build/quality/official-g8.json --md=build/quality/official-g8.md
+      - name: Quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-reports
+          path: build/quality/
+          if-no-files-found: ignore
       - name: Deterministic differential fuzzing
         if: matrix.cc == 'gcc'
         env:

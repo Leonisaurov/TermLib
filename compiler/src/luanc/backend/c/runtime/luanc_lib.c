@@ -2811,6 +2811,14 @@ lnc_table *lnc_newlib(lnc_state *S, const char *name) {
   lnc_value t = lnc_newtable(S);
   lnc_pushroot(S, t);
   lnc_setglobal(S, name, t);
+  {
+    /* Like luaL_requiref: the library is also an entry of package.loaded,
+     * so require("math") returns it. */
+    lnc_value k = lnc_newstr_c(S, name);
+    lnc_pushroot(S, k);
+    lnc_rawset(S, lnc_tablev(S->loaded), k, t);
+    lnc_poproot(S);
+  }
   lnc_poproot(S);
   return (lnc_table *)t.u.gc;
 }
@@ -3034,6 +3042,12 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setglobal(S, "_VERSION", lnc_newstr_c(S, "Lua 5.4"));
   lnc_setglobal(S, "_G", lnc_tablev(G));
   {
+    lnc_value k = lnc_newstr_c(S, "_G");
+    lnc_pushroot(S, k);
+    lnc_rawset(S, lnc_tablev(S->loaded), k, lnc_tablev(G));
+    lnc_poproot(S);
+  }
+  {
     lnc_value pkg = lnc_newtable(S);
     lnc_pushroot(S, pkg);
     {
@@ -3051,6 +3065,12 @@ void lnc_openlibs(lnc_state *S) {
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getinfo", lib_debug_getinfo);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "traceback", lib_debug_traceback);
     lnc_setglobal(S, "debug", dblib);
+    {
+      lnc_value k = lnc_newstr_c(S, "debug");
+      lnc_pushroot(S, k);
+      lnc_rawset(S, lnc_tablev(S->loaded), k, dblib);
+      lnc_poproot(S);
+    }
     lnc_poproot(S);
   }
 
