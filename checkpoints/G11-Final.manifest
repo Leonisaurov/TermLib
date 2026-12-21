@@ -329,7 +329,7 @@ d4185e9464cc56d95e6cfe3d9ba4d09bf6160d492586dbb07fa441355e056062  ./docs/testing
 93862063fd7ee884408d10152b751af06a8582d7853536422a06981ba7a74cf9  ./docs/unicode.md
 cc8943ba1a47135cfad5185d1bbd6a41c0e076c3bc85e9d7b7a6e353f1a44503  ./docs/xmake-compatibility.md
 19709fed7a90de728c705554ef3361edc8440076ef409268955f1e50409e163f  ./docs/xmake-reference.md
-42357f48b21d4e218a80bb82cba99cfe270522f721bf24c3645140e09d3ebb81  ./examples/dashboard.lua
+ecd8b0d293bb04a39f3135557822d650abad1e12f8f6a3964557738f206b99fd  ./examples/dashboard.lua
 ad142334ddf1f7d3bd5be91af7368a882e5a893c99681900b0d91a6116b188ce  ./examples/demo.lua
 6b518ba8fd697d252c6cbef8f79b7f91871456980363ee27fe0ebee97c87f20f  ./examples/extensions/luamake-extension/ext/hello.lua
 52a9cf5d98c35407f5cfb8906d38de54812611c614a959b4fa3d0f65a8aae99c  ./examples/extensions/luamake-extension/src/greeting.hello
