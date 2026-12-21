@@ -25,9 +25,12 @@ runtime-preloaded modules and dynamic-mode requires).
   authentic LÖVE `ad0304f` + Megasource `14937cd`; the patch links the SDK,
   installs the AOT registry, resolves embedded snippets by name and accepts
   an AOT main module.  `tools/love_aot.lua` compiles the 13 embedded engine
-  snippets plus the game.  The `love-native` CI job builds everything and
-  runs the game under Xvfb with software OpenGL.  **No green graphical run
-  has been observed yet** - the job is iterating in CI.
+  snippets plus the game into one registry (compiled locally against the
+  pinned tree), and `love/audit_love_native.sh` checks the produced binary.
+  **Observed in CI**: Megasource + LÖVE configure against the SDK
+  ("LuaJIT: Disabled", build files written).  The first full build failed on
+  Megasource's MSVC-only `-W0` for GCC; the job now builds with clang.
+  **No green graphical run has been observed yet.**
 - **Native package format** now writes a deterministic ustar archive itself
   (portable: macOS BSD tar has no `--sort`), verified by extraction.
 

@@ -16,11 +16,13 @@ Done in this branch:
 - Declarative AOT binding generator (libm example).
 - Native package format with manifest, ABI/toolchain identity and SHA-256.
 - Independent CI workflow, portability matrix and integration contract.
+- One API state per runtime thread (`lua_newthread`/`lua_resume`/`lua_yield`,
+  `lua_pushthread`/`lua_tothread`); the main-state resume shape LÖVE's boot
+  uses is reproduced exactly.
 
 Open in I1:
 
-- Per-coroutine API state (`lua_newthread`/`lua_resume`/`lua_yield`).
-- Continuations for `lua_callk`/`lua_pcallk`.
+- Continuations for `lua_callk`/`lua_pcallk` (they run to completion).
 - Debug information (function names, `luaL_where`, `luaL_traceback`).
 - Shared native modules with ABI + runtime signature checks.
 - More authentic modules (LuaSocket, a small game library).
@@ -54,11 +56,12 @@ Full research and design: `LOVE_NATIVE.md`.
 | **L3** | Physics, shaders, video | box2d/shader/theora tests |
 | **L4** | Threads and full ecosystem | per-coroutine API state, `love.thread`, socket/enet/https |
 
-L1 is the current target.  It needs: `liblove` compiled against the SDK,
-the native boot replacing `boot.lua`, the eight embedded Lua snippets
-precompiled, and the minimal Lua 5.1 compatibility layer listed in
-`LOVE_NATIVE.md` §3.  All heavy builds and graphical tests run in GitHub
-Actions.
+L1 is the current target.  `liblove` now configures and builds against the
+SDK in CI (Megasource + the patch set in `love/`), the AOT registry
+precompiles the thirteen embedded Lua snippets plus the game, and the
+engine's boot runs on the same runtime.  What remains is the graphical run:
+window, rendering, input, captures.  All heavy builds and graphical tests
+run in GitHub Actions.
 
 Definition of done for L1: `examples/love_native/main.lua` runs in a real
 window, draws the moving ball and FPS text, reacts to Escape, and the CI

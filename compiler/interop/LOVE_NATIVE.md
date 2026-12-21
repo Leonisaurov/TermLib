@@ -171,6 +171,24 @@ The L1 acceptance report must include, from the CI artifact:
 6. The screenshot test proves the game's own `love.update`/`love.draw`
    native functions executed (ball moved between frames).
 
+## 7b. Run-time code entry points and their AOT status
+
+| Entry point | What it does | Strict AOT status | Native Dynamic |
+| --- | --- | --- | --- |
+| `love.filesystem.load(name)` | loads a Lua file from the game source | the file must be in the AOT registry; otherwise `name: not compiled ahead of time (strict AOT)` | compiles the chunk on the fly, explicitly |
+| `require(name)` | module search | `package.preload` first (engine + AOT game modules); an uncompiled file is rejected | as above |
+| `load`, `loadstring`, `loadfile`, `dofile` | standard-library loaders | rejected by the SDK's `luaL_loadbufferx`/`luaL_loadfilex` with the same diagnostic | dynamic backend |
+| `love.thread.newThread(code_string)` | a thread whose body is a string | rejected: the string is not known at build time | explicit dynamic mode only |
+| `love.thread.newThread(file)` | a thread from a file | the file is compiled as a module and registered by name | same |
+| `love.event.quit("restart")` | re-runs the boot path | supported: boot is a native function; no source is re-read | same |
+| `love.run = function()` | a user override of the main loop | supported: it is an ordinary Lua function compiled with the game | same |
+| `love.graphics.newShader(glsl)` | GLSL, not Lua | supported (the shader compiler is the engine's) | n/a |
+| `string.dump` | bytecode export | not available (the runtime has no bytecode) | n/a |
+
+The rule is the same everywhere: a chunk that cannot be determined at
+compile time is a **diagnostic**, and the dynamic backend is an explicit
+mode the user asks for - never a fallback the executable takes silently.
+
 ## 8. Risks and effort
 
 | Risk | Impact | Mitigation |

@@ -106,13 +106,15 @@ void lnc_interop_open(lnc_state *S) {
 
 ## 6. Open findings for the runtime owner
 
-1. **Pre-existing GC-stress bug.**  A plain `hello.lua` compiled with
-   `-fsanitize=address` and run with `LUANC_GCSTRESS=1` reports a
-   heap-use-after-free in `lnc_propagate` (a closure marks an upvalue that
-   was already collected) during `lnc_openlibs`, before any interop code
-   runs.  It is not caused by this branch: it reproduces on the unmodified
-   runtime with the base compiler.  Interop validation therefore uses
-   `LUANC_GCSTRESS=50..1000`.  Evidence: `compiler/interop/HANDOFF.md`.
+1. **GC-stress defects (fixed in this branch, awaiting runtime owner
+   review).**  `LUANC_GCSTRESS=1` under ASan found three heap-use-after-free
+   bugs in the unmodified runtime, before any interop code ran: unrooted
+   temporaries in `lnc_openlibs`, `lnc_call` collecting a C-array base, and
+   `lnc_pcall` overwriting its first result when the output aliases the
+   arguments.  Root cause, exact commands, ASan traces and the fixes are in
+   `RUNTIME_GC_REPORT.md`; `hello.lua` and the SDK examples now run at
+   `GCSTRESS=1`.  The long authentic suites are still validated at
+   `GCSTRESS=50..1000` (a full collection per allocation is quadratic).
 2. **`lnc_call_finalizer` only finalized tables.**  The reference finalizes
    userdata and threads; this extension adds userdata when `LNC_INTEROP` is
    defined.  Threads remain as before.
