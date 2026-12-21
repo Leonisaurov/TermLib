@@ -293,14 +293,14 @@ jobs:
           python3 compiler/tests/pty_apps.py --reference --native build/apps
           --app notes --app files --app monitor --app dbexplorer
           --app logviewer --app studio
-      - name: Studio end-to-end tour (reference interpreter)
-        run: |
-          mkdir -p build
-          python3 tests/studio_e2e.py
+      # The reference tour is the main repository's own CI job (matrix.yml);
+      # here the same tour runs through the native binary.
       - name: Studio end-to-end tour through the native binary
         env:
           STUDIO_CMD: build/apps/studio
-        run: python3 tests/studio_e2e.py
+        run: |
+          mkdir -p build
+          python3 tests/studio_e2e.py
       - name: Keep the Studio transcript on failure
         if: failure()
         uses: actions/upload-artifact@v4

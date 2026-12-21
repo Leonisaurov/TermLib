@@ -112,6 +112,7 @@ end
 
 -- Native: build the CLI, the LuaMake executable and the luanc-run launcher.
 local ecli = workdir .. "/luanc-native"
+local edyn = workdir .. "/luanc-dynamic"
 local eluamake = workdir .. "/luamake-native"
 local buildok, builderr = pcall(function()
   local function build(source, chunkname, output, mode, root)
@@ -123,6 +124,9 @@ local buildok, builderr = pcall(function()
     assert(r.stage == "exe", "no executable from " .. chunkname)
   end
   build(assert(T.readfile(here .. "/../tools/luanc.lua")), "@" .. here .. "/../tools/luanc.lua", ecli, nil, here .. "/../src")
+  -- The manifest of the AOT scenario is evaluated at run time, which needs
+  -- load(): the CLI in dynamic mode (the distribution is built like this).
+  build(assert(T.readfile(here .. "/../tools/luanc.lua")), "@" .. here .. "/../tools/luanc.lua", edyn, "dynamic", here .. "/../src")
   local tree = make_tree("tree-native-src")
   local hostsrc = string.format([[
 local root = %q
@@ -195,9 +199,12 @@ if buildok then
   end
 
   local function count_compiles(path)
+    -- The wrapper logs every invocation and the contents of @response
+    -- files; only the compilation of our source mentions a.c (the link
+    -- step names a.o, the compiler probes their own files).
     local n = 0
     for line in (T.readfile(path) or ""):gmatch("[^\n]+") do
-      if line:find("a.c", 1, true) and line:find(" -c", 1, true) then n = n + 1 end
+      if line:find("a.c", 1, true) then n = n + 1 end
     end
     return n
   end
@@ -234,8 +241,9 @@ if buildok then
         ok("demo repository resolves transitive packages and writes the lockfile (" .. tag .. ")")
       end
       local rcode, rout = ext_capture(string.format(
-        "cd %s && %sLUA=%s ./build/bin/demo", T.shquote(consumer),
-        extra_env or "", T.shquote(lua)), "demo-run-" .. tag)
+        "cd %s && %sLUA_PATH=%s LUA=%s ./build/bin/demo", T.shquote(consumer),
+        extra_env or "", T.shquote(here .. "/../../src/?.lua;" .. here .. "/../../src/?/init.lua;;"),
+        T.shquote(lua)), "demo-run-" .. tag)
       if rcode == "0" and rout:find("mixed channel", 1, true) then
         ok("the Lua target built by LuaMake runs (" .. tag .. ")")
       else
@@ -253,27 +261,58 @@ if buildok then
       ok("the same Lua target output in both modes")
     end
 
-    -- B. AOT compilation of the application LuaMake managed.
-    if nconsumer then
-      local srcs = {}
-      local list = io.popen("ls -d " .. T.shquote(nconsumer .. "/.luamake/packages")
-        .. "/* " .. T.shquote(nconsumer .. "/.luamake/packages") .. "/*/src 2>/dev/null")
+    -- B. AOT compilation of the application LuaMake managed.  Strict AOT
+    --    needs a manifest for TermLib's dynamic widget requires; the
+    --    manifest is evaluated by the dynamic CLI, then the app is compiled
+    --    strictly and must print exactly what the LuaMake launcher printed.
+    if nconsumer and natout then
+      local mods = {}
+      local list = io.popen("find " .. T.shquote(here .. "/../../src/termlib")
+        .. " -name '*.lua' 2>/dev/null")
       if list then
-        for line in list:lines() do srcs[#srcs + 1] = line end
+        for line in list:lines() do
+          local rel = line:match("src/termlib/(.*)%.lua$")
+          if rel then
+            local name = "termlib." .. rel:gsub("/", ".")
+            mods[#mods + 1] = (name:gsub("%.init$", ""))
+          end
+        end
         list:close()
       end
-      local roots = {}
-      for _, d in ipairs(srcs) do roots[#roots + 1] = "--root " .. T.shquote(d) end
+      table.sort(mods)
+      local manifest = nconsumer .. "/aot.luanc.lua"
       local aot = workdir .. "/demo-aot"
+      local lines = { "return {", '  name = "demo-aot",', '  main = "main.lua",', "  roots = {" }
+      for _, d in ipairs(srcs) do lines[#lines + 1] = "    " .. string.format("%q", d) .. "," end
+      lines[#lines + 1] = "    " .. string.format("%q", here .. "/../../src") .. ","
+      lines[#lines + 1] = "  },"
+      lines[#lines + 1] = "  modules = {"
+      for _, name in ipairs(mods) do lines[#lines + 1] = "    " .. string.format("%q", name) .. "," end
+      lines[#lines + 1] = "  },"
+      lines[#lines + 1] = "  output = " .. string.format("%q", aot) .. ","
+      lines[#lines + 1] = "}"
+      T.writefile(manifest, table.concat(lines, "\n") .. "\n")
+      local dyn_env = string.format("LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s ",
+        T.shquote(edyn), T.shquote(here .. "/../src/luanc/backend/c/runtime"),
+        T.shquote(workdir .. "/dyncache"))
       local code, out, err = ext_capture(string.format(
-        "cd %s && %s%s compile main.lua --aot=strict %s -o %s && %s",
-        T.shquote(nconsumer), native_env, T.shquote(ecli),
-        table.concat(roots, " "), T.shquote(aot), T.shquote(aot)), "demo-aot")
-      if code == "0" and out:find("mixed channel", 1, true) then
-        ok("the LuaMake-managed app compiles ahead of time and runs (strict AOT)")
-      else
-        fail("AOT app", string.format("exit %s: %s", T.exit_label(code),
+        "cd %s && %s%s build %s", T.shquote(nconsumer), dyn_env, T.shquote(edyn),
+        T.shquote(manifest)), "demo-aot")
+      if code ~= "0" then
+        fail("AOT app build", string.format("exit %s: %s", T.exit_label(code),
           ((out or "") .. (err or "")):sub(-700)))
+      else
+        local rcode, rout = ext_capture(string.format("cd %s && LUA_PATH=%s %s",
+          T.shquote(nconsumer),
+          T.shquote(here .. "/../../src/?.lua;" .. here .. "/../../src/?/init.lua;;"),
+          T.shquote(aot)), "demo-aot-run")
+        if rcode == "0" and rout == natout then
+          ok("the LuaMake-managed app compiles ahead of time (strict) and prints exactly what the launcher printed")
+        else
+          fail("AOT app run", string.format("exit %s, output %s the launcher's: %s",
+            T.exit_label(rcode), rout == natout and "matches" or "differs from",
+            (rout or ""):sub(-500)))
+        end
       end
     end
   end)
