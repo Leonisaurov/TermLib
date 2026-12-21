@@ -35,7 +35,7 @@ local info = {
     ref = env("GITHUB_REF_NAME") or capture("git -C " .. lab.shquote(lab.repo) .. " rev-parse --abbrev-ref HEAD"),
     workflow = env("GITHUB_WORKFLOW"),
     run = env("GITHUB_RUN_ID"),
-    profile = env("QUALITY_PROFILE"),
+    profile = env("QUALITY_PROFILE") or "-",
   },
   product = { root = lab.product, commit = lab.ref_of(lab.product) },
   luanc = { root = lab.luanc, commit = lab.ref_of(lab.luanc) },
