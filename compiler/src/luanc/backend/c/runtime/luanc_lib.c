@@ -21,6 +21,7 @@
 #include <time.h>
 #include <ctype.h>
 #include <errno.h>
+#include <locale.h>
 #if defined(__unix__) || defined(__APPLE__)
 #include <unistd.h>
 #include <sys/wait.h>
@@ -101,6 +102,42 @@ static int lib_print(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, i
   /* Like the reference (lua_writeline): flush every printed line, so output
    * interleaves predictably with child processes and pipes. */
   fflush(stdout);
+  return 0;
+}
+
+static int lnc_warnings_on = 1;
+
+static int lib_warn(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  int i;
+  (void)out; (void)outcap;
+  for (i = 1; i <= nargs; i++) {
+    lnc_value v = lnc_arg(args, nargs, i);
+    if (v.tag != LNC_TSTR)
+      lnc_runtime_error(S, "bad argument #%d to 'warn' (string expected, got %s)", i, lnc_typename(v));
+  }
+  if (nargs == 1) {
+    /* A one-piece message starting with '@' is a control message: @off and
+     * @on toggle warnings, @@ is a literal '@' (Lua 5.4 manual). */
+    const char *m = lnc_strdata(args[0]);
+    size_t len = lnc_strlen(args[0]);
+    if (len > 1 && m[0] == '@') {
+      if (strcmp(m, "@on") == 0) { lnc_warnings_on = 1; return 0; }
+      if (strcmp(m, "@off") == 0) { lnc_warnings_on = 0; return 0; }
+      if (m[1] == '@') {
+        if (!lnc_warnings_on) return 0;
+        fputs("Lua warning: ", stderr);
+        fwrite(m + 1, 1, len - 1, stderr);
+        fputc('\n', stderr);
+        return 0;
+      }
+      return 0;  /* some other control message */
+    }
+  }
+  if (lnc_warnings_on) {
+    fputs("Lua warning: ", stderr);
+    for (i = 0; i < nargs; i++) fwrite(lnc_strdata(args[i]), 1, lnc_strlen(args[i]), stderr);
+    fputc('\n', stderr);
+  }
   return 0;
 }
 
@@ -304,10 +341,9 @@ static int lib_rawequal(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   int eq;
   if (a.tag != b.tag) {
     if ((a.tag == LNC_TINT && b.tag == LNC_TNUM) || (a.tag == LNC_TNUM && b.tag == LNC_TINT)) {
-      lnc_value n;
-      int64_t i;
-      eq = lnc_tonumber(a, &n) && n.tag == LNC_TINT && lnc_tonumber(b, &n) && n.tag == LNC_TINT && n.u.i == n.u.i;
-      (void)i;
+      lnc_value na, nb;
+      eq = lnc_tonumber(a, &na) && na.tag == LNC_TINT
+        && lnc_tonumber(b, &nb) && nb.tag == LNC_TINT && na.u.i == nb.u.i;
     } else eq = 0;
   } else if (a.tag == LNC_TNIL) eq = 1;
   else if (a.tag == LNC_TBOOL) eq = a.u.b == b.u.b;
@@ -369,25 +405,37 @@ static int lib_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value 
 }
 
 static int lib_collectgarbage(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  /* Same option set and result shapes as the reference.  This runtime has a
+   * single mark-and-sweep collector: the mode switches are remembered and
+   * reported, but both run the same collector. */
+  static const char *const opts[] = { "stop", "restart", "collect", "count",
+    "step", "isrunning", "incremental", "generational", NULL };
   const char *opt = "collect";
   lnc_value o = lnc_arg(args, nargs, 1);
-  if (o.tag == LNC_TSTR) opt = ((lnc_str *)o.u.gc)->data;
-  if (strcmp(opt, "collect") == 0) {
-    lnc_fullgc(S);
-    return lnc_ret1(out, outcap, lnc_intv(0));
-  } else if (strcmp(opt, "count") == 0) {
-    return lnc_ret1(out, outcap, lnc_numv((double)S->bytes / 1024.0));
-  } else if (strcmp(opt, "stop") == 0) {
-    S->gc_enabled = 0;
-    return lnc_ret1(out, outcap, lnc_intv(0));
-  } else if (strcmp(opt, "restart") == 0) {
-    S->gc_enabled = 1;
-    return lnc_ret1(out, outcap, lnc_intv(0));
-  } else if (strcmp(opt, "step") == 0) {
-    lnc_fullgc(S);
-    return lnc_ret1(out, outcap, lnc_boolv(1));
+  int op;
+  if (o.tag == LNC_TSTR) opt = lnc_strdata(o);
+  else if (o.tag != LNC_TNIL)
+    lnc_runtime_error(S, "bad argument #1 to 'collectgarbage' (string expected, got %s)", lnc_typename(o));
+  for (op = 0; opts[op]; op++) if (strcmp(opts[op], opt) == 0) break;
+  if (!opts[op])
+    lnc_runtime_error(S, "bad argument #1 to 'collectgarbage' (invalid option '%s')", opt);
+  switch (op) {
+    case 0: S->gc_enabled = 0; return lnc_ret1(out, outcap, lnc_intv(0));
+    case 1: S->gc_enabled = 1; return lnc_ret1(out, outcap, lnc_intv(0));
+    case 2: lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_intv(0));
+    case 3: {  /* count: kilobytes as a float, in the reference's formula */
+      if (outcap >= 1) out[0] = lnc_numv((double)S->bytes / 1024.0);
+      return outcap >= 1 ? 1 : 0;
+    }
+    case 4: lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_boolv(1));
+    case 5: return lnc_ret1(out, outcap, lnc_boolv(S->gc_enabled));
+    case 6: case 7: {  /* mode switch: return the previous mode name */
+      const char *prev = S->gc_mode ? "generational" : "incremental";
+      S->gc_mode = (op == 7);
+      return lnc_ret1(out, outcap, lnc_newstr_c(S, prev));
+    }
   }
-  return lnc_ret1(out, outcap, lnc_intv(0));
+  return 0;
 }
 
 /* ---------------- string library ---------------- */
@@ -681,6 +729,44 @@ static int lib_tbl_remove(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   return lnc_ret1(out, outcap, v);
 }
 
+static int lib_tbl_move(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value a1 = lnc_arg(args, nargs, 1);
+  int64_t f = lnc_checkint(S, args, nargs, 2);
+  int64_t e = lnc_checkint(S, args, nargs, 3);
+  int64_t t = lnc_checkint(S, args, nargs, 4);
+  lnc_value a2 = lnc_arg(args, nargs, 5);
+  if (a1.tag != LNC_TTABLE)
+    lnc_runtime_error(S, "bad argument #1 to 'move' (table expected, got %s)", lnc_typename(a1));
+  if (a2.tag == LNC_TNIL) a2 = a1;
+  else if (a2.tag != LNC_TTABLE)
+    lnc_runtime_error(S, "bad argument #5 to 'move' (table expected, got %s)", lnc_typename(a2));
+  if (e >= f) {  /* otherwise, nothing to move */
+    int64_t n, i;
+    if (!(f > 0 || e < INT64_MAX + f))
+      lnc_runtime_error(S, "bad argument #3 to 'move' (too many elements to move)");
+    n = e - f + 1;  /* number of elements to move */
+    if (!(t <= INT64_MAX - n + 1))
+      lnc_runtime_error(S, "bad argument #4 to 'move' (destination wrap around)");
+    if (t > e || t <= f || a1.u.gc != a2.u.gc) {
+      for (i = 0; i < n; i++) {
+        /* root the value: rawset may grow the table and collect it */
+        lnc_value v = lnc_rawget(S, a1, lnc_intv(f + i));
+        lnc_pushroot(S, v);
+        lnc_rawset(S, a2, lnc_intv(t + i), v);
+        lnc_poproot(S);
+      }
+    } else {  /* overlapping ranges: copy backwards */
+      for (i = n - 1; i >= 0; i--) {
+        lnc_value v = lnc_rawget(S, a1, lnc_intv(f + i));
+        lnc_pushroot(S, v);
+        lnc_rawset(S, a2, lnc_intv(t + i), v);
+        lnc_poproot(S);
+      }
+    }
+  }
+  return lnc_ret1(out, outcap, a2);
+}
+
 static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
   lnc_value sepv = lnc_arg(args, nargs, 2);
@@ -886,6 +972,84 @@ static int lib_math_min(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 
 static int lib_math_sqrt(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   return lnc_ret1(out, outcap, lnc_numv(sqrt(lnc_checknum(S, args, nargs, 1))));
+}
+
+/* ---------------- math library: trigonometry and friends ---------------- */
+
+/* M_PI is not guaranteed by C99, so the value is spelled out. */
+#define LNC_PI 3.141592653589793238462643383279502884
+
+static int lib_math_sin(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(sin(lnc_checknum(S, args, nargs, 1))));
+}
+
+static int lib_math_cos(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(cos(lnc_checknum(S, args, nargs, 1))));
+}
+
+static int lib_math_tan(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(tan(lnc_checknum(S, args, nargs, 1))));
+}
+
+static int lib_math_asin(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(asin(lnc_checknum(S, args, nargs, 1))));
+}
+
+static int lib_math_acos(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(acos(lnc_checknum(S, args, nargs, 1))));
+}
+
+static int lib_math_atan(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  double y = lnc_checknum(S, args, nargs, 1);
+  lnc_value x = lnc_arg(args, nargs, 2);
+  if (x.tag == LNC_TNIL) return lnc_ret1(out, outcap, lnc_numv(atan(y)));
+  return lnc_ret1(out, outcap, lnc_numv(atan2(y, lnc_checknum(S, args, nargs, 2))));
+}
+
+static int lib_math_exp(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(exp(lnc_checknum(S, args, nargs, 1))));
+}
+
+static int lib_math_log(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  double x = lnc_checknum(S, args, nargs, 1);
+  lnc_value bv = lnc_arg(args, nargs, 2);
+  double base;
+  if (bv.tag == LNC_TNIL) return lnc_ret1(out, outcap, lnc_numv(log(x)));
+  base = lnc_checknum(S, args, nargs, 2);
+  if (base == 2.0) return lnc_ret1(out, outcap, lnc_numv(log2(x)));
+  if (base == 10.0) return lnc_ret1(out, outcap, lnc_numv(log10(x)));
+  return lnc_ret1(out, outcap, lnc_numv(log(x) / log(base)));
+}
+
+static int lib_math_deg(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(lnc_checknum(S, args, nargs, 1) * (180.0 / LNC_PI)));
+}
+
+static int lib_math_rad(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return lnc_ret1(out, outcap, lnc_numv(lnc_checknum(S, args, nargs, 1) * (LNC_PI / 180.0)));
+}
+
+static int lib_math_modf(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  if (v.tag == LNC_TINT) {
+    /* the number is its own integer part */
+    if (outcap >= 1) out[0] = v;
+    if (outcap >= 2) out[1] = lnc_numv(0.0);
+    return outcap < 2 ? outcap : 2;
+  } else {
+    double n = lnc_checknum(S, args, nargs, 1);
+    /* integer part rounds toward zero; the fraction needs the inf test */
+    double ip = (n < 0) ? ceil(n) : floor(n);
+    if (outcap >= 1) out[0] = lnc_numv(ip);
+    if (outcap >= 2) out[1] = lnc_numv((n == ip) ? 0.0 : (n - ip));
+    return outcap < 2 ? outcap : 2;
+  }
+}
+
+static int lib_math_ult(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  int64_t a = lnc_checkint(S, args, nargs, 1);
+  int64_t b = lnc_checkint(S, args, nargs, 2);
+  return lnc_ret1(out, outcap, lnc_boolv((uint64_t)a < (uint64_t)b));
 }
 
 static int lib_math_fmod(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -1183,6 +1347,28 @@ static int lib_str_dump(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   return 0;
 }
 
+static int os_date_table(lnc_state *S, struct tm *tmv, lnc_value *out, int outcap) {
+  static const char *const names[] = { "sec", "min", "hour", "day", "month",
+    "year", "wday", "yday", "isdst" };
+  int values[8];
+  lnc_value t = lnc_newtable(S);
+  int i;
+  values[0] = tmv->tm_sec; values[1] = tmv->tm_min; values[2] = tmv->tm_hour;
+  values[3] = tmv->tm_mday; values[4] = tmv->tm_mon + 1; values[5] = tmv->tm_year + 1900;
+  values[6] = tmv->tm_wday + 1; values[7] = tmv->tm_yday + 1;
+  lnc_pushroot(S, t);
+  for (i = 0; i < 9; i++) {
+    /* rawset may allocate and collect the key: root it across the call */
+    lnc_value k = lnc_newstr_c(S, names[i]);
+    lnc_pushroot(S, k);
+    if (i == 8) lnc_rawset(S, t, k, lnc_boolv(tmv->tm_isdst > 0));
+    else lnc_rawset(S, t, k, lnc_intv(values[i]));
+    lnc_poproot(S);
+  }
+  lnc_poproot(S);
+  return lnc_ret1(out, outcap, t);
+}
+
 static int lib_os_date(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
     lnc_value fmt = lnc_arg(args, nargs, 1);
     const char *f = "%c";
@@ -1196,6 +1382,7 @@ static int lib_os_date(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
     if (!tmp) return lnc_ret1(out, outcap, lnc_nilv());
     tmv = *tmp;
     if (f[0] == '!') f++;
+    if (strcmp(f, "*t") == 0) return os_date_table(S, &tmv, out, outcap);
     if (strftime(buf, sizeof(buf), f, &tmv) == 0) return lnc_ret1(out, outcap, lnc_newstr(S, "", 0));
     return lnc_ret1(out, outcap, lnc_newstr_c(S, buf));
 }
@@ -1287,6 +1474,28 @@ static int lib_os_execute(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   if (outcap >= 3) out[2] = lnc_intv(st);
   return outcap >= 3 ? 3 : outcap;
 #endif
+}
+
+static int lib_os_setlocale(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  static const int cat[] = { LC_ALL, LC_COLLATE, LC_CTYPE, LC_MONETARY, LC_NUMERIC, LC_TIME };
+  static const char *const catnames[] = { "all", "collate", "ctype", "monetary", "numeric", "time", NULL };
+  lnc_value lv = lnc_arg(args, nargs, 1);
+  lnc_value ov = lnc_arg(args, nargs, 2);
+  const char *l = NULL;
+  const char *r;
+  int op = 0, i;
+  if (lv.tag == LNC_TSTR) l = lnc_strdata(lv);
+  else if (lv.tag != LNC_TNIL)
+    lnc_runtime_error(S, "bad argument #1 to 'setlocale' (string expected, got %s)", lnc_typename(lv));
+  if (ov.tag == LNC_TSTR) {
+    const char *o = lnc_strdata(ov);
+    for (i = 0; catnames[i]; i++) if (strcmp(catnames[i], o) == 0) { op = i; break; }
+    if (!catnames[i]) lnc_runtime_error(S, "bad argument #2 to 'setlocale' (invalid option '%s')", o);
+  } else if (ov.tag != LNC_TNIL) {
+    lnc_runtime_error(S, "bad argument #2 to 'setlocale' (string expected, got %s)", lnc_typename(ov));
+  }
+  r = setlocale(cat[op], l);
+  return lnc_ret1(out, outcap, r ? lnc_newstr_c(S, r) : lnc_nilv());
 }
 
 /* ---------------- utf8 library ---------------- */
@@ -1401,30 +1610,34 @@ static int lib_utf8_offset(lnc_state *S, lnc_value *args, int nargs, lnc_value *
   lnc_str *s = lnc_checkstr(S, args, nargs, 1);
   int64_t n = lnc_checkint(S, args, nargs, 2);
   size_t len = s->len;
-  size_t posi = utf8_posrelat(utf8_argpos(S, args, nargs, 3, (n >= 0) ? 1 : ((int64_t)len + 1)), len);
-  size_t pos = posi > 0 ? posi - 1 : 0;
-  if (pos > len) pos = len;
+  int64_t posi = (n >= 0) ? 1 : (int64_t)len + 1;
+  posi = (int64_t)utf8_posrelat(utf8_argpos(S, args, nargs, 3, posi), len);
+  if (!(1 <= posi && --posi <= (int64_t)len))
+    lnc_runtime_error(S, "bad argument #3 to 'offset' (position out of bounds)");
   if (n == 0) {
-    while (pos > 0 && (((unsigned char)s->data[pos]) & 0xC0) == 0x80) pos--;
-    return lnc_ret1(out, outcap, lnc_intv((int64_t)pos + 1));
-  }
-  if (n > 0) {
-    n--;
-    while (n > 0 && pos < len) {
-      pos++;
-      while (pos < len && (((unsigned char)s->data[pos]) & 0xC0) == 0x80) pos++;
-      n--;
-    }
-    if (n > 0) return lnc_ret1(out, outcap, lnc_nilv());
+    /* find the beginning of the current byte sequence */
+    while (posi > 0 && posi < (int64_t)len && (((unsigned char)s->data[posi]) & 0xC0) == 0x80) posi--;
   } else {
-    while (n < 0 && pos > 0) {
-      pos--;
-      while (pos > 0 && (((unsigned char)s->data[pos]) & 0xC0) == 0x80) pos--;
-      n++;
+    if (posi < (int64_t)len && (((unsigned char)s->data[posi]) & 0xC0) == 0x80)
+      lnc_runtime_error(S, "initial position is a continuation byte");
+    if (n < 0) {
+      while (n < 0 && posi > 0) {  /* move back */
+        do {  /* find the beginning of the previous character */
+          posi--;
+        } while (posi > 0 && (((unsigned char)s->data[posi]) & 0xC0) == 0x80);
+        n++;
+      }
+    } else {
+      n--;  /* do not move for the first character */
+      while (n > 0 && posi < (int64_t)len) {
+        posi++;  /* move to the next byte */
+        while (posi < (int64_t)len && (((unsigned char)s->data[posi]) & 0xC0) == 0x80) posi++;
+        n--;
+      }
     }
-    if (n < 0) return lnc_ret1(out, outcap, lnc_nilv());
   }
-  return lnc_ret1(out, outcap, lnc_intv((int64_t)pos + 1));
+  if (n != 0) return lnc_ret1(out, outcap, lnc_nilv());
+  return lnc_ret1(out, outcap, lnc_intv(posi + 1));
 }
 
 static int lib_utf8_iter(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -1920,10 +2133,14 @@ static int io_lines_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
 
 static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
                             lnc_value *fmts, int nfmt) {
-  lnc_value clv = lnc_newcclosure_up(S, io_lines_iter, 4);
+  lnc_value clv;
   lnc_closure *cl;
   lnc_value ft;
   int i;
+  /* The caller's file may be a fresh object (io.lines(path) creates it just
+   * before): root it across the allocations below, which can collect. */
+  lnc_pushroot(S, file);
+  clv = lnc_newcclosure_up(S, io_lines_iter, 4);
   lnc_pushroot(S, clv);
   cl = (lnc_closure *)clv.u.gc;
   ft = lnc_newtable(S);
@@ -1933,6 +2150,7 @@ static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
   cl->upvals[1] = lnc_newupval(S, ft);
   cl->upvals[2] = lnc_newupval(S, lnc_boolv(closeeof));
   cl->upvals[3] = lnc_newupval(S, lnc_intv(nfmt));
+  lnc_poproot(S);
   lnc_poproot(S);
   lnc_poproot(S);
   return clv;
@@ -1981,6 +2199,20 @@ static int lib_io_open(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
       out[1] = lnc_newstr_c(S, buf);
       if (outcap >= 3) out[2] = lnc_intv(e);
     }
+    return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
+  }
+  return lnc_ret1(out, outcap, lnc_newfile(S, fp, 0));
+}
+
+static int lib_io_tmpfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  FILE *fp;
+  (void)args; (void)nargs;
+  fp = tmpfile();
+  if (!fp) {
+    int e = errno;
+    if (outcap >= 1) out[0] = lnc_nilv();
+    if (outcap >= 2) out[1] = lnc_newstr_c(S, strerror(e));
+    if (outcap >= 3) out[2] = lnc_intv(e);
     return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
   }
   return lnc_ret1(out, outcap, lnc_newfile(S, fp, 0));
@@ -2221,6 +2453,7 @@ void lnc_openlibs(lnc_state *S) {
 
   /* base */
   lnc_setfunc(S, G, "print", lib_print);
+  lnc_setfunc(S, G, "warn", lib_warn);
   lnc_setfunc(S, G, "type", lib_type);
   lnc_setfunc(S, G, "tostring", lib_tostring);
   lnc_setfunc(S, G, "tonumber", lib_tonumber);
@@ -2295,6 +2528,7 @@ void lnc_openlibs(lnc_state *S) {
   /* table */
   tbllib = lnc_newlib(S, "table");
   lnc_setfunc(S, tbllib, "insert", lib_tbl_insert);
+  lnc_setfunc(S, tbllib, "move", lib_tbl_move);
   lnc_setfunc(S, tbllib, "remove", lib_tbl_remove);
   lnc_setfunc(S, tbllib, "concat", lib_tbl_concat);
   lnc_setfunc(S, tbllib, "unpack", lib_tbl_unpack);
@@ -2309,6 +2543,18 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, mathlib, "max", lib_math_max);
   lnc_setfunc(S, mathlib, "min", lib_math_min);
   lnc_setfunc(S, mathlib, "sqrt", lib_math_sqrt);
+  lnc_setfunc(S, mathlib, "sin", lib_math_sin);
+  lnc_setfunc(S, mathlib, "cos", lib_math_cos);
+  lnc_setfunc(S, mathlib, "tan", lib_math_tan);
+  lnc_setfunc(S, mathlib, "asin", lib_math_asin);
+  lnc_setfunc(S, mathlib, "acos", lib_math_acos);
+  lnc_setfunc(S, mathlib, "atan", lib_math_atan);
+  lnc_setfunc(S, mathlib, "exp", lib_math_exp);
+  lnc_setfunc(S, mathlib, "log", lib_math_log);
+  lnc_setfunc(S, mathlib, "deg", lib_math_deg);
+  lnc_setfunc(S, mathlib, "rad", lib_math_rad);
+  lnc_setfunc(S, mathlib, "modf", lib_math_modf);
+  lnc_setfunc(S, mathlib, "ult", lib_math_ult);
   lnc_setfunc(S, mathlib, "fmod", lib_math_fmod);
   lnc_setfunc(S, mathlib, "tointeger", lib_math_tointeger);
   lnc_setfunc(S, mathlib, "type", lib_math_type);
@@ -2333,6 +2579,7 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, oslib, "tmpname", lib_os_tmpname);
   lnc_setfunc(S, oslib, "difftime", lib_os_difftime);
   lnc_setfunc(S, oslib, "execute", lib_os_execute);
+  lnc_setfunc(S, oslib, "setlocale", lib_os_setlocale);
 
   /* utf8 */
   utf8lib = lnc_newlib(S, "utf8");
@@ -2402,6 +2649,7 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, iolib, "flush", lib_io_flush);
   lnc_setfunc(S, iolib, "read", lib_io_read);
   lnc_setfunc(S, iolib, "open", lib_io_open);
+  lnc_setfunc(S, iolib, "tmpfile", lib_io_tmpfile);
   lnc_setfunc(S, iolib, "popen", lib_io_popen);
   lnc_setfunc(S, iolib, "close", lib_io_close);
   lnc_setfunc(S, iolib, "lines", lib_io_lines);
@@ -2426,7 +2674,94 @@ void lnc_openlibs(lnc_state *S) {
 
   lnc_open_coroutine(S);
 
-  /* package: config is plain data; loaded/preload are the very tables
+  /* ---------------- package library ---------------- */
+
+/* package.searchpath(name, path [, sep [, rep]]): replaces sep ('.') by rep
+ * ('/') in name and tries every ';'-separated template with '?' replaced by
+ * the result.  Returns the first readable file or nil plus the list of
+ * candidates, like the reference. */
+static int lib_package_searchpath(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_str *name = lnc_checkstr(S, args, nargs, 1);
+  lnc_str *path = lnc_checkstr(S, args, nargs, 2);
+  lnc_value sepv = lnc_arg(args, nargs, 3), repv = lnc_arg(args, nargs, 4);
+  const char *sep = sepv.tag == LNC_TSTR ? lnc_strdata(sepv) : ".";
+  const char *rep = repv.tag == LNC_TSTR ? lnc_strdata(repv) : "/";
+  size_t seplen = strlen(sep), replen = strlen(rep), nmlen = name->len;
+  const char *nm = name->data;
+  char *trans, *cand, *msg = NULL;
+  size_t translen, count = 0, maxcand, msglen = 0, msgcap = 0;
+  const char *p;
+  int found = 0;
+  if (seplen > 0) {
+    size_t i = 0;
+    while (i + seplen <= nmlen) {
+      if (memcmp(nm + i, sep, seplen) == 0) { count++; i += seplen; }
+      else i++;
+    }
+  } else {
+    sep = ""; seplen = 0;
+  }
+  translen = nmlen - count * seplen + count * replen;
+  trans = (char *)malloc(translen + 1);
+  if (!trans) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  {
+    size_t i = 0, o = 0;
+    while (i < nmlen) {
+      if (seplen > 0 && i + seplen <= nmlen && memcmp(nm + i, sep, seplen) == 0) {
+        memcpy(trans + o, rep, replen); o += replen; i += seplen;
+      } else trans[o++] = nm[i++];
+    }
+    trans[o] = '\0';
+  }
+  maxcand = path->len + translen + 1;
+  cand = (char *)malloc(maxcand);
+  if (!cand) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  p = path->data;
+  while (*p) {
+    const char *semi, *q;
+    size_t tlen, o = 0;
+    FILE *probe;
+    while (*p == ';') p++;  /* empty templates are skipped */
+    if (!*p) break;
+    semi = strchr(p, ';');
+    tlen = semi ? (size_t)(semi - p) : strlen(p);
+    for (q = p; q < p + tlen; q++) {
+      if (*q == '?') {
+        memcpy(cand + o, trans, translen); o += translen;
+      } else cand[o++] = *q;
+    }
+    cand[o] = '\0';
+    probe = fopen(cand, "r");
+    if (probe) { fclose(probe); found = 1; break; }
+    /* remember the candidate in the error message */
+    {
+      size_t need = 0, k;
+      char prefix[32];
+      int plen = snprintf(prefix, sizeof(prefix), "\n\tno file '%s'", cand);
+      need = (size_t)plen;
+      if (msglen + need + 1 > msgcap) {
+        msgcap = (msglen + need + 1) * 2;
+        msg = (char *)realloc(msg, msgcap);
+        if (!msg) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+      }
+      for (k = 0; k < need; k++) msg[msglen + k] = prefix[k];
+      msglen += need;
+    }
+    p = semi ? semi + 1 : p + tlen;
+  }
+  if (found) {
+    lnc_value r = lnc_newstr_c(S, cand);
+    free(trans); free(cand); free(msg);
+    return lnc_ret1(out, outcap, r);
+  }
+  free(trans); free(cand);
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr(S, msg ? msg : "", msg ? msglen : 0);
+  free(msg);
+  return outcap >= 2 ? 2 : 1;
+}
+
+/* package: config is plain data; loaded/preload are the very tables
    * require uses, so user code that inspects or edits them sees the real
    * module state.  path is LUA_PATH (or a default) because dynamic builds
    * search it at run time; strict builds compile every module in and never
@@ -2467,5 +2802,12 @@ void lnc_openlibs(lnc_state *S) {
     }
     pathbuf[n] = '\0';
     lnc_setlibfield(S, pkg, "path", lnc_newstr_c(S, pathbuf));
+    {
+      /* Dynamic C loading (package.loadlib) is Interop's surface, so cpath
+       * only reflects the environment or the Linux default template. */
+      const char *cp = getenv("LUA_CPATH");
+      lnc_setlibfield(S, pkg, "cpath", lnc_newstr_c(S, (cp && *cp) ? cp : "./?.so"));
+    }
+    lnc_setfunc(S, pkg, "searchpath", lib_package_searchpath);
   }
 }

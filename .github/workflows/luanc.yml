@@ -130,6 +130,7 @@ jobs:
         if: matrix.cc == 'gcc'
         env:
           LUA: lua
+          HOST_LUA: lua
           CC: gcc
           LUANC_ROOT: ${{ github.workspace }}
         run: |
@@ -140,6 +141,7 @@ jobs:
         if: matrix.cc == 'gcc'
         env:
           LUA: lua
+          HOST_LUA: lua
           CC: gcc
           LUANC_ROOT: ${{ github.workspace }}
         run: |
