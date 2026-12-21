@@ -8,6 +8,8 @@ calls	FAIL	fail:calls:21
 closure	TIMEOUT	timeout
 constructs	FAIL	fail:constructs:75
 coroutine	FAIL	fail:coroutine:50
+cstack	FAIL	fail:cstack:24
+db	FAIL	fail:db:16
 errors	FAIL	fail:errors:20
 gc	FAIL	fail:gc:31
 goto	FAIL	fail:goto:8
@@ -18,4 +20,6 @@ nextvar	FAIL	fail:nextvar:72
 pm	FAIL	fail:pm:184
 sort	FAIL	fail:sort:16
 strings	FAIL	fail:strings:15
+tpack	FAIL	fail:tpack:41
 utf8	FAIL	fail:utf8:129
+verybig	FAIL	fail:exit 1: lua: dynamic code loading is not available

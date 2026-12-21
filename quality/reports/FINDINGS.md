@@ -43,6 +43,9 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONFIRMED |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CONFIRMED |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
+| QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
+| QA-025 | high | LuaNC Native Dynamic | a chunk loaded without env mutated the loader's local `t` (PUC: global) | CONFIRMED |
+| QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -433,3 +436,52 @@ rejected both runs with the same three product statuses. The G11 evidence
 (distribution, terminals, soaks, PTY, Studio, native contract) is in the
 `quality-g11-*` artifacts; the gate reads their `.status` files, never the
 step's green check mark, because `record.sh` exits 0 by design.
+
+## QA-024 - `string.pack`/`unpack` "B" round-trip fails (medium)
+
+Component: LuaNC string library. Commit: LuaNC `b88f697` (quality-all-3, run
+50908284891), official `tpack.lua:41`.
+
+```lua
+print(string.unpack("B", string.pack("B", 0xff)))
+```
+
+- Expected (PUC 5.4.9): `255	2` (value and next position), so the official
+  assertion `unpack("B", pack("B", 0xff)) == 0xff` holds.
+- Observed: the official assertion fails; `quality/repro/cases/QA-024.lua`
+  records the native values on the next run.
+- Owner: LuaNC agent.
+
+## QA-025 - a chunk loaded without env can see the loader's locals (high)
+
+Component: LuaNC Native Dynamic `load`. Commit: LuaNC `b88f697`,
+`corpus/dynamic/dyn_06_references.lua`.
+
+```lua
+local t = {}
+local g = assert(load("t = { replaced = true } return t"))
+print(g() ~= t, t.replaced == nil)
+```
+
+- Expected (PUC 5.4.9): `true	true` - the loaded chunk uses the global
+  environment; assigning `t` does not touch the caller's local.
+- Observed: `false	false` - the chunk mutated the caller's local `t`, so the
+  loaded function shares the loader's scope/upvalues instead of `_ENV`.
+- Impact: a sandboxed `load` can reach the embedding function's locals; this
+  is a confinement bug, not only a semantic difference.
+- Owner: LuaNC agent.
+- Related observation (not a separate ID): an error in a loaded string chunk
+  is reported with the outer file path instead of `[string "..."]`
+  (`dyn_02_load_error`).
+
+## QA-026 - native Studio start text never rendered in the PTY suite (medium)
+
+Component: LuaNC-compiled Studio. Commit: LuaNC `b88f697`, run 50908284891.
+
+- Command: `pty_apps.py --native ... --app studio` (LuaNC's own suite).
+- Observed: `FAIL studio (native): start text 'Studio' never rendered`; the
+  other five apps passed in the same run.
+- Impact: either a startup regression or a timing limit of the harness.
+  Repeat before concluding: `quality/scripts/record.sh` keeps the status, and
+  a repeated pass would reclassify it as a flake, not a fix.
+- Owner: LuaNC agent.

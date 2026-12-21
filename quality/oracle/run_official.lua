@@ -71,6 +71,7 @@ local function signature(r)
   if r.status == "FAIL" then
     local file, line = d:match("([%w_%-%.]+)%.lua:(%d+)")
     if file then return "fail:" .. file .. ":" .. line end
+    return "fail:" .. d:gsub("%s+", " "):sub(1, 50)
   end
   return r.status
 end
@@ -84,7 +85,7 @@ if opts.baseline_from then
   if not report then error("not JSON: " .. opts.baseline_from) end
   local entries = {}
   for _, r in ipairs(report.results or {}) do
-    if r.status ~= "PASS" and r.status ~= "SKIP" then
+    if r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
       entries[#entries + 1] = r.file .. "\t" .. r.status .. "\t" .. signature(r)
     end
   end
