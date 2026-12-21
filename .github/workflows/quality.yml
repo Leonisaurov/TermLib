@@ -165,23 +165,6 @@ jobs:
           lua5.4 quality/oracle/run_official.lua \
             --json=quality/reports/official-standard.json --md=quality/reports/official-standard.md
 
-      - name: Reference Xmake 3.1.3 (deep)
-        if: steps.rev.outputs.profile == 'deep'
-        run: |
-          mkdir -p quality/.work/tools
-          curl -fsSL -o quality/.work/tools/xmake \
-            https://github.com/xmake-io/xmake/releases/download/v3.1.3/xmake-bundle-v3.1.3.linux.x86_64
-          chmod +x quality/.work/tools/xmake
-          echo "$GITHUB_WORKSPACE/quality/.work/tools" >> "$GITHUB_PATH"
-          quality/.work/tools/xmake --version
-
-      - name: LuaMake audit with Xmake (deep)
-        if: steps.rev.outputs.profile == 'deep'
-        run: |
-          PATH="$GITHUB_WORKSPACE/quality/.work/tools:$PATH" \
-            lua5.4 quality/luamake/audit.lua \
-              --json=quality/reports/luamake-deep.json --md=quality/reports/luamake-deep.md
-
       - name: Official suite, every file (deep)
         if: steps.rev.outputs.profile == 'deep' && github.event.inputs.official_all == 'true'
         continue-on-error: true
@@ -208,6 +191,24 @@ jobs:
         run: |
           lua5.4 quality/perf/bench.lua --samples="${BENCH_SAMPLES:-7}" \
             --json=quality/reports/perf.json --md=quality/reports/perf.md
+
+      # Last, so a failure here cannot starve the campaigns above.
+      - name: Reference Xmake 3.1.3 (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          mkdir -p quality/.work/tools
+          curl -fsSL -o quality/.work/tools/xmake \
+            https://github.com/xmake-io/xmake/releases/download/v3.1.3/xmake-bundle-v3.1.3.linux.x86_64
+          chmod +x quality/.work/tools/xmake
+          echo "$GITHUB_WORKSPACE/quality/.work/tools" >> "$GITHUB_PATH"
+          quality/.work/tools/xmake --version
+
+      - name: LuaMake audit with Xmake (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          PATH="$GITHUB_WORKSPACE/quality/.work/tools:$PATH" \
+            lua5.4 quality/luamake/audit.lua \
+              --json=quality/reports/luamake-deep.json --md=quality/reports/luamake-deep.md
 
       - name: Summary
         if: always()

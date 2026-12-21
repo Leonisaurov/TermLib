@@ -195,11 +195,13 @@ target("app")
   lab.writefile(ref .. "/src/util.h", "#ifndef UTIL_H\n#define UTIL_H\nint util(void);\n#endif\n")
   lab.writefile(ref .. "/src/util.c", '#include "util.h"\nint util(void) { return 7; }\n')
   lab.writefile(ref .. "/src/main.c", '#include <stdio.h>\n#include "util.h"\nint main(void) { printf("v=%d\\n", util()); return 0; }\n')
-  local xrc = lab.exec("xmake f -y", { cwd = ref, timeout = 300 })
-  local xb = lab.exec("xmake -y", { cwd = ref, timeout = 300 })
-  local found = lab.exec("find build -name app -type f | head -1", { cwd = ref })
-  local xrun = ""
-  if found ~= "" then xrun = (lab.exec(lab.shquote(found:gsub("%s+$", "")), { cwd = ref })) end
+  local xrc, xf_out, xf_err = lab.exec("xmake f -y", { cwd = ref, timeout = 300 })
+  local xb, xb_out, xb_err = lab.exec("xmake -y", { cwd = ref, timeout = 300 })
+  -- The exact Xmake output layout is not a contract: locate the binary.
+  local _, found = lab.exec("find build -type f -name app 2>/dev/null | head -1", { cwd = ref })
+  found = (found or ""):gsub("%s+$", "")
+  local xrun_rc, xrun = nil, ""
+  if found ~= "" then xrun_rc, xrun = lab.exec(lab.shquote(found), { cwd = ref }) end
   -- luamake on the same sources
   local lp = work .. "/luamake-project"
   lab.mkdirp(lp .. "/src")
@@ -213,9 +215,12 @@ target("app")
   set_outputdir("build/bin")
 ]])
   local lrc = lab.exec(LUAMAKE .. " build", { cwd = lp, timeout = 300 })
-  local lrun = lab.exec(lab.shquote(lp .. "/build/bin/app"), { cwd = lp })
-  check("xmake.differential", xrc == 0 and xb == 0 and lrc == 0 and xrun == lrun,
-    string.format("xmake=%d/%d luamake=%d xout=%q lout=%q", xrc, xb, lrc, xrun, lrun))
+  local lrun_rc, lrun = lab.exec(lab.shquote(lp .. "/build/bin/app"), { cwd = lp })
+  check("xmake.differential",
+    xrc == 0 and xb == 0 and lrc == 0 and xrun_rc == 0 and lrun_rc == 0 and xrun == lrun,
+    string.format("xmake=%d/%d luamake=%d run=%s/%s xout=%q lout=%q err=%s", xrc, xb, lrc,
+      tostring(xrun_rc), tostring(lrun_rc), xrun, lrun,
+      (xf_err .. xb_err):gsub("%s+", " "):sub(1, 120)))
 else
   skip("xmake.differential", "xmake not installed (CI deep profile installs it)")
 end
