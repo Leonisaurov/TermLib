@@ -78,6 +78,33 @@ require graph is statically resolvable. The launcher no longer assumes
 `package.path` exists (LuaNC strict mode has no search path), and the
 dynamic cache is content-addressed by LuaNC itself.
 
+### Verified in G10 (`tools/g10_native_contract.lua`)
+
+The tool builds the LuaNC CLI and LuaMake natively with the sources of this
+checkout, then runs `tests/luanc_contract.lua` unchanged through four launch
+mechanisms:
+
+| Run | Result |
+| --- | --- |
+| conventional `lua bin/luamake` | 22/22 |
+| native LuaMake | 20/22 |
+| native LuaMake with `--lua-backend=luanc` | **22/22** |
+| native LuaMake, every Lua interpreter masked | 20/22 |
+
+The two failures of the plain native run are the same check: a package app
+whose launcher calls `require` at run time. LuaNC's runtime deliberately has
+no `package.path` search (L-007), so a dynamic `require` cannot find a module
+that was not compiled in; with the LuaNC backend the manifest resolves the
+same require graph statically and the check passes. The masked run proves
+that nothing else invoked a Lua interpreter: the remaining gap is the
+runtime's documented search-path limitation, not a hidden dependency.
+
+Two integration bugs were found and fixed on this branch: the dynamic
+loader rewrote a shebang as `-#!` (invalid Lua; now a same-length comment),
+and a native LuaMake had no way to run a Lua subprocess (the install driver,
+a launcher) without an interpreter - it now re-executes itself with
+`--run-script`, which is a structured argv entry, not an opaque path.
+
 
 
 `src/` (TermLib), `studio/`, `shared/` and `luamake/`, at the G9 tree.
