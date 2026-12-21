@@ -211,15 +211,17 @@ function Resolver:resolve_stat(fn, stat)
   if kind == "Local" then
     self:resolve_expr_list(fn, stat.exprs)
     local seen_close = false
-    for i, spec in ipairs(stat.names) do
-      if seen_close then
-        self:error(stat, "to-be-closed variable must be the last variable")
-      end
+    for _, spec in ipairs(stat.names) do
       local decl = self:declare(fn, spec.name, spec.attrib, spec)
       spec.decl = decl
-      if spec.attrib == "close" then seen_close = true end
-      if i > #stat.exprs and spec.attrib == "close" then
-        self:error(stat, "to-be-closed variable must have a value")
+      if spec.attrib == "close" then
+        -- The reference allows a single to-be-closed variable per local
+        -- list, in any position, with or without a value (nil closes
+        -- nothing and a non-closable value is a runtime error).
+        if seen_close then
+          self:error(stat, "multiple to-be-closed variables in local list")
+        end
+        seen_close = true
       end
     end
   elseif kind == "LocalFunction" then

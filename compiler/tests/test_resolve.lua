@@ -124,8 +124,11 @@ end)
 
 H.test("resolve: const and close rules", function()
   H.fails(function() resolve("local x <const> = 1; x = 2") end, "assign to const")
-  H.fails(function() resolve("local a <close>, b = f()") end, "must be the last")
-  H.fails(function() resolve("local a <close>") end, "must have a value")
+  -- The reference allows one <close> in any position of the list, with or
+  -- without a value (nil closes nothing); only a second one is rejected.
+  H.fails(function() resolve("local a <close>, b <close> = f(), g()") end, "multiple to%-be%-closed")
+  resolve("local a <close>, b = f()")
+  resolve("local a <close>")
   resolve("local a <close> = f()")
 end)
 
