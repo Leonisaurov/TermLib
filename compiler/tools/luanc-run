@@ -1,0 +1,10 @@
+#!/bin/sh
+# Lua toolchain launcher: the single-executable form of `luanc run`.
+#
+# Build tools that quote their interpreter as one command name can use it as
+# LUA (LuaMake's Lua targets do) without concatenating commands:
+#   LUA=/prefix/bin/luanc-run
+# It finds luanc next to itself (installed layout), else in PATH.
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -x "$dir/luanc" ]; then exec "$dir/luanc" run "$@"; fi
+exec luanc run "$@"
