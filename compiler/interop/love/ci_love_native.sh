@@ -59,7 +59,8 @@ export LIBGL_ALWAYS_SOFTWARE=1
 export ALSOFT_DRIVERS=null
 export LOVE_NATIVE_AUTO_FRAMES=0
 
-timeout 90 "$BIN" --renderers opengl "$GAMEDIR" \
+# LÖVE 11.5 has a single OpenGL renderer: no renderer argument.
+timeout 90 "$BIN" "$GAMEDIR" \
   > "$WORK/game.out" 2> "$WORK/game.err" &
 GAME=$!
 WID=$(timeout 30 xdotool search --sync --onlyvisible --name "LOVE Native" | head -1)

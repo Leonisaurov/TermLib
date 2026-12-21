@@ -22,15 +22,18 @@ runtime-preloaded modules and dynamic-mode requires).
   diagnostic.  `apitest` covers thread yield/resume, C -> Lua -> C and a
   retained callback at `GCSTRESS=1` under ASan/UBSan.
 - **LÖVE Native** (`love/README.md`, `love/patches/0001-luanc-native.patch`):
-  authentic LÖVE `ad0304f` + Megasource `14937cd`; the patch links the SDK,
-  installs the AOT registry, resolves embedded snippets by name and accepts
-  an AOT main module.  `tools/love_aot.lua` compiles the 13 embedded engine
-  snippets plus the game into one registry (compiled locally against the
-  pinned tree), and `love/audit_love_native.sh` checks the produced binary.
-  **Observed in CI**: Megasource + LÖVE configure against the SDK
-  ("LuaJIT: Disabled", build files written).  The first full build failed on
-  Megasource's MSVC-only `-W0` for GCC; the job now builds with clang.
-  **No green graphical run has been observed yet.**
+  the first base is the released **LÖVE 11.5** (`6eb8d54`) built with
+  distribution SDL2.  The I1 research pinned 12.0-dev + Megasource, but
+  Megasource's Linux build is not self-contained (libogg's generated
+  `config_types.h`, libmodplug's missing `<stdint.h>`), so the 12.0 path stays
+  the medium-term target.  The patch links the SDK, installs the AOT
+  registry, resolves embedded snippets by name and accepts an AOT main
+  module.  `tools/love_aot.lua` compiles the embedded engine snippets
+  (14 in 11.5) plus the game into one registry, `love/aot_smoke.sh` proves
+  every snippet resolves and an unknown chunk is rejected (ASan/UBSan,
+  GCSTRESS=1, verified locally for 11.5 and 12.0), and
+  `love/audit_love_native.sh` checks the produced binary.  **No green
+  graphical run has been observed yet**; CI is heavily queued.
 - **Native package format** now writes a deterministic ustar archive itself
   (portable: macOS BSD tar has no `--sort`), verified by extraction.
 
