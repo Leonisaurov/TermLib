@@ -41,6 +41,13 @@ local d = os.date("!*t", 0)
 print("date", d.year, d.month, d.day, d.hour, d.min, d.sec, d.wday, d.yday, d.isdst)
 print("date roundtrip", os.time(os.date("*t", 1234567890)) == 1234567890)
 
+-- QA-008: os.time with a table validates and normalizes like the reference.
+local norm = { year = 2000, month = 13, day = 32, hour = 25 }
+local stamp = os.time(norm)
+print("normalize", stamp, norm.year, norm.month, norm.day, norm.hour, norm.min)
+print("time missing", pcall(os.time, {}))
+print("time bad field", pcall(os.time, { year = 2000, month = "x" }))
+
 -- io.tmpfile is a real anonymous file.
 local tf = io.tmpfile()
 tf:write("hello")

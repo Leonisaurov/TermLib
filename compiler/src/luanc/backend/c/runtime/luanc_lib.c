@@ -1596,26 +1596,100 @@ static int lib_os_clock(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   return lnc_ret1(out, outcap, lnc_numv((double)clock() / (double)CLOCKS_PER_SEC));
 }
 
+/* Field access for date tables, with the reference's rules: an absent
+ * field uses the default (or is an error when it is negative), any other
+ * non-integer value is an error, and the value must fit an int after the
+ * delta. */
+static int64_t os_getfield(lnc_state *S, lnc_value t, const char *key,
+                           int64_t def, int64_t delta) {
+  lnc_value k = lnc_newstr_c(S, key);
+  lnc_value v, n;
+  lnc_pushroot(S, k);
+  v = lnc_gettable(S, t, k);
+  lnc_poproot(S);
+  if (v.tag != LNC_TNIL) {
+    int ok = 0;
+    int64_t res = 0;
+    if (lnc_tonumber(v, &n)) {
+      if (n.tag == LNC_TINT) { res = n.u.i; ok = 1; }
+      else {
+        double d = n.u.n;
+        if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
+          res = (int64_t)d;
+          if ((double)res == d) ok = 1;
+        }
+      }
+    }
+    if (!ok) lnc_runtime_error(S, "field '%s' is not an integer", key);
+    if (!(res >= 0 ? res - delta <= INT_MAX : (int64_t)INT_MIN + delta <= res))
+      lnc_runtime_error(S, "field '%s' is out-of-bound", key);
+    return res - delta;
+  }
+  if (def < 0) lnc_runtime_error(S, "field '%s' missing in date table", key);
+  return def;
+}
+
+static int os_getboolfield(lnc_state *S, lnc_value t, const char *key) {
+  lnc_value k = lnc_newstr_c(S, key);
+  lnc_value v;
+  lnc_pushroot(S, k);
+  v = lnc_gettable(S, t, k);
+  lnc_poproot(S);
+  if (v.tag == LNC_TNIL) return -1;  /* undefined */
+  return lnc_truthy(v);
+}
+
+static void os_setfield(lnc_state *S, lnc_value t, const char *key, int value, int delta) {
+  lnc_value k = lnc_newstr_c(S, key);
+  lnc_pushroot(S, k);
+  lnc_settable(S, t, k, lnc_intv((int64_t)value + delta));
+  lnc_poproot(S);
+}
+
+static void os_setboolfield(lnc_state *S, lnc_value t, const char *key, int value) {
+  lnc_value k;
+  if (value < 0) return;  /* undefined: leave the field alone */
+  k = lnc_newstr_c(S, key);
+  lnc_pushroot(S, k);
+  lnc_settable(S, t, k, lnc_boolv(value));
+  lnc_poproot(S);
+}
+
+/* Write the (possibly normalized) fields back, like the reference. */
+static void os_setallfields(lnc_state *S, lnc_value t, struct tm *stm) {
+  os_setfield(S, t, "year", stm->tm_year, 1900);
+  os_setfield(S, t, "month", stm->tm_mon, 1);
+  os_setfield(S, t, "day", stm->tm_mday, 0);
+  os_setfield(S, t, "hour", stm->tm_hour, 0);
+  os_setfield(S, t, "min", stm->tm_min, 0);
+  os_setfield(S, t, "sec", stm->tm_sec, 0);
+  os_setfield(S, t, "yday", stm->tm_yday, 1);
+  os_setfield(S, t, "wday", stm->tm_wday, 1);
+  os_setboolfield(S, t, "isdst", stm->tm_isdst);
+}
+
 static int lib_os_time(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
-  if (t.tag == LNC_TTABLE) {
+  if (t.tag == LNC_TNIL) return lnc_ret1(out, outcap, lnc_intv((int64_t)time(NULL)));
+  if (t.tag != LNC_TTABLE)
+    lnc_runtime_error(S, "bad argument #1 to 'time' (table expected, got %s)", lnc_typename(t));
+  {
     struct tm tm;
+    time_t res;
     memset(&tm, 0, sizeof(tm));
-    lnc_value v = lnc_rawget(S, t, lnc_newstr_c(S, "year"));
-    tm.tm_year = (int)(v.tag == LNC_TINT ? v.u.i : 0) - 1900;
-    v = lnc_rawget(S, t, lnc_newstr_c(S, "month"));
-    tm.tm_mon = (int)(v.tag == LNC_TINT ? v.u.i : 1) - 1;
-    v = lnc_rawget(S, t, lnc_newstr_c(S, "day"));
-    tm.tm_mday = (int)(v.tag == LNC_TINT ? v.u.i : 1);
-    v = lnc_rawget(S, t, lnc_newstr_c(S, "hour"));
-    tm.tm_hour = (int)(v.tag == LNC_TINT ? v.u.i : 12);
-    v = lnc_rawget(S, t, lnc_newstr_c(S, "min"));
-    tm.tm_min = (int)(v.tag == LNC_TINT ? v.u.i : 0);
-    v = lnc_rawget(S, t, lnc_newstr_c(S, "sec"));
-    tm.tm_sec = (int)(v.tag == LNC_TINT ? v.u.i : 0);
-    return lnc_ret1(out, outcap, lnc_intv((int64_t)mktime(&tm)));
+    tm.tm_year = (int)os_getfield(S, t, "year", -1, 1900);
+    tm.tm_mon = (int)os_getfield(S, t, "month", -1, 1);
+    tm.tm_mday = (int)os_getfield(S, t, "day", -1, 0);
+    tm.tm_hour = (int)os_getfield(S, t, "hour", 12, 0);
+    tm.tm_min = (int)os_getfield(S, t, "min", 0, 0);
+    tm.tm_sec = (int)os_getfield(S, t, "sec", 0, 0);
+    tm.tm_isdst = os_getboolfield(S, t, "isdst");
+    res = mktime(&tm);
+    if (res == (time_t)-1)
+      lnc_runtime_error(S, "time result cannot be represented in this installation");
+    os_setallfields(S, t, &tm);  /* normalized fields back into the table */
+    return lnc_ret1(out, outcap, lnc_intv((int64_t)res));
   }
-  return lnc_ret1(out, outcap, lnc_intv((int64_t)time(NULL)));
 }
 
 static int lib_os_getenv(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -1839,8 +1913,10 @@ static int os_date_table(lnc_state *S, struct tm *tmv, lnc_value *out, int outca
     /* rawset may allocate and collect the key: root it across the call */
     lnc_value k = lnc_newstr_c(S, names[i]);
     lnc_pushroot(S, k);
-    if (i == 8) lnc_rawset(S, t, k, lnc_boolv(tmv->tm_isdst > 0));
-    else lnc_rawset(S, t, k, lnc_intv(values[i]));
+    if (i == 8) {
+      /* an undefined DST flag is left absent, like the reference */
+      if (tmv->tm_isdst >= 0) lnc_rawset(S, t, k, lnc_boolv(tmv->tm_isdst > 0));
+    } else lnc_rawset(S, t, k, lnc_intv(values[i]));
     lnc_poproot(S);
   }
   lnc_poproot(S);
