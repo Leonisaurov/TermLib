@@ -29,6 +29,9 @@ the LuaNC-side `compiler/HANDOFF.md`.
 - Security audit (`docs/G10_SECURITY_AUDIT.md`), integration CI
   (`.github/workflows/g10.yml`), and the package/corpus fixes listed in the
   branch log.
+- Final branch CI at `489aecf`: matrix run **50725430426** (six Lua families,
+  Studio E2E, real terminals, ARM64 glibc and Bionic) and G10 integration run
+  **50725426766**, both green.
 
 ## Open, with the exact next step
 
