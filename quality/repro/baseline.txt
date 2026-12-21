@@ -1,0 +1,20 @@
+# Known statuses of the inherited findings at the pinned LuaNC revision.
+# Format: QA-ID<TAB>level<TAB>status. Level "*" = any level.
+# A NEW (unlisted) failure is a regression; a listed case that passes is an
+# improvement and is reported as such. Update only after re-verifying.
+QA-001	*	CRASH
+QA-002	*	STDOUT_DIFF
+QA-003	*	STDOUT_DIFF
+QA-004	*	STDOUT_DIFF
+QA-005	*	STDOUT_DIFF
+QA-006	*	STDOUT_DIFF
+QA-007	*	STDOUT_DIFF
+QA-008	*	STDOUT_DIFF
+QA-009	*	STDOUT_DIFF
+QA-010	*	DIAG_NO_COL
+QA-011	*	COMPILE_ERROR
+QA-012	*	COMPILE_ERROR
+QA-013	*	STDOUT_DIFF
+QA-014	*	STDOUT_DIFF
+QA-015	*	STDOUT_DIFF
+QA-016	*	STDOUT_DIFF

@@ -5,7 +5,17 @@ pinned commits), **INCIERTO** (needs more evidence) or **KNOWN** (already
 documented by the product as a limitation). Message *text* differences are not
 findings: Lua never contracts runtime diagnostic wording.
 
-Pins: TermLib `2f56c16`, LuaNC `34a754e`. Oracle: PUC Lua 5.4.9.
+Pins: product `2f56c16` (main `e56c1ec` differs only in docs/corpus), LuaNC
+G5 `34a754e` (original) and G6 `82073ee` (current). Every entry was re-checked
+at G6: 15 of 16 reproduce at `-O1` (QA-003 is nondeterministic, see below).
+The `Commit:` line inside each entry names where it was first confirmed.
+Minimal cases: `quality/repro/cases/QA-XXX.lua`, run with
+`quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt`.
+Owner of all entries: the LuaNC agent (runtime, libraries, diagnostics).
+
+The previous agent's handoff mentioned 17 findings; only these 16 stable IDs
+exist in the repository. The seventeenth was never written down and cannot be
+recovered; it stays unknown until a new failing case appears.
 
 | ID | Severity | Component | Summary | Status |
 | --- | --- | --- | --- | --- |
@@ -77,6 +87,12 @@ print(ok, err)
 
 - Expected: `false wrapped`.
 - Observed: `false nil` (sometimes).
+- Evidence at G6: the corpus executable (compiled from
+  `quality/corpus/valid/06_coroutines.lua` at `-O1`) lost the error object in
+  **24 of 50 runs**. Standalone variants (direct `pcall`, 200-iteration loop,
+  nested `pcall`/`table.pack`) did not reproduce it (20/20 and 5x200 runs OK),
+  so the minimal snippet is necessary but not sufficient: the failure depends
+  on prior heap/coroutine state. Absence in the snippet is not a fix.
 - Note: `coroutine.resume` preserves the message (covered by
   `error.in.coroutine` in `06_coroutines.lua`); the loss is specific to `wrap`.
 - Regression test: `quality/corpus/valid/06_coroutines.lua` (`wrap.error`),
