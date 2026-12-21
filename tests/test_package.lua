@@ -228,6 +228,74 @@ target("app")
     t.ok(found, "package include dir added to the project")
   end)
 
+  t.it("reconsiders a selection when a later constraint conflicts", function()
+    local root = fixture("reconsider")
+    util.remove_all(root, ROOT)
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+package("alpha")
+    add_urls("https://example.invalid/alpha-$(version).tar.gz")
+    add_versions("3.0", "h3")
+    add_versions("2.0", "h2")
+    on_install(function() end)
+package_end()
+package("beta")
+    add_urls("https://example.invalid/beta-$(version).tar.gz")
+    add_versions("3.0", "b3")
+    add_versions("2.0", "b2")
+    add_versions("1.0", "b1")
+    on_load(function(package)
+        if package:version():ge("3.0") then package:add("deps", "alpha 2.0") end
+    end)
+    on_install(function() end)
+package_end()
+add_requires("alpha", "beta")
+target("app")
+    set_kind("phony")
+]])
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local requirements = package.collect_requirements(project)
+    local resolved = package.resolve_graph(project, requirements, nil, { offline = true })
+    local by_name = {}
+    for _, pkg in ipairs(resolved) do by_name[pkg.name] = pkg end
+    -- Without reconsideration the search settles for beta 1.0 to keep
+    -- alpha 3.0; the later constraint must revise alpha instead.
+    t.eq(by_name.alpha.version, "2.0")
+    t.eq(by_name.beta.version, "3.0")
+  end)
+
+  t.it("keeps a valid solution when the preferred constraints cannot be met", function()
+    local root = fixture("reconsider-fallback")
+    util.remove_all(root, ROOT)
+    util.write_file(util.join(root, "project/xmake.lua"), [[
+package("alpha")
+    add_urls("https://example.invalid/alpha-$(version).tar.gz")
+    add_versions("3.0", "h3")
+    on_install(function() end)
+package_end()
+package("beta")
+    add_urls("https://example.invalid/beta-$(version).tar.gz")
+    add_versions("2.0", "b2")
+    add_versions("1.0", "b1")
+    on_load(function(package)
+        if package:version():ge("2.0") then package:add("deps", "alpha 9.0") end
+    end)
+    on_install(function() end)
+package_end()
+add_requires("alpha", "beta")
+target("app")
+    set_kind("phony")
+]])
+    local project = Project.new(util.join(root, "project"), "xmake.lua"):load()
+    local requirements = package.collect_requirements(project)
+    local resolved = package.resolve_graph(project, requirements, nil, { offline = true })
+    local by_name = {}
+    for _, pkg in ipairs(resolved) do by_name[pkg.name] = pkg end
+    -- alpha 9.0 does not exist: the resolver keeps the complete solution it
+    -- had instead of failing, and warns.
+    t.eq(by_name.alpha.version, "3.0")
+    t.eq(by_name.beta.version, "1.0")
+  end)
+
   t.it("reuses the lockfile in offline mode", function()
     local root = fixture("resolve")
     local project = Project.new(util.join(root, "project"), "xmake.lua"):load()

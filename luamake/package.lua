@@ -1202,13 +1202,18 @@ local function copy_map(map)
   return out
 end
 
---- Backtracking resolver. Returns an ordered list of resolved candidates.
-function M.resolve_graph(project, requirements, lock, opts)
+--- One resolution attempt. `seeded` holds constraints learned from an earlier
+-- attempt (name -> constraint list). Returns the ordered solution, or nil plus
+-- the error, and the constraints whose conflicts were recorded.
+local function solve_graph(project, requirements, lock, opts, seeded)
   candidate_errors = {}
   local constraints = {} -- name -> { list = {constraint...}, configs = {}, optional = bool }
   local resolved = {}
   local order = {}
   local conflict_notes, notes_seen = {}, {}
+  -- Constraints that could not be met by an already selected package. They are
+  -- the feedback of the next attempt.
+  local conflict_requests = {}
   -- Every constraint ever pushed, never restored by backtracking: it explains
   -- a failed resolution even when no single branch held all of them.
   local constraint_history = {}
@@ -1246,13 +1251,21 @@ function M.resolve_graph(project, requirements, lock, opts)
       return false
     end
     if resolved[name] and not satisfies_all(resolved[name].version, entry.list) then
-      -- Kept across backtracking: it explains why the search failed.
+      -- Kept across backtracking: it explains why the search failed, and it is
+      -- the feedback the next attempt uses to revise this choice.
       local note = string.format("%s %s is selected but %s is required",
         name, resolved[name].version, table.concat(entry.list, " and "))
       if not notes_seen[note] then
         notes_seen[note] = true
         conflict_notes[#conflict_notes + 1] = note
       end
+      local list = conflict_requests[name] or {}
+      for _, constraint in ipairs(entry.list) do
+        local seen = false
+        for _, existing in ipairs(list) do if existing == constraint then seen = true end end
+        if not seen then list[#list + 1] = constraint end
+      end
+      conflict_requests[name] = list
       return false
     end
     -- A later requirement may ask for configs the selection was not made with
@@ -1267,6 +1280,18 @@ function M.resolve_graph(project, requirements, lock, opts)
 
   for _, req in ipairs(requirements) do
     if not push(req) then return nil, "version conflict for '" .. req.name .. "'" end
+  end
+  -- Constraints learned from a previous attempt: the packages they name are
+  -- resolved under the full requirement intersection from the start.
+  local seeded_names = {}
+  for name, list in pairs(seeded or {}) do seeded_names[#seeded_names + 1] = name end
+  table.sort(seeded_names)
+  for _, name in ipairs(seeded_names) do
+    for _, constraint in ipairs(seeded[name]) do
+      if not push({ name = name, constraint = constraint }) then
+        return nil, "version conflict for '" .. name .. "'"
+      end
+    end
   end
 
   local function unresolved_name()
@@ -1394,7 +1419,50 @@ function M.resolve_graph(project, requirements, lock, opts)
     if resolved[name] and resolved[name].kind ~= "optional" then list[#list + 1] = resolved[name] end
   end
   -- order contains dependencies before dependents (post-order)
-  return list
+  return list, nil, conflict_requests
+end
+
+--- Resolve with reconsideration. A constraint that conflicted with an already
+-- selected package becomes a forced constraint and the search restarts, so a
+-- later requirement can revise an earlier choice (sol2 needs Lua 5.4 after
+-- Lua 5.5 was selected). When the forced constraints cannot all be satisfied,
+-- the last complete solution is kept with a warning: it is valid, just not the
+-- preferred assignment.
+function M.resolve_graph(project, requirements, lock, opts)
+  local learned = {}
+  local last
+  for _ = 1, 8 do
+    local solution, err, conflicts = solve_graph(project, requirements, lock, opts, learned)
+    if solution then last = solution end
+    if not solution then
+      if last then
+        log.warn("package resolution: the preferred constraints cannot all be met; "
+          .. "keeping a valid solution")
+        return last
+      end
+      return nil, err
+    end
+    local forced = false
+    local names = {}
+    for name in pairs(conflicts or {}) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      learned[name] = learned[name] or {}
+      for _, constraint in ipairs(conflicts[name]) do
+        local seen = false
+        for _, existing in ipairs(learned[name]) do
+          if existing == constraint then seen = true end
+        end
+        if not seen then
+          learned[name][#learned[name] + 1] = constraint
+          forced = true
+        end
+      end
+    end
+    if not forced then return solution end
+  end
+  if last then return last end
+  return nil, "package resolution did not converge"
 end
 
 --- Collect requirements from the project and its targets.
