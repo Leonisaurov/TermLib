@@ -192,8 +192,10 @@ function M.run(argv)
   local util = require("luamake.util")
   -- A native LuaMake has no interpreter behind it: register itself so Lua
   -- subprocesses (package install driver, Lua launchers) can re-exec it.
-  if arg and arg[-1] == nil and not (os.getenv("LUA") and os.getenv("LUA") ~= "")
-    and arg[0] then
+  -- LUA still overrides util.interpreter(), but it must not make a native run
+  -- depend on an interpreter it does not need (QA-020: the masked contract
+  -- invoked lua5.4 for pkgapp only because LUA was set).
+  if arg and arg[-1] == nil and arg[0] then
     util.set_native_self(util.absolute(arg[0]))
   end
   -- Internal mode used by util.lua_runner(): run a Lua file as a program in

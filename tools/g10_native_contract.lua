@@ -90,11 +90,36 @@ contract("native with the LuaNC backend", "LUAMAKE_LAUNCHER=" .. T.shquote(nativ
   .. " LUANC_BIN=" .. T.shquote(ecli)
   .. " LUANC_RUNTIME_DIR=" .. T.shquote(runtime)
   .. " LUANC_DYNCACHE=" .. T.shquote(outdir .. "/dyncache"))
+-- QA-020: the masked run also sets LUA, the condition under which the G11
+-- contract invoked lua5.4 for pkgapp. A native LuaMake must re-execute
+-- itself for Lua subprocesses even when LUA names an interpreter.
 contract("native, interpreters masked", "PATH=" .. T.shquote(shims) .. ":\"$PATH\""
+  .. " LUA=lua5.4"
   .. " LUAMAKE_LAUNCHER=" .. T.shquote(native)
   .. " LUANC_BIN=" .. T.shquote(ecli)
   .. " LUANC_RUNTIME_DIR=" .. T.shquote(runtime)
   .. " LUANC_DYNCACHE=" .. T.shquote(outdir .. "/dyncache"))
+
+-- The Lua launcher of a binary target, executed directly, must run with no
+-- interpreter when the build was made by a native LuaMake: it re-executes
+-- that binary (--run-script) instead of probing PATH.
+local probe = outdir .. "/launcher-probe"
+T.run("mkdir -p " .. T.shquote(probe))
+T.writefile(probe .. "/xmake.lua",
+  'target("hello")\n    set_kind("binary")\n    add_files("main.lua")\n')
+T.writefile(probe .. "/main.lua", 'print("launcher-ok")\n')
+local probe_built = T.run("cd " .. T.shquote(probe) .. " && " .. T.shquote(native) .. " -P . build hello")
+local probe_code, probe_out, probe_err = T.capture(
+  "cd " .. T.shquote(probe) .. " && PATH=" .. T.shquote(shims) .. ":\"$PATH\" ./build/bin/hello",
+  outdir .. "/launcher-probe.out", outdir .. "/launcher-probe.err", outdir .. "/launcher-probe.code")
+if probe_built and tonumber(probe_code) == 0 and (probe_out or ""):find("launcher-ok", 1, true) then
+  print("launcher probe (no interpreter): PASS")
+else
+  failures = failures + 1
+  print("launcher probe (no interpreter): FAIL (exit " .. tostring(probe_code) .. ")")
+  print("  out: " .. tostring(probe_out))
+  print("  err: " .. tostring(probe_err))
+end
 
 if failures > 0 then
   print(string.format("%d contract run(s) failed", failures))
