@@ -70,6 +70,6 @@ a signal, sanitizer report or timeout is always a failure.
 
 ## Current state
 
-See `reports/FINDINGS.md` for the registry (16 inherited findings reproduced
-at LuaNC G6, all still present), `REVISIONS.md` for the matrix and
-`HANDOFF.md` for what is and is not verified.
+See `reports/FINDINGS.md` for the registry (16 inherited findings, reproduced
+at LuaNC G6 and still present at the G7 tip), `REVISIONS.md` for the matrix
+and `HANDOFF.md` for what is and is not verified.

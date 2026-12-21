@@ -158,6 +158,21 @@ jobs:
         if: steps.rev.outputs.profile != 'quick'
         run: python3 quality/apps/pty_audit.py
 
+      - name: LuaNC PTY regression, terminal read after timeout (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: python3 "$LUANC_ROOT/compiler/tests/io_timeout.py" --lua lua5.4
+
+      - name: LuaNC PTY suite for the six applications (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps"
+          python3 "$LUANC_ROOT/compiler/tests/build_apps.py" --out "$RUNNER_TEMP/apps" --lua lua5.4
+          for app in notes files monitor dbexplorer logviewer studio; do
+            python3 "$LUANC_ROOT/compiler/tests/pty_apps.py" --native "$RUNNER_TEMP/apps" --app "$app"
+          done
+
       - name: Official suite adapted to LuaNC
         if: steps.rev.outputs.profile != 'quick'
         continue-on-error: true
