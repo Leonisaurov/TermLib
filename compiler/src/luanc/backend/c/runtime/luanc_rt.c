@@ -238,6 +238,13 @@ static void lnc_propagate(lnc_state *S) {
   }
 }
 
+/* Temporary diagnostic aid: LUANC_GCDEBUG=1 traces weak-table handling. */
+static int lnc_gcdebug(void) {
+  static int d = -1;
+  if (d < 0) d = getenv("LUANC_GCDEBUG") != NULL;
+  return d;
+}
+
 /* Ephemerons: a value is reachable when its key is.  Iterate to a fixed
  * point because marking one value can mark another ephemeron's key. */
 static void lnc_converge_ephemerons(lnc_state *S) {
@@ -253,6 +260,9 @@ static void lnc_converge_ephemerons(lnc_state *S) {
         lnc_node *n = &t->nodes[j];
         if (n->dead || n->key.tag == LNC_TNIL) continue;
         if (!lnc_cleared(S, n->key) && n->value.tag != LNC_TNIL) {
+          if (lnc_gcdebug())
+            fprintf(stderr, "eph: table %p entry %d key tag %d keymarked %d value tag %d\n",
+              (void *)t, j, n->key.tag, (int)n->key.u.gc->marked, n->value.tag);
           if (n->value.tag == LNC_TSTR) {
             lnc_markobj(S, n->value.u.gc);
           } else if ((n->value.tag == LNC_TTABLE || n->value.tag == LNC_TFUNC ||
@@ -292,6 +302,9 @@ static void lnc_clearweak(lnc_state *S) {
     if (w & 1) {
       for (j = 0; j < t->hcap; j++) {
         lnc_node *n = &t->nodes[j];
+        if (lnc_gcdebug() && !n->dead && n->key.tag != LNC_TNIL)
+          fprintf(stderr, "clear: table %p entry %d w %d key tag %d keymarked %d value tag %d\n",
+            (void *)t, j, w, n->key.tag, (int)n->key.u.gc->marked, n->value.tag);
         if (!n->dead && n->key.tag != LNC_TNIL && lnc_cleared(S, n->key)) {
           n->dead = 1;
           n->value = lnc_nilv();
