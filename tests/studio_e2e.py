@@ -6,11 +6,13 @@ what the editor really wrote to disk. Tooling only (Python); Studio and
 TermLib are pure Lua.
 
     python3 tests/studio_e2e.py
+    STUDIO_CMD=build/apps/studio python3 tests/studio_e2e.py   # native
 
 The raw PTY transcript is kept in build/studio-e2e.log for inspection.
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,7 +25,10 @@ sys.path.insert(0, HERE)
 
 from pty_test import LUA  # noqa: E402
 
-STUDIO = [LUA, os.path.join(ROOT, "studio", "main.lua")]
+# STUDIO_CMD runs the tour against another Studio executable (the LuaNC
+# build); by default the source is interpreted by LUA.
+STUDIO = (shlex.split(os.environ["STUDIO_CMD"]) if os.environ.get("STUDIO_CMD")
+          else [LUA, os.path.join(ROOT, "studio", "main.lua")])
 
 # Key bytes as a terminal sends them.
 CTRL_F = b"\x06"

@@ -244,6 +244,46 @@ jobs:
           file hello-android coroutines-android
           # compiled, not executed - see the job comment
 
+  # Real TermLib applications in a real PTY: every app is compiled by LuaNC
+  # and driven side by side with its interpreted version (the oracle), then
+  # Studio's complete end-to-end tour runs through the native binary.
+  termlib-apps:
+    name: TermLib applications (PTY, native vs reference)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Build the six applications natively
+        env:
+          LUA: lua
+          CC: gcc
+        run: python3 compiler/tests/build_apps.py --out build/apps
+      - name: Timed-out terminal reads keep the stream usable (regression)
+        run: python3 compiler/tests/io_timeout.py --lua lua
+      - name: Interactive PTY scenarios, native against the reference
+        env:
+          LUA: lua
+        run: >-
+          python3 compiler/tests/pty_apps.py --reference --native build/apps
+          --app notes --app files --app monitor --app dbexplorer
+          --app logviewer --app studio
+      - name: Studio end-to-end tour through the native binary
+        env:
+          STUDIO_CMD: build/apps/studio
+        run: |
+          mkdir -p build
+          python3 tests/studio_e2e.py
+      - name: Keep the Studio transcript on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-e2e-log
+          path: build/studio-e2e.log
+          if-no-files-found: ignore
+
   # A second real operating system: executes the corpus on macOS (Mach-O,
   # arm64 on recent runners, so it validates the assembly switch there too).
   macos:
