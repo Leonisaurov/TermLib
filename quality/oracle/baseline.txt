@@ -17,7 +17,7 @@ literals	FAIL	fail:literals:9
 locals	FAIL	fail:locals:74
 math	FAIL	fail:math:288
 nextvar	FAIL	fail:nextvar:72
-pm	FAIL	fail:pm:184
+pm	FAIL	fail:pm:193
 sort	FAIL	fail:sort:16
 strings	FAIL	fail:strings:15
 tpack	FAIL	fail:tpack:41

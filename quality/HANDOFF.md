@@ -47,10 +47,11 @@
 `reports/FINDINGS.md`: 26 entries. At LuaNC `e0860e2` (executed):
 
 - Corrected: QA-001, 002, 005, 006, 008, 009, 010, 011, 012, 014, 015, 016,
-  017, 018.
-- Pending in LuaNC: QA-004 (ephemeron), QA-007 (`io.lines`), QA-013 (`gsub`),
-  QA-022 (`__eq`), QA-023 (`closure.lua` timeout), QA-024 (`string.pack`),
-  QA-025 (Native Dynamic scope leak), QA-026 (native Studio startup).
+  017, 018 (at `e0860e2`), plus QA-013 and QA-024 at a later tip
+  (run 50918842467, promoted to mandatory).
+- Pending in LuaNC: QA-004 (ephemeron), QA-007 (`io.lines`), QA-022 (`__eq`),
+  QA-023 (`closure.lua` timeout), QA-025 (Native Dynamic scope leak), QA-026
+  (native Studio startup).
 - Nondeterministic: QA-003.
 - Product side: QA-019 (G12 resolver), QA-020 (masked contract modality),
   QA-021 (Studio dialogs).

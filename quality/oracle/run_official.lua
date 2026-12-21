@@ -83,21 +83,42 @@ if opts.baseline_from then
   if not data then error("cannot read " .. opts.baseline_from) end
   local report = json.decode(data)
   if not report then error("not JSON: " .. opts.baseline_from) end
+  -- Merge: entries of files not present in this report are kept, so a
+  -- standard-set report never erases the full-set baseline.
   local entries = {}
-  for _, r in ipairs(report.results or {}) do
-    if r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
-      entries[#entries + 1] = r.file .. "\t" .. r.status .. "\t" .. signature(r)
+  local seen = {}
+  for line in (lab.readfile(opts.baseline) or ""):gmatch("[^\n]+") do
+    if line:sub(1, 1) ~= "#" then
+      local file, status, sig = line:match("^(.-)\t(.-)\t(.-)$")
+      if not file then file, status = line:match("^(.-)\t(.-)$") end
+      if file then entries[#entries + 1] = { file = file, status = status, sig = sig } end
     end
   end
-  table.sort(entries)
+  for _, e in ipairs(entries) do
+    for _, r in ipairs(report.results or {}) do
+      if r.file == e.file and r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
+        e.status, e.sig = r.status, signature(r)
+      end
+    end
+  end
+  for _, r in ipairs(report.results or {}) do
+    local listed = false
+    for _, e in ipairs(entries) do if e.file == r.file then listed = true end end
+    if not listed and r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
+      entries[#entries + 1] = { file = r.file, status = r.status, sig = signature(r) }
+    end
+  end
+  local lines = {}
+  for _, e in ipairs(entries) do lines[#lines + 1] = e.file .. "\t" .. e.status .. "\t" .. (e.sig or "") end
+  table.sort(lines)
   lab.writefile(opts.baseline, table.concat({
     "# Known results of the official Lua 5.4.9 suite at the pinned LuaNC revision.",
     "# Format: file<TAB>status<TAB>signature. Signature is a short cause token.",
     "# A listed result is KNOWN; a listed file that passes is XPASS; anything",
     "# else that is not PASS is NEW. Regenerate with --baseline-from=REPORT.json",
     "# after re-verifying, never to make a red run green.",
-  }, "\n") .. "\n" .. table.concat(entries, "\n") .. "\n")
-  print(string.format("baseline written: %s (%d entries)", opts.baseline, #entries))
+  }, "\n") .. "\n" .. table.concat(lines, "\n") .. "\n")
+  print(string.format("baseline written: %s (%d entries)", opts.baseline, #lines))
   os.exit(0)
 end
 

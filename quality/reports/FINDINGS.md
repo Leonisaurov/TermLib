@@ -485,3 +485,14 @@ Component: LuaNC-compiled Studio. Commit: LuaNC `b88f697`, run 50908284891.
   Repeat before concluding: `quality/scripts/record.sh` keeps the status, and
   a repeated pass would reclassify it as a flake, not a fix.
 - Owner: LuaNC agent.
+
+## Update after a later LuaNC tip (standard run 50918842467)
+
+- QA-013 (`gsub` empty match) is **corrected**: the case passes at
+  `-O0/-O1/-O2`; it was removed from the XFAIL baseline and is mandatory.
+- QA-024 ("B" pack/unpack round-trip) is **corrected**: the native output now
+  equals PUC (`255	2`); promoted to mandatory. The official `tpack` file must
+  be re-run to confirm the suite-level assertion.
+- QA-003 is still flaky and QA-022 still fails.
+- Official suite: `pm` now fails at line 193 instead of 184; the baseline
+  records the new signature (`fail:pm:193`). No other file changed status.
