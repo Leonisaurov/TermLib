@@ -32,6 +32,14 @@
   reported `FIXED`. `--update-baseline` exists but is only used after
   re-verification.
 
+Vocabulary mapping (as required by the mission): `OK` = PASS; an unlisted
+failure = FAIL; a baseline failure = XFAIL (`KNOWN`); a baseline entry that
+now passes = XPASS (`FIXED`); `SKIP` = the oracle cannot run the case here;
+`ORACLE_ERROR` = environment failure; `TIMEOUT`, `CRASH`, `SANITIZER` are
+reported separately and are never absorbed; behaviour the Lua manual does not
+promise (e.g. evaluation order in `13_order.lua`) is recorded as
+oracle-observed, not as a language guarantee.
+
 ## Nondeterminism
 
 A finding is repeated a bounded number of times (5, 20 or 50). Outcomes are
