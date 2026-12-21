@@ -126,6 +126,26 @@ jobs:
           CC: gcc
           LUANC_GCSTRESS: "200"
         run: lua compiler/tests/run_differential.lua
+      - name: Quality Lab differential corpus (independent lab)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=200 \
+            --json=build/quality/corpus-g8.json --md=build/quality/corpus-g8.md
+      - name: Quality Lab inherited findings (independent lab)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          lua quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
+            --json=build/quality/repro-g8.json --md=build/quality/repro-g8.md
       - name: Deterministic differential fuzzing
         if: matrix.cc == 'gcc'
         env:
@@ -173,6 +193,17 @@ jobs:
           ASAN_OPTIONS: "detect_leaks=0"
           UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
         run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Differential with maximum GC stress under sanitizers
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # GCSTRESS=1 collects at almost every allocation: the most
+          # demanding configuration, a use-after-free shows up immediately.
+          LUANC_GCSTRESS: "1"
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_differential.lua
 
   cross-aarch64:
     name: cross aarch64 (QEMU user)
