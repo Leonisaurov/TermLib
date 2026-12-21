@@ -73,25 +73,45 @@ compatibility oracle: add a program there before/with every semantic fix.
 
 ## Next steps, in order
 
-1. G5 progress (this branch): the native toolchain is proven end to end
-   (Native Dynamic on the native CLI with no interpreter, automated
-   native LuaMake compared against the reference, a distribution installed
-   into a clean prefix), the dynamic cache identity is content-based with
-   runtime/ABI checks, and all six TermLib applications compile natively.
-   Remaining G5 work, in priority order:
-   - LuaMake validation corpus beyond build/list/graph/run/install:
-     test targets, package resolution, lockfiles, local packages, a demo
-     repository, cancellation (compare each with reference LuaMake).
-   - Diagnostics (G5.7): `debug` library, `debug.traceback`, native stack
-     traces with file/line/function names, coroutine traces, source maps.
-   - Performance (G5.6): the per-stage profile is in
-     `benchmarks/README.md` (types and dce dominate); measure and optimize
-     one stage at a time, never trading semantics or memory for time.
-   - Portability (G5.8): Android/Bionic executed in CI (needs the Termux
-     Docker/QEMU infrastructure of the main agent), macOS dynamic loading,
-     Windows fibers/runtime on a real toolchain.
-   - Native Dynamic tail (G5.4): `package.path` search in dynamic mode,
-     dynamic `require`, unloading policy (none: L-035).
+1. G7 (this branch): the convergence work is committed in small steps.
+   Done and verified in CI:
+   - G7.0 terminal reads: every read starts with clearerr + errno = 0 like
+     the reference, read(0) tests for available input, a float count
+     without an exact integer representation is rejected, the numeral
+     reader follows 5.4.9's prefix algorithm and ferror returns nil, the
+     message and the error number.  A terminal in raw mode (`min 0
+     time 1`) reports a timeout as EOF; without the reset, Notes stopped
+     processing input after the first timeout.  The PTY regression
+     `compiler/tests/io_timeout.py` failed before and passes after; the
+     differential program `25_io_read.lua` covers the rest.
+   - G7.1 applications: `compiler/tests/build_apps.py` builds the six apps,
+     `compiler/tests/pty_apps.py` drives each in a real PTY in both modes
+     (start screen, keys after expired reads, resize, quit, exit code,
+     termios restoration, process cleanup, Notes persistence, controlled
+     errors), and Studio's full tour runs through the native binary
+     (`STUDIO_CMD`).  The six-app scenarios pass in both modes in CI.
+   - G7.2 LuaMake: the 22-check contract still passes in both modes, and
+     the extended scenarios drive the demo package repository (transitive
+     packages, lockfile, Lua target), an authenticated remote object cache
+     with real reuse counted by compiler invocations, a no-op rebuild with
+     zero compiler calls, cancellation and strict-AOT compilation of the
+     managed app.
+   - G7.3 Bionic: the NDK binaries execute under qemu-aarch64 in CI and
+     match the reference (emulated Bionic, not a device).
+   - G7.4 Interop/Quality Lab contract: `docs/EXTENSIONS.md` records the
+     existing C interface, the proposed userdata/loadlib surface, the ABI
+     rules and the regression intake.
+   - G7.5 the distribution candidate (`0.1.0-alpha.1`, Linux x86-64) is
+     built and installed into a clean prefix by the CI distribution job;
+     nothing is released.
+   Remaining, in priority order:
+   - Studio's full tour is load-sensitive on shared runners (it passed
+     natively once); the six-app scenarios are the deterministic gate.
+   - G7.6 profiling: the on-demand benchmark job runs the corpus against
+     PUC Lua and LuaJIT with medians; a stage profile of types/dce/parse/GC
+     still has to be measured there (never on the development host).
+   - `package.searchers` is not customizable; the `debug` library is
+     partial (getinfo/traceback); dynamic loading is Linux-only.
 2. Close the `compile` benchmark gap: the per-stage profile is in
    `benchmarks/README.md`; allocations are dominated by tables, closures
    and upvalue cells - measure before optimizing.

@@ -64,7 +64,7 @@ lua5.4 compiler/tools/luanc.lua build try_<app>.luanc.lua
 | Log Viewer | `apps/logviewer/main.lua` | yes | yes |
 | Files | `examples/filemanager.lua` | yes | yes |
 | Monitor | `examples/dashboard.lua` | yes | yes |
-| Studio | `studio/main.lua` | yes | yes (E2E tour) |
+| Studio | `studio/main.lua` | yes | yes (E2E tour; load-sensitive on shared runners) |
 
 `compiler/tests/build_apps.py` builds them (manifests with the `src` root and
 each application directory; the `termlib.*` modules are registered so the
@@ -77,7 +77,10 @@ code 0, the original termios attributes and no surviving process.  Notes
 also saves a note and finds it when reopened; Log Viewer and DB Explorer
 report a missing file as a controlled error.  Studio's complete end-to-end
 tour (`tests/studio_e2e.py`) runs against the native binary through
-`STUDIO_CMD`.
+`STUDIO_CMD`: it has completed 18/18 natively, but it is a long chain of
+timed stages against a live editor and stays load-sensitive on shared
+runners (the reference tour is flaky there too), so the CI step is
+diagnostic with one retry and the six-app scenarios are the gate.
 
 The native column is the CI job `termlib-apps` (Linux); the scenarios also
 pass under the reference interpreter alone (`--reference`), which is the

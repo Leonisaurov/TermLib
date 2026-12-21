@@ -92,7 +92,22 @@ what is verified today, not a promise.
 - `python3 compiler/tests/pty_apps.py --app <app> --reference` -> all six
   applications pass the PTY scenario under the reference interpreter
   (Notes, Files, Monitor, DB Explorer, Log Viewer, Studio); the native
-  runs are the CI job `termlib-apps`.
+  runs are the CI job `termlib-apps`, and there both modes pass for all
+  six: rendered start screen, keys after several expired terminal reads,
+  resize without wedging, quit key, exit code 0, original termios
+  attributes, no surviving process; Notes saves a note and finds it when
+  reopened; Log Viewer and DB Explorer report a missing file as a
+  controlled error.
+- Android/Bionic ARM64 in CI (`cross-android` job): the NDK-built binaries
+  of `hello`, `20_coroutines` and `13_patterns` execute under
+  `qemu-aarch64` and their stdout and exit code match the reference.  This
+  is emulated Bionic (Android's libc), not an Android device or emulator.
+- Studio's complete end-to-end tour through the native binary (the tour of
+  `tests/studio_e2e.py` with `STUDIO_CMD`): passed 18/18 checks once
+  (CI run 50759651242); it is a long chain of timed stages against a live
+  editor and stays load-sensitive on shared runners (the reference tour is
+  flaky there too), so the CI step is diagnostic with one retry while the
+  six-app scenarios are the gate.
 - `lua5.4 compiler/tests/run_ecosystem_tests.lua` -> 6 passed, 0 failed:
   genuine unmodified TermLib modules (luamake sha256/semver, termlib
   ansi/style/size/json) compiled from source and exercised by drivers
@@ -198,7 +213,7 @@ measured with `LUANC_GCSTATS=1` (see `benchmarks/README.md`).
 | Linux x86-64 (gcc, clang) | yes | yes | yes (differential corpus) |
 | Linux ARM64 (GNU) | CI workflow | CI (qemu) | yes, emulated (CI) |
 | macOS (arm64, clang) | CI workflow | CI | yes (unit + differential, CI) |
-| Android / Termux (Bionic) ARM64 | CI (NDK) | no | no - compiled only; an ARM64 GNU/Linux run is not Android |
+| Android / Termux (Bionic) ARM64 | CI (NDK) | CI (qemu-aarch64) | yes, emulated Bionic in CI: hello, coroutines and patterns match the reference; not a device run |
 | Windows x86-64 | no (runtime not audited for MSVC) | no | no |
 | WebAssembly | no backend yet | no | no |
 

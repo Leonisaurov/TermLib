@@ -200,11 +200,12 @@ if buildok then
 
   local function count_compiles(path)
     -- The wrapper logs every invocation and the contents of @response
-    -- files; only the compilation of our source mentions a.c (the link
-    -- step names a.o, the compiler probes their own files).
+    -- files.  A compilation of our source mentions a.c and writes an
+    -- object with -o; the dependency scan (cc -M) has no -o, the link
+    -- step names a.o and the compiler probes their own files.
     local n = 0
     for line in (T.readfile(path) or ""):gmatch("[^\n]+") do
-      if line:find("a.c", 1, true) then n = n + 1 end
+      if line:find("a.c", 1, true) and line:find("%-o%f[%s]") then n = n + 1 end
     end
     return n
   end
