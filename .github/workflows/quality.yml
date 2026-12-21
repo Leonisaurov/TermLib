@@ -304,6 +304,15 @@ jobs:
               --json="$CI_REPORTS/luamake-deep.json" --md="$CI_REPORTS/luamake-deep.md"
 
       # --- G11 integrated-product campaign (tag quality-g11-*) -------------
+      - name: G11 corpus against the integrated LuaNC (QA-001 regression)
+        if: steps.rev.outputs.profile == 'g11'
+        continue-on-error: true
+        env:
+          LUANC_ROOT: ${{ github.workspace }}/quality/.work/product
+        run: |
+          lua5.4 quality/harness/run_corpus.lua 04_meta --levels=1 \
+            --json="$CI_REPORTS/corpus-integrated.json" --md="$CI_REPORTS/corpus-integrated.md"
+
       - name: "G11 native distribution: restore, relocate, use, uninstall"
         if: steps.rev.outputs.profile == 'g11'
         run: quality/scripts/record.sh g11-native-distribution quality/scripts/run-product.sh sh tools/dist_native_check.sh
