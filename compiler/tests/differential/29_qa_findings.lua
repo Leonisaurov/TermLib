@@ -90,3 +90,10 @@ print("lines formats", sum)
 print("rep too large", (pcall(string.rep, "aa", 1 << 30)))
 print("q table", (pcall(string.format, "%q", {})))
 print("bad __tostring", (pcall(tostring, setmetatable({}, { __tostring = function() return {} end }))))
+
+-- The reference's conversion-specification validation
+for _, bad in ipairs({ "%100.3d", "%1.100d", "%t", "%010c", "%.10c", "%0.34s", "%#i", "%0.s", "%10q" }) do
+  print("fmt " .. bad, (pcall(string.format, bad, 10)))
+end
+print("fmt F", (pcall(string.format, "%F", 10)))
+print("fmt pad", string.format("%-5c|", 97), string.format("%.0s", "alo"), string.format("%.s", "alo"))

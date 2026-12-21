@@ -590,6 +590,31 @@ static int lib_str_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   return lnc_ret1(out, outcap, r);
 }
 
+/* Validity of a conversion specification, as the reference checks it:
+ * the accepted flags per conversion, at most two digits of width (which
+ * cannot start with '0') and two of precision.  Anything else is invalid. */
+static const char *format_get2digits(const char *s) {
+  if (isdigit((unsigned char)*s)) {
+    s++;
+    if (isdigit((unsigned char)*s)) s++;
+  }
+  return s;
+}
+
+static void format_check(lnc_state *S, const char *form, const char *flags, int precision) {
+  const char *spec = form + 1;  /* skip '%' */
+  spec += strspn(spec, flags);  /* skip flags */
+  if (*spec != '0') {  /* a width cannot start with '0' */
+    spec = format_get2digits(spec);  /* skip width */
+    if (*spec == '.' && precision) {
+      spec++;
+      spec = format_get2digits(spec);  /* skip precision */
+    }
+  }
+  if (!isalpha((unsigned char)*spec))  /* did not go to the end? */
+    lnc_runtime_error(S, "invalid conversion specification: '%s'", form);
+}
+
 static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_str *fmt = lnc_checkstr(S, args, nargs, 1);
   size_t i = 0;
@@ -655,6 +680,8 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
+        format_check(S, spec, (conversion == 'd' || conversion == 'i') ? "-+0 "
+          : conversion == 'u' ? "-0" : "-#0", 1);
         memcpy(spec2, spec, slen - 1);
         spec2[slen - 1] = 'l';
         spec2[slen] = 'l';
@@ -664,15 +691,21 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         else APPEND_FORMAT(spec2, (unsigned long long)v);
       } else if (fmt->data[i] == 'c') {
         int64_t v = lnc_checkint(S, args, nargs, argi);
-        ENSURE(1);
-        buf[len++] = (char)v;
-      } else if (fmt->data[i] == 'f' || fmt->data[i] == 'F' || fmt->data[i] == 'e' ||
-                 fmt->data[i] == 'E' || fmt->data[i] == 'g' || fmt->data[i] == 'G') {
+        slen = i - specstart + 1;
+        if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
+        memcpy(spec, fmt->data + specstart, slen);
+        spec[slen] = '\0';
+        format_check(S, spec, "-", 0);
+        APPEND_FORMAT(spec, (int)v);
+      } else if (fmt->data[i] == 'f' || fmt->data[i] == 'e' ||
+                 fmt->data[i] == 'E' || fmt->data[i] == 'g' || fmt->data[i] == 'G' ||
+                 fmt->data[i] == 'a' || fmt->data[i] == 'A') {
         double v = lnc_checknum(S, args, nargs, argi);
         slen = i - specstart + 1;
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
+        format_check(S, spec, "-+#0 ", 1);
         APPEND_FORMAT(spec, v);
       } else if (fmt->data[i] == 'q') {
         /* %q serializes a value that loads back as the same type and value:
@@ -764,6 +797,7 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         }
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
+        format_check(S, spec, "-", 1);
         APPEND_FORMAT(spec, ss->data);
         i++;
         continue;
