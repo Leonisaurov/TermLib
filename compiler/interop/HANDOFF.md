@@ -36,8 +36,9 @@ runtime-preloaded modules and dynamic-mode requires).
   end locally** (LÖVE 11.5 + SDK, Xvfb + llvmpipe, openbox): 154 frames,
   paddle 270.0 -> 347.8 after three Right keys, a collision, a real 640x480
   framebuffer capture (228 colours) and an independent X11 screenshot (736
-  colours), clean Escape exit, audit passed.  The same script is in CI and
-  waits for the (heavily queued) runner.
+  colours), clean Escape exit, audit passed.  The captures and the log are
+  kept in `love/evidence/` (local artifacts; CI artifacts are ephemeral).
+  The same script is in CI and waits for the (heavily queued) runner.
 - **Native package format** now writes a deterministic ustar archive itself
   (portable: macOS BSD tar has no `--sort`), verified by extraction.
 

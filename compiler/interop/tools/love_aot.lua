@@ -100,7 +100,10 @@ for _, s in ipairs(snippets) do
 end
 
 if opts.game then
-  local p = io.popen('find ' .. string.format("%q", opts.game) .. ' -name "*.lua" -type f | sort')
+  -- Single-quoted for the shell: %q does not escape $ or backticks.
+  local function shquote(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
+  opts.game = opts.game:gsub("/+$", "")
+  local p = io.popen('find ' .. shquote(opts.game) .. ' -name "*.lua" -type f | sort')
   local files = {}
   for line in p:lines() do files[#files + 1] = line end
   p:close()
