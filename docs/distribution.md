@@ -157,8 +157,14 @@ executable, so the prefix is relocatable.
 Install and uninstall use only the artifact: `bin/luamake-native-install`
 (a small POSIX C program built with the distribution) installs an unpacked
 tree into a prefix and removes it again, so neither operation needs a host
-Lua interpreter. `share/luamake-native/dist.lua` keeps the equivalent Lua
-commands (`native-install`/`native-uninstall`) for a host that prefers them.
+Lua interpreter. Installing over an existing prefix is an upgrade: it is
+transactional (the new tree is staged inside the prefix, the old files are
+moved aside, the manifest is replaced atomically) and any failure restores
+the previous installation exactly. Files the old installation shipped and
+the new one does not are removed; files the user created in the prefix are
+never in the manifest and are never touched. `share/luamake-native/dist.lua`
+keeps the equivalent Lua commands (`native-install`/`native-uninstall`) for a
+host that prefers them.
 The installed stack (LuaMake, LuaNC, the applications) never invokes an
 interpreter; the only external requirement to *build new programs* is a C
 compiler and the target's C headers, because both static and dynamic

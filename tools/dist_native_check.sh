@@ -11,8 +11,9 @@
 #   - every bundled application passes its PTY contract (marker, reaction,
 #     exit code, termios, idle CPU),
 #   - every Lua interpreter is masked: the native flow never invokes one,
-#   - install, reinstall and uninstall are done by the artifact's own native
-#     installer, so they need no interpreter either,
+#   - install, repair, upgrade between two versions, rollback of a failed
+#     upgrade and uninstall are done by the artifact's own native installer,
+#     so they need no interpreter either (user files in the prefix survive),
 #   - the prefix uninstalls back to empty.
 set -eu
 
@@ -45,6 +46,39 @@ if grep -q "^damaged$" "$prefix/README.md"; then
   echo "reinstall did not restore README.md" >&2
   exit 1
 fi
+# Upgrade between two versions: v2 is a modified copy of the artifact (a new
+# file, a changed file, one file no longer shipped). A failed upgrade must
+# restore v2 exactly, and user files are never touched.
+echo "== upgrade, rollback and user files"
+v2="$WORK/tree-v2"
+cp -a "$dir" "$v2"
+printf 'v2\n' > "$v2/README.md"
+mkdir -p "$v2/share/luamake-native"
+printf 'upgrade\n' > "$v2/share/luamake-native/UPGRADE.txt"
+orphan=$(cd "$dir" && find share -type f | head -1)
+rm -f "$v2/$orphan"
+v3="$WORK/tree-v3"
+cp -a "$v2" "$v3"
+# A file where the prefix has a user directory: the upgrade cannot apply it.
+printf 'must fail\n' > "$v3/share/luamake-native/blocked"
+mkdir -p "$prefix/share/luamake-native/blocked"
+printf 'user\n' > "$prefix/share/luamake-native/blocked/keep.txt"
+printf 'user config\n' > "$prefix/user.conf"
+"$v2/bin/luamake-native-install" install "$v2" "$prefix"
+[ -f "$prefix/share/luamake-native/UPGRADE.txt" ] || { echo "upgrade did not add UPGRADE.txt" >&2; exit 1; }
+grep -q "^v2$" "$prefix/README.md" || { echo "upgrade did not replace README.md" >&2; exit 1; }
+[ ! -e "$prefix/$orphan" ] || { echo "orphan $orphan survived the upgrade" >&2; exit 1; }
+grep -q user "$prefix/user.conf" || { echo "user file lost in the upgrade" >&2; exit 1; }
+if "$v3/bin/luamake-native-install" install "$v3" "$prefix" >/dev/null 2>&1; then
+  echo "a failed upgrade reported success" >&2
+  exit 1
+fi
+[ -f "$prefix/share/luamake-native/UPGRADE.txt" ] || { echo "failed upgrade did not restore UPGRADE.txt" >&2; exit 1; }
+grep -q "^v2$" "$prefix/README.md" || { echo "failed upgrade did not restore README.md" >&2; exit 1; }
+[ ! -e "$prefix/.luamake-native.stage" ] && [ ! -e "$prefix/.luamake-native.rollback" ] \
+  || { echo "a failed upgrade left its transaction directories" >&2; exit 1; }
+rm -f "$prefix/user.conf"
+rm -rf "$prefix/share/luamake-native/blocked"
 # From here on the unpacked tree is gone.
 rm -rf "$dir"
 # Relocation: the whole prefix moves and must keep working.

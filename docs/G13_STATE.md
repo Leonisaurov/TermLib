@@ -78,3 +78,27 @@ compatibility; the gate's NEW/PASS/FAIL statuses are read from the reports,
 never from the step's green check. The triage classes (alpha-blocking,
 documented limitation, experimental incompatibility, new regression) are in
 the acceptance report (G13.8).
+
+## G13.5 - LOVE Native (experimental, opt-in)
+
+The LuaMake side of the Interop contract is implemented: `set_framework("love")`
+and `love_project{}` (explicit, never auto-detected), `luamake/love.lua` for
+discovery, `love.project.lua` validation, engine and SDK detection, the game
+module graph and the target plan, and `luamake love check` to run it.
+`build`/`run`/`package` validate first and then report that the native engine
+and AOT registry belong to the Interop tree, which is experimental and not
+integrated here - they never pretend to build. `docs/love-native.md` states
+the owner of each concern; 10 tests in `tests/test_love.lua`. The runtime is
+not imported without coordination with its owner.
+
+## G13.7 - Distribution and upgrade
+
+`bin/luamake-native-install` is now transactional: installing over an existing
+prefix is an upgrade (stage inside the prefix, move the old files aside, move
+the new ones in, replace the manifest atomically, remove orphans). Any failure
+restores the previous installation exactly, and user files are never touched.
+`tools/dist_native_check.sh` exercises an upgrade between two artifact trees,
+a forced failed upgrade (rollback), user-file preservation and the final
+uninstall, still with every interpreter masked. The C program was compiled and
+exercised locally on fake trees (`cc -std=c99 -Wall -Wextra -Werror`), and the
+real artifact path runs in CI.
