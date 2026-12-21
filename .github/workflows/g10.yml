@@ -29,6 +29,36 @@ jobs:
       - name: Build native LuaNC CLI and LuaMake, run the contract three times
         run: lua5.4 tools/g10_native_contract.lua
 
+  studio-repeat:
+    name: Studio E2E repeated (flake research)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git clangd
+      - name: Install lua-language-server (pinned)
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+      # The first-run flake under concurrent load is an observation without an
+      # attributed cause. Ten sequential runs give it a reproducible stage:
+      # a failure here is named by its iteration, and the log is kept.
+      - name: Ten runs
+        run: |
+          set -eu
+          for i in $(seq 1 10); do
+            echo "== run $i"
+            python3 tests/studio_e2e.py || { echo "studio_e2e failed on run $i"; exit 1; }
+          done
+
   distribution:
     name: Distribution restore and install
     runs-on: ubuntu-latest
