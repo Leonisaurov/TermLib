@@ -45,6 +45,9 @@ export LD_LIBRARY_PATH="$LIBDIRS:${LD_LIBRARY_PATH:-}"
 GAMEDIR="$WORK/gamedata"
 mkdir -p "$GAMEDIR"
 echo "asset-only game directory" > "$GAMEDIR/readme.txt"
+# A module that was never compiled ahead of time: the strict loader must
+# reject it (the game tries to load it when it receives the 'p' key).
+echo 'return "poison"' > "$GAMEDIR/poison.lua"
 
 # 5. Virtual X server, a window manager (SDL waits for map events) and
 # software OpenGL.
@@ -78,6 +81,7 @@ fi
 sleep 1
 xdotool windowfocus --sync "$WID"
 xdotool key Right Right Right
+xdotool key p
 sleep 1
 import -window root "$WORK/screen.png"
 xdotool key Escape
@@ -107,6 +111,8 @@ PSTART=$(sed -n 's/.*paddle_start=\([-0-9.]*\).*/\1/p' "$LOG")
 [ -n "$MOVES" ] && [ "$MOVES" -ge 3 ] || { echo "the Right keys did not reach the game (moves=$MOVES)" >&2; exit 1; }
 [ -n "$PADDLE" ] && [ "$PADDLE" != "$PSTART" ] || { echo "the paddle did not move (start=$PSTART end=$PADDLE)" >&2; exit 1; }
 echo "input: $MOVES key moves, paddle $PSTART -> $PADDLE"
+grep -q "poison=rejected" "$LOG" || { echo "an uncompiled module was not rejected (poison=$(sed -n 's/.*poison=//p' "$LOG"))" >&2; exit 1; }
+echo "strict AOT: love.filesystem.load of an uncompiled module rejected"
 COLORS=$(identify -format "%k" "$SHOT")
 echo "capture $SHOT: $COLORS unique colors"
 [ "$COLORS" -gt 3 ] || { echo "the framebuffer capture looks blank" >&2; exit 1; }

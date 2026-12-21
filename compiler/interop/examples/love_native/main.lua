@@ -16,7 +16,7 @@ local AUTO_FRAMES = tonumber(os.getenv("LOVE_NATIVE_AUTO_FRAMES") or "") or 0
 local paddle = { x = W / 2 - 50, y = H - 30, w = 100, h = 14, speed = 320 }
 local ball = { x = W / 2, y = H / 2, r = 14, dx = 170, dy = 130 }
 local state = { frames = 0, elapsed = 0, keys = 0, moves = 0, bounces = 0,
-                paddle_start = paddle.x }
+                paddle_start = paddle.x, poison = "none" }
 
 local finished = false
 local quit_after = nil
@@ -26,9 +26,9 @@ local function finish(reason)
   finished = true
   local log = string.format(
     "reason=%s frames=%d elapsed=%.3f keys=%d moves=%d bounces=%d " ..
-    "ball=%.1f,%.1f paddle=%.1f paddle_start=%.1f\n",
+    "ball=%.1f,%.1f paddle=%.1f paddle_start=%.1f poison=%s\n",
     reason, state.frames, state.elapsed, state.keys, state.moves, state.bounces,
-    ball.x, ball.y, paddle.x, state.paddle_start)
+    ball.x, ball.y, paddle.x, state.paddle_start, state.poison)
   love.filesystem.write("run.log", log)
   -- The screenshot is taken at the end of the frame: quit a moment later so
   -- the file is written even on a fast software renderer.
@@ -122,6 +122,14 @@ function love.keypressed(key)
   if key == "right" then
     state.moves = state.moves + 1
     paddle.x = clamp(paddle.x + 24, 0, W - paddle.w)
+  end
+  -- Strict-AOT probe: a module that was not compiled ahead of time must be
+  -- rejected by the loader rather than interpreted.
+  if key == "p" then
+    -- love.filesystem.load raises on a rejected chunk, like the reference
+    -- does on a syntax error, so the probe is protected.
+    local ok, chunk = pcall(love.filesystem.load, "poison.lua")
+    state.poison = (ok and chunk) and "loaded" or "rejected"
   end
   if key == "escape" then finish("escape") end
 end

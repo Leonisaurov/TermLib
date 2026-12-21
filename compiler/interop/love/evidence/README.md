@@ -15,13 +15,15 @@ because the CI artifacts are ephemeral and the claim must be checkable.
 `run.log`:
 
 ```
-reason=escape frames=307 elapsed=2.501 keys=4 moves=3 bounces=1 ball=283.1,108.2 paddle=347.5 paddle_start=270.0
+reason=escape frames=511 elapsed=2.380 keys=5 moves=3 bounces=1 ball=282.2,108.9 paddle=363.5 paddle_start=270.0 poison=rejected
 ```
 
-Reading: 307 `love.update` calls with real delta times; three Right key
-events (`moves=3`) moved the paddle from 270.0 to 347.5; the ball bounced
-once against the paddle (`bounces=1`); Escape ended the loop with exit code
-0.  The two captures are non-blank and come from different paths (the GL
+Reading: 511 `love.update` calls with real delta times; three Right key
+events (`moves=3`) moved the paddle from 270.0 to 363.5; the ball bounced
+once against the paddle (`bounces=1`); the 'p' probe asked
+`love.filesystem.load` for a module that was never compiled and the strict
+loader rejected it (`poison=rejected`); Escape ended the loop with exit
+code 0.  The two captures are non-blank and come from different paths (the GL
 framebuffer read-back and the X server), so "a window was drawn" does not
 rest on a single source.
 
