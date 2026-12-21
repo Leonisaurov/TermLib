@@ -108,3 +108,31 @@ print("strong first", mode[1] ~= nil)
 getmetatable(mode).__mode = "v"
 collectgarbage()
 print("weak after mode change", mode[1] == nil)
+
+-- Ephemerons, one variant per line: a value is reachable only through a
+-- reachable key.
+local e1 = setmetatable({}, { __mode = "k" })
+do local k = {}; e1[k] = {} end
+collectgarbage()
+print("eph single", next(e1) == nil)
+
+local e2 = setmetatable({}, { __mode = "k" })
+local kept = {}
+e2[kept] = {}
+collectgarbage()
+print("eph kept key", next(e2) ~= nil)
+
+local e3 = setmetatable({}, { __mode = "k" })
+do local k1, k2 = {}, {}; e3[k1] = k2; e3[k2] = { k1 } end
+collectgarbage()
+print("eph cycle", next(e3) == nil)
+
+local e4 = setmetatable({}, { __mode = "k" })
+do local k1, k2 = {}, {}; e4[k1] = k2; e4[k2] = k1 end
+collectgarbage()
+print("eph pair", next(e4) == nil)
+
+local e5 = setmetatable({}, { __mode = "k" })
+do local k = {}; e5[k] = "value"; e5[k] = e5 end
+collectgarbage()
+print("eph self", next(e5) == nil)
