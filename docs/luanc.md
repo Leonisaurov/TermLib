@@ -44,7 +44,41 @@ ready; the names are the contract, not shipped flags):
 | Diagnostics | `file:line:column: message` on stderr and a non-zero exit; LuaMake parses them like compiler diagnostics |
 | Distribution | executables produced through the existing `package`/`install` tasks with the same prefix layout |
 
-## Audit: what TermLib and LuaMake use from the Lua runtime
+## Implemented in LuaMake (G10)
+
+The contract above is implemented as an explicit, opt-in backend:
+
+```sh
+lua bin/luamake --lua-backend=luanc --luanc=/path/to/luanc run app
+lua bin/luamake --lua-backend=luanc --luanc-opt=2 --luanc-aot=dynamic run app
+```
+
+- `--lua-backend=lua|luajit|luanc` (default `lua`: the interpreter running
+  LuaMake). `luajit` resolves `luajit` on `PATH`. `luanc` is never selected
+  implicitly.
+- `--luanc[=PATH]`: the compiler, defaulting to `$LUANC` and then `luanc` on
+  `PATH`. A missing compiler is an error naming `--luanc`/`LUANC`, not a
+  silent fallback.
+- `--luanc-opt=N` (`0`, `1`, `2`), `--luanc-aot=strict|dynamic` and
+  `--luanc-root=DIR` (default: the project root).
+- A target can override the backend with `set_lua_backend("luanc")`.
+- The compiler is invoked as an argv list (`{luanc, "run", "-O2", "--root",
+  dir, file, args...}`), never as one path string; every token is quoted when
+  the command is rendered. In dynamic mode the compiler's directory is put on
+  `PATH` for the child, because the runtime compiles chunks with the same
+  compiler.
+- The version probe (`luanc --version`) is the compiler identity; it is
+  path-free, so the same compiler installed elsewhere has the same identity.
+- Diagnostics keep LuaNC's `file:line:col: stage: message` shape on stderr
+  and a non-zero exit; LuaMake propagates the exit code.
+
+Notes from a real run: a generated Lua launcher calls `dofile`, so running it
+through LuaNC needs `--luanc-aot=dynamic`; strict mode is for entries whose
+require graph is statically resolvable. The launcher no longer assumes
+`package.path` exists (LuaNC strict mode has no search path), and the
+dynamic cache is content-addressed by LuaNC itself.
+
+
 
 `src/` (TermLib), `studio/`, `shared/` and `luamake/`, at the G9 tree.
 

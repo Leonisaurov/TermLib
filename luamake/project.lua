@@ -950,7 +950,7 @@ function Project:make_env(script_path)
     "set_basename", "set_prefixname", "set_suffixname", "add_options",
     "set_rundir", "set_runargs", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
     "set_extension", "set_runtimes",
-    "add_headerfiles", "add_generator", "set_installdir",
+    "add_headerfiles", "add_generator", "set_installdir", "set_lua_backend",
   }
   for _, name in ipairs(target_fns) do
     env[name] = function(...)

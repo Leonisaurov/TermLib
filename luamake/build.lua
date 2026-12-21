@@ -926,7 +926,7 @@ function builders.binary(project, target)
       lines[#lines + 1] = string.format("  root .. %q,", "/" .. norm .. "/?/init.lua")
     end
   end
-  lines[#lines + 1] = "}, ';') .. ';' .. package.path"
+  lines[#lines + 1] = "}, ';') .. ';' .. (package.path or '')"
   lines[#lines + 1] = "dofile(root .. " .. string.format("%q", "/" .. util.normalize(entry)) .. ")"
 
   util.write_file(project:path(out), table.concat(lines, "\n") .. "\n")

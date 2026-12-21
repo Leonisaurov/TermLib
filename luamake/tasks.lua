@@ -61,7 +61,9 @@ local function lua_path_for(project, target)
 end
 
 local function run_test_target(project, target, opts)
-  local interpreter = util.interpreter()
+  opts = opts or {}
+  local luanc = require("luamake.luanc")
+  local backend = luanc.backend_for(target, opts)
   local files
   if target.entryfile then
     files = { target.entryfile }
@@ -71,10 +73,21 @@ local function run_test_target(project, target, opts)
   local lua_path = lua_path_for(project, target)
   for _, file in ipairs(files) do
     local cmd = "cd " .. util.shell_quote(project.rootdir) .. " && "
-    if lua_path then
-      cmd = cmd .. "LUA_PATH=" .. util.shell_quote(lua_path) .. " "
+    if luanc.enabled(backend) and file:match("%.lua$") then
+      local ctx = luanc.detect(opts)
+      local aot = opts.luanc_aot
+      cmd = cmd .. luanc.env_prefix(ctx, { aot = aot })
+        .. luanc.command(luanc.argv_run(ctx, file, {}, {
+          aot = aot,
+          optimize = opts.luanc_opt,
+          root = opts.luanc_root or util.absolute(project.rootdir),
+        }))
+    else
+      if lua_path then
+        cmd = cmd .. "LUA_PATH=" .. util.shell_quote(lua_path) .. " "
+      end
+      cmd = cmd .. util.shell_quote(luanc.interpreter_for(backend)) .. " " .. util.shell_quote(file)
     end
-    cmd = cmd .. util.shell_quote(interpreter) .. " " .. util.shell_quote(file)
     log.step("test " .. file)
     if not util.exec(cmd) then
       error("test failed: " .. file .. " (target '" .. target.name .. "')", 0)
@@ -102,7 +115,21 @@ function M.run(project, args, opts)
       if hooks.run then
         project:run_hook(hooks.run, target)
       elseif entry:match("%.lua$") then
-        local cmd = prefix .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(out) .. runargs
+        local luanc = require("luamake.luanc")
+        local backend = luanc.backend_for(target, opts or {})
+        local cmd
+        if luanc.enabled(backend) then
+          local ctx = luanc.detect(opts)
+          cmd = prefix .. luanc.env_prefix(ctx, { aot = opts.luanc_aot })
+            .. luanc.command(luanc.argv_run(ctx, out, target.runargs, {
+              aot = opts.luanc_aot,
+              optimize = opts.luanc_opt,
+              root = opts.luanc_root or util.absolute(project.rootdir),
+            }))
+        else
+          cmd = prefix .. util.shell_quote(luanc.interpreter_for(backend))
+            .. " " .. util.shell_quote(out) .. runargs
+        end
         if not util.exec(cmd) then
           error("target '" .. target.name .. "' exited with an error", 0)
         end

@@ -309,6 +309,15 @@ function Target:set_prefixname(name) self.prefixname = name; return self end
 function Target:set_suffixname(name) self.suffixname = name; return self end
 function Target:set_toolchains(name) self.toolchain = name; return self end
 function Target:set_toolchain(name) self.toolchain = name; return self end
+function Target:set_lua_backend(name)
+  name = tostring(name)
+  if name ~= "lua" and name ~= "luajit" and name ~= "luanc" then
+    error("target '" .. self.name .. "': invalid Lua backend '" .. name
+      .. "' (expected lua, luajit or luanc)", 2)
+  end
+  self.lua_backend = name
+  return self
+end
 function Target:set_runtimes(name) self.runtimes = name; return self end
 
 function Target:remove_files(...)

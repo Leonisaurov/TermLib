@@ -54,6 +54,11 @@ options:
   --remote-cache-timeout=N seconds per remote transfer (default 5)
   --remote-cache-secret=S shared secret: authenticate every remote object (HMAC)
   --remote-cache-secret-file=F read the shared secret from a file
+  --lua-backend=NAME  Lua toolchain for Lua targets: lua (default), luajit or luanc
+  --luanc[=PATH]      LuaNC compiler (default: $LUANC or luanc on PATH)
+  --luanc-opt=N       optimization level passed to LuaNC (0, 1, 2)
+  --luanc-aot=MODE    LuaNC compilation mode (strict or dynamic)
+  --luanc-root=DIR   module root passed to LuaNC (default: the entry's directory)
   --prefer-system     use an installed system package before building it
   --repo URL          add a package repository for this invocation
   -h, --help          show this help]]
@@ -84,6 +89,22 @@ function M.parse_args(argv)
       i = i + 1
       opts.config = opts.config or {}
       opts.config.mode = argv[i]
+    elseif a:match("^%-%-lua%-backend=") then
+      local value = a:match("=(.*)$")
+      if value ~= "lua" and value ~= "luajit" and value ~= "luanc" then
+        error("--lua-backend expects 'lua', 'luajit' or 'luanc'", 0)
+      end
+      opts.lua_backend = value
+    elseif a == "--luanc" then
+      opts.luanc = true
+    elseif a:match("^%-%-luanc=") then
+      opts.luanc = a:match("=(.*)$")
+    elseif a:match("^%-%-luanc%-opt=") then
+      opts.luanc_opt = a:match("=(.*)$")
+    elseif a:match("^%-%-luanc%-aot=") then
+      opts.luanc_aot = a:match("=(.*)$")
+    elseif a:match("^%-%-luanc%-root=") then
+      opts.luanc_root = a:match("=(.*)$")
     elseif a:match("^%-%-[%w_]+=") then
       local k, v = a:match("^%-%-([%w_]+)=(.*)$")
       opts.config = opts.config or {}

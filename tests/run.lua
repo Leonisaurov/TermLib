@@ -44,6 +44,7 @@ local test_files = {
   "test_remote_cache",
   "test_corpus",
   "test_evaluator",
+  "test_luanc_backend",
   "test_pkgtool",
   "test_package",
   "test_sdk",
