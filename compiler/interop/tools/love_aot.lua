@@ -151,6 +151,9 @@ local function check_relpath(path, what)
     if part == ".." or part == "." then fail("%s must not contain %q: %q", what, part, path) end
   end
   if path:find("\\", 1, true) then fail("%s must use '/' separators: %q", what, path) end
+  if path:find("//", 1, true) or path:sub(-1) == "/" then
+    fail("%s has an empty component: %q", what, path)
+  end
 end
 
 -- Sorted Lua files under a directory, relative to it.
@@ -315,7 +318,19 @@ local game_root, game_files = nil, {}
 local excluded = {}
 if opts.manifest then
   game_root = dirname(opts.manifest)
-  excluded[opts.manifest:match("([^/]+)$")] = true
+  -- Exclude exactly this manifest file (and only it), wherever it is given
+  -- from: a file that happens to share its name is still a module.
+  do
+    local mpath = opts.manifest:gsub("^%./", "")
+    local groot = game_root == "." and "" or game_root
+    if groot == "" then
+      excluded[mpath] = true
+    elseif mpath:sub(1, #groot + 1) == groot .. "/" then
+      excluded[mpath:sub(#groot + 2)] = true
+    else
+      excluded[mpath] = true
+    end
+  end
   game_files = find_lua_files(game_root, excluded)
   if manifest.modules then
     if type(manifest.modules) ~= "table" then fail("modules must be a list") end

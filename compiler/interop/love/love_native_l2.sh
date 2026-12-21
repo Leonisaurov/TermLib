@@ -109,14 +109,15 @@ run_native() {
 check_native() {
   local log=$1 label=$2
   local checks=(
-    "reason=escape" "image=32x32" "sheet_frames=4" "canvas=true" "shader=true"
-    "font_sizes=2" "music=true" "resize_last=800x600" "clicks=1" "saved=true"
+    "reason=escape" "image=32x32" "sheet_frames=4" "quad_viewport=16x16"
+    "canvas=true" "shader=true" "shader_uniform=true" "font_sizes=2"
+    "music=true" "resize_last=800x600" "clicks=1" "saved=true"
   )
   for c in "${checks[@]}"; do
     grep -q "$c" "$log" || fail "$label: expected '$c' in $(cat "$log")"
   done
   local n
-  for n in collected contacts audio_blips anim_frames mouse_moves keys physics_bodies resizes; do
+  for n in collected contacts audio_blips anim_frames mouse_moves keys physics_bodies resizes canvas_pixels text_width; do
     local v; v=$(field "$log" "$n")
     [ -n "$v" ] && [ "$v" -gt 0 ] || fail "$label: $n is not positive ($v)"
   done
@@ -174,12 +175,12 @@ if command -v love > /dev/null 2>&1; then
   cp "$reflog" "$WORK/reference.log"
   cat "$WORK/reference.log"
   # The exact counts depend on timing; the capabilities must match.
-  for c in "image=32x32" "sheet_frames=4" "canvas=true" "shader=true" \
-           "font_sizes=2" "music=true" "resize_last=800x600" \
-           "clicks=1" "saved=true"; do
+  for c in "image=32x32" "sheet_frames=4" "quad_viewport=16x16" "canvas=true" \
+           "shader=true" "shader_uniform=true" "font_sizes=2" "music=true" \
+           "resize_last=800x600" "clicks=1" "saved=true"; do
     grep -q "$c" "$WORK/reference.log" || fail "reference: expected '$c'"
   done
-  for n in collected contacts audio_blips anim_frames mouse_moves keys; do
+  for n in collected contacts audio_blips anim_frames mouse_moves keys canvas_pixels text_width; do
     rv=$(field "$WORK/reference.log" "$n"); nv=$(field "$WORK/native1.log" "$n")
     [ -n "$rv" ] && [ "$rv" -gt 0 ] || fail "reference: $n is not positive ($rv)"
     [ -n "$nv" ] && [ "$nv" -gt 0 ] || fail "native: $n is not positive ($nv)"

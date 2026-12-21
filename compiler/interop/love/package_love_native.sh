@@ -59,13 +59,16 @@ fi
 cp -L "$ENGINE" "$OUT/"
 [ "$MODE" = system ] && exit 0
 
-# Portable: every dependency except the C runtime/loader and the graphics and
-# audio drivers, which belong to the target machine.
+# Portable: every dependency except the C runtime/loader and the graphics
+# stack (Mesa/GL/EGL, the DRM and GBM glue), which must match the target
+# machine's driver and is loaded at run time anyway.
 mkdir -p "$OUT/lib"
 ldd "$BIN" | awk '/=>/ {print $1, $3}' | while read -r name path; do
   case "$name" in
     libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|ld-linux*) continue ;;
     libliblove.so*) continue ;; # the engine is shipped at the package root
+    # The graphics stack belongs to the machine (driver matching).
+    libGL.so*|libGLX*|libGLdispatch*|libOpenGL.so*|libEGL.so*|libglapi*|libdrm*|libgbm*) continue ;;
   esac
   [ -f "$path" ] || continue
   cp -L "$path" "$OUT/lib/"

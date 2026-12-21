@@ -43,7 +43,9 @@ for f in "$BIN" ${ENGINE:+"$ENGINE"}; do
     bad "nm succeeds on $f"
     continue
   fi
-  if grep -Eq ' (lua[VDUFHCGOSTXMY]_|luaJIT_|lj_)' "$TMP/nm.txt"; then
+  # Every PUC-Lua VM/parser internal prefix (luaV_, luaD_, luaH_, ...) and
+  # LuaJIT.  The SDK's own lua_*/luaL_* functions are the C API, not a VM.
+  if grep -Eq ' (lua[VDUFHCGOSTXMYEPK]_|luaJIT_|lj_|luaopen_(base|coroutine|table|string|math|io|os|utf8|debug|package))' "$TMP/nm.txt"; then
     bad "no PUC Lua VM or LuaJIT symbols in $f"
   else
     ok "no PUC Lua VM or LuaJIT symbols in $(basename "$f")"
@@ -60,7 +62,7 @@ fi
 
 # 5. The game source text itself is not embedded (the marker is a comment
 #    from the actual game file, so the check follows the game).
-MARKER=$(grep -m1 '^-- .\{20,\}' "$GAME/main.lua" | sed 's/^-- //')
+MARKER=$(grep -m1 '^-- .\{20,\}' "$GAME/main.lua" | sed 's/^-- //' || true)
 if [ -z "$MARKER" ]; then
   bad "a source marker can be extracted from $GAME/main.lua"
 elif strings "$BIN" ${ENGINE:+"$ENGINE"} | grep -F -q "$MARKER"; then

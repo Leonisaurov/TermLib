@@ -410,6 +410,11 @@ void lnc_fullgc(lnc_state *S);
 
 #ifdef LNC_INTEROP
 /* Interop extension: see the tag block above. */
+/* Called by the collector just before a thread object is freed, so the SDK can
+ * release the API state it keeps for that thread (lnc_api.c). */
+void lnc_interop_thread_freed(lnc_state *S, lnc_thread *t);
+/* Unlinks and frees one root block registered with lnc_addroot. */
+void lnc_removeroot(lnc_state *S, lnc_rootblock *rb);
 lnc_value lnc_newuserdata(lnc_state *S, size_t size, int nuvalue);
 lnc_value lnc_newlightud(void *p);
 void *lnc_touserdata(lnc_value v);

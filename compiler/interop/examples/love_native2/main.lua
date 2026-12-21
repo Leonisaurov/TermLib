@@ -53,6 +53,19 @@ end
 local function finish(reason)
   if finished then return end
   finished = true
+  -- Measured evidence, not flags set by the code that created the objects:
+  -- the font's text width, the quad's viewport, the shader's uniform and how
+  -- many pixels the canvas actually holds.
+  local qx, qy, qw, qh = flame_quad:getViewport()
+  local canvas_pixels = 0
+  do
+    local data = canvas:newImageData():getString()
+    local i = 1
+    while i <= #data do
+      if data:byte(i) > 96 then canvas_pixels = canvas_pixels + 1 end
+      i = i + 4
+    end
+  end
   local highscore = math.max(state.score, state.highscore_loaded)
   state.saved = love.filesystem.write(HIGHSCORE_FILE, tostring(highscore)) and true or false
   local log = table.concat({
@@ -66,9 +79,13 @@ local function finish(reason)
     ("anim_frames=%d"):format(state.anim_frames),
     ("image=%dx%d"):format(images.ship:getWidth(), images.ship:getHeight()),
     ("sheet_frames=%d"):format(#quads),
+    ("quad_viewport=%dx%d"):format(qw, qh),
     ("canvas=" .. tostring(state.canvas_ok)),
+    ("canvas_pixels=%d"):format(canvas_pixels),
     ("shader=" .. tostring(state.shader_ok)),
+    ("shader_uniform=" .. tostring(shader:hasUniform("time"))),
     ("font_sizes=%d"):format(state.font_sizes),
+    ("text_width=%d"):format(fonts.small:getWidth("LOVE Native")),
     ("audio_blips=%d"):format(state.blips),
     ("music=" .. tostring(sounds.music:isPlaying())),
     ("physics_bodies=%d"):format(world and #world:getBodies() or 0),

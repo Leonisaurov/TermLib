@@ -495,6 +495,9 @@ void lnc_fullgc(lnc_state *S) {
           }
           case LNC_GCTHREAD: {
             lnc_thread *t = (lnc_thread *)o;
+#ifdef LNC_INTEROP
+            lnc_interop_thread_freed(S, t);
+#endif
             lnc_thread_free_contents(S, t);
             lnc_memfree(S, o, sizeof(lnc_thread));
             break;
@@ -626,6 +629,9 @@ void lnc_closestate(lnc_state *S) {
       case LNC_GCCLOSURE: lnc_freeclosure(S, (lnc_closure *)o); break;
       case LNC_GCUPVAL: free(o); break;
       case LNC_GCTHREAD:
+#ifdef LNC_INTEROP
+        lnc_interop_thread_freed(S, (lnc_thread *)o);
+#endif
         lnc_thread_free_contents(S, (lnc_thread *)o);
         free(o);
         break;
@@ -670,6 +676,14 @@ void lnc_closestate(lnc_state *S) {
   }
   free(S);
 }
+
+#ifdef LNC_INTEROP
+void lnc_removeroot(lnc_state *S, lnc_rootblock *rb) {
+  lnc_rootblock **p = &S->rootblocks;
+  while (*p && *p != rb) p = &(*p)->next;
+  if (*p) { *p = rb->next; free(rb); }
+}
+#endif
 
 void lnc_addroot(lnc_state *S, lnc_value *values, int n) {
   lnc_rootblock *rb = (lnc_rootblock *)malloc(sizeof(lnc_rootblock));

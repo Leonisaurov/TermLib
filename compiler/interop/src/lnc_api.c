@@ -128,7 +128,7 @@ static void lnc_sdk_drop_state(lnc_state *S) {
     lnc_apithread *t = *pt;
     if (t->S == S) {
       *pt = t->next;
-      if (t->L->rb) { t->L->rb->values = NULL; t->L->rb->n = 0; }
+      if (t->L->rb) { lnc_removeroot(S, t->L->rb); t->L->rb = NULL; }
       free(t->L->stk);
       free(t->L);
       free(t);
@@ -239,7 +239,7 @@ static int lnc_api_free_state(lnc_state *S, lnc_value *args, int nargs,
    * application starts clean. */
   lnc_sdk_drop_state(S);
   if (L) {
-    if (L->rb) { L->rb->values = NULL; L->rb->n = 0; }
+    if (L->rb) { lnc_removeroot(S, L->rb); L->rb = NULL; }
     free(L->stk);
     free(L);
   }
@@ -301,6 +301,24 @@ lua_State *lnc_interop_state(struct lnc_state *St) {
 /* Returns the API state of `co`, creating it on first entry.  Creation only
  * mallocs and registers a GC root; it never allocates a Lua object, so it is
  * safe to call from a trampoline. */
+/* The runtime calls this just before a thread object is freed: the entry in
+ * lnc_apithreads must go with it, or it would dangle and a new coroutine at
+ * the same address would inherit the old stack. */
+void lnc_interop_thread_freed(lnc_state *S, lnc_thread *t) {
+  lnc_apithread **pt;
+  for (pt = &lnc_apithreads; *pt; pt = &(*pt)->next) {
+    lnc_apithread *e = *pt;
+    if (e->S == S && e->co == t) {
+      *pt = e->next;
+      if (e->L->rb) { lnc_removeroot(S, e->L->rb); e->L->rb = NULL; }
+      free(e->L->stk);
+      free(e->L);
+      free(e);
+      return;
+    }
+  }
+}
+
 static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
   lnc_apithread *t;
   lua_State *L;
@@ -325,11 +343,6 @@ static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
   t->L = L;
   t->next = lnc_apithreads;
   lnc_apithreads = t;
-  /* The thread must outlive its API state: a raw pointer in this list would
-   * dangle (and a new coroutine at the same address would inherit the old
-   * stack) once the collector frees it.  The reference cannot free a thread
-   * while a lua_State* points at it either; the root makes that true here. */
-  lnc_pushroot(S, lnc_threadv(co));
   return L;
 }
 
