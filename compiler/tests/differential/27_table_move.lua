@@ -23,5 +23,7 @@ print("empty", table.concat(z, ","))
 local h = table.move({}, 1, 2, 2)
 print("holes", h[2], h[3])
 
-print("errors", pcall(table.move, {}, 1, 2, 3, 4), pcall(table.move, {}, 1, math.maxinteger, 2),
-  pcall(table.move, {}, 1, 1, math.maxinteger))
+-- Only the booleans: the third call succeeds and returns a table.
+local function ok(...) return (pcall(...)) end
+print("errors", ok(table.move, {}, 1, 2, 3, 4), ok(table.move, {}, 1, math.maxinteger, 2),
+  ok(table.move, {}, 1, 1, math.maxinteger))

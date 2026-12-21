@@ -4,7 +4,13 @@ local function show(tag, ...)
   local parts = {}
   for i = 1, select("#", ...) do
     local v = select(i, ...)
-    parts[i] = math.type(v) == "integer" and ("%di"):format(v) or ("%.17g"):format(v)
+    if math.type(v) == "integer" then
+      parts[i] = ("%di"):format(v)
+    elseif type(v) == "number" then
+      parts[i] = ("%.17g"):format(v)
+    else
+      parts[i] = tostring(v)
+    end
   end
   print(tag, table.concat(parts, " "))
 end

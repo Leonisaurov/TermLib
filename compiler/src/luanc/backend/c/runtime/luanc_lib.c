@@ -1112,7 +1112,10 @@ static int lib_math_modf(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
     double n = lnc_checknum(S, args, nargs, 1);
     /* integer part rounds toward zero; the fraction needs the inf test */
     double ip = (n < 0) ? ceil(n) : floor(n);
-    if (outcap >= 1) out[0] = lnc_numv(ip);
+    /* Like the reference's pushnumint: the integer part is an integer value
+     * when it is exactly representable, a float otherwise (inf, huge). */
+    if (outcap >= 1) out[0] = (ip >= -9223372036854775808.0 && ip < 9223372036854775808.0)
+      ? lnc_intv((int64_t)ip) : lnc_numv(ip);
     if (outcap >= 2) out[1] = lnc_numv((n == ip) ? 0.0 : (n - ip));
     return outcap < 2 ? outcap : 2;
   }
@@ -1372,7 +1375,9 @@ static size_t pack_totalsize(lnc_packheader *h, const char *fmt, lnc_value *args
         totalsize += s->len + 1;
         break;
       }
-      default: break;  /* padding and no-ops */
+      case LNC_KPADDING: case LNC_KPADDALIGN: case LNC_KNOP:
+        arg--;  /* these options take no argument */
+        break;
     }
     if (totalsize > SIZE_MAX - (size_t)ntoalign - (size_t)size)
       lnc_runtime_error(S, "bad argument #1 to 'pack' (format result too large)");
@@ -1437,8 +1442,8 @@ static void pack_fill(lnc_packheader *h, const char *fmt, lnc_value *args, int n
         pos += s->len + 1;
         break;
       }
-      case LNC_KPADDING: buf[pos] = LNC_PACKPADBYTE; break;
-      case LNC_KPADDALIGN: case LNC_KNOP: break;
+      case LNC_KPADDING: buf[pos] = LNC_PACKPADBYTE; arg--; break;
+      case LNC_KPADDALIGN: case LNC_KNOP: arg--; break;
     }
     pos += (size_t)size;
   }
