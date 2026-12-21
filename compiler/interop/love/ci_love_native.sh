@@ -114,8 +114,19 @@ if [ -z "$WID" ]; then
   exit 1
 fi
 echo "window: $WID"
-sleep 1
-xdotool windowfocus --sync "$WID"
+# A window that exists is not necessarily mapped: focusing it too early is an
+# X BadMatch (X_SetInputFocus).  Retry until the server or the WM accepts it.
+focus_window() {
+  local wid=$1 deadline=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if xdotool windowactivate --sync "$wid" 2>/dev/null; then return 0; fi
+    if xdotool windowfocus --sync "$wid" 2>/dev/null; then return 0; fi
+    sleep 0.5
+  done
+  echo "the game window could not be focused" >&2
+  return 1
+}
+focus_window "$WID"
 xdotool key Right Right Right
 xdotool key p
 sleep 1

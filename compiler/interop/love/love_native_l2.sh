@@ -63,7 +63,14 @@ cp -r "$GAME/assets" "$GAMEDIR/"
 # the running window (before Escape).
 drive() {
   local wid=$1 shot=$2
-  xdotool windowfocus --sync "$wid"
+  # The window may exist before it is mapped: retry the focus instead of
+  # dying on an X BadMatch.
+  local deadline=$((SECONDS + 30))
+  until xdotool windowactivate --sync "$wid" 2>/dev/null \
+     || xdotool windowfocus --sync "$wid" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$deadline" ]; then fail "the game window could not be focused"; fi
+    sleep 0.5
+  done
   xdotool key Right Right Right
   xdotool mousemove --window "$wid" 400 300
   xdotool click 1
