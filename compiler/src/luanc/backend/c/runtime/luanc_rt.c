@@ -651,6 +651,13 @@ void lnc_closestate(lnc_state *S) {
     S->rootblocks = n->next;
     free(n);
   }
+  if (S->aot_pools) {
+    int i;
+    for (i = 0; i < S->aot_npools; i++) free(S->aot_pools[i]);
+    free(S->aot_pools);
+    S->aot_pools = NULL;
+    S->aot_npools = 0;
+  }
   free(S->markstack);
   free(S->weaklist);
   free(S->tailbuf);
@@ -684,6 +691,21 @@ void lnc_removeroot(lnc_state *S, lnc_rootblock *rb) {
   if (*p) { *p = rb->next; free(rb); }
 }
 #endif
+
+lnc_value *lnc_aot_pool(lnc_state *S, int id, int npool, int nconst) {
+  if (!S->aot_pools) {
+    if (id >= npool) lnc_runtime_error(S, "AOT pool id out of range");
+    S->aot_pools = (lnc_value **)calloc((size_t)npool, sizeof(lnc_value *));
+    if (!S->aot_pools) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    S->aot_npools = npool;
+  }
+  if (!S->aot_pools[id]) {
+    S->aot_pools[id] = (lnc_value *)calloc((size_t)nconst, sizeof(lnc_value));
+    if (!S->aot_pools[id]) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    lnc_addroot(S, S->aot_pools[id], nconst);
+  }
+  return S->aot_pools[id];
+}
 
 void lnc_addroot(lnc_state *S, lnc_value *values, int n) {
   lnc_rootblock *rb = (lnc_rootblock *)malloc(sizeof(lnc_rootblock));

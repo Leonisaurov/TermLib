@@ -135,6 +135,11 @@ local function setmeta(varexpr, fid)
 end
 local function kname(id) return "lnc_k" .. id end
 
+-- Constant pools -----------------------------------------------------------
+-- The machine code is shared between runtime states; the constants are not
+-- (a string belongs to one state's heap).  The runtime keeps one pool set per
+-- state (lnc_aot_pool), so one executable runs the same AOT program on any
+-- number of independent states and frees each state's pools at close.
 local function sig(fn)
   return string.format(
     "static int %s(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap)",
@@ -198,6 +203,13 @@ local function emit_function(fn, out, opts)
   end
   -- Identity of the running function for debug.getinfo/debug.traceback.
   w("  fr.cl = cl;")
+  -- The pool of this function for this state: machine code is shared, the
+  -- constants are not.  Native Dynamic keeps process-wide static pools (the
+  -- module is bound to its host state by design).
+  local k = opts.dynamic and kname(fn.id) or "K"
+  if not opts.dynamic and #fn.consts > 0 then
+    w(string.format("  lnc_value *K = S->aot_pools[%d];", fn.id))
+  end
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
 
   -- Every may-fail instruction records its position: a called function (or
@@ -219,7 +231,7 @@ local function emit_function(fn, out, opts)
       if op == "MOVE" then
         w(string.format("  r[%d] = r[%d];", instr.dst, instr.src))
       elseif op == "LOADK" then
-        w(string.format("  r[%d] = %s[%d];", instr.dst, kname(fn.id), instr.k))
+        w(string.format("  r[%d] = %s[%d];", instr.dst, k, instr.k))
       elseif op == "LOADNIL" then
         w(string.format("  r[%d] = lnc_nilv();", instr.dst))
       elseif op == "NEWTABLE" then
@@ -229,9 +241,9 @@ local function emit_function(fn, out, opts)
       elseif op == "SETTABLE" then
         w(string.format("  lnc_settable(S, r[%d], r[%d], r[%d]);", instr.table, instr.key, instr.value))
       elseif op == "GETFIELD" then
-        w(string.format("  r[%d] = lnc_getfield(S, r[%d], %s[%d]);", instr.dst, instr.obj, kname(fn.id), instr.k))
+        w(string.format("  r[%d] = lnc_getfield(S, r[%d], %s[%d]);", instr.dst, instr.obj, k, instr.k))
       elseif op == "SETFIELD" then
-        w(string.format("  lnc_setfield(S, r[%d], %s[%d], r[%d]);", instr.obj, kname(fn.id), instr.k, instr.src))
+        w(string.format("  lnc_setfield(S, r[%d], %s[%d], r[%d]);", instr.obj, k, instr.k, instr.src))
       elseif op == "GETUPVAL" then
         w(string.format("  r[%d] = cl->upvals[%d]->v;", instr.dst, instr.index - 1))
       elseif op == "SETUPVAL" then
@@ -375,23 +387,24 @@ function M.emit(lowered, opts)
   w('#include "luanc_rt.h"')
   w("#include <string.h>")
   w("#include <stdio.h>")
+  w("#include <stdlib.h>")
   w("#include <math.h>")
   if opts.interop then w('#include "luanc/lnc_host.h"') end
   w("")
   for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
   w("")
+  local has_pools = false
   for _, fn in ipairs(lowered.functions) do
-    if #fn.consts > 0 then
-      w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))
-    end
+    if #fn.consts > 0 then has_pools = true end
   end
   w("")
   w("static void lnc_init_constants(lnc_state *S) {")
   for _, fn in ipairs(lowered.functions) do
     if #fn.consts > 0 then
-      w(string.format("  lnc_addroot(S, %s, %d);", kname(fn.id), #fn.consts + 1))
+      w(string.format("  lnc_value *k%d = lnc_aot_pool(S, %d, %d, %d);",
+        fn.id, fn.id, #lowered.functions, #fn.consts + 1))
       for i, c in ipairs(fn.consts) do
-        w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
+        w(string.format("  k%d[%d] = %s;", fn.id, i, constexpr(c, fn.id)))
       end
     end
   end
@@ -451,23 +464,45 @@ local function emit_unit(lowered, fns, index, units, opts)
   w('#include "luanc_rt.h"')
   w("#include <string.h>")
   w("#include <stdio.h>")
+  w("#include <stdlib.h>")
   w("#include <math.h>")
   if opts.interop then w('#include "luanc/lnc_host.h"') end
   w("")
   for _, fn in ipairs(fns) do w(sig(fn) .. ";") end
   w("")
+  local has_pools = false
   for _, fn in ipairs(fns) do
-    if #fn.consts > 0 then
-      w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))
+    if #fn.consts > 0 then has_pools = true end
+  end
+  local any_pools = false
+  for _, fn in ipairs(lowered.functions) do
+    if #fn.consts > 0 then any_pools = true end
+  end
+  local dynamic = opts.dynamic
+  if dynamic then
+    -- Native Dynamic: the module is bound to its host state, so the pools
+    -- stay process-wide static arrays (documented limitation).
+    for _, fn in ipairs(fns) do
+      if #fn.consts > 0 then
+        w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))
+      end
     end
   end
   w("")
   w(string.format("void %s(lnc_state *S) {", unit_init(index)))
   for _, fn in ipairs(fns) do
     if #fn.consts > 0 then
-      w(string.format("  lnc_addroot(S, %s, %d);", kname(fn.id), #fn.consts + 1))
-      for i, c in ipairs(fn.consts) do
-        w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
+      if dynamic then
+        w(string.format("  lnc_addroot(S, %s, %d);", kname(fn.id), #fn.consts + 1))
+        for i, c in ipairs(fn.consts) do
+          w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
+        end
+      else
+        w(string.format("  lnc_value *k%d = lnc_aot_pool(S, %d, %d, %d);",
+          fn.id, fn.id, #lowered.functions, #fn.consts + 1))
+        for i, c in ipairs(fn.consts) do
+          w(string.format("  k%d[%d] = %s;", fn.id, i, constexpr(c, fn.id)))
+        end
       end
     end
   end
@@ -518,12 +553,9 @@ local function emit_unit(lowered, fns, index, units, opts)
     w("}")
     w("")
   else
-    w("int main(int argc, char **argv) {")
-    w("  lnc_state *S = lnc_newstate();")
-    w("  int code;")
-    w("  lnc_openlibs(S);")
-    if opts.interop then w("  lnc_interop_open(S);") end
-    w("  lnc_setargs(S, argc, argv);")
+    -- The program as a function of the state: a host (or a test) can run the
+    -- same AOT code on several independent states, in any order.
+    w("int lnc_aot_run(lnc_state *S) {")
     for j = 1, #units do w(string.format("  %s(S);", unit_init(j - 1))) end
     for j = 2, #units do
       w(string.format("  lnc_register_module(S, %s, %s(S));",
@@ -535,11 +567,22 @@ local function emit_unit(lowered, fns, index, units, opts)
     w("    " .. setmeta("base[0]", lowered.functions[1].id))
     w("    lnc_callmain(S, base, 0, 0);")
     w("  }")
-    w("  fflush(stdout);")
-    w("  code = S->exit_code;")
-    w("  lnc_closestate(S);")
-    w("  return code;")
+    w("  return S->exit_code;")
     w("}")
+    w("")
+    if not opts.embed then
+      w("int main(int argc, char **argv) {")
+      w("  lnc_state *S = lnc_newstate();")
+      w("  int code;")
+      w("  lnc_openlibs(S);")
+      if opts.interop then w("  lnc_interop_open(S);") end
+      w("  lnc_setargs(S, argc, argv);")
+      w("  code = lnc_aot_run(S);")
+      w("  fflush(stdout);")
+      w("  lnc_closestate(S);")
+      w("  return code;")
+      w("}")
+    end
   end
   return table.concat(out, "\n") .. "\n"
 end

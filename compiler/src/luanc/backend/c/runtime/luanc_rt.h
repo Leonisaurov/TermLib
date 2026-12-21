@@ -338,6 +338,11 @@ struct lnc_state {
    * void* so the layout is identical whether or not the loader is
    * compiled in (a loaded module shares this header). */
   void *dynmods;
+  /* AOT constant pools of this state (lnc_aot_pool): the machine code is
+   * shared between states, the constants are not, because a string belongs
+   * to one state's heap.  Owned and freed by the runtime at close. */
+  lnc_value **aot_pools;
+  int aot_npools;
 };
 
 /* Values ------------------------------------------------------------- */
@@ -392,6 +397,10 @@ lnc_state *lnc_newstate(void);
 void lnc_closestate(lnc_state *S);
 void lnc_openlibs(lnc_state *S);
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
+/* The AOT constant pool `id` of this state, allocated and rooted on first
+ * use (there are `npool` pools and this one holds `nconst` values).  One
+ * executable then runs the same generated code on many independent states. */
+lnc_value *lnc_aot_pool(lnc_state *S, int id, int npool, int nconst);
 void lnc_setargs(lnc_state *S, int argc, char **argv);
 void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);
 void lnc_pushroot(lnc_state *S, lnc_value v);
