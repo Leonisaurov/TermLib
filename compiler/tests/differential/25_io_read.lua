@@ -48,6 +48,11 @@ print("pipe close", p:close())
 local w = assert(io.open(path, "w"))
 local ok, msg, code = w:read(1)
 print("write-only", ok, msg ~= nil, type(code))
+-- the default read (no formats) reports the error the same way
+io.input(w)
+local a, b, c = io.read()
+print("default read error", a, b ~= nil, type(c))
+io.input(io.stdin)
 w:close()
 
 os.remove(path)

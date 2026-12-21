@@ -171,6 +171,201 @@ if buildok then
   else fail("check parity", string.format("reference %d, native %d", #pr, #pn)) end
 end
 
+-- ---------------------------------------------------------------------------
+-- Extended scenarios (G7.2)
+--
+-- Beyond the 22-check contract: the demo package repository of this
+-- checkout (a Lua target with transitive packages and a lockfile), an
+-- authenticated remote object cache with real object reuse, incremental
+-- builds counted by compiler invocations, cancellation of a running target,
+-- and ahead-of-time compilation of the application LuaMake produced.
+-- Each scenario reports its own failure and never stops the others.
+-- ---------------------------------------------------------------------------
+
+if buildok then
+  local function ext(tag, fn)
+    local ok, err = pcall(fn)
+    if not ok then fail("scenario " .. tag, tostring(err)) end
+  end
+
+  local function ext_capture(cmd, tag)
+    return T.capture(cmd, workdir .. "/" .. tag .. ".out",
+      workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
+  end
+
+  local function count_lines(path)
+    local n = 0
+    for _ in (T.readfile(path) or ""):gmatch("[^\n]+") do n = n + 1 end
+    return n
+  end
+
+  local native_env = string.format(
+    "LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s ",
+    T.shquote(ecli), T.shquote(here .. "/../src/luanc/backend/c/runtime"),
+    T.shquote(workdir .. "/dyncache"))
+
+  -- A. The demo repository: a Lua target with transitive packages.
+  ext("demo repository", function()
+    local repo = here .. "/../../examples/repository"
+    local function build(tag, lua, luamake_cmd, extra_env)
+      local tree = workdir .. "/demo-" .. tag
+      T.run(string.format("cp -a %s %s", T.shquote(repo), T.shquote(tree)))
+      local consumer = tree .. "/consumer"
+      local code, out, err = ext_capture(string.format(
+        "cd %s && %sLUA=%s %s make",
+        T.shquote(consumer), extra_env or "", T.shquote(lua), luamake_cmd), "demo-" .. tag)
+      if code ~= "0" then
+        fail("demo repository (" .. tag .. ")", string.format("exit %s: %s",
+          T.exit_label(code), ((out or "") .. (err or "")):sub(-700)))
+        return nil
+      end
+      local lock = T.readfile(consumer .. "/luamake.lock") or ""
+      local missing = {}
+      for _, name in ipairs({ "acme.color", "acme.solar", "acme.gauge" }) do
+        if not lock:find(name, 1, true) then missing[#missing + 1] = name end
+      end
+      if #missing > 0 then
+        fail("demo lockfile (" .. tag .. ")", "not resolved: " .. table.concat(missing, ", "))
+      else
+        ok("demo repository resolves transitive packages and writes the lockfile (" .. tag .. ")")
+      end
+      local rcode, rout = ext_capture(string.format(
+        "cd %s && LUA=%s ./build/bin/demo", T.shquote(consumer), T.shquote(lua)),
+        "demo-run-" .. tag)
+      if rcode == "0" and rout:find("mixed channel", 1, true) then
+        ok("the Lua target built by LuaMake runs (" .. tag .. ")")
+      else
+        fail("demo run (" .. tag .. ")", string.format("exit %s: %s",
+          T.exit_label(rcode), (rout or ""):sub(-500)))
+      end
+      return consumer, rout
+    end
+    local _, refout = build("ref", refexe,
+      T.shquote(refexe) .. " " .. T.shquote(tree_ref .. "/bin/luamake"), "")
+    local nconsumer, natout = build("native", launcher, T.shquote(eluamake), native_env)
+    if refout and natout and refout ~= natout then
+      fail("demo output parity", "reference and native Lua targets printed differently")
+    elseif refout and natout then
+      ok("the same Lua target output in both modes")
+    end
+
+    -- B. AOT compilation of the application LuaMake managed.
+    if nconsumer then
+      local srcs = {}
+      local list = io.popen("ls -d " .. T.shquote(nconsumer .. "/.luamake/packages") .. "/*/src 2>/dev/null")
+      if list then
+        for line in list:lines() do srcs[#srcs + 1] = line end
+        list:close()
+      end
+      local roots = {}
+      for _, d in ipairs(srcs) do roots[#roots + 1] = "--root " .. T.shquote(d) end
+      roots[#roots + 1] = "--root " .. T.shquote(here .. "/../../src")
+      local aot = workdir .. "/demo-aot"
+      local code, out, err = ext_capture(string.format(
+        "cd %s && %s%s compile main.lua --aot=strict %s -o %s && %s",
+        T.shquote(nconsumer), native_env, T.shquote(ecli),
+        table.concat(roots, " "), T.shquote(aot), T.shquote(aot)), "demo-aot")
+      if code == "0" and out:find("mixed channel", 1, true) then
+        ok("the LuaMake-managed app compiles ahead of time and runs (strict AOT)")
+      else
+        fail("AOT app", string.format("exit %s: %s", T.exit_label(code),
+          ((out or "") .. (err or "")):sub(-700)))
+      end
+    end
+  end)
+
+  -- C. Incremental builds counted by compiler invocations, and the
+  -- authenticated remote object cache.
+  ext("remote cache", function()
+    local proj = workdir .. "/remote-proj"
+    T.run("mkdir -p " .. T.shquote(proj .. "/src"))
+    T.writefile(proj .. "/xmake.lua", [[
+target("app")
+  set_kind("binary")
+  add_files("src/a.c")
+]])
+    T.writefile(proj .. "/src/a.c",
+      "#include <stdio.h>\nint main(void) { printf(\"remote %d\\n\", 42); return 0; }\n")
+    local counter = workdir .. "/cc-count"
+    T.writefile(counter, "#!/bin/sh\nprintf 'x\\n' >> \"$CC_COUNT_FILE\"\nexec gcc \"$@\"\n")
+    T.run("chmod +x " .. T.shquote(counter))
+    local remote = workdir .. "/remote-cache"
+    T.run("mkdir -p " .. T.shquote(remote))
+    local function build(tag, extra)
+      local countfile = workdir .. "/count-" .. tag
+      T.run("rm -f " .. T.shquote(countfile))
+      local code, out, err = ext_capture(string.format(
+        "cd %s && CC=%s CC_COUNT_FILE=%s %s make --objcache %s",
+        T.shquote(proj), T.shquote(counter), T.shquote(countfile),
+        T.shquote(eluamake), extra or ""), "remote-" .. tag)
+      return code, count_lines(countfile), (out or "") .. (err or "")
+    end
+    local code, n1, msg = build("first", "--remote-cache=" .. T.shquote(remote)
+      .. " --remote-cache-secret=s3cret")
+    if code ~= "0" or n1 == 0 then
+      fail("remote cache first build", string.format("exit %s, %d compiler calls: %s",
+        T.exit_label(code), n1, msg:sub(-600)))
+      return
+    end
+    ok(string.format("first build compiles (%d compiler invocations) and publishes", n1))
+    -- Drop the local cache and change the source mtime: only the remote can
+    -- satisfy the rebuild, so zero compiler calls prove real reuse.
+    T.run("rm -rf " .. T.shquote(proj .. "/.luamake/objcache"))
+    T.run("touch " .. T.shquote(proj .. "/src/a.c"))
+    local code2, n2, msg2 = build("second", "--remote-cache=" .. T.shquote(remote)
+      .. " --remote-cache-secret=s3cret")
+    if code2 == "0" and n2 == 0 then
+      ok("a rebuild with an empty local cache reuses objects from the authenticated remote")
+    else
+      fail("remote reuse", string.format("exit %s, %d compiler calls: %s",
+        T.exit_label(code2), n2, msg2:sub(-600)))
+    end
+    T.run("touch " .. T.shquote(proj .. "/src/a.c"))
+    local code3, n3 = build("forged", "--remote-cache=" .. T.shquote(remote)
+      .. " --remote-cache-secret=wrong-secret")
+    if code3 == "0" and n3 > 0 then
+      ok("a wrong shared secret rejects the remote objects and recompiles")
+    else
+      fail("remote authenticity", string.format("exit %s, %d compiler calls",
+        T.exit_label(code3), n3))
+    end
+    -- No-op rebuild: not one compiler invocation.
+    local code4, n4 = build("noop", "")
+    if code4 == "0" and n4 == 0 then
+      ok("a no-op rebuild invokes the compiler zero times")
+    else
+      fail("incremental counts", string.format("exit %s, %d compiler calls",
+        T.exit_label(code4), n4))
+    end
+  end)
+
+  -- D. Cancellation: interrupting a running Lua target leaves nothing behind.
+  ext("cancellation", function()
+    local proj = workdir .. "/cancel-proj"
+    T.run("mkdir -p " .. T.shquote(proj))
+    T.writefile(proj .. "/xmake.lua", [[
+target("sleeper")
+  set_kind("binary")
+  add_files("sleeper.lua")
+]])
+    T.writefile(proj .. "/sleeper.lua",
+      "io.write(\"sleeping\\n\")\nio.flush()\nos.execute(\"sleep 30\")\nprint(\"finished\")\n")
+    -- SIGINT after two seconds, while the target sleeps.
+    local code = select(1, ext_capture(string.format(
+      "cd %s && %sLUA=%s timeout -s INT 2 %s run", T.shquote(proj), native_env,
+      T.shquote(launcher), T.shquote(eluamake)), "cancel"))
+    local leftovers = io.popen("pgrep -f " .. T.shquote("sleep 30") .. " 2>/dev/null | wc -l")
+    local count = tonumber(leftovers and leftovers:read("*l") or "0") or 0
+    if leftovers then leftovers:close() end
+    if code ~= "0" and count == 0 then
+      ok("interrupting a running target ends it and leaves no process")
+    else
+      fail("cancellation", string.format("exit %s, %d leftover process(es)",
+        T.exit_label(code), count))
+    end
+  end)
+end
+
 local keep = false
 for _, a in ipairs(arg or {}) do if a == "--keep" then keep = true end end
 if not keep then T.run("rm -rf " .. T.shquote(workdir)) end

@@ -115,10 +115,11 @@ class Run:
                     return
                 self.output += piece
 
-    def wait_text(self, text, timeout=8.0):
+    def wait_text(self, text, timeout=8.0, start=0):
+        """True once text appears in the output from byte `start` on."""
         end = time.time() + timeout
         while time.time() < end:
-            if text in strip_ansi(self.output):
+            if text in strip_ansi(self.output[start:]):
                 return True
             self.pump(0.1)
         return False
@@ -148,7 +149,7 @@ class Run:
             if "resize" in step:
                 self.resize(*step["resize"])
             for wanted in step.get("expect", []):
-                if not self.wait_text(wanted):
+                if not self.wait_text(wanted, start=mark):
                     self.problems.append("%s: %r never appeared" % (label, wanted))
             if step.get("expect_output", True):
                 self.pump(0.4)

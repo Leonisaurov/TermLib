@@ -219,14 +219,20 @@ jobs:
   # Android validation - so this job only proves the runtime builds
   # against the NDK sysroot and never claims execution.
   cross-android:
-    name: cross Android (NDK, compile only)
+    # Three different facts, never mixed: this job cross-compiles with the
+    # NDK, then executes the Bionic binaries under qemu-aarch64.  QEMU runs
+    # only in CI (never on the development host).  A physical Android device
+    # is not validated here.
+    name: Android Bionic ARM64 (NDK compile + QEMU execution)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: leafo/gh-actions-lua@v13
         with:
           luaVersion: "5.4.9"
-      - name: Cross-compile a program and the coroutine corpus for Bionic
+      - name: Install qemu-user
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Cross-compile and execute on Bionic under QEMU
         run: |
           NDK=""
           for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
@@ -237,12 +243,21 @@ jobs:
           if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
           echo "NDK: $NDK"
           TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          CC="$TC/aarch64-linux-android21-clang" \
-            lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello-android
-          CC="$TC/aarch64-linux-android21-clang" \
-            lua compiler/tools/luanc.lua compile compiler/tests/differential/20_coroutines.lua -o coroutines-android
-          file hello-android coroutines-android
-          # compiled, not executed - see the job comment
+          export CC="$TC/aarch64-linux-android21-clang"
+          export LUANC_CFLAGS="-static"   # qemu-aarch64 has no Bionic linker
+          for prog in hello:compiler/examples/hello.lua \
+                      coroutines:compiler/tests/differential/20_coroutines.lua \
+                      patterns:compiler/tests/differential/13_patterns.lua; do
+            name=${prog%%:*}; src=${prog#*:}
+            lua compiler/tools/luanc.lua compile "$src" -o "$name-android"
+            file "$name-android"
+            qemu-aarch64 "./$name-android" > "$name-bionic.out" 2> "$name-bionic.err" || {
+              echo "Bionic execution of $name failed" >&2; cat "$name-bionic.err" >&2; exit 1; }
+            lua "$src" > "$name-reference.out"
+            diff -u "$name-reference.out" "$name-bionic.out" || {
+              echo "$name: Bionic output differs from the reference" >&2; exit 1; }
+          done
+          echo "Bionic execution matches the reference (emulated, not a device)"
 
   # Real TermLib applications in a real PTY: every app is compiled by LuaNC
   # and driven side by side with its interpreted version (the oracle), then
@@ -283,6 +298,32 @@ jobs:
           name: studio-e2e-log
           path: build/studio-e2e.log
           if-no-files-found: ignore
+
+  # Measurement campaign, on demand only: shared runners are noisy and the
+  # numbers are environment-dependent (the harness marks cells with > 10%
+  # spread).  Same runner, same commit, median of several runs, LuaJIT and
+  # PUC Lua measured side by side.
+  benchmarks:
+    if: github.event_name == 'workflow_dispatch'
+    name: benchmarks (on demand)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit
+      - name: Run the benchmark corpus against PUC Lua and LuaJIT
+        env:
+          LUA: lua
+        run: lua compiler/benchmarks/run.lua --runs=3 --levels=0,1 > benchmark-report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-report
+          path: benchmark-report.md
+          if-no-files-found: error
 
   # A second real operating system: executes the corpus on macOS (Mach-O,
   # arm64 on recent runners, so it validates the assembly switch there too).

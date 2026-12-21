@@ -32,7 +32,7 @@ APPS = {
 }
 
 
-def module_files(directory, prefix):
+def module_files(directory, prefix, skip=()):
     """Logical module names for every .lua file under directory."""
     names = []
     base = os.path.join(ROOT, directory)
@@ -40,6 +40,8 @@ def module_files(directory, prefix):
         dirnames[:] = sorted(d for d in dirnames if d != ".luamake")
         for filename in sorted(filenames):
             if not filename.endswith(".lua"):
+                continue
+            if os.path.join(dirpath, filename) in skip:
                 continue
             rel = os.path.relpath(os.path.join(dirpath, filename), base)
             rel = rel[:-4].replace(os.sep, ".")
@@ -55,10 +57,12 @@ def termlib_modules():
 
 def manifest(name):
     main, extra_dirs = APPS[name]
+    main_path = os.path.join(ROOT, main)
     modules = sorted(set(termlib_modules()))
     roots = ["src"]
     for directory, prefix in extra_dirs:
-        modules = sorted(set(modules) | set(module_files(directory, prefix)))
+        modules = sorted(set(modules)
+                         | set(module_files(directory, prefix, skip=(main_path,))))
         roots.append(directory)
     lines = ["return {", '  name = "%s",' % name, '  main = "%s",' % main,
              "  roots = { %s }," % ", ".join('"%s"' % r for r in roots),

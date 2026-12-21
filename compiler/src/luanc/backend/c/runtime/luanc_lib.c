@@ -1756,6 +1756,16 @@ static void read_number(lnc_state *S, FILE *fp, lnc_value *res) {
   else *res = lnc_nilv();
 }
 
+/* A real read error replaces the results, like luaL_fileresult: nil, the
+ * message for the saved errno and the error number. */
+static int read_error(lnc_state *S, lnc_value *out, int outcap) {
+  int e = errno;
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, strerror(e));
+  if (outcap >= 3) out[2] = lnc_intv(e);
+  return outcap >= 3 ? 3 : outcap >= 2 ? 2 : outcap >= 1 ? 1 : 0;
+}
+
 /* argbase is the number of arguments before the formats in the Lua call
  * (1 for file:read and lines iterators, whose first argument is the file),
  * so argument-error messages use the reference's numbering. */
@@ -1771,8 +1781,9 @@ static int io_read_impl(lnc_state *S, FILE *fp, lnc_value *fmts, int nfmt,
   if (nfmt == 0) {
     lnc_value v;
     read_line(S, fp, 0, &v);
-    if (outcap >= 1) { out[0] = v; return 1; }
-    return 0;
+    if (outcap >= 1) out[0] = v;
+    if (ferror(fp)) return read_error(S, out, outcap);
+    return outcap >= 1 ? 1 : 0;
   }
   for (i = 0; i < nfmt && n < outcap; i++) {
     lnc_value fmt = fmts[i];
@@ -1808,14 +1819,7 @@ static int io_read_impl(lnc_state *S, FILE *fp, lnc_value *fmts, int nfmt,
     out[n++] = v;
     if (v.tag == LNC_TNIL) break;
   }
-  if (ferror(fp)) {
-    /* A real read error replaces the results, like luaL_fileresult. */
-    int e = errno;
-    if (outcap >= 1) out[0] = lnc_nilv();
-    if (outcap >= 2) out[1] = lnc_newstr_c(S, strerror(e));
-    if (outcap >= 3) out[2] = lnc_intv(e);
-    return outcap >= 3 ? 3 : outcap >= 2 ? 2 : 1;
-  }
+  if (ferror(fp)) return read_error(S, out, outcap);
   return n;
 }
 
