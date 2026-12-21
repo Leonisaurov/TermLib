@@ -134,7 +134,9 @@ function M.exec(cmd, opts)
   local tmo = opts.timeout or M.timeout
   if tmo and tmo > 0 then full = "timeout " .. tmo .. " " .. full end
   if opts.cwd then full = "cd " .. M.shquote(opts.cwd) .. " && " .. full end
-  full = full .. " > " .. M.shquote(out) .. " 2> " .. M.shquote(err)
+  -- The stdin/stdout redirections apply to the LAST command of a pipeline,
+  -- which would clobber e.g. `echo hi | head -1`; a group keeps the pipe.
+  full = "{ " .. full .. " ; } > " .. M.shquote(out) .. " 2> " .. M.shquote(err)
     .. " < " .. M.shquote(opts.stdin or "/dev/null")
   local ok, what, code = os.execute(full)
   local rc
