@@ -150,8 +150,10 @@ longer carries a private copy of the runtime fixes.
 
 Interop (all under `compiler/interop/`): `README.md`, `DESIGN.md`,
 `INTEGRATION.md`, `CAPI_MATRIX.md`, `DISTRIBUTION.md`, `PORTABILITY.md`,
-`ROADMAP.md`, `LOVE_NATIVE.md`, `HANDOFF.md`, `include/`, `src/`, `tools/`,
-`tests/`, `examples/`, `vendor/luafilesystem/`.
+`ROADMAP.md`, `LOVE_NATIVE.md`, `COMPAT_51.md`, `LUAMAKE_LOVE.md`,
+`PACKAGING.md`, `BENCHMARKS.md`, `RUNTIME_GC_REPORT.md`, `HANDOFF.md`,
+`include/`, `src/`, `tools/`, `tests/`, `examples/`, `love/`,
+`benchmarks/`, `vendor/luafilesystem/`, `vendor/lpeg/`.
 
 Shared files touched (all guarded/inert without an `interop` manifest):
 
