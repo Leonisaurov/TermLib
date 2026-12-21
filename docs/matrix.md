@@ -10,7 +10,7 @@ PASS.
 | Native distribution | PASS | g10 workflow 50773221605: built and verified, installed with the artifact's own installer, unpacked tree deleted, prefix relocated, C and Lua projects, package from a local repository, `luanc-run`, explicit AOT, six apps on a PTY (expected marker, reaction to a key or resize, exit 0, termios restored, idle CPU 0-7%), complete uninstall to empty | bc6a7b2 |
 | Studio E2E repeated | PASS | ten runs green in 50773221605 after the EOF-wait race fix (the app closes the terminal before the LSP shutdown; the test polled too early). The mandatory single Studio E2E runs in the matrix job | bc6a7b2 |
 | TermLib suite (six families) | PASS | matrix run 50773229507: six Lua families, Studio E2E, real terminals, ARM64 glibc and Bionic | bc6a7b2 |
-| External corpus (30 pinned) | IN PROGRESS | the final comparable campaign runs on the final commit; rounds so far are recorded in `external-projects.md` | - |
+| External corpus (30 pinned) | 23 equivalent of 30 | final campaign 50790488715 on the code-final commit: 27 Xmake-buildable, 24 LuaMake-built, 23 equivalent; the other 7 causes are in `external-projects.md`. `raylib-xmake-starter` was equivalent in two earlier rounds (union: 24) | 5c6d516 |
 
 # G10 verification matrix
 

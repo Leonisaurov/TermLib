@@ -283,3 +283,77 @@ configure and a longer configure timeout. This is the acquisition goal, not
 an equivalence claim: several of the 30 are Xmake-buildable while luamake
 still fails on them (they are the next compatibility work, not hidden).
 
+
+## G11: closing the 30-repository campaign
+
+G11 starts from the 23/30 of G10. Every round is a targeted CI run of the
+same seven repositories (`shards=1`, `only=benchbox,frpc,GMU,xmake-template,
+Termina,ttp,raylib`) on the integration branch, with the same pinned commits
+and the shared package repository, so each cause below is measured, not
+guessed. The general LuaMake gaps the rounds found were fixed in the branch
+(see the commit log); nothing was worked around per project.
+
+General fixes added in G11 (each one driven by a real recipe):
+
+- package scripts get Xmake-compatible version objects (`version():ge/lt/...`
+  plus string methods), `wprint`, `has_tool`, `gitref`, `addenv`,
+  `scriptdir`, `os.trycp`, a non-erroring `os.tryrm` and `os.tmpfile`;
+- `on_load` runs during resolution (cached across backtracking) and before
+  install, so recipes can add dependencies and links;
+- `package:dep(name):fetch()` receives the manifests of the packages already
+  installed in the graph, with absolute paths and the real library files;
+- a versionless git package resolves to its default branch;
+- every declared URL is tried when one mirror is dead, and `$(version)` in a
+  URL uses the real version of an alias-namespaced entry (`xorg:2023.2` ->
+  `2023.2`) paired with that alias' hash;
+- `import("b2.install")` is Boost's own b2 build (bootstrap, host C++ toolset,
+  static libraries and headers in the prefix), and `b2.load` is a shim
+  because the installed prefix is scanned for the real libraries;
+- CMake package builds get `CMAKE_PREFIX_PATH` with their dependency
+  prefixes.
+
+Environment causes, distinguished from LuaMake gaps:
+
+- the corpus workflow now installs GL/X11 development headers;
+- `LUAMAKE_XMAKE` points at the reference Xmake so recipes that delegate
+  their own build to it can run. That is package interoperability, not a
+  native implementation of those recipes;
+- the shared `xmake-repo` clone is unshallowed and pinned to `master` (the
+  branch Xmake pulls), after a run where every Xmake side failed with
+  "refusing to merge unrelated histories";
+- transient network failures (a dead x.org mirror, a slow xorg.freedesktop.org)
+  are reported as they are and do not change a project's verdict.
+
+Full campaigns (four shards, the 30 pinned repositories, same manifest):
+
+| Run | Commit | Equivalent | LuaMake-built | Not equivalent |
+| --- | --- | ---: | ---: | --- |
+| 50774821869 | `bc32dcc` | 22 | 23 | 5 incompatible, 2 both-fail, 1 divergent |
+| 50781260174 | `0194cde` | 22 | 23 | same |
+| **50790488715** | **`5c6d516`** (code-final) | **23** | **24** | 4 incompatible, 2 both-fail, 1 divergent |
+
+The final campaign is authoritative; the two earlier ones reproduce the same
+causes. In it: 27 of 30 are Xmake-buildable, 24 are LuaMake-built, and 23 are
+equivalent. `frpc` entered the equivalent set after
+the structured `add_deps` configs; `pybind11_xmake` is divergent because the
+Xmake side failed in that run while LuaMake built it; `raylib-xmake-starter`
+was equivalent in two earlier rounds (its X11 package chain is
+environment-dependent).
+
+Not equivalent in the final campaign, with the measured cause:
+
+| Project | Class | Measured cause |
+| --- | --- | --- |
+| benchbox | incompatible | Boost's cmake path needs xmake-repo's own `cmake.install` helper (Xmake internals) |
+| yig_GMU-CS425 | incompatible | sol2 3.5.0 needs Lua 5.4 through CMake while the resolver settles on Lua 5.5.1 + sol2 3.2.3 |
+| raylib-xmake-starter | incompatible this run | libxcb source build needs xcbproto; equivalent in two earlier rounds |
+| xmake-template | incompatible | the project itself imports Xmake's internal modules (`core.project.config`) |
+| AmelieHeinrich_Termina | both-fail | GLFW C sources do not compile in the runner; Xmake fails identically |
+| ttp | both-fail | `tbox dev` is a git-branch version; Xmake cannot build the pinned tbox either |
+| pybind11_xmake | divergent | LuaMake builds it; the Xmake side failed in this run |
+
+Counting only repositories confirmed equivalent in at least one comparable
+campaign (the union rule used since G9), 24 of the 30 are equivalent;
+`raylib-xmake-starter` is the one outside the final campaign's 23.
+
+

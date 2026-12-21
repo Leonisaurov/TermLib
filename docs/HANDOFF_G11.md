@@ -1,85 +1,54 @@
-# HANDOFF G11 - consolidating the TermLib + LuaNC integration
+# HANDOFF G11 - the consolidated integration
 
-Branch: `integration/g10-luanc` (PR #1, never merged by the agents).
-Worktrees preserved and untouched: `../TermLib-luanc` (LuaNC agent),
-`../TermLib-quality` (Quality Lab). There is no Interop worktree in this
-session; nothing of theirs was modified.
+Branch `integration/g10-luanc`, PR #1. Nothing is merged to `main` and no
+release is published. This is the state after G11.
 
-## Where things stand
+## What is in the branch
 
-- LuaNC G6 (`82073ee`) merged (`9e591d1`): dynamic `package.path`, PTY
-  harness, `luanc-run`. G7 is published (`9015d7a`, G7.0-G7.6) but its CI
-  failed on the Lua 5.5.1 unit job, so it is NOT merged yet: merge it only
-  after its run is green. Expected conflicts: `.gitignore` and
-  `tests/studio_e2e.py` (resolve keeping both sides); `luanc_lib.c`
-  auto-merges.
-- The G6 merge brought a stray 3.5 MB `notes` binary; it was removed on the
-  integration branch (`7226f04`) without rewriting the LuaNC history.
-- QA-001 (`pairs` wrote a 3rd result into a 2-slot array) is fixed here
-  (`05ee4eb`, differential `pairs_metamethod.lua`). The LuaNC branch still
-  has the bug: it can take the commit with `git cherry-pick 05ee4eb`.
-  The Quality Lab report's claim that Lua 5.4 removed `__pairs` is wrong
-  (only `__ipairs` was removed); the fix keeps the metamethod.
+- LuaNC G6 `82073ee` (merged `9e591d1`) and G7 `f449d3c` (verified by luanc run
+  50766377074, merged `1924881`). G7's earlier candidates failed their CI and
+  were not merged.
+- The G11 general LuaMake fixes (see `CHANGELOG.md`, Generation 11) and the
+  QA-001 `pairs` fix (`05ee4eb`) with its differential case.
+- The Studio E2E race fix, the native distribution (apps, `luanc-run`, its own
+  installer), `tools/dist_native_check.sh` and the G11 matrix/state docs.
 
-## Verified on this branch
+## Verified (run IDs)
 
-- LuaMake contract, four modalities, no tolerated failure: conventional,
-  native, native + LuaNC backend and native with masked interpreters all
-  22/22 (`tools/g10_native_contract.lua`; G6 made the last two L-007 checks
-  pass). CI: "Native LuaMake contract" job.
-- Studio E2E: the intermittent final Ctrl-Q failure was a race (the PTY
-  reaches EOF when the app closes the terminal in cleanup, before the LSP
-  shutdown finishes; the test polled immediately). The test now waits for
-  the process, bounded by the stage timeout, and dumps `/proc` state,
-  children and stage times on failure. Five consecutive ten-run CI sets
-  (50 runs) passed after the fix; before it, run 9 of 10 failed.
+| Item | Evidence |
+| --- | --- |
+| Contract, four modalities, 22/22 each, no tolerated failure | g10 run 50773221605 |
+| Native distribution: restore, relocate, C/Lua, package, `luanc-run`, strict AOT, six apps (interaction, exit 0, termios, idle CPU), uninstall | g10 run 50773221605 |
+| Studio repeated E2E: 19 green ten-run sets (190 runs) since the fix | g10 workflow history |
+| TermLib matrix (six Lua families, real terminals, ARM64 glibc/Bionic, Studio E2E) | matrix run 50773229507 |
+| Corpus, 30 pinned repositories, final campaign | run 50790488715: 27 Xmake-buildable, 24 LuaMake-built, **23 equivalent** |
 
-## Corpus (G11.1): targeted rounds
+The final campaign ran on `5c6d516`, the last commit with code changes; later
+commits are documentation. Full details in `G11_STATE.md`,
+`external-projects.md` and `matrix.md`.
 
-The 30 pinned repositories are in `corpus/g10_manifest.lua`. Campaigns run
-only in CI (`.github/workflows/corpus.yml`, workflow_dispatch, `shards=1`,
-`only=benchbox,frpc,GMU,xmake-template,Termina,ttp,raylib`).
+## Open blocks (real, reproduced)
 
-General fixes driven by the rounds:
+- **benchbox**: Boost's cmake path needs xmake-repo's own `cmake.install`
+  helper (Xmake internals).
+- **yig_GMU-CS425**: sol2 3.5.0 requires Lua 5.4 through CMake; the resolver
+  settles on Lua 5.5.1 + sol2 3.2.3 (it does not re-select an already
+  resolved package on a later constraint).
+- **raylib-xmake-starter**: the libxcb source chain (xcbproto); equivalent in
+  two earlier rounds.
+- **xmake-template**: the project imports Xmake's internal modules.
+- **AmelieHeinrich_Termina** and **ttp**: both sides fail (GLFW in the
+  runner; `tbox dev`).
+- **pybind11_xmake**: divergent in the final run (LuaMake built it, Xmake
+  failed).
+- **QA-001 in the LuaNC branch**: it still has the 2-slot `__pairs` buffer;
+  `git cherry-pick 05ee4eb` (the integration branch's file also carries G7's
+  `clearerr`, so resolve by keeping both).
+- G11.3 gaps: persistence and native-vs-interpreted screens for the five
+  non-Studio apps (Studio's E2E covers both for Studio).
 
-- version objects for package scripts (`version():ge`, string forwarding),
-- versionless git packages resolve to their default branch,
-- fallback to the next declared URL when a mirror is dead,
-- `os.trycp` (and a non-erroring `os.tryrm`) in the package sandbox,
-- `package:dep(name):fetch()` receives the dependency manifests,
-- `b2.install` (Boost's own b2) and a loadable `b2.load`,
-- alias-namespaced versions in URL substitution (`xorg:2023.2` -> `2023.2`)
-  paired with each alias' own hash,
-- `import("b2.install")` is the function itself, as Xmake returns it.
+## Worktrees (isolated, untouched by G11)
 
-Environment causes, not LuaMake: Termina needs GL/X11 headers (installed in
-the corpus workflow) and still fails on GLFW with Xmake too; a transient
-x.org timeout hit libX11 once. The corpus workflow now resets the shallow
-xmake-repo clone to the tip so Xmake's own `git pull` cannot fail with
-"refusing to merge unrelated histories" (that invalidated one whole run).
-
-Still not equivalent, with measured causes:
-
-- `xmake-template`: its build script imports Xmake's internal modules
-  (`cfg.triple` -> `core.project.config`); that is emulating Xmake itself.
-- `ttp`: `add_requires("tbox dev")` is a git-branch version; Xmake cannot
-  build the pinned tbox either (`both-fail`). luamake now reports
-  `cannot resolve package tbox (dev, *)` instead of crashing.
-- `AmelieHeinrich_Termina`: Xmake also fails (GLFW/GL headers in the
-  runner), so it is an environment result, not a LuaMake verdict.
-- `fantasy-peak_frpc`: boost through `b2.install` (now implemented; needs
-  a campaign round to confirm).
-
-## Pending
-
-1. Corpus round on the current commit, then the final full 30-project
-   campaign on one commit (`shards=4`, no `only`).
-2. Merge G7 once its CI is green, then re-run the four contract modalities.
-3. Native distribution job (`tools/dist_native_check.sh`): it now demands
-   interaction, expected marker, exit code 0, restored termios and low idle
-   CPU from the six apps, so it stays red until G7 is merged. It also
-   installs/uninstalls with the artifact's own `dist.lua` (host Lua needed
-   for those two operations only) and checks explicit AOT next to
-   `luanc-run`.
-4. Final docs: matrix, external-projects, distribution, CHANGELOG, README,
-   PR #1 body, and the G11 checkpoint.
+- `../TermLib-luanc` - the LuaNC agent's.
+- `../TermLib-quality` - Quality Lab's, with its own uncommitted work.
+- No Interop worktree exists in this session.

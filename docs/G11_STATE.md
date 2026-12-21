@@ -111,7 +111,16 @@ luamake):
 | --- | --- | ---: | ---: | --- |
 | 50774821869 | `bc32dcc` | 22 | 23 | 5 incompatible, 2 both-fail, 1 divergent |
 | 50781260174 | `0194cde` | 22 | 23 | same |
-| 50790488715 | `5c6d516` | pending | | |
+| **50790488715** | **`5c6d516`** | **23** | **24** | 4 incompatible, 2 both-fail, 1 divergent |
+
+The last campaign is the definitive one: it runs on the last commit with code
+changes (`5c6d516`); everything after it is documentation. `frpc` became
+equivalent in it (the structured `add_deps` configs), `pybind11_xmake` is
+divergent (LuaMake builds it; the Xmake side failed in that run), and
+`raylib-xmake-starter` was equivalent in two earlier rounds (the X11 package
+chain is environment-dependent). Per the union rule used since G9, 24 of the
+30 distinct repositories have been equivalent at least once with evidence,
+and 23 are equivalent in the final single comparable campaign.
 
 The rounds of fixes and the per-project causes are in
 `docs/external-projects.md` (G11 section). After round 12 (`frpc` became
@@ -121,7 +130,7 @@ equivalent) the remaining non-equivalent projects are:
 | --- | --- |
 | benchbox | Boost's cmake path needs xmake-repo's own `cmake.install` helper |
 | yig_GMU-CS425 | sol2 3.5.0 needs Lua 5.4 through CMake; the resolver settles on Lua 5.5.1 + sol2 3.2.3 |
-| raylib-xmake-starter | libxcb source build (xcbproto) - equivalent in earlier rounds |
+| raylib-xmake-starter | libxcb source build (xcbproto) - equivalent in two earlier rounds |
 | xmake-template | the project imports Xmake's internal modules |
 | AmelieHeinrich_Termina | both fail: GLFW C sources in the runner |
 | ttp | both fail: `tbox dev` branch; Xmake cannot build it either |
