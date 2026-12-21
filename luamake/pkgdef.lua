@@ -333,6 +333,12 @@ function M.load(path)
     package_end = function() end,
   }, { __index = platform_helpers() }))
   env.os = os_helpers()
+  -- Xmake's warning print: stderr, never a build failure.
+  env.wprint = function(...)
+    local parts = {}
+    for index = 1, select("#", ...) do parts[index] = tostring((select(index, ...))) end
+    io.stderr:write(table.concat(parts), "\n")
+  end
   -- Xmake definitions resolve patch paths with os.scriptdir().
   local scriptdir = util.dirname(path)
   env.os.scriptdir = function() return scriptdir end
@@ -487,6 +493,22 @@ function M.new_package(def, prefix, version, configs, opts)
   function pkg:is_arch(name)
     return name == require("luamake.toolchain").arch()
   end
+  -- Toolchain queries from package recipes: LuaMake builds with the host
+  -- cc/cxx, so only that family (and the shared binutils) is reported.
+  function pkg:has_tool(kind, ...)
+    local cc = tostring(opts.cc or os.getenv("CC") or "cc"):lower()
+    local family = cc:find("clang", 1, true) and "clang" or "gcc"
+    local tools = family == "clang"
+      and { clang = true, clangxx = true, ["clang-cl"] = true }
+      or { gcc = true, gxx = true }
+    for _, name in ipairs({ "ld", "lld", "ar", "ranlib", "strip", "sh", "mm", "as", "nasm", "yasm" }) do
+      tools[name] = true
+    end
+    for _, name in ipairs({ ... }) do
+      if tools[tostring(name)] then return true end
+    end
+    return false
+  end
   function pkg:is_mode(name) return name == (opts.mode or "release") end
   function pkg:is_cross() return false end
   function pkg:is_host() return true end
@@ -503,6 +525,9 @@ function M.new_package(def, prefix, version, configs, opts)
   function pkg:buildhash() return opts.buildhash or "" end
   function pkg:buildir() return opts.srcdir or "." end
   function pkg:sourcedir() return opts.srcdir or "." end
+  -- No git ref is tracked for the install driver: archive versions are the
+  -- normal case, and recipes use this only to skip version-specific branches.
+  function pkg:gitref() return nil end
   function pkg:dep(name)
     local dep = (opts.deps or {})[name]
     if not dep then error("package dependency not resolved: " .. tostring(name), 0) end

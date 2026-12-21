@@ -1371,19 +1371,18 @@ function M.resolve(project, opts)
   local lock = not opts.ignore_lock and M.read_lock(project) or nil
   local resolved, err = M.resolve_graph(project, requirements, lock, opts)
   if not resolved then error(err, 0) end
-  local by_name = {}
-  for _, pkg in ipairs(resolved) do by_name[pkg.name] = pkg end
+  -- Recipes read the install info of anything already in the graph
+  -- (sol2 reads the lua include dirs with package:dep); install order is
+  -- dependency-first, so earlier packages are installed when a later one runs.
+  local installed = {}
   for _, pkg in ipairs(resolved) do
-    -- Recipes read their dependencies' install info (package:dep("x")), and
-    -- install order is dependency-first, so each dep is already installed.
-    for _, name in ipairs(pkg.dep_names or {}) do
-      local dep = by_name[name]
-      if dep and dep.kind ~= "optional" then
-        pkg._dep_manifests = pkg._dep_manifests or {}
-        pkg._dep_manifests[name] = M.manifest(project, dep)
-      end
+    if next(installed) then
+      local deps = {}
+      for name, manifest in pairs(installed) do deps[name] = manifest end
+      pkg._dep_manifests = deps
     end
     M.install(project, pkg, opts)
+    installed[pkg.name] = M.manifest(project, pkg)
   end
   table.sort(resolved, function(a, b) return a.name < b.name end)
   M.write_lock(project, resolved)
