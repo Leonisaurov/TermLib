@@ -514,6 +514,7 @@ lnc_state *lnc_newstate(void) {
   S->bytes = sizeof(lnc_state);
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
+  S->gc_stepmul = 100;  /* the reference's default step multiplier */
   {
     const char *stress = getenv("LUANC_GCSTRESS");
     if (stress && stress[0]) {
@@ -1896,14 +1897,14 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
     case LNC_TNUM: return a.u.n == b.u.n;
     case LNC_TSTR: return lnc_strcompare(a, b) == 0;
     case LNC_TTABLE: {
+      lnc_value m1;
       if (a.u.gc == b.u.gc) return 1;
-      {
-        lnc_value m1 = lnc_metamethod(S, a, "__eq");
-        lnc_value m2 = lnc_metamethod(S, b, "__eq");
-        if (m1.tag == LNC_TNIL || m2.tag == LNC_TNIL) return 0;
-        if (!lnc_keyequal(m1, m2)) return 0;
-        return lnc_truthy(lnc_call2(S, m1, a, b));
-      }
+      /* Lua 5.4: __eq comes from the first operand, else from the second;
+       * it does not have to be the same function in both metatables. */
+      m1 = lnc_metamethod(S, a, "__eq");
+      if (m1.tag == LNC_TNIL) m1 = lnc_metamethod(S, b, "__eq");
+      if (m1.tag == LNC_TNIL) return 0;
+      return lnc_truthy(lnc_call2(S, m1, a, b));
     }
     default: return a.u.gc == b.u.gc;
   }

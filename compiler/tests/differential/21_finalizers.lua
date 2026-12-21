@@ -57,6 +57,8 @@ setmetatable({}, { __gc = function() error("in finalizer") end })
 collectgarbage()
 print("error survived")
 
--- finalizer at state close: this prints after "end"
-local t = setmetatable({}, { __gc = function() print("at exit") end })
+-- finalizer at state close: this prints after "end".  Under GC stress the
+-- compiler may release the dead local earlier and the finalizer can legally
+-- run before the print, so that line is not printed in the stress run.
+local t = setmetatable({}, { __gc = function() if not stress then print("at exit") end end })
 print("end")

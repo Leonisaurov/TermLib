@@ -54,3 +54,34 @@ tf:write("hello")
 tf:seek("set")
 print("tmpfile", tf:read(1), tf:read("a"))
 tf:close()
+
+-- Official-suite driven checks: argument validation, iterator identity,
+-- gmatch empty matches, utf8.codes positions, isyieldable(thread).
+print("type no arg", (pcall(type)))
+print("ipairs identity", ipairs({}) == ipairs({}))
+do
+  local res, i = "", 1
+  local sub = "a b c d"
+  for p, e in sub:gmatch("()%s*()") do
+    res = res .. sub:sub(i, p - 1) .. "-"
+    i = e
+  end
+  print("gmatch empty", res)
+end
+local codes = utf8.codes("")  -- the iterator itself, not a fresh codes() call
+print("codes bogus", codes("", 2), codes("", -1), codes("", math.mininteger))
+print("codes invalid", (pcall(utf8.codes, "\128")))
+local co = coroutine.create(function() end)
+print("isyieldable", coroutine.isyieldable(co), coroutine.isyieldable())
+print("gc tuning", type(collectgarbage("setpause", 150)), type(collectgarbage("setstepmul", 200)))
+local ea = setmetatable({}, { __eq = function() return true end })
+local eb = setmetatable({}, { __eq = function() return true end })
+print("eq different mm", ea == eb)
+
+-- io.lines(path, formats) reads with every format
+local lp = os.tmpname()
+local lf = assert(io.open(lp, "w")); lf:write("1 2\n3 4\n"); lf:close()
+local sum = 0
+for a, b in io.lines(lp, "n", "n") do sum = sum + a + b end
+os.remove(lp)
+print("lines formats", sum)

@@ -441,6 +441,7 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
   lnc_str *s = (lnc_str *)cl->upvals[0]->v.u.gc;
   lnc_str *p = (lnc_str *)cl->upvals[1]->v.u.gc;
   int64_t start = cl->upvals[2]->v.u.i;
+  int64_t lastmatch = cl->upvals[3]->v.u.i;  /* end of the last accepted match (-1: none) */
   int64_t i;
   (void)args; (void)nargs;
   for (i = start; i <= (int64_t)s->len; i++) {
@@ -448,10 +449,12 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
     const char *e;
     match_init(&ms, S, s->data, s->len, p->data, p->len);
     e = do_match(&ms, s->data + i, p->data);
-    if (e) {
-      int64_t newstart = e - s->data;
-      if (e == s->data + i) newstart++;
-      cl->upvals[2]->v = lnc_intv(newstart);
+    /* An empty match exactly at the end of the previous match is rejected:
+     * the loop then advances one byte, like the reference. */
+    if (e && (int64_t)(e - s->data) != lastmatch) {
+      int64_t end = e - s->data;
+      cl->upvals[2]->v = lnc_intv(end);
+      cl->upvals[3]->v = lnc_intv(end);
       return push_captures(&ms, s->data + i, e, out, outcap);
     }
   }
@@ -461,13 +464,14 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
 int lnc_str_gmatch(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_str *s = check_str(S, args, nargs, 1);
   lnc_str *p = check_str(S, args, nargs, 2);
-  lnc_value clv = lnc_newcclosure_up(S, gmatch_iter, 3);
+  lnc_value clv = lnc_newcclosure_up(S, gmatch_iter, 4);
   lnc_closure *cl;
   lnc_pushroot(S, clv);
   cl = (lnc_closure *)clv.u.gc;
   cl->upvals[0] = lnc_newupval(S, lnc_strv(s));
   cl->upvals[1] = lnc_newupval(S, lnc_strv(p));
   cl->upvals[2] = lnc_newupval(S, lnc_intv(0));
+  cl->upvals[3] = lnc_newupval(S, lnc_intv(-1));
   lnc_poproot(S);
   if (outcap >= 1) out[0] = clv;
   return outcap >= 1 ? 1 : 0;

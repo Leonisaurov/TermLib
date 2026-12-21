@@ -136,7 +136,7 @@ jobs:
           LUANC_ROOT: ${{ github.workspace }}
         run: |
           mkdir -p build/quality
-          lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=200 \
+          lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=50 \
             --json=build/quality/corpus-g8.json --md=build/quality/corpus-g8.md
       - name: Quality Lab inherited findings (independent lab)
         # A diagnostic campaign still runs after an earlier failure.
@@ -165,7 +165,7 @@ jobs:
         run: |
           mkdir -p build/quality
           sh quality/oracle/fetch_official.sh
-          lua quality/oracle/run_official.lua --level=1 \
+          lua quality/oracle/run_official.lua --level=1 --mode=dynamic \
             --json=build/quality/official-g8.json --md=build/quality/official-g8.md
       - name: Quality reports
         if: always()
