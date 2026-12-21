@@ -615,6 +615,16 @@ tools["package.tools.cmake"] = {
       "-DCMAKE_INSTALL_PREFIX=" .. prefix,
       "-DCMAKE_BUILD_TYPE=" .. (package:is_debug() and "Debug" or "Release"),
       "-DCMAKE_POSITION_INDEPENDENT_CODE=ON" }
+    -- Dependencies installed earlier in the graph are findable by CMake:
+    -- without this, find_package(nlohmann_json) only sees the system.
+    local prefixes = {}
+    for _, dep in pairs(package._opts and package._opts.deps or {}) do
+      if dep.prefix then prefixes[#prefixes + 1] = dep.prefix end
+    end
+    if #prefixes > 0 then
+      table.sort(prefixes)
+      args[#args + 1] = "-DCMAKE_PREFIX_PATH=" .. table.concat(prefixes, ";")
+    end
     for _, config in ipairs(configs or {}) do args[#args + 1] = config end
     execv("cmake", args)
     execv("cmake", { "--build", builddir, "--parallel" })

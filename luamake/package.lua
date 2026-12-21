@@ -1419,6 +1419,7 @@ function M.resolve(project, opts)
     if pkg.dir and pkg.dir ~= "" then
       local fixed = {}
       for key, value in pairs(manifest) do fixed[key] = value end
+      fixed.prefix = pkg.dir
       for _, field in ipairs({ "includedirs", "sysincludedirs", "linkdirs" }) do
         local list = {}
         for _, dir in ipairs(manifest[field] or {}) do
