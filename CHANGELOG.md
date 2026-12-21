@@ -4,6 +4,54 @@ All notable changes to TermLib and luamake. The products share a repository
 but keep independent versions in `src/termlib/init.lua` and
 `luamake/init.lua`.
 
+## Generation 11 (integration branch `integration/g10-luanc`, PR #1)
+
+### Integration
+
+- LuaNC G6 `82073ee` merged (dynamic `package.path`, PTY harness,
+  `luanc-run`); G7 `f449d3c` merged at `1924881` only after its own CI turned
+  green (io.read semantics, native PTY suite, extended contract).
+- The native contract tolerates no failure: conventional, native, native with
+  the LuaNC backend and native with every interpreter masked each run exactly
+  22 checks with exit 0 (g10 run 50773221605).
+- QA-001 fixed: `pairs` wrote a third `__pairs` result into a 2-slot buffer
+  (stack smashing); Lua 5.4 still honours `__pairs`, so it is kept, with a
+  differential case.
+- Studio E2E: the intermittent final Ctrl-Q failure was a race (PTY EOF on
+  terminal close happens before the LSP shutdown); the test waits for the
+  process, bounded by its stage timeout, and dumps `/proc` state, children,
+  the final screen and stage times on failure.
+
+### luamake
+
+- Package scripts get Xmake-compatible version objects (`version():ge/lt/...`
+  with string forwarding), `wprint`, `has_tool`, `gitref`, `addenv`,
+  `scriptdir`, `os.trycp`, a non-erroring `os.tryrm` and `os.tmpfile`.
+- `on_load` runs during resolution (cached across backtracking) and before
+  install; `package:dep(name):fetch()` receives the manifests of packages
+  already installed in the graph, with absolute paths and library files.
+- `add_deps("x", {configs = ...})` keeps the options attached; configs asked
+  for by a later requirement are merged into an already resolved package.
+- `add_extsources` finds an installed system package through pkg-config.
+- URL handling: every declared URL is tried when a mirror is dead, and
+  `$(version)` uses the real version of an alias-namespaced entry
+  (`xorg:2023.2` -> `2023.2`) paired with that alias' hash; URL version
+  functions receive a version object.
+- `b2.install` builds Boost with its own b2; `b2.load` is a shim because the
+  installed prefix is scanned for the real libraries.
+- CMake package builds get `CMAKE_PREFIX_PATH` with their dependency
+  prefixes.
+- Non-semver version tags (a git branch such as `dev`) match literally
+  instead of raising "invalid version".
+
+### Distribution
+
+- TermLib Native now ships `bin/luanc-run`, the six natively compiled
+  applications, its own installer/uninstaller (`share/luamake-native/
+  dist.lua`), the LuaNC runtime and the LuaMake sources. `tools/
+  dist_native_check.sh` (its own CI job) restores, relocates and uses it with
+  every Lua interpreter masked, then uninstalls it completely.
+
 ## Generation 10 (integration branch `integration/g10-luanc`)
 
 ### Integration
