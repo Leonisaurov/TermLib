@@ -177,7 +177,9 @@ while time.time() - start < 12:
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
         sent_arrow = True
     if not sent_quit and now >= 2.2:
-        os.write(master, b"\x11")
+        # Ctrl-C is TermLib's documented default quit key (App:quit);
+        # Ctrl-Q is only bound by applications that register it.
+        os.write(master, b"\x03")
         sent_quit = True
     if p.poll() is not None:
         break

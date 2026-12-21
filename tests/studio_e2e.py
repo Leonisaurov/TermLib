@@ -373,7 +373,9 @@ def main():
             if name in marks:
                 print("stage %-22s offset %7d time %5.2fs" % (name, marks[name], times[name]))
         transcript = out.decode("utf-8", "replace")
-        with open(os.path.join(ROOT, "build", "studio-e2e.log"), "w") as handle:
+        logdir = os.path.join(ROOT, "build")
+        os.makedirs(logdir, exist_ok=True)
+        with open(os.path.join(logdir, "studio-e2e.log"), "w") as handle:
             handle.write(transcript)
         # The PTY stream interleaves text with cursor moves, so assertions on
         # rendered sentences use a whitespace/ANSI-free projection.

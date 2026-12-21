@@ -67,7 +67,7 @@ local samples = table_box:add(tui.table{
 })
 
 local footer = root:add(tui.label{
-  text = "Ctrl-Q quits · real data from /proc when available",
+  text = "Ctrl-C quits · real data from /proc when available",
   style = "bright_black",
 })
 
