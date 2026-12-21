@@ -18,7 +18,9 @@ M.APPS = {
   { name = "studio", main = "studio/main.lua", roots = { ".", "src" } },
 }
 
-local function load(root)
+-- Loads the LuaNC frontend/backend from this checkout. Not named `load`:
+-- that would shadow the global host loader the manifest needs.
+local function load_compiler(root)
   package.path = root .. "/compiler/src/?.lua;" .. root .. "/compiler/src/?/init.lua;"
     .. root .. "/?.lua;" .. package.path
   local driver = require("luanc.driver")
@@ -86,7 +88,7 @@ end
 function M.compile(root, outdir, app)
   local util = require("luamake.util")
   util.mkdir_p(outdir)
-  local driver, backend = load(root)
+  local driver, backend = load_compiler(root)
   local manifest = M.write_manifest(root, outdir, app)
   local ok, result = pcall(driver.compile_manifest, manifest, {
     loader = loadstring or load, optimize = 1, mode = "strict",
