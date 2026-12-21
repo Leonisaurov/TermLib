@@ -224,6 +224,11 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
                 max_wait = entry.get("max", 6.0) if isinstance(entry, dict) else 0.0
                 if await_text and await_text not in plain(output) and now < target + max_wait:
                     continue  # keep reading until the dialog is really there
+                if await_text and await_text not in plain(output):
+                    # Never silent: the key is still sent, and the failure it
+                    # causes is attributed to this stage.
+                    sys.stderr.write("stage %s: %r never appeared in %.1fs\n"
+                                     % (name, await_text, max_wait))
                 _, name, payload = pending.pop(0)
                 marks[name] = len(output)
                 times[name] = now
@@ -326,7 +331,9 @@ def main():
             (9.7, "newline", ENTER),
             (9.9, "type_m", b"M."),
             (10.2, "completion", CTRL_SPACE),
-            (12.2, "accept_completion", {"await": "Completion (", "send": ENTER}),
+            # A loaded machine can take seconds to answer the completion
+            # request; the bounded wait is explicit instead of a fixed delay.
+            (12.2, "accept_completion", {"await": "Completion (", "send": ENTER, "max": 15.0}),
             (12.4, "save_completion", CTRL_S),
             (12.6, "snap_completion", snapshot("completion", "src/module.lua")),
             (12.8, "close_completion", ESC),
@@ -345,7 +352,10 @@ def main():
             (17.3, "save_broken", CTRL_S),
             (17.5, "snap_broken", snapshot("broken", "src/hello.c")),
             (17.7, "build_broken", F3),
-            (20.1, "diagnostics", F9),
+            # The diagnostics list is parsed from the build output: wait for
+            # the compiler's diagnostic instead of a fixed delay (the tab
+            # title already contains "hello.c", the error line does not).
+            (20.1, "diagnostics", {"await": "error:", "send": F9, "max": 15.0}),
             (20.9, "close_diag", {"await": "Diagnostics", "send": ESC}),
             (21.4, "undo_error", CTRL_Z * 20),
             (21.6, "save_fixed", CTRL_S),
