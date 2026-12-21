@@ -43,6 +43,12 @@ jobs:
       # use it with every Lua interpreter masked (see the script).
       - name: Restore, relocate, use and uninstall
         run: sh tools/dist_native_check.sh
+      - name: Upload the native candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: termlib-native-${{ github.sha }}
+          path: build/dist/termlib-native-*.tar.gz
+          if-no-files-found: error
 
   studio-repeat:
     name: Studio E2E repeated (flake research)
@@ -113,3 +119,12 @@ jobs:
           ./build/bin/hello
           ( cd "$work/luamake/luamake-0.5.0-dev" && lua tools/dist.lua uninstall "$prefix" )
           test -z "$(find "$prefix" -mindepth 1 -print -quit)"
+      - name: Upload the conventional candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: termlib-conventional-${{ github.sha }}
+          path: |
+            build/dist/termlib-*.tar.gz
+            build/dist/luamake-*.tar.gz
+            build/dist/SHA256SUMS
+          if-no-files-found: error
