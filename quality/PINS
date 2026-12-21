@@ -10,7 +10,7 @@ is never audited.
 | TermLib main | `main` | `e56c1ec` | current main (docs/corpus only since G9-Final) |
 | TermLib G9-Final | checkpoint | `2f56c16` | base of this branch; identical product code |
 | Integration | `integration/g10-luanc` | `7226f04` | TermLib + LuaNC G6 merged |
-| LuaNC G7 (current) | `feat/lua-native-compiler` | `9015d7a` | tip observed by CI (G7.2-G7.6) |
+| LuaNC G7 (current) | `feat/lua-native-compiler` | `ec99150` | tip at the `quality-deep-5` run (the branch moves; each report records its own pin) |
 | LuaNC G6 | `feat/lua-native-compiler` | `82073ee` | previous revision, local reports |
 | LuaNC G5 | checkpoint | `34a754e` | previous revision, regression comparison |
 | G10 checkpoint | checkpoint | `c9b8338` | historical integration record |
@@ -23,11 +23,11 @@ worktree (`lab.pins()`), so a branch name is never the evidence.
 
 - `corpus-g5.*`, `corpus-g6.*`: differential corpus at the two LuaNC revisions
   (pin lines corrected to the commits actually used).
+- `corpus-standard.*`, `repro-standard.*`, `official-standard.*`,
+  `native-audit.*`, `security-audit.*`, `luamake-audit.*`, `luamake-deep.*`,
+  `pty-audit.*`, `perf.*`, `fuzz-valid.*`, `fuzz-invalid.*`: CI reports of
+  `quality-deep-5` (run 50752531559): product `2f35570`, LuaNC `ec99150`.
 - `official-g6.*`: adapted official Lua 5.4.9 suite at LuaNC G6.
 - `repro-g6.*`, `repro-qa003.*`: minimal reproductions of the inherited
   findings at G6.
-- `luamake-audit.*`: LuaMake audit at product `50a1233` (quality branch =
-  main `2f56c16` + `quality/`) and LuaNC `82073ee`.
-- `native-audit.*`, `security-audit.*`: local runs at product `50a1233` and
-  LuaNC `82073ee`; CI regenerates them with the current scripts.
 - `fuzz-valid-10.*`, `fuzz-invalid-100.*`: earlier fuzz campaigns at G5.

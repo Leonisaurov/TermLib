@@ -10,7 +10,7 @@ that may have moved. `PINS` holds the same pins in short form.
 | TermLib main (current) | `e56c1ec` | TermLib, LuaMake | current `origin/main` |
 | TermLib G9-Final | `2f56c16` | TermLib, LuaMake | base of `feat/quality-lab`; product code identical to `e56c1ec` (delta: docs + corpus manifest) |
 | Integration G10 | `7226f04` | TermLib + LuaNC | `integration/g10-luanc`, G6 merged; used for the native LuaMake contract |
-| LuaNC G7 (current) | `9015d7a` | LuaNC | tip observed by CI (`quality-deep-2`) |
+| LuaNC G7 (current) | `ec99150` | LuaNC | tip at the `quality-deep-5` run (moves; each report pins its own) |
 | LuaNC G6 | `82073ee` | LuaNC | previous tip, local reports |
 | LuaNC G5 | `34a754e` | LuaNC | previous checkpoint, kept for regression comparison |
 | G10 checkpoint | `c9b8338` | TermLib + LuaNC | historical integration record |
