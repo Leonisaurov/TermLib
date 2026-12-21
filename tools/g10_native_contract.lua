@@ -74,6 +74,11 @@ local function contract(label, env, allow_known)
     failures = failures + 1
     print("contract " .. label .. ": FAIL"
       .. (#unexpected > 0 and (" (" .. table.concat(unexpected, ", ") .. ")") or ""))
+    local tail = {}
+    for line in text:gmatch("[^\n]+") do tail[#tail + 1] = line end
+    local from = math.max(1, #tail - 30)
+    print("-- last lines of " .. log)
+    for index = from, #tail do print("   " .. tail[index]) end
   end
 end
 
