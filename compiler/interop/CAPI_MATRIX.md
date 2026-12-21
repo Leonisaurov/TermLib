@@ -38,7 +38,7 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_topointer` | yes | |
 | `lua_touserdata` | yes | full userdata payload, light pointer, io handle object |
 | `lua_tocfunction` | yes | only for functions created by this SDK |
-| `lua_tothread` | no | threads are not exposed as `lua_State` |
+| `lua_tothread` | yes | returns the per-thread API state (same pointer for the same thread) |
 
 ### Push
 | Function | Status | Notes |
@@ -50,7 +50,7 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_pushlightuserdata` | yes | immediate value, identity by pointer |
 | `lua_pushglobaltable` | yes | |
 | `lua_createtable`, `lua_newtable` | yes | size hints ignored (the runtime grows) |
-| `lua_pushthread` | no | |
+| `lua_pushthread` | yes | pushes the running thread; returns 1 for the main thread |
 
 ### Tables and fields
 | Function | Status | Notes |
@@ -84,9 +84,9 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_newuserdatauv`, `lua_newuserdata` | yes | aligned payload, user values, finalizer through the metatable |
 | `lua_getupvalue`, `lua_setupvalue` | yes | C and Lua closures; no debug names (empty string) |
 | `lua_upvalueid`, `lua_upvaluejoin` | yes | |
-| `lua_status` | part | always `LUA_OK` (no separate API thread state) |
-| `lua_isyieldable` | part | based on the runtime's non-yieldable depth |
-| `lua_newthread`, `lua_resume`, `lua_yieldk` | no | one `lua_State` per runtime state; see DESIGN.md §3 |
+| `lua_status` | part | `LUA_OK` or `LUA_YIELD` from the runtime thread status; a dead thread with an error reports `LUA_OK` (the error is returned by `lua_resume`) |
+| `lua_isyieldable` | yes | false on the main thread or at a non-yieldable C boundary |
+| `lua_newthread`, `lua_resume`, `lua_yield(k)` | part | one API state per runtime thread, created on demand and kept until process exit; `lua_resume` on the main state runs the function below the arguments (the shape LOVE's boot relies on); continuations (`lua_KFunction`) run to completion without resumption; results are capped at 64 values per resume/yield |
 | `lua_close` | yes | host entry point: closes a state created by `luaL_newstate` |
 | `lua_arith`, `lua_compare`, `lua_atpanic`, `lua_version`, `lua_getallocf`, `lua_setallocf`, `lua_setwarnf`, `lua_warning`, `lua_getextraspace`, `lua_newstate` | no | the runtime creates the state (`luaL_newstate` is the host entry point) |
 | `lua_objlen` (5.1 alias) | yes | macro over `lua_rawlen` |
@@ -130,8 +130,7 @@ authentic LuaFileSystem 1.9.0 suite.
 
 ## What "no" would take
 
-The missing core pieces for full 5.4 surface are `lua_newthread` /
-`lua_resume` / `lua_yieldk` (per-coroutine API state), `lua_load`/`lua_dump`
+The missing core pieces for full 5.4 surface are `lua_load`/`lua_dump`
 (contradicted by the AOT contract), and debug information (`luaL_where`,
 function names, `luaL_traceback`).  Each is tracked in `ROADMAP.md` with its
 impact and cost.

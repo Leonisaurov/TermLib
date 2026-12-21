@@ -70,7 +70,7 @@ index de80f5d..f270a16 100644
  		lua_pushvalue(L, -2);
  		if (ffifuncs != nullptr)
 diff --git a/src/love.cpp b/src/love.cpp
-index 8db471f..e85a25b 100644
+index 8db471f..4c706dd 100644
 --- a/src/love.cpp
 +++ b/src/love.cpp
 @@ -36,6 +36,11 @@ extern "C" {
@@ -85,7 +85,7 @@ index 8db471f..e85a25b 100644
  #ifdef LOVE_WINDOWS
  #define WIN32_LEAN_AND_MEAN
  #include <windows.h>
-@@ -236,6 +241,12 @@ static DoneAction runlove(int argc, char **argv, int &retval, love::Variant &res
+@@ -236,6 +241,14 @@ static DoneAction runlove(int argc, char **argv, int &retval, love::Variant &res
  	lua_pushstring(L, "love");
  	lua_call(L, 1, 1); // leave the returned table on the stack.
  
@@ -93,6 +93,8 @@ index 8db471f..e85a25b 100644
 +	// Install the AOT registry: engine snippets and game modules resolve to
 +	// native code; no Lua source is loaded at run time.
 +	lnc_aot_setup(L);
++	lua_pushboolean(L, 1);
++	lua_setfield(L, -2, "_aot_game");
 +#endif
 +
  	// Add love._exe = true.

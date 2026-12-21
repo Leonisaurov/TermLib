@@ -24,8 +24,11 @@ mkdir -p "$WORK"
 
 # 2. Configure and build.  Megasource provides every third-party library;
 # LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.
+# Clang: Megasource applies the MSVC-only -W0 to every non-Clang compiler
+# (its disable_warnings helper), which GCC rejects.
 cmake -S "$MEGA_SRC" -B "$WORK/build" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DLOVE_JIT=OFF \
   -DLUANC_SDK_DIR="$REPO/compiler/interop" \
   -DLUANC_AOT_SOURCE="$WORK/love_aot.c" \
@@ -87,5 +90,9 @@ echo "capture $SHOT: $COLORS unique colors"
 XCOLORS=$(identify -format "%k" "$WORK/screen.png")
 echo "X11 screenshot: $XCOLORS unique colors"
 [ "$XCOLORS" -gt 3 ] || { echo "the X11 screenshot looks blank" >&2; exit 1; }
+
+# 7. Native audit: AOT code, no interpreter, no source, no VM symbols.
+compiler/interop/love/audit_love_native.sh \
+  "$BIN" compiler/interop/examples/love_native
 
 echo "LOVE Native L1: window, rendering, input, update and clean exit verified"

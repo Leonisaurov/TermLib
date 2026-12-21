@@ -6,7 +6,7 @@
 --   * lnc_aot_open(S, name, out)  resolves "script:<file>" and
 --     "game:<relative path>" to a native closure;
 --   * lnc_aot_setup(L)           registers the game modules in
---     package.preload and marks love._aot_game.
+--     package.preload (the launcher marks love._aot_game).
 --
 -- Nothing is parsed or compiled at run time: the executable only contains the
 -- generated C functions.  The SDK's luaL_loadbufferx consults this registry
@@ -200,9 +200,6 @@ for _, r in ipairs(registry) do
     w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", reqname, r.key))
   end
 end
-w("  lua_getglobal(L, \"love\");")
-w("  if (lua_istable(L, -1)) { lua_pushboolean(L, 1); lua_setfield(L, -2, \"_aot_game\"); }")
-w("  lua_pop(L, 1);")
 w("}")
 w("")
 
