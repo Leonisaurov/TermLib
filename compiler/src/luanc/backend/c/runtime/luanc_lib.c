@@ -2738,10 +2738,13 @@ static int io_lines_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
   fp = check_open(S, f);
   n = io_read_impl(S, fp, fmts->array, nfmt, 1, out, outcap);
   if (n == 0 || out[0].tag == LNC_TNIL) {
+    /* first result false: EOF or error; error information is raised */
+    if (n > 1) lnc_error(S, out[1]);
     if (closeeof) close_file(S, f);
-    return 0;
+    if (outcap >= 1) out[0] = lnc_nilv();
+    return outcap >= 1 ? 1 : 0;
   }
-  return 1;
+  return n;  /* every requested value, not just the first */
 }
 
 static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
