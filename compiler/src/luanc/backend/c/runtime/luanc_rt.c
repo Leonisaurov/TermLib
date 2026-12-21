@@ -1220,7 +1220,15 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (used_ < 0) used_ = -used_;
     if ((size_t)used_ > S->cstack_limit) lnc_runtime_error(S, "stack overflow");
   }
-  lnc_checkgc(S);
+  {
+    /* base may live in a plain C array (the generated main does this), which
+     * the GC does not scan.  Root the function and its arguments across the
+     * collection below: no frame exists yet to keep them alive. */
+    int i;
+    for (i = 0; i <= nargs; i++) lnc_pushroot(S, base[i]);
+    lnc_checkgc(S);
+    for (i = 0; i <= nargs; i++) lnc_poproot(S);
+  }
   if (nres >= 0) {
     outcap = nres;
   } else if (lnc_in_stack(S, outbase)) {
