@@ -83,25 +83,32 @@ local function dirname(path) return (path:match("^(.*)[/\\][^/\\]*$") or ".") en
 
 local function join(dir, rel) return dir:gsub("/+$", "") .. "/" .. rel end
 
--- FNV-1a 64 with 16-bit limbs: every intermediate stays below 2^53, so the
--- result is exact in doubles and identical on every platform (a plain
--- `h * prime % 2^64` in doubles would silently lose the low bits).  It is a
--- content identity, not a signature.
+-- Exact 32-bit helpers: every intermediate stays below 2^53, so the result
+-- is identical on every platform (doubles are IEEE, but a direct
+-- `a * b % 2^32` would round).
+local function mul32(a, b)
+  local a0, a1 = a % 65536, math.floor(a / 65536)
+  local b0, b1 = b % 65536, math.floor(b / 65536)
+  return ((a1 * b0 + a0 * b1) % 65536 * 65536 + a0 * b0) % 4294967296
+end
+local function mul32hi(a, b)
+  local a0, a1 = a % 65536, math.floor(a / 65536)
+  local b0, b1 = b % 65536, math.floor(b / 65536)
+  return a1 * b1 + math.floor(((a1 * b0 + a0 * b1) * 65536 + a0 * b0) / 4294967296)
+end
+
+-- FNV-1a 64 as two 32-bit halves: a stable content identity (verified
+-- against the reference values), not a signature.
 local function hash64(s)
-  local h0, h1, h2, h3 = 0x2325, 0x8422, 0x9CE4, 0xCBF2 -- 0xcbf29ce484222325
-  local p0, p1, p2 = 0x01B3, 0x0000, 0x0001           -- 0x100000001B3
+  local P_LO, P_HI = 0x000001B3, 0x00000100 -- the FNV prime: 2^40 + 435
+  local lo, hi = 0x84222325, 0xCBF29CE4      -- the FNV offset basis
   for i = 1, #s do
-    h0 = h0 ~ s:byte(i)
-    local r0 = h0 * p0
-    local r1 = h1 * p0 + h0 * p1
-    local r2 = h2 * p0 + h1 * p1 + h0 * p2
-    local r3 = h3 * p0 + h2 * p1 + h1 * p2
-    local carry = math.floor(r0 / 65536); h0 = r0 % 65536; r1 = r1 + carry
-    carry = math.floor(r1 / 65536); h1 = r1 % 65536; r2 = r2 + carry
-    carry = math.floor(r2 / 65536); h2 = r2 % 65536; r3 = r3 + carry
-    h3 = r3 % 65536
+    local x = lo ~ s:byte(i)
+    local carry = mul32hi(x, P_LO)
+    lo = mul32(x, P_LO)
+    hi = (mul32(hi, P_LO) + mul32(x, P_HI) + carry) % 4294967296
   end
-  return string.format("%04x%04x%04x%04x", h3, h2, h1, h0)
+  return string.format("%08x%08x", hi, lo)
 end
 
 local function sorted_keys(t)
@@ -308,7 +315,7 @@ local game_root, game_files = nil, {}
 local excluded = {}
 if opts.manifest then
   game_root = dirname(opts.manifest)
-  excluded[(opts.manifest:gsub("^%./", ""):sub(#game_root + 2))] = true
+  excluded[opts.manifest:match("([^/]+)$")] = true
   game_files = find_lua_files(game_root, excluded)
   if manifest.modules then
     if type(manifest.modules) ~= "table" then fail("modules must be a list") end
