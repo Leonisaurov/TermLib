@@ -9,9 +9,10 @@ that may have moved. `PINS` holds the same pins in short form.
 | --- | --- | --- | --- |
 | TermLib main (current) | `e56c1ec` | TermLib, LuaMake | current `origin/main` |
 | TermLib G9-Final | `2f56c16` | TermLib, LuaMake | base of `feat/quality-lab`; product code identical to `e56c1ec` (delta: docs + corpus manifest) |
-| Integration G10 | `7226f04` | TermLib + LuaNC | `integration/g10-luanc`, G6 merged; used for the native LuaMake contract |
-| LuaNC G7 (current) | `ec99150` | LuaNC | tip at the `quality-deep-5` run (moves; each report pins its own) |
-| LuaNC G6 | `82073ee` | LuaNC | previous tip, local reports |
+| TermLib G11-Final | `5bb169d` | TermLib + LuaNC | G11 checkpoint inside the integration branch |
+| Integration G12 (current) | `96d8c38` | TermLib + LuaNC | `integration/g10-luanc`: G11 fixes + the G12 resolver |
+| LuaNC G7 (current) | `beba6cf` | LuaNC | tip of `feat/lua-native-compiler` when audited |
+| Interop SDK | `4921b3a` | LuaNC + SDK | tip of `feat/luanc-interop` (published, no checkpoint merged) |
 | LuaNC G5 | `34a754e` | LuaNC | previous checkpoint, kept for regression comparison |
 | G10 checkpoint | `c9b8338` | TermLib + LuaNC | historical integration record |
 
@@ -38,8 +39,7 @@ that may have moved. `PINS` holds the same pins in short form.
   5.4.9, LuaJIT 2.1.
 - ARM64/Bionic and Windows runs are CI-only (never QEMU on the host).
 - No `xmake` on the host: the Xmake differential runs in the deep CI profile.
-- Interop: no interop branch was published on `origin` when this matrix was
-  written (only `main`, `feat/lua-native-compiler` and
-  `integration/g10-luanc`); `quality/interop/` is reserved for it.
+- Interop: `feat/luanc-interop` is published; the interop profile runs its
+  own gates from the materialized tree. No interop checkpoint is merged.
 - The LuaNC branch moves quickly (G5 `34a754e` -> G6 `82073ee` -> G7
-  `9015d7a` -> `ec99150`): each report records the commit it used.
+  `beba6cf` and later): each report records the commit it used.
