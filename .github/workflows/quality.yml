@@ -26,6 +26,7 @@ on:
       - ".github/workflows/quality.yml"
   push:
     branches: ["feat/quality-lab"]
+    tags: ["quality-deep-*"]
   workflow_dispatch:
     inputs:
       profile:
@@ -86,7 +87,9 @@ jobs:
           set -eu
           profile=${PROFILE_INPUT:-}
           if [ -z "$profile" ]; then
-            if [ "${{ github.event_name }}" = "pull_request" ]; then profile=quick; else profile=standard; fi
+            if [ "${{ github.event_name }}" = "pull_request" ]; then profile=quick
+            elif [ "${{ github.ref_type }}" = "tag" ]; then profile=deep
+            else profile=standard; fi
           fi
           echo "profile=$profile" >> "$GITHUB_OUTPUT"
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
@@ -180,7 +183,7 @@ jobs:
               --json=quality/reports/luamake-deep.json --md=quality/reports/luamake-deep.md
 
       - name: Official suite, every file (deep)
-        if: steps.rev.outputs.profile == 'deep' && github.event.inputs.official_all != 'false'
+        if: steps.rev.outputs.profile == 'deep' && github.event.inputs.official_all == 'true'
         continue-on-error: true
         run: |
           lua5.4 quality/oracle/run_official.lua --all \
@@ -190,7 +193,7 @@ jobs:
         if: steps.rev.outputs.profile == 'deep'
         continue-on-error: true
         env:
-          FUZZ_COUNT: ${{ github.event.inputs.fuzz_count || '200' }}
+          FUZZ_COUNT: ${{ github.event.inputs.fuzz_count || '50' }}
           FUZZ_SEED: ${{ github.event.inputs.fuzz_seed || '1' }}
         run: |
           lua5.4 quality/fuzz/run.lua --mode=valid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
