@@ -98,6 +98,27 @@ and 12.4 s because file globbing listed the whole tree (including
 `build/`) for every `src/**.lua` pattern; walking only the pattern's literal
 prefix brought project loading from 5.2 s to 2.5 ms.
 
+## G10: LuaMake interpreted vs native vs Xmake (2026-12-21)
+
+Same small C project (`target("hello") set_kind("binary") add_files("main.c")`),
+same gcc, median of 3 runs on one Linux x86-64 host. Interpreted =
+`lua bin/luamake`; native = LuaMake compiled by LuaNC (dynamic mode, -O1);
+Xmake = reference 3.1.3 with its package repo. Wall clock, seconds:
+
+| Tool | Startup | Clean build | No-op rebuild |
+| --- | ---: | ---: | ---: |
+| luamake (interpreted) | 0.006 | 0.030 | 0.029 |
+| luamake (native, LuaNC) | 0.005 | 0.028 | 0.027 |
+| Xmake 3.1.3 | 0.069 | 0.266 (plus 0.225 configure) | 0.248 |
+
+The native and interpreted LuaMake are within a few milliseconds of each
+other; Xmake pays its configure step and a heavier startup. Peak RSS is not
+reported for this run: without GNU time, `wait4` counts the pages a child
+inherits from the forking parent before `exec`, which makes short-lived
+processes look identical and inflated. The historically recorded LuaMake RSS
+(~14 MB) in the sections above stays as the measured value; Xmake's rows here
+are ~18 MB and are indicative only.
+
 ## Competitive benchmark: luamake vs Xmake (sv, Linux x86_64)
 
 `benchmarks/competitive.py` builds the same pinned external project with both

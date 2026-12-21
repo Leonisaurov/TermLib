@@ -62,7 +62,7 @@ function M.build(opts)
     return result
   end
 
-  local ecli = outdir .. "/luanc-native"
+  local ecli = outdir .. "/luanc"
   local cli_source = assert(T.readfile(root .. "/compiler/tools/luanc.lua"))
   if not opts.quiet then print("building native LuaNC CLI ...") end
   local started = os.time()
