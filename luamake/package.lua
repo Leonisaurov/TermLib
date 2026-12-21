@@ -1064,7 +1064,9 @@ local function on_load_deps(project, cand)
     names[#names + 1] = name .. "=" .. tostring(value)
   end
   table.sort(names)
-  local key = table.concat({ tostring(cand.def_path), tostring(cand.version),
+  -- The definition identity matters: inline definitions have no path, and two
+  -- packages with the same name and version must not share a cached hook.
+  local key = table.concat({ tostring(cand.def_path or cand.def), tostring(cand.version),
     table.concat(names, ",") }, "|")
   if on_load_cache[key] then return on_load_cache[key] end
   local pkg = require("luamake.pkgdef").new_package(def, "", cand.version,
