@@ -107,7 +107,29 @@ function M.new_proxy(def)
   end
   function proxy:add_versionfiles() end
   function proxy:add_configs(name, opt) def.configs[name] = opt or {} end
-  function proxy:add_deps(...) append(def.deps, ...) end
+  function proxy:add_deps(...)
+    local args = { ... }
+    local index = 1
+    while index <= #args do
+      local item = args[index]
+      if type(item) == "table" and not item.name then
+        -- Options of the preceding dependency: add_deps("x", {configs = ...})
+        local previous = def.deps[#def.deps]
+        if type(previous) == "string" then
+          local name, constraint = previous:match("^(%S+)%s*(.*)$")
+          def.deps[#def.deps] = {
+            name = name,
+            constraint = constraint ~= "" and constraint or nil,
+            configs = item.configs,
+            optional = item.optional,
+          }
+        end
+      else
+        def.deps[#def.deps + 1] = item
+      end
+      index = index + 1
+    end
+  end
   -- add_patches([version], patchfile, sha256): the patch is applied to the
   -- extracted source before on_install. Accepted in both Xmake forms.
   function proxy:add_patches(...)

@@ -1020,7 +1020,14 @@ local function requirement_deps(cand)
   local deps = {}
   for _, dep in ipairs(cand.deps or {}) do
     if type(dep) == "table" then
-      deps[#deps + 1] = (dep.name or "") .. " " .. (dep.version or "")
+      if dep.name then
+        deps[#deps + 1] = {
+          name = dep.name,
+          constraint = dep.constraint or dep.version,
+          configs = dep.configs,
+          optional = dep.optional,
+        }
+      end
     else
       deps[#deps + 1] = dep
     end
@@ -1225,6 +1232,13 @@ function M.resolve_graph(project, requirements, lock, opts)
         conflict_notes[#conflict_notes + 1] = note
       end
       return false
+    end
+    -- A later requirement may ask for configs the selection was not made with
+    -- (inja asks for nlohmann_json with cmake = true). Merging keeps the union;
+    -- packages are installed after resolution, so the configs still apply.
+    if resolved[name] then
+      resolved[name].configs = resolved[name].configs or {}
+      for key, value in pairs(req.configs or {}) do resolved[name].configs[key] = value end
     end
     return true
   end
