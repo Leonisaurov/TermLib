@@ -78,9 +78,9 @@ jobs:
           git -C "$repo" config user.email ci@example.invalid
           git -C "$repo" config user.name ci
           # Xmake pulls the repository itself, and a shallow clone cannot
-          # merge ("refusing to merge unrelated histories"): put the clone on
-          # the tip once so its later pulls fast-forward.
-          git -C "$repo" fetch -q origin master
+          # merge ("refusing to merge unrelated histories"): unshallow once
+          # so its later pulls are ordinary fast-forwards.
+          git -C "$repo" fetch -q --unshallow origin
           git -C "$repo" reset -q --hard origin/master
       - name: Differential run (shard ${{ matrix.shard }})
         env:
