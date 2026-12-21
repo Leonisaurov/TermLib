@@ -515,3 +515,19 @@ print(x <= y, y <= x)
 - Regression test: `quality/corpus/valid/04_meta.lua` (line 28 of the oracle
   output), tracked in the baseline with signature `line 28`.
 - Owner: LuaNC agent.
+
+## Re-confirmation at the integration tip
+
+Run `quality-g11-3` (50921154187) at product `5019548` / LuaNC `84983ea`:
+
+- **QA-019 is corrected**: the TermLib suite passes (the resolver test is
+  green).
+- **QA-020 re-confirmed**: `contract native, interpreters masked: FAIL
+  (20 passed, 2 failed; expected 22 checks)` - `package app runs`,
+  `package modules load`.
+- **QA-021 re-confirmed**: `FAIL completion dialog opened`,
+  `FAIL diagnostics dialog opened`.
+- Native distribution, real terminals, bounded soaks, PTY audit and the
+  integrated-LuaNC corpus all pass.
+
+So the integrated candidate is blocked by QA-020 and QA-021 only.

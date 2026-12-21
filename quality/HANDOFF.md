@@ -58,9 +58,8 @@
 
 ## Recommendation (Q2.7)
 
-- **REJECT the integrated candidate `5158159`** (and any successor with the
-  same three failures): QA-019 is a deterministic resolver failure, QA-020
-  breaks the "no interpreter after bootstrap" claim, QA-021 is Studio.
+- **REJECT the integrated candidate `5019548`** (and any successor with the
+  same failures) until QA-020 and QA-021 are resolved. QA-019 was fixed.
 - **LuaNC branch**: accepted no longer blocks on compilation (QA-018 fixed),
   but remains **conditional** on QA-004/007/022/023/025/026/027.
 - **Quality lab itself**: accepted - quick, standard and interop profiles pass
