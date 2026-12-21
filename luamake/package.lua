@@ -636,20 +636,30 @@ local function serialize_value(value, indent)
   return "nil"
 end
 
+--- The version Xmake substitutes into a URL: "xorg:2023.2" is the hash
+-- namespace plus the real version, and the URL takes only "2023.2".
+local function version_base(pkg)
+  local version = tostring(pkg.version)
+  local prefix, rest = version:match("^([%w%.%-_]+):(.+)$")
+  if prefix and (pkg.def and pkg.def.versions or {})[version] then return rest end
+  return version
+end
+
 --- Every archive URL of the package with its expected SHA-256, in the order
 -- Xmake declares them. A dead mirror must not hide the next URL of the same
 -- package (util-macros lists a dead mirror before x.org).
 function M.archive_urls(pkg)
   local out = {}
   local versions = pkg.def and pkg.def.versions or {}
+  local base = version_base(pkg)
   for _, raw in ipairs(pkg.def and pkg.def.urls or {}) do
     local template, alias = raw, nil
-    local version = pkg.version
+    local version = base
     if type(raw) == "table" then
       template = raw.url or raw[1]
       alias = raw.alias
       if type(raw.version) == "function" then
-        local ok, transformed = pcall(raw.version, pkg.version)
+        local ok, transformed = pcall(raw.version, version)
         if ok and transformed then version = transformed end
       end
     end
@@ -660,7 +670,7 @@ function M.archive_urls(pkg)
       or util.is_absolute(url)) then
       out[#out + 1] = {
         url = url,
-        hash = alias and versions[alias .. ":" .. pkg.version] or versions[pkg.version],
+        hash = alias and versions[alias .. ":" .. base] or versions[base],
       }
     end
   end
@@ -673,24 +683,25 @@ end
 function M.archive_url_and_hash(pkg)
   local urls = pkg.def and pkg.def.urls or {}
   local versions = pkg.def and pkg.def.versions or {}
+  local base = version_base(pkg)
   local plain
   local git_url
   for _, raw in ipairs(urls) do
     local template = raw
     local alias
-    local version = pkg.version
+    local version = base
     if type(raw) == "table" then
       template = raw.url or raw[1]
       alias = raw.alias
       if type(raw.version) == "function" then
-        local ok, transformed = pcall(raw.version, pkg.version)
+        local ok, transformed = pcall(raw.version, version)
         if ok and transformed then version = transformed end
       end
     end
     local vars = { version = version, plat = require("luamake.toolchain").os(),
       arch = require("luamake.toolchain").arch() }
     local url = require("luamake.pkgdef").substitute(template, vars)
-    local hash = alias and versions[alias .. ":" .. pkg.version] or versions[pkg.version]
+    local hash = alias and versions[alias .. ":" .. base] or versions[base]
     if url:match("%.git$") then
       -- git sources are pinned by commit, not by archive hash
       git_url = git_url or url
@@ -699,7 +710,7 @@ function M.archive_url_and_hash(pkg)
       plain = plain or { url = url }
     end
   end
-  if plain then return plain.url, versions[pkg.version] end
+  if plain then return plain.url, versions[base] end
   return git_url, nil
 end
 

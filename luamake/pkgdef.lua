@@ -216,6 +216,7 @@ local function os_helpers()
     mv = function(src, dst) osops.mv(src, dst) end,
     rm = function(path) osops.rm(path) end,
     tryrm = function(path) osops.tryrm(path) end,
+    trycp = function(src, dst) return osops.trycp(src, dst) end,
     mkdir = function(path) util.mkdir_p(path) end,
     isfile = function(path) return util.is_file(path) end,
     is_file = function(path) return util.is_file(path) end,
@@ -647,8 +648,9 @@ tools["package.tools.xmake"] = {
 -- source tree, point it at the host C++ compiler and install headers and
 -- static libraries into the package prefix. Optional compressors are disabled
 -- (no dependency wiring here), which the recipe's default configs do not need.
-tools["b2.install"] = {
-  install = function(package, args, opt)
+-- Xmake's `import("b2.install")` returns the function itself, so this entry is
+-- callable, not a table.
+tools["b2.install"] = function(package, args, opt)
     opt = opt or {}
     local prefix = package:installdir()
     local cxx = os.getenv("CXX") or "g++"
@@ -678,8 +680,7 @@ tools["b2.install"] = {
       error("b2 install failed", 2)
     end
     package:_record_engine("b2")
-  end,
-}
+end
 
 -- The boost recipe's on_load adds one link name per configured library; the
 -- installed prefix is scanned for its real libraries afterwards, so this shim

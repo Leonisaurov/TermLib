@@ -125,6 +125,16 @@ t.describe("package scripts", function()
     t.eq(urls[2].url, "https://x.org/pkg-1.2.3.tar.gz")
   end)
 
+  t.it("strips an alias namespace from URL versions", function()
+    local pkg = { version = "xorg:2023.2", def = {
+      urls = { { url = "https://x/$(version).tar.gz", alias = "xorg" } },
+      versions = { ["xorg:2023.2"] = "a" },
+    } }
+    local urls = package.archive_urls(pkg)
+    t.eq(urls[1].url, "https://x/2023.2.tar.gz")
+    t.eq(urls[1].hash, "a")
+  end)
+
   t.it("os.trycp and os.tryrm ignore missing sources", function()
     local osops = require("luamake.osops")
     local dir = fixture("osops")
