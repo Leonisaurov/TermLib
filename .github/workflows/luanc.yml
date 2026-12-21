@@ -303,7 +303,9 @@ jobs:
           export LUANC_CFLAGS="-static"   # qemu-aarch64 has no Bionic linker
           for prog in hello:compiler/examples/hello.lua \
                       coroutines:compiler/tests/differential/20_coroutines.lua \
-                      patterns:compiler/tests/differential/13_patterns.lua; do
+                      patterns:compiler/tests/differential/13_patterns.lua \
+                      tables:compiler/tests/differential/05_tables.lua \
+                      pack:compiler/tests/differential/28_pack.lua; do
             name=${prog%%:*}; src=${prog#*:}
             lua compiler/tools/luanc.lua compile "$src" -o "$name-android"
             file "$name-android"
