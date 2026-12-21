@@ -2288,9 +2288,37 @@ void lnc_openlibs(lnc_state *S) {
     file_mt = lnc_newtable(S);
     lnc_pushroot(S, file_mt);
     lnc_rawset(S, file_mt, lnc_newstr_c(S, "__index"), flv);
-    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__name"), lnc_newstr_c(S, "FILE*"));
-    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__close"), lnc_newcclosure(S, lib_file_close, 0));
-    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__tostring"), lnc_newcclosure(S, file_tostring, 0));
+    {
+      /* Each freshly allocated key/value must be rooted while the next
+       * allocation runs: with LUANC_GCSTRESS a GC can happen inside
+       * lnc_newstr_c/lnc_newcclosure and collect an unrooted temporary
+       * (heap-use-after-free later seen in lnc_propagate). */
+      lnc_value k = lnc_newstr_c(S, "__name");
+      lnc_pushroot(S, k);
+      lnc_value v = lnc_newstr_c(S, "FILE*");
+      lnc_pushroot(S, v);
+      lnc_rawset(S, file_mt, k, v);
+      lnc_poproot(S);
+      lnc_poproot(S);
+    }
+    {
+      lnc_value k = lnc_newstr_c(S, "__close");
+      lnc_pushroot(S, k);
+      lnc_value v = lnc_newcclosure(S, lib_file_close, 0);
+      lnc_pushroot(S, v);
+      lnc_rawset(S, file_mt, k, v);
+      lnc_poproot(S);
+      lnc_poproot(S);
+    }
+    {
+      lnc_value k = lnc_newstr_c(S, "__tostring");
+      lnc_pushroot(S, k);
+      lnc_value v = lnc_newcclosure(S, file_tostring, 0);
+      lnc_pushroot(S, v);
+      lnc_rawset(S, file_mt, k, v);
+      lnc_poproot(S);
+      lnc_poproot(S);
+    }
     lnc_poproot(S);
     lnc_poproot(S);
   }

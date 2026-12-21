@@ -167,8 +167,17 @@ lua_State *lnc_interop_state(struct lnc_state *St) {
     lnc_pushroot(S, holder);
     mt = lnc_newtable_raw(S);
     lnc_pushroot(S, lnc_tablev(mt));
-    lnc_rawset(S, lnc_tablev(mt), lnc_newstr_c(S, "__gc"),
-               lnc_newcclosure(S, lnc_api_free_state, 0));
+    {
+      /* Root each temporary: with GC stress the string allocation can
+       * collect an unrooted closure created as the other argument. */
+      lnc_value gck = lnc_newstr_c(S, "__gc");
+      lnc_pushroot(S, gck);
+      lnc_value gcf = lnc_newcclosure(S, lnc_api_free_state, 0);
+      lnc_pushroot(S, gcf);
+      lnc_rawset(S, lnc_tablev(mt), gck, gcf);
+      lnc_poproot(S);
+      lnc_poproot(S);
+    }
     *(lua_State **)lnc_touserdata(holder) = L;
     ((lnc_udata *)holder.u.gc)->metatable = mt;
     lnc_mark_finalizable(S, holder.u.gc);
