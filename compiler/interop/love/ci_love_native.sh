@@ -14,10 +14,11 @@ LOVE_SRC=${1:?love source directory}
 MEGA_SRC=${2:?megasource source directory}
 WORK=${3:?work directory}
 REPO=$(pwd)
+LUA=${LUA:-lua5.4}
 mkdir -p "$WORK"
 
 # 1. AOT registry: the engine's embedded snippets and the game modules.
-lua5.4 compiler/interop/tools/love_aot.lua \
+"$LUA" compiler/interop/tools/love_aot.lua \
   --love "$LOVE_SRC" --game compiler/interop/examples/love_native \
   --out "$WORK/love_aot.c"
 

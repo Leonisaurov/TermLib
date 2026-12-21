@@ -1,9 +1,46 @@
-# Handoff - LuaNC Interop (I1)
+# Handoff - LuaNC Interop (I1 -> I2)
 
-Branch `feat/luanc-interop`, worktree `../TermLib-interop`, based on
-`origin/feat/lua-native-compiler` at `34a754e` (G5 checkpoint).
+Branch `feat/luanc-interop`, worktree `../TermLib-interop`.  I1 was based on
+`origin/feat/lua-native-compiler` at `34a754e` (G5 checkpoint); in I2 the
+branch is reconciled with the published G6 checkpoint `82073ee`
+(merge `02dd8f0`, conflict in `driver.lua` resolved keeping both policies:
+runtime-preloaded modules and dynamic-mode requires).
 
-## Delivered
+## I2 state
+
+- **Published**: the branch is on `origin` and the `luanc-interop.yml`
+  workflow runs on it (`workflow_dispatch` + pushes).
+- **Runtime GC defects** (`RUNTIME_GC_REPORT.md`): three heap-use-after-free
+  bugs reproduced with `LUANC_GCSTRESS=1` + ASan, root-caused and fixed
+  (unrooted temporaries in `lnc_openlibs` and in the SDK state holder,
+  `lnc_call` collecting a C-array base), plus a `lnc_pcall` result
+  aliasing bug found by the new reentrancy test.
+- **C API**: coroutine/thread functions (`lua_newthread`, `lua_resume`,
+  `lua_yield(k)`, `lua_pushthread`, `lua_tothread`, `lua_atpanic`,
+  `lua_getctx`) with one API state per runtime thread; `luaL_loadbufferx`
+  consults an AOT registry and otherwise rejects with the strict-AOT
+  diagnostic.  `apitest` covers thread yield/resume, C -> Lua -> C and a
+  retained callback at `GCSTRESS=1` under ASan/UBSan.
+- **LÖVE Native** (`love/README.md`, `love/patches/0001-luanc-native.patch`):
+  authentic LÖVE `ad0304f` + Megasource `14937cd`; the patch links the SDK,
+  installs the AOT registry, resolves embedded snippets by name and accepts
+  an AOT main module.  `tools/love_aot.lua` compiles the 13 embedded engine
+  snippets plus the game.  The `love-native` CI job builds everything and
+  runs the game under Xvfb with software OpenGL.  **No green graphical run
+  has been observed yet** - the job is iterating in CI.
+- **Native package format** now writes a deterministic ustar archive itself
+  (portable: macOS BSD tar has no `--sort`), verified by extraction.
+
+### Open findings
+
+- **ARM64 LPeg failure**: on macOS arm64 and aarch64 QEMU the authentic LPeg
+  suite aborts at `test_core.lua:484` (`attempt to call a nil value`); the
+  same tree passes on Linux x86-64.  Platform-correlated (both failures are
+  ARM64), not yet root-caused.  It is not attributed to the GC fixes.
+- LÖVE L1 limits are listed in `love/README.md` (one state for the AOT
+  registry, no run-time compilation, continuation resumption).
+
+## Delivered in I1
 
 1. **Architecture** (`DESIGN.md`): three compatibility levels, research
    summary, alternatives with costs/risks, the adapter design.

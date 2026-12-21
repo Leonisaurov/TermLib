@@ -218,6 +218,8 @@ jobs:
             "$GITHUB_WORKSPACE/compiler/interop/love/patches/0001-luanc-native.patch"
           git -C "$RUNNER_TEMP/love" status --short
       - name: Build and run the AOT game under Xvfb
+        env:
+          LUA: lua
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/megasource" "$RUNNER_TEMP/love-build"
@@ -232,4 +234,5 @@ jobs:
             ${{ runner.temp }}/love-build/game.out
             ${{ runner.temp }}/love-build/game.err
             ${{ runner.temp }}/love-build/screen.png
+            ${{ runner.temp }}/love-build/build/**/love
             ${{ runner.temp }}/love-build/home/.local/share/love/**/*

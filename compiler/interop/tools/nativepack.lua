@@ -151,15 +151,74 @@ function M.verify(pkgdir)
   return true, manifest
 end
 
-function M.pack(pkgdir, outfile)
-  local parent = dirname(pkgdir)
-  local name = pkgdir:match("([^/\\]+)$")
-  -- Deterministic archive: sorted entries, fixed metadata.
-  local ok, code = run(string.format(
-    "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf %s -C %s %s",
-    shquote(outfile), shquote(parent), shquote(name)))
-  if not ok then return false, "tar failed (" .. tostring(code) .. ")" end
+-- Minimal deterministic ustar writer: portable (no GNU tar options), fixed
+-- metadata (mtime 0, uid/gid 0, mode 0644) and sorted entries, so the same
+-- package always produces the same archive on every platform.
+local function tar_header(name, size)
+  local function octal(v, len)
+    return string.format("%0" .. (len - 1) .. "o", v) .. "\0"
+  end
+  local prefix, base = "", name
+  if #name > 100 then
+    local slash = name:find("/[^/]*$")
+    if not slash then return nil end
+    prefix = name:sub(1, slash - 1)
+    base = name:sub(slash + 1)
+    if #prefix > 155 or #base > 100 then return nil end
+  end
+  local h = base .. string.rep("\0", 100 - #base)
+  h = h .. octal(420, 8) .. octal(0, 8) .. octal(0, 8)      -- mode 0644, uid, gid
+  h = h .. octal(size, 12) .. octal(0, 12)                  -- size, mtime
+  h = h .. string.rep(" ", 8)                              -- checksum placeholder
+  h = h .. "0" .. string.rep("\0", 100)                     -- regular file
+  h = h .. "ustar\0" .. "00"
+  h = h .. string.rep("\0", 32) .. string.rep("\0", 32)     -- uname, gname
+  h = h .. octal(0, 8) .. octal(0, 8)                       -- devmajor, devminor
+  h = h .. prefix .. string.rep("\0", 155 - #prefix)
+  h = h .. string.rep("\0", 12)
+  local sum = 0
+  for i = 1, 512 do sum = sum + h:byte(i) end
+  return h:sub(1, 148) .. string.format("%06o\0 ", sum) .. h:sub(157)
+end
+
+local function listfiles(dir)
+  local files = {}
+  local cmd
+  if package.config:sub(1, 1) == "\\" then
+    cmd = "dir /b /s /a-d " .. shquote(dir)
+  else
+    cmd = "find " .. shquote(dir) .. " -type f"
+  end
+  local p = io.popen(cmd)
+  if not p then return files end
+  for line in p:lines() do
+    files[#files + 1] = (line:gsub("\\", "/"))
+  end
+  p:close()
+  return files
+end
+
+local function write_tar(pkgdir, outfile)
+  pkgdir = pkgdir:gsub("\\", "/"):gsub("/+$", "")
+  local name = pkgdir:match("([^/]+)$")
+  local files = listfiles(pkgdir)
+  table.sort(files, function(a, b) return a < b end)
+  local out = assert(io.open(outfile, "wb"))
+  for _, path in ipairs(files) do
+    local rel = name .. path:sub(#pkgdir + 1)
+    local data = readfile(path)
+    local h = tar_header(rel, #data)
+    if not h then out:close(); return false, "path too long for ustar: " .. rel end
+    out:write(h, data, string.rep("\0", (512 - #data % 512) % 512))
+  end
+  out:write(string.rep("\0", 1024))
+  out:close()
   return true
+end
+
+function M.pack(pkgdir, outfile)
+  -- Deterministic, portable archive (sorted entries, fixed metadata).
+  return write_tar(pkgdir, outfile)
 end
 
 if arg and arg[0] and arg[0]:match("nativepack%.lua$") then

@@ -1,10 +1,11 @@
 # LÖVE Native (experimental phase)
 
-Status: research + design.  No LÖVE build is produced by this branch; the
-roadmap entry is `ROADMAP.md` §L and the runnable fixture is
-`examples/love_native/main.lua`.  Heavy builds and graphical tests belong
-to GitHub Actions (`.github/workflows/luanc-interop.yml` gains the `love`
-job when the phase starts).
+Status: L1 implementation.  The authentic engine is built against the SDK in
+CI (`love/`), the boot snippets and the game are AOT-compiled
+(`tools/love_aot.lua`), and the graphical run is automated under Xvfb.  No
+green graphical run has been observed yet; `HANDOFF.md` records the exact
+state.  Heavy builds and graphical tests belong to GitHub Actions
+(`.github/workflows/luanc-interop.yml`, job `love-native`).
 
 ## 1. Objective
 
@@ -55,9 +56,11 @@ preloads `love`, then loads the embedded `boot.lua` with
 `love.filesystem.load` (which is `luaL_loadbufferx`), registers callbacks
 (`love.draw`, `love.update`, ...) and enters the event loop.
 
-At least eight Lua snippets are loaded at run time and must be precompiled
-in an AOT build: `boot.lua`, `callbacks.lua`, `arg.lua`, `nogame.lua`,
-`wrap_Event.lua`, `wrap_Math.lua`, `wrap_Graphics.lua`, `Video.lua`.
+At least thirteen Lua snippets are loaded at run time and must be precompiled
+in an AOT build (scanned from `#include "*.lua"`): `boot.lua`,
+`callbacks.lua`, `arg.lua`, `jitsetup.lua`, `nogame.lua`, `wrap_Event.lua`,
+`wrap_Math.lua`, `wrap_Graphics.lua`, `Video.lua`, `ImageData.lua`,
+`RandomGenerator.lua`, `Data.lua`, `SoundData.lua`.
 Game code additionally comes from `love.filesystem.load`/`require`.
 
 ### 2.3 Dependencies (Megasource and LÖVE's own libraries)
