@@ -220,7 +220,7 @@ target("app")
     xrc == 0 and xb == 0 and lrc == 0 and xrun_rc == 0 and lrun_rc == 0 and xrun == lrun,
     string.format("xmake=%d/%d luamake=%d run=%s/%s xout=%q lout=%q err=%s", xrc, xb, lrc,
       tostring(xrun_rc), tostring(lrun_rc), xrun, lrun,
-      (xf_err .. xb_err):gsub("%s+", " "):sub(1, 120)))
+      (xf_out .. xf_err .. xb_out .. xb_err):gsub("%s+", " "):sub(1, 200)))
 else
   skip("xmake.differential", "xmake not installed (CI deep profile installs it)")
 end

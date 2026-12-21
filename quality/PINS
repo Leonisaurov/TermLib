@@ -10,7 +10,8 @@ is never audited.
 | TermLib main | `main` | `e56c1ec` | current main (docs/corpus only since G9-Final) |
 | TermLib G9-Final | checkpoint | `2f56c16` | base of this branch; identical product code |
 | Integration | `integration/g10-luanc` | `7226f04` | TermLib + LuaNC G6 merged |
-| LuaNC G6 | `feat/lua-native-compiler` | `82073ee` | current LuaNC revision |
+| LuaNC G7 (current) | `feat/lua-native-compiler` | `9015d7a` | tip observed by CI (G7.2-G7.6) |
+| LuaNC G6 | `feat/lua-native-compiler` | `82073ee` | previous revision, local reports |
 | LuaNC G5 | checkpoint | `34a754e` | previous revision, regression comparison |
 | G10 checkpoint | checkpoint | `c9b8338` | historical integration record |
 

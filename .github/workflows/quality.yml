@@ -158,8 +158,8 @@ jobs:
         if: steps.rev.outputs.profile != 'quick'
         run: python3 quality/apps/pty_audit.py
 
-      - name: Official suite adapted to LuaNC (standard)
-        if: steps.rev.outputs.profile == 'standard'
+      - name: Official suite adapted to LuaNC
+        if: steps.rev.outputs.profile != 'quick'
         continue-on-error: true
         run: |
           lua5.4 quality/oracle/run_official.lua \
