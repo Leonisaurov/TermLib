@@ -63,7 +63,9 @@ evidence.
   (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`).
   `debug.traceback` and `debug.getinfo(level, "S"/"l")` exist (file and
   line of every native frame); function and variable *names* are not
-  recovered yet.
+  recovered yet.  Argument errors raised by C library functions also carry
+  the caller's source location (the reference prints none for a C
+  function) and name the library function rather than the caller's `'?'`.
 - **L-011** No debug information in executables: no source maps, line hooks
   or breakpoints.
 - **L-012** `#t` returns a valid border but can differ from the reference

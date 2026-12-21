@@ -149,14 +149,22 @@ what is verified today, not a promise.
   group/world-writable cache directory is refused, a cache path with
   spaces and quotes works, and a module built by a different runtime or a
   different ABI is refused with a clear error instead of being loaded.
-- `lua5.4 compiler/tests/run_luamake_contract_tests.lua` -> 3 passed, 0
+- `lua5.4 compiler/tests/run_luamake_contract_tests.lua` -> 14 passed, 0
   failed: the 22-check LuaMake functional contract of the main repository
   (vendored at G9-Final, only the CLI invocation adapted) passes both with
   the reference LuaMake on PUC Lua and with the LuaMake compiled by LuaNC,
   which runs with no Lua interpreter (failing shims) - xmake.lua with
   includes and hooks, build, run, test, install/uninstall, packages,
   transitive resolution and incremental builds.  The same checks pass in
-  both modes.
+  both modes.  The extended scenarios (G7.2) add: the demo package
+  repository of this checkout with its transitive packages, lockfile and a
+  Lua target (reference and native, identical output); strict-AOT
+  compilation of the managed application through a manifest, which prints
+  exactly what the LuaMake launcher printed; an authenticated remote object
+  cache that really serves a rebuild with an empty local cache (zero
+  compiler invocations), rejects a wrong shared secret and recompiles; a
+  no-op rebuild with zero compiler invocations; and a Ctrl-C of a running
+  target that leaves no process behind.
 - `lua5.4 compiler/tests/run_dist_tests.lua` -> 10 passed, 0 failed:
   the distribution tarball is built, extracted into a clean prefix outside
   the checkout, its checksums verify, and - with no Lua interpreter in
@@ -206,6 +214,22 @@ measured. The `compile` workload - the compiler compiling a generated
 chunk - is profiled stage by stage by `benchmarks/profile.lua`; the
 remaining gap is dominated by table traffic, allocations and GC pauses,
 measured with `LUANC_GCSTATS=1` (see `benchmarks/README.md`).
+
+## Alpha candidate
+
+- Version `0.1.0-alpha.1` (`driver.VERSION`), target Linux x86-64.
+- Artifact: `luanc-0.1.0-alpha.1-linux-x86_64.tar.gz`, built by the CI
+  distribution job (`compiler/tools/dist.lua`) with the native CLI, the
+  `luanc-run` launcher, the C runtime sources and headers, the compiler
+  library, examples, documentation, ABI/version information, a file
+  manifest and SHA-256 checksums.
+- Verified by installing into a clean prefix and exercising every
+  capability (`run_dist_tests.lua`, see Evidence): the installed CLI needs
+  no checkout path, no `LUANC_RUNTIME_DIR` and no Lua interpreter.
+- Levels, never mixed: Linux x86-64 validated; macOS executed in CI;
+  Linux ARM64 (GNU) executed under QEMU in CI; Android/Bionic ARM64
+  executed under QEMU in CI (not a device); Windows not validated.
+- Not published: a release needs the owner's authorization.
 
 ## Platforms
 | Platform | Compiled | Executed | Validated |
