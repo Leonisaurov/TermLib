@@ -104,7 +104,7 @@ jobs:
       - name: Install cross toolchain and QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
       - name: Cross-compile and execute the interop suite under QEMU
         env:
           CC: aarch64-linux-gnu-gcc
@@ -222,6 +222,8 @@ jobs:
             ${{ runner.temp }}/love-build/love_aot.c
             ${{ runner.temp }}/love-build/game.out
             ${{ runner.temp }}/love-build/game.err
+            ${{ runner.temp }}/love-build/xvfb.log
+            ${{ runner.temp }}/love-build/openbox.log
             ${{ runner.temp }}/love-build/screen.png
             ${{ runner.temp }}/love-build/build/**/love
             ${{ runner.temp }}/love-build/home/.local/share/love/**/*

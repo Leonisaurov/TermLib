@@ -63,21 +63,43 @@ export HOME="$WORK/home"
 mkdir -p "$HOME"
 export LIBGL_ALWAYS_SOFTWARE=1
 export ALSOFT_DRIVERS=null
+# The X11 path is what this test proves: do not let SDL choose another driver.
+export SDL_VIDEODRIVER=x11
 # Safety net only: the test drives the game with xdotool and Escape.
 export LOVE_NATIVE_AUTO_FRAMES=6000
 
+# Everything the failure path needs to explain itself.
+dump_failure() {
+  echo "--- game stdout" >&2; cat "$WORK/game.out" 2>/dev/null || true
+  echo "--- game stderr" >&2; cat "$WORK/game.err" 2>/dev/null || true
+  echo "--- X11 windows" >&2; xwininfo -root -tree 2>&1 | head -40 || true
+  echo "--- xvfb log" >&2; tail -20 "$WORK/xvfb.log" 2>/dev/null || true
+  echo "--- openbox log" >&2; tail -20 "$WORK/openbox.log" 2>/dev/null || true
+}
+
 # LÖVE 11.5 has a single OpenGL renderer: no renderer argument.
 set +e
-timeout 90 "$BIN" "$GAMEDIR" \
+timeout 120 "$BIN" "$GAMEDIR" \
   > "$WORK/game.out" 2> "$WORK/game.err" &
 GAME=$!
 set -e
-WID=$(timeout 30 xdotool search --sync --onlyvisible --name "LOVE Native" | head -1)
+# Wait for the window with a deadline of our own: `xdotool --sync` timed out
+# silently on the runner (exit 124 aborted the script through set -e).
+WID=""
+DEADLINE=$((SECONDS + 90))
+while [ "$SECONDS" -lt "$DEADLINE" ]; do
+  WID=$(xdotool search --name "LOVE Native" 2>/dev/null | head -1) || WID=""
+  if [ -n "$WID" ]; then break; fi
+  if ! kill -0 "$GAME" 2>/dev/null; then break; fi
+  sleep 1
+done
 if [ -z "$WID" ]; then
-  echo "the game window never appeared" >&2
+  echo "the game window never appeared (after ${SECONDS}s)" >&2
+  dump_failure
   kill "$GAME" 2>/dev/null || true
   exit 1
 fi
+echo "window: $WID"
 sleep 1
 xdotool windowfocus --sync "$WID"
 xdotool key Right Right Right
@@ -91,6 +113,7 @@ GAMESTATUS=$?
 set -e
 if [ "$GAMESTATUS" -ne 0 ]; then
   echo "the game did not exit cleanly (status $GAMESTATUS; 124 is the timeout)" >&2
+  dump_failure
   exit 1
 fi
 

@@ -34,6 +34,21 @@ end
 
 local OPT_FLAGS = { [0] = "-O0", [1] = "-O1", [2] = "-O2", [3] = "-O3" }
 
+-- Host system name, once.  Only used to pick link flags that differ between
+-- ELF and Mach-O; the compiler itself is a host tool, so `uname` is available
+-- wherever it runs.
+local host_system
+local function host_os()
+  if host_system then return host_system end
+  host_system = ""
+  local p = io.popen("uname -s 2>/dev/null")
+  if p then
+    host_system = (p:read("*l") or ""):gsub("%s+$", "")
+    p:close()
+  end
+  return host_system
+end
+
 local RUNTIME_SOURCES = require("luanc.backend.c.signature").SOURCES
 
 local function readfile(path)
@@ -207,11 +222,19 @@ function M.build_units(units, opts)
   if extraflags ~= "" then extraflags = " " .. extraflags end
   local link
   if opts.shared then
-    -- -Bsymbolic: the module's own references bind to its own definitions.
-    -- Without it, ELF interposition resolves e.g. lnc_unit_0_init to the
-    -- host executable's copy and the module's constant pools stay empty.
-    link = string.format("%s %s %s -shared -Wl,-Bsymbolic -o %s %s%s -lm", cc, opt, cflags,
-      shquote(output), table.concat(quoted, " "), extraflags)
+    if host_os() == "Darwin" then
+      -- Mach-O has no -Bsymbolic and no shared-object interposition: a
+      -- bundle resolves the host's runtime symbols at load time instead.
+      link = string.format(
+        "%s %s %s -bundle -undefined dynamic_lookup -o %s %s%s -lm", cc, opt,
+        cflags, shquote(output), table.concat(quoted, " "), extraflags)
+    else
+      -- -Bsymbolic: the module's own references bind to its own definitions.
+      -- Without it, ELF interposition resolves e.g. lnc_unit_0_init to the
+      -- host executable's copy and the module's constant pools stay empty.
+      link = string.format("%s %s %s -shared -Wl,-Bsymbolic -o %s %s%s -lm", cc, opt, cflags,
+        shquote(output), table.concat(quoted, " "), extraflags)
+    end
   else
     local export = opts.mode == "dynamic" and " -rdynamic" or ""
     link = string.format("%s %s %s%s -o %s %s%s -lm", cc, opt, cflags, export,

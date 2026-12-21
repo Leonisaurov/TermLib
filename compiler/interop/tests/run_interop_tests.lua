@@ -225,8 +225,18 @@ do
   else
     report("lpeg builds", true)
     local runtime = here .. "/../../src/luanc/backend/c/runtime"
+    -- The built executable is spawned by the runtime itself (system()) when a
+    -- chunk needs dynamic compilation.  Under an emulator the host cannot
+    -- execute the guest binary directly, so LUANC_BIN becomes a wrapper that
+    -- goes through the same runner as the tests.
+    local compiler_bin = ecli
+    if runner ~= "" then
+      compiler_bin = work .. "/luanc-native-run"
+      T.writefile(compiler_bin, "#!/bin/sh\nexec " .. runner .. T.shquote(ecli) .. ' "$@"\n')
+      assert(T.run("chmod +x " .. T.shquote(compiler_bin)))
+    end
     local lpeg_env = {
-      LUANC_BIN = ecli,
+      LUANC_BIN = compiler_bin,
       LUANC_RUNTIME_DIR = runtime,
       LUANC_DYNCACHE = work .. "/dyncache",
       -- The LPeg suite is long; keep it out of an outer GC-stress run
