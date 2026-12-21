@@ -70,9 +70,23 @@ These are indicators from a shared CI runner, not a controlled benchmark:
 the numbers vary with the runner's load, and a single run is not a
 statistical result.  What they can show is the order of magnitude and
 whether AOT is competitive on this workload; they cannot show that one is
-faster in general.  The measurements are emitted by the CI run of the
-`love-native` job and belong in this file only when copied from a real
-run.
+faster in general.
+
+Measured in the `love-native` job of run 50897655203 (ubuntu-22.04,
+llvmpipe, the distribution's LÖVE 11.3 with LuaJIT as the reference):
+
+| Metric | LOVE Native (LuaNC, LÖVE 11.5) | Conventional LÖVE (LuaJIT, 11.3) |
+| --- | ---: | ---: |
+| startup to window | 1.02 s | 1.02 s |
+| frame cost (L2 workload) | 3.99 ms/frame (2238 frames) | 4.02 ms/frame (2224 frames) |
+
+Reading: no meaningful difference on this workload.  The L2 frame is
+dominated by the software OpenGL rasterizer and Box2D, so the Lua runtime
+share is small; AOT is competitive here but is **not** claimed to be faster
+than LuaJIT in general.  A workload that isolates Lua call cost (the SDK
+microbenchmarks above) or a heavier game script would be the right way to
+see the difference, and the numbers above cannot tell the engine versions
+apart from the runtimes.
 
 What is measured where:
 
