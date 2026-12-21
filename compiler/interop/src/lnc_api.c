@@ -103,6 +103,30 @@ int lnc_sdk_push_aot(lua_State *L, const char *name) {
   return 1;
 }
 
+static int lnc_aot_module_loader(lua_State *L) {
+  const char *key = lua_tostring(L, lua_upvalueindex(1));
+  lnc_value fn;
+  int nargs = lua_gettop(L);
+  if (!lnc_aot_open || !key || !lnc_aot_open(L->S, key, &fn))
+    return luaL_error(L, "module '%s' is not compiled into this executable (strict AOT)",
+                      key ? key : "?");
+  lnc_pushapi(L, fn);
+  lua_insert(L, 1);
+  lua_call(L, nargs, LUA_MULTRET);
+  return lua_gettop(L);
+}
+
+void lnc_sdk_register_aot_module(lua_State *L, const char *name, const char *key) {
+  lua_getglobal(L, "package");
+  if (!lua_istable(L, -1)) { lua_pop(L, 1); return; }
+  lua_getfield(L, -1, "preload");
+  if (!lua_istable(L, -1)) { lua_pop(L, 2); return; }
+  lua_pushstring(L, key);
+  lua_pushcclosure(L, lnc_aot_module_loader, 1);
+  lua_setfield(L, -2, name);
+  lua_pop(L, 2);
+}
+
 /* Resolve an index to a stack slot.  Pseudo indices are handled by
  * lnc_indexvalue; this returns NULL for them and for invalid indices. */
 static lnc_value *lnc_indexaddr(lua_State *L, int idx) {

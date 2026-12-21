@@ -177,3 +177,59 @@ jobs:
           file lnc_api-win.o lnc_aux-win.o
           # The runtime's Windows path is not audited yet (STATUS.md):
           # this job proves the SDK sources compile for the target only.
+
+  love-native:
+    name: LOVE Native (authentic engine + LuaNC, Linux x86-64)
+    # Pinned to the image LÖVE's own Linux CI uses: SDL3 and the engine are
+    # built from source here, never on a developer machine.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install LÖVE's Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake autoconf automake \
+            libtool pkg-config libasound2-dev libpulse-dev libaudio-dev \
+            libjack-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxfixes-dev libxi-dev libxinerama-dev libxxf86vm-dev libxss-dev \
+            libxtst-dev \
+            libgl1-mesa-dev libdbus-1-dev libudev-dev libgles2-mesa-dev \
+            libegl1-mesa-dev libibus-1.0-dev fcitx-libs-dev libsamplerate0-dev \
+            libsndio-dev libwayland-dev libxkbcommon-dev libdrm-dev libgbm-dev \
+            libpipewire-0.3-dev libdecor-0-dev liburing-dev \
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox
+      - name: Pinned LÖVE and Megasource sources
+        run: |
+          LOVE_COMMIT=ad0304f286a863108f69afe32f60f230ffe6eaf2
+          MEGA_COMMIT=14937cda16712142223af85301d261153a35719b
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+          git init -q "$RUNNER_TEMP/megasource"
+          git -C "$RUNNER_TEMP/megasource" fetch -q --depth 1 https://github.com/love2d/megasource.git "$MEGA_COMMIT"
+          git -C "$RUNNER_TEMP/megasource" checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        run: |
+          git -C "$RUNNER_TEMP/love" apply \
+            "$GITHUB_WORKSPACE/compiler/interop/love/patches/0001-luanc-native.patch"
+          git -C "$RUNNER_TEMP/love" status --short
+      - name: Build and run the AOT game under Xvfb
+        run: |
+          compiler/interop/love/ci_love_native.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/megasource" "$RUNNER_TEMP/love-build"
+      - name: Artifacts (executable, captures, logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-l1
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-build/love_aot.c
+            ${{ runner.temp }}/love-build/game.out
+            ${{ runner.temp }}/love-build/game.err
+            ${{ runner.temp }}/love-build/screen.png
+            ${{ runner.temp }}/love-build/home/.local/share/love/**/*

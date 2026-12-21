@@ -26,6 +26,10 @@ void lnc_sdk_set_aot_open(lnc_aot_open_fn fn);
  * when the registry knows `name`. */
 int lnc_sdk_push_aot(lua_State *L, const char *name);
 
+/* Registers `key` in package.preload under `name`: requiring `name` opens the
+ * AOT module through the registry. */
+void lnc_sdk_register_aot_module(lua_State *L, const char *name, const char *key);
+
 #ifdef __cplusplus
 }
 #endif
