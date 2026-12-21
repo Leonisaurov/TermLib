@@ -112,8 +112,7 @@ typedef struct luaL_Buffer {
   lua_State *L;
 } luaL_Buffer;
 
-#define luaL_buffinit(L, B) \
-  ((B)->L = (L), (B)->b = NULL, (B)->size = 0, (B)->n = 0)
+void luaL_buffinit(lua_State *L, luaL_Buffer *B);
 #define luaL_prepbuffer(B) luaL_prepbuffsize(B, LUAL_BUFFERSIZE)
 #define luaL_buffinitsize(L, B, sz) (luaL_buffinit(L, B), luaL_prepbuffsize(B, sz))
 

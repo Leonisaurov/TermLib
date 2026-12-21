@@ -387,6 +387,13 @@ int luaL_execresult(lua_State *L, int stat) {
 /* Buffers                                                            */
 /* ------------------------------------------------------------------ */
 
+void luaL_buffinit(lua_State *L, luaL_Buffer *B) {
+  B->L = L;
+  B->b = NULL;
+  B->size = 0;
+  B->n = 0;
+}
+
 char *luaL_prepbuffsize(luaL_Buffer *B, size_t sz) {
   if (B->n + sz > B->size) {
     size_t newsize = B->size ? B->size : 64;

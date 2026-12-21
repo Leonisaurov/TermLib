@@ -20,6 +20,21 @@
 
 #define LUA_GNAME "_G"
 
+/* The reference defines these in luaconf.h; a module only needs them as
+ * declaration prefixes. */
+#ifndef LUA_API
+#define LUA_API extern
+#endif
+#ifndef LUALIB_API
+#define LUALIB_API LUA_API
+#endif
+#ifndef LAUXLIB_API
+#define LAUXLIB_API LUA_API
+#endif
+#ifndef LUAMOD_API
+#define LUAMOD_API LUA_API
+#endif
+
 /* The SDK does no internal consistency checks; modules that use the
  * reference's assert sites compile unchanged. */
 #ifndef lua_assert
