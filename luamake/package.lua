@@ -23,9 +23,26 @@ local sha256 = require("luamake.sha256")
 
 local M = {}
 
--- Directory of this module: the install driver ships next to it.
-local MODULE_DIR = (debug.getinfo(1, "S").source or ""):gsub("^@", "")
-  :match("^(.*)[/\\][^/\\]*$") or "."
+-- Directory of this module: the install driver ships next to it. It is
+-- resolved through package.path first because a native runtime has no debug
+-- library (LuaNC does not provide one); debug is only a fallback.
+local function module_dir()
+  local rel = "luamake/package.lua"
+  for template in (package.path or ""):gmatch("[^;]+") do
+    local candidate = template:gsub("%?", rel)
+    local f = io.open(candidate, "rb")
+    if f then
+      f:close()
+      return candidate:match("^(.*)[/\\][^/\\]*$") or "."
+    end
+  end
+  if debug and debug.getinfo then
+    local source = (debug.getinfo(1, "S").source or ""):gsub("^@", "")
+    return source:match("^(.*)[/\\][^/\\]*$") or "."
+  end
+  return "."
+end
+local MODULE_DIR = module_dir()
 local INSTALL_DRIVER = util.join(MODULE_DIR, "pkg_install_driver.lua")
 
 -- ---------------------------------------------------------------------------
@@ -597,11 +614,22 @@ end
 
 local function first_archive_url(pkg)
   local urls = pkg.def and pkg.def.urls or {}
-  local vars = { version = pkg.version, plat = require("luamake.toolchain").os(),
-    arch = require("luamake.toolchain").arch() }
   local git_url
   for _, raw in ipairs(urls) do
-    local url = require("luamake.pkgdef").substitute(raw, vars)
+    local template = raw
+    local version = pkg.version
+    if type(raw) == "table" then
+      template = raw.url or raw[1]
+      -- add_urls(url, {version = function (v) ... end}) rewrites $(version)
+      -- for this URL only (xmake-repo's lua package strips the leading "v").
+      if type(raw.version) == "function" then
+        local ok, transformed = pcall(raw.version, pkg.version)
+        if ok and transformed then version = transformed end
+      end
+    end
+    local vars = { version = version, plat = require("luamake.toolchain").os(),
+      arch = require("luamake.toolchain").arch() }
+    local url = require("luamake.pkgdef").substitute(template, vars)
     if url:match("%.git$") then
       git_url = git_url or url
     elseif url:match("^https?://") or url:match("^file://") or util.is_absolute(url) then

@@ -1,0 +1,67 @@
+name: G10 integration
+
+# Integration gates that the regular matrix cannot cover: the LuaMake
+# contract against a natively compiled LuaMake (with interpreters masked) and
+# the distribution restored into a clean prefix.
+#
+# The six-family matrix, ARM64 glibc, ARM64 Bionic and the real-terminal jobs
+# run from matrix.yml on every push to this branch. QEMU and cross runs run
+# only there, never on the development host.
+
+on:
+  push:
+    branches: [integration/g10-luanc]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-contract:
+    name: Native LuaMake contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - name: Build native LuaNC CLI and LuaMake, run the contract three times
+        run: lua5.4 tools/g10_native_contract.lua
+
+  distribution:
+    name: Distribution restore and install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - name: Build the 0.5.0-dev candidates
+        run: lua5.4 tools/dist.lua package
+      - name: Verify and run the TermLib suite from the archive
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/dist"
+          mkdir -p "$work/termlib"
+          tar -xzf build/dist/termlib-0.5.0-dev.tar.gz -C "$work/termlib"
+          lua5.4 tools/dist.lua verify "$work/termlib/termlib-0.5.0-dev"
+          ( cd "$work/termlib/termlib-0.5.0-dev" && lua5.4 tests/run.lua )
+      - name: Install, build a consumer project, uninstall
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/dist"
+          mkdir -p "$work/luamake"
+          tar -xzf build/dist/luamake-0.5.0-dev.tar.gz -C "$work/luamake"
+          lua5.4 tools/dist.lua verify "$work/luamake/luamake-0.5.0-dev"
+          prefix="$work/prefix"
+          ( cd "$work/luamake/luamake-0.5.0-dev" && lua5.4 tools/dist.lua install "$prefix" )
+          mkdir -p "$work/consumer"
+          cd "$work/consumer"
+          printf 'target("hello")\n set_kind("binary")\n add_files("main.c")\n' > xmake.lua
+          printf '#include <stdio.h>\nint main(void){ printf("ok\\n"); return 0; }\n' > main.c
+          "$prefix/bin/luamake" -P . build
+          ./build/bin/hello
+          ( cd "$work/luamake/luamake-0.5.0-dev" && lua5.4 tools/dist.lua uninstall "$prefix" )
+          test -z "$(find "$prefix" -mindepth 1 -print -quit)"

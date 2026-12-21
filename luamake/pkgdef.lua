@@ -70,7 +70,17 @@ function M.new_proxy(def)
   function proxy:set_homepage(text) def.homepage = text end
   function proxy:set_license(text) def.license = text end
   function proxy:set_author(text) def.author = text end
-  function proxy:add_urls(...) append(def.urls, ...) end
+  function proxy:add_urls(...)
+    for _, item in ipairs({ ... }) do
+      -- Xmake keeps the option table: add_urls(url, {version = function ...})
+      -- transforms $(version) for that URL.
+      if type(item) == "table" then
+        def.urls[#def.urls + 1] = item
+      else
+        def.urls[#def.urls + 1] = tostring(item)
+      end
+    end
+  end
   function proxy:set_urls(...) def.urls = { ... } end
   function proxy:add_versions(version, hash)
     def.versions[tostring(version)] = hash and tostring(hash) or nil
@@ -305,6 +315,21 @@ function M.load(path)
   -- Xmake definitions resolve patch paths with os.scriptdir().
   local scriptdir = util.dirname(path)
   env.os.scriptdir = function() return scriptdir end
+  -- includes() inside a package definition loads helper files (boost ships
+  -- its library list in libs.lua) in the same DSL environment.
+  env.includes = function(...)
+    for _, item in ipairs({ ... }) do
+      local p = tostring(item)
+      if not util.is_absolute(p) then p = util.join(scriptdir, p) end
+      if util.is_dir(p) then p = util.join(p, "xmake.lua") end
+      if not util.exists(p) then
+        error("includes: cannot find " .. p, 0)
+      end
+      local chunk = load_chunk(p, env)
+      local ok, err = pcall(chunk)
+      if not ok then error(err, 0) end
+    end
+  end
   env.io = io_helpers()
   env.path = {
     join = util.join, directory = util.dirname, filename = util.basename,
@@ -385,6 +410,7 @@ function M.new_package(def, prefix, version, configs, opts)
     return config_value(def, configs, name)
   end
   function pkg:is_debug() return (opts.mode or "release") == "debug" end
+  function pkg:debug() return pkg:is_debug() end
   function pkg:is_plat(name)
     local host = require("luamake.toolchain").os()
     if name == "osx" then name = "macosx" end

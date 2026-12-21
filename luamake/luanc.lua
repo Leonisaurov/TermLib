@@ -109,6 +109,59 @@ function M.command(argv)
   return table.concat(parts, " ")
 end
 
+--- Structured argv for `luanc build` of a generated manifest.
+function M.argv_build(ctx, manifest)
+  return { ctx.path, "build", manifest }
+end
+
+--- Write a LuaNC project manifest for a Lua target and return its path.
+-- The manifest is the multi-root form: LuaNC resolves the target's require
+-- graph statically against the project root and every include directory
+-- (packages included), which `luanc run --root` cannot express (the CLI
+-- accepts one root only).
+function M.write_manifest(project, target, opts)
+  opts = opts or {}
+  local dir = project:path("build/.luanc")
+  util.mkdir_p(dir)
+  local name = tostring(target.name):gsub("[^%w_%-]", "_")
+  local path = util.join(dir, name .. ".luanc.lua")
+  local dir_abs = util.absolute(dir)
+  local function rel(p)
+    return util.relative(dir_abs, util.absolute(p))
+  end
+  local entry = target.entryfile or target.files[1]
+  if not entry then error("target '" .. target.name .. "' has no Lua entry", 0) end
+  local roots, seen = {}, {}
+  local function add_root(r)
+    r = util.absolute(r)
+    if not seen[r] then seen[r] = true; roots[#roots + 1] = rel(r) end
+  end
+  add_root(project.rootdir)
+  for _, d in ipairs(project.includedirs or {}) do add_root(project:path(d)) end
+  for _, d in ipairs(target.includedirs or {}) do add_root(project:path(d)) end
+  local output = util.absolute(project:path("build/.luanc/" .. name))
+  local lines = {
+    "return {",
+    string.format("  name = %q,", tostring(target.name)),
+    string.format("  main = %q,", rel(project:path(entry))),
+    string.format("  root = %q,", roots[1]),
+    "  roots = {",
+  }
+  for _, root in ipairs(roots) do lines[#lines + 1] = string.format("    %q,", root) end
+  lines[#lines + 1] = "  },"
+  if opts.optimize then
+    local level = tostring(opts.optimize):gsub("^%-?O", "")
+    if level:match("^%d$") then lines[#lines + 1] = "  optimize = " .. level .. "," end
+  end
+  if opts.aot and opts.aot ~= "" then
+    lines[#lines + 1] = string.format("  mode = %q,", tostring(opts.aot))
+  end
+  lines[#lines + 1] = string.format("  output = %q,", output)
+  lines[#lines + 1] = "}"
+  util.write_file(path, table.concat(lines, "\n") .. "\n")
+  return path, output
+end
+
 --- Effective backend for a target: the target override wins over the CLI.
 function M.backend_for(target, opts)
   local name = (target and target.lua_backend) or (opts and opts.lua_backend) or "lua"

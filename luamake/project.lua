@@ -952,6 +952,7 @@ function Project:make_env(script_path)
     "on_run", "on_build", "before_build", "after_build",
     "before_run", "after_run", "on_config", "on_install", "on_clean",
     "before_install", "after_install", "before_clean", "after_clean",
+    "before_link", "after_link",
     "add_links", "add_linkdirs", "add_syslinks", "add_rpathdirs",
     "set_warnings", "set_optimize", "set_symbols", "set_targetdir",
     "set_basename", "set_prefixname", "set_suffixname", "add_options",

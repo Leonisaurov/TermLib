@@ -874,7 +874,13 @@ local function check_lua_syntax(project, target)
     if file:match("%.lua$") then
       local ok, err = require("luamake.evaluator").check(project:path(file))
       if not ok then
-        error("syntax error in " .. file .. ": " .. tostring(err), 0)
+        -- A native LuaNC runtime resolves requires while loading, and this
+        -- check has no target module roots; "semantic:" means the file
+        -- parsed and only that resolution failed, which the real build does
+        -- with the full root set. Only a parse error is a syntax error.
+        if not tostring(err):find("semantic:", 1, true) then
+          error("syntax error in " .. file .. ": " .. tostring(err), 0)
+        end
       end
     end
   end
@@ -1677,11 +1683,20 @@ local function plan_native(ctx, target, dep_ids)
   ctx.busy[target.name] = needs_link
 
   local link_id
+  local before_link = target.hooks and target.hooks.before_link
+  local pre_id
+  if before_link then
+    pre_id = add_task(ctx, {
+      name = "before_link " .. target.name,
+      deps = dep_ids,
+      run = function() project:run_hook(before_link, target) end,
+    })
+  end
   if needs_link then
     link_id = add_task(ctx, {
       name = "link " .. target.name,
       cmd = link_command(ctx, target, objects, has_cxx),
-      deps = concat_lists(compile_ids, rule_ids, dep_ids, module_ids),
+      deps = concat_lists(compile_ids, rule_ids, dep_ids, module_ids, pre_id and { pre_id } or {}),
       sig_key = key,
       sig = link_sig,
       outputs = { out },
@@ -1703,6 +1718,14 @@ local function plan_native(ctx, target, dep_ids)
         run = function() rule.on_link(target) end,
       })
     end
+  end
+  local after_link = target.hooks and target.hooks.after_link
+  if after_link then
+    final = add_task(ctx, {
+      name = "after_link " .. target.name,
+      deps = final and { final } or dep_ids,
+      run = function() project:run_hook(after_link, target) end,
+    })
   end
   ctx.final[target.name] = final
 end

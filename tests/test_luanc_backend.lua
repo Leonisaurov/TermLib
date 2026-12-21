@@ -22,7 +22,8 @@ local function write(root, rel, content)
   util.write_file(util.join(root, rel), content)
 end
 
---- A fake compiler: --version answers, `run ...` appends its argv to $ARGV_FILE.
+--- A fake compiler: --version answers, `build <manifest>` records the argv
+--- and creates the output executable the manifest names.
 local function fake_luanc(root)
   util.mkdir_p(root)
   local path = util.join(root, "luanc")
@@ -32,6 +33,17 @@ if [ "$1" = "--version" ]; then echo "luanc 9.9.9-test"; exit 0; fi
 if [ -n "$ARGV_FILE" ]; then
   : > "$ARGV_FILE"
   for a in "$@"; do printf '%s\n' "$a" >> "$ARGV_FILE"; done
+fi
+if [ "$1" = "build" ]; then
+  out=$(sed -n 's/.*output = "\(.*\)",.*/\1/p' "$2")
+  [ -n "$out" ] || { echo "fake luanc: no output in manifest" >&2; exit 1; }
+  mkdir -p "$(dirname "$out")"
+  {
+    echo '#!/bin/sh'
+    echo 'if [ -n "$ARGS_FILE" ]; then : > "$ARGS_FILE"; for a in "$@"; do printf "%s\\n" "$a" >> "$ARGS_FILE"; done; fi'
+    echo 'exit 0'
+  } > "$out"
+  chmod +x "$out"
 fi
 exit 0
 ]])
@@ -108,8 +120,11 @@ target("app")
     require("luamake.build").build(project, { project:get("app") }, {})
     local fake = fake_luanc(util.absolute(fixture("project-bin")))
     local record = util.absolute(fixture("argv.txt"))
+    local args_record = util.absolute(fixture("runargs.txt"))
     os.remove(record)
+    os.remove(args_record)
     local ok = util.exec("cd " .. util.shell_quote(root) .. " && ARGV_FILE=" .. util.shell_quote(record)
+      .. " ARGS_FILE=" .. util.shell_quote(args_record)
       .. " " .. util.shell_quote(util.interpreter()) .. " "
       .. util.shell_quote(REPO .. "/bin/luamake") .. " -P . --lua-backend=luanc --luanc="
       .. util.shell_quote(fake) .. " --luanc-opt=2 run app")
@@ -117,19 +132,21 @@ target("app")
     local text = util.read_file(record) or ""
     local lines = {}
     for line in text:gmatch("[^\n]+") do lines[#lines + 1] = line end
-    t.eq(lines[1], "run", "first argv token is the subcommand")
-    t.eq(lines[2], "-O2", "optimization level")
-    local artifact
-    for index, line in ipairs(lines) do
-      if line:match("app$") then artifact = index; break end
+    t.eq(lines[1], "build", "the manifest build subcommand is a separate token")
+    t.ok(lines[2] and lines[2]:match("%.luanc%.lua$") ~= nil,
+      "the manifest path follows: " .. tostring(lines[2]))
+    local manifest_path = lines[2] or ""
+    if manifest_path ~= "" and not util.is_absolute(manifest_path) then
+      manifest_path = util.join(root, manifest_path)
     end
-    t.ok(artifact ~= nil, "built artifact token present: " .. table.concat(lines, "|"))
-    t.eq(lines[artifact + 1], "first arg", "run argument with a space stays one token")
-    t.eq(lines[artifact + 2], "second")
-    local root_seen = false
-    for index, line in ipairs(lines) do
-      if line == "--root" and lines[index + 1] == util.absolute(root) then root_seen = true end
-    end
-    t.ok(root_seen, "the project root is passed to LuaNC")
+    local manifest = util.read_file(manifest_path) or ""
+    t.ok(manifest:find("main = ", 1, true) ~= nil, "manifest declares a main")
+    t.ok(manifest:find("roots = {", 1, true) ~= nil, "manifest declares module roots")
+    t.ok(manifest:find("optimize = 2", 1, true) ~= nil, "optimization level reaches the manifest")
+    local runargs = util.read_file(args_record) or ""
+    local ra = {}
+    for line in runargs:gmatch("[^\n]+") do ra[#ra + 1] = line end
+    t.eq(ra[1], "first arg", "run argument with a space stays one token")
+    t.eq(ra[2], "second")
   end)
 end)

@@ -75,7 +75,12 @@ local function run_test_target(project, target, opts)
     local cmd = "cd " .. util.shell_quote(project.rootdir) .. " && "
     if luanc.enabled(backend) and file:match("%.lua$") then
       local ctx = luanc.detect(opts)
-      local aot = opts.luanc_aot
+      -- A test script may load modules at run time: dynamic is the honest
+      -- default unless the user asks for strict AOT explicitly.
+      local aot = opts.luanc_aot or "dynamic"
+      if lua_path then
+        cmd = cmd .. "LUA_PATH=" .. util.shell_quote(lua_path) .. " "
+      end
       cmd = cmd .. luanc.env_prefix(ctx, { aot = aot })
         .. luanc.command(luanc.argv_run(ctx, file, {}, {
           aot = aot,
@@ -120,12 +125,16 @@ function M.run(project, args, opts)
         local cmd
         if luanc.enabled(backend) then
           local ctx = luanc.detect(opts)
-          cmd = prefix .. luanc.env_prefix(ctx, { aot = opts.luanc_aot })
-            .. luanc.command(luanc.argv_run(ctx, out, target.runargs, {
-              aot = opts.luanc_aot,
-              optimize = opts.luanc_opt,
-              root = opts.luanc_root or util.absolute(project.rootdir),
-            }))
+          -- A manifest resolves the require graph against every module root
+          -- (the project and each package); `luanc run --root` accepts one.
+          local manifest, native_out = luanc.write_manifest(project, target, {
+            aot = opts.luanc_aot,
+            optimize = opts.luanc_opt,
+          })
+          if not util.exec(luanc.command(luanc.argv_build(ctx, manifest))) then
+            error("LuaNC build failed for target '" .. target.name .. "'", 0)
+          end
+          cmd = prefix .. util.shell_quote(native_out) .. runargs
         else
           cmd = prefix .. util.shell_quote(luanc.interpreter_for(backend))
             .. " " .. util.shell_quote(out) .. runargs
