@@ -145,22 +145,31 @@ lua tools/dist.lua native-uninstall PREFIX
 lua tools/dist.lua verify TREE
 ```
 
-It ships `bin/luamake` and `bin/luanc` (both native), the LuaMake sources the
-runtime needs (the package install driver and module lookup), the LuaNC C
-runtime under `share/luanc/runtime`, and the LuaNC/installation docs. The
-native LuaMake finds its sibling `luanc` and its sources relative to its own
+It ships `bin/luamake` and `bin/luanc` (both native), `bin/luanc-run` (the
+single-executable form of `luanc run`, usable as `LUA`), the six TermLib
+applications compiled natively under `apps/`, the LuaMake sources the runtime
+needs (the package install driver and module lookup), its own copy of the
+installer/uninstaller (`share/luamake-native/dist.lua`), the LuaNC C runtime
+under `share/luanc/runtime`, and the LuaNC/installation docs. The native
+LuaMake finds its sibling `luanc` and its sources relative to its own
 executable, so the prefix is relocatable.
 
-Verified from an archive restored outside the checkout
-(`~/Develop/.tmp/g10-native-dist`): `MANIFEST.sha256` verified (41 files);
-`native-install` put 41 files in a clean prefix; the installed
-`PREFIX/bin/luamake` built a C project in an unrelated directory with no
-`PATH` or environment setup, and the produced program ran; `native-uninstall`
-left the prefix empty (0 entries).
+Install and uninstall use only the artifact: `share/luamake-native/dist.lua`
+inside the unpacked tree installs into a prefix, and the prefix's own copy
+uninstalls it. Both are Lua scripts, so they need a host Lua interpreter;
+the installed stack (LuaMake, LuaNC, the applications) never invokes one.
 
-Requirements (documented, not bundled): a C compiler (`cc`) and the C
-development headers for the target, because dynamic chunks are compiled at
-run time - that is the same `cc` the LuaMake build itself uses.
+`tools/dist_native_check.sh` (run by the `g10.yml` native-distribution job)
+is the acceptance check: build, `MANIFEST.sha256` verification, install from
+the artifact, deletion of the unpacked tree, relocation of the prefix, then -
+with every Lua interpreter masked - a C project and a Lua project through
+`bin/luamake`, a package installed from a local repository, `bin/luanc-run`,
+an explicit AOT compile (`--aot=strict --emit=exe`), all six applications on
+a PTY (expected marker, reaction to a key or resize, exit code 0, termios
+restored, low idle CPU), and a complete uninstall. Requirements (documented,
+not bundled): a C compiler (`cc`) and the C development headers for the
+target, because dynamic chunks are compiled at run time - that is the same
+`cc` the LuaMake build itself uses.
 
 Both distributions are **internal candidates**: nothing is published.
 
