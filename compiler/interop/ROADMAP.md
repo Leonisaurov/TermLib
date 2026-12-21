@@ -20,13 +20,19 @@ Done in this branch:
   `lua_pushthread`/`lua_tothread`); the main-state resume shape LÖVE's boot
   uses is reproduced exactly.
 
-Open in I1:
+Status of the I1 open items:
 
-- Continuations for `lua_callk`/`lua_pcallk` (they run to completion).
-- Debug information (function names, `luaL_where`, `luaL_traceback`).
-- Shared native modules with ABI + runtime signature checks.
-- More authentic modules (LuaSocket, a small game library).
-- Binary compatibility with PUC `.so` modules (research line L3).
+- Continuations: a C function resumes in place after a yield (stackful
+  coroutines), so its `lua_KFunction` is never called - a documented
+  semantic difference, not a missing call (`CAPI_MATRIX.md`).
+- Debug information: part (`luaL_where` empty, `luaL_traceback` without a
+  stack); tracked below.
+- Shared native modules: the native package format carries ABI and
+  runtime-signature identity (`DISTRIBUTION.md`).
+- More authentic modules: LuaFileSystem and LPeg run their own suites;
+  LuaSocket and friends are I4 work.
+- Binary compatibility with PUC `.so` modules: research line L3, still
+  out of scope (a precompiled PUC module is not claimed to run).
 
 ## I2 - Distribution and ecosystem
 
@@ -51,20 +57,31 @@ Full research and design: `LOVE_NATIVE.md`.
 | Phase | Scope | Evidence required |
 | --- | --- | --- |
 | **L0** | Host embedding: create/close a state from C, open libraries, load a native module | `tests/host_test.c` (done) |
-| **L1** | Minimal window game with the authentic engine: window, graphics, input, update loop | CI build + Xvfb/llvmpipe screenshot and input test - implemented and green locally (`love/ci_love_native.sh`), CI run pending |
-| **L2** | Images, fonts, audio, filesystem | done: `examples/love_native2` with images, quads, fonts, canvas, shader, camera, audio, physics, mouse, resize and persistence |
-| **L3** | Physics, shaders, video | box2d/shader/theora tests |
-| **L4** | Threads and full ecosystem | per-coroutine API state, `love.thread`, socket/enet/https |
+| **L1** | Minimal window game with the authentic engine: window, graphics, input, update loop | done: `examples/love_native` runs under Xvfb/llvmpipe in CI (input driven with xdotool, screenshot and log checked, no interpreter in the binary) |
+| **L2** | Images, fonts, audio, filesystem | done: `examples/love_native2` with images, quads, fonts, canvas, shader, camera, audio, physics, mouse, resize and persistence, plus the same game under conventional LÖVE as reference |
+| **L3** | Physics, shaders, video, threads | in progress: physics, shader, canvas, audio streaming and `love.thread` targeted; `love.video` (Ogg/Theora) next |
+| **L4** | Full ecosystem and portability | per-coroutine API state, socket/enet/https modules, Windows/macOS/Android game execution |
 
-L1 is the current target.  `liblove` now configures and builds against the
-SDK in CI (Megasource + the patch set in `love/`), the AOT registry
-precompiles the thirteen embedded Lua snippets plus the game, and the
-engine's boot runs on the same runtime.  What remains is the graphical run:
-window, rendering, input, captures.  All heavy builds and graphical tests
-run in GitHub Actions.
+L1 and L2 are complete and green in CI; the AOT registry is per state, so
+engine thread states can run the same compiled game code (L4).  All heavy
+builds and graphical tests run in GitHub Actions.
 
-Definition of done for L1: `examples/love_native/main.lua` runs in a real
-window, draws the moving ball and FPS text, reacts to Escape, and the CI
+Definition of done for L1 (met): `examples/love_native/main.lua` runs in a
+real window, draws the moving ball and FPS text, reacts to Escape, and the CI
 screenshot proves the native `love.update`/`love.draw` functions executed -
 with `ldd`/`nm`/`strings` evidence that no Lua interpreter, LuaJIT or
 bytecode is present.
+
+## I4 - Platform (current mission)
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| I4.0 | Reconcile with LuaNC, Quality Lab and the integration branch; refresh the records | done: merged LuaNC `c57a815` |
+| I4.1 | Interop semantics: AOT registry reusable by many states, state lifecycle, debug information | AOT registry per state done (`run_multistate.lua`); continuations documented |
+| I4.2 | LÖVE L3/L4: threads and channels, restart, video, streaming audio, gamepads, advanced canvas/shader, network | in progress |
+| I4.3 | Real module ecosystem: LuaSocket, LuaSec, serialization, math, a C++ library with callbacks; LPeg `re` | in progress |
+| I4.4 | Real LÖVE projects corpus, conventional vs native | in progress |
+| I4.5 | Developer experience: project templates, incremental builds, diagnostics, packaging | in progress |
+| I4.6 | SDK in the LuaNC distribution: headers, libraries, generators, ABI versioning | in progress |
+| I4.7 | Game portability: Linux x86-64/ARM64, Windows, macOS, Android | in progress |
+| I4.8 | Performance: separated loads, repetitions, dispersion | in progress |

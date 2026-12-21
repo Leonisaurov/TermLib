@@ -25,7 +25,7 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_copy` | yes | registry cannot be replaced |
 | `lua_checkstack` | yes | grows the API stack; bounded by memory |
 | `lua_xmove` | part | only between states of the same LuaNC runtime |
-| independent states | part | the C API and the AOT registry bridge are keyed by runtime state, so two states in one process do not share stacks or registries; the generated AOT registry itself is one-state-per-process (its constant pools are static) and refuses a second state with a diagnostic |
+| independent states | yes | the C API, the AOT bridge and the generated AOT constant pools are all per runtime state: two states in one process share no stacks, registries or constants, and each frees its pools at close (`compiler/tests/run_multistate.lua` runs one AOT program on two states, closes one and keeps running the other) |
 | `lua_upvalueindex` (macro) | yes | |
 
 ### Access and conversion

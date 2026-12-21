@@ -6,6 +6,23 @@ the branch with G6 `82073ee` (merge `02dd8f0`); I3 merged the latest LuaNC
 checkpoint `94ea4e4` (G7 plus the Quality Lab campaign and the GC fixes), so
 there is one runtime, not two.
 
+## I4.0 - reconciliation (read before the I4 record)
+
+- Merged `origin/feat/lua-native-compiler` at **`c57a815`** (12 commits:
+  G8 runtime work, standard modules through `require`, string.pack/sort/%q,
+  `<close>` conformance, QA fixes, new differential cases).  One conflict,
+  in `driver.lua`: the module-resolution branch now combines upstream's
+  `preloaded` set (standard modules) with this branch's `runtime_modules`
+  (native modules preloaded by the executable).
+- Consulted, not merged (other agents' in-progress work): the integration
+  branch `origin/integration/g10-luanc` (`5019548`, 137 commits over main:
+  G10/G11/G12 distribution, resolver and corpus) and the Quality Lab branch
+  `origin/feat/quality-lab` (`a5aec18`) with the `quality-*` tags.  Their
+  runtime files are older than `feat/lua-native-compiler`'s, so the compiler
+  branch is the runtime of record; nothing from them is duplicated here.
+- Verified after the merge: compiler 94/94, differential 30/30, interop
+  17/17 (the runtime keeps the `LNC_INTEROP` hooks and the merged GC work).
+
 ## I3 state
 
 - **Run 50757016890 reviewed** (I3.0).  Five jobs green, three red:
@@ -75,9 +92,10 @@ there is one runtime, not two.
   differential tests and the LPeg case report the right line.
 - **Continuations** (`lua_KFunction`): a continuation is accepted and the
   call completes without resumption.
-- The generated AOT registry is one state per process (its constant pools
-  are static); a second state is refused with a diagnostic, while the SDK
-  itself is per-state.
+- ~~The generated AOT registry is one state per process~~ (fixed in I4.1):
+  the constant pools are per state now (`lnc_aot_pool` in the runtime,
+  `S->aot_pools`), the machine code stays shared, and LÖVE's registry
+  initializes the engine snippets on every state (thread states included).
 - LÖVE L1/L2 limits are listed in `love/README.md` (no run-time
   compilation in strict mode, thread/continuation semantics).
 

@@ -93,9 +93,9 @@ distribution shapes (`PACKAGING.md`).
 
 ## Known limits
 
-- One Lua state for the AOT registry: engine threads (L4) that load snippets
-  in a second state are refused with a clear message.  The SDK bridge itself
-  is per state.
+- The AOT registry is per state (constant pools belong to one state), so
+  engine thread states can run the same compiled code; the thread APIs
+  themselves are L3/L4 work.
 - `love.thread` code loaded from strings, `luaL_loadstring` users and any
   other run-time compilation are rejected by contract.
 - Continuations (`lua_pcallk` with a `KFunction`) run to completion without
