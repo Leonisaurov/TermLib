@@ -22,12 +22,17 @@ comparison between rows of the same run is what is meaningful.
 
 | Case | ns/op | ops/s |
 | --- | ---: | ---: |
-| Lua no-op function | 12.1 | 82.7 M |
-| C no-op function | 25.6 | 39.0 M |
-| Lua `add` | 18.8 | 53.1 M |
-| C `add` (two `luaL_checkinteger`) | 49.8 | 20.1 M |
-| C `lua_newuserdatauv` (16 bytes) | 46.7 | 21.4 M |
-| C `luaL_ref` + `lua_rawgeti` + `luaL_unref` | 154.0 | 6.5 M |
+| Lua no-op function | 12.4 | 80.8 M |
+| C no-op function | 26.4 | 37.9 M |
+| Lua `add` | 18.0 | 55.4 M |
+| C `add` (two `luaL_checkinteger`) | 50.5 | 19.8 M |
+| C `lua_newuserdatauv` (16 bytes) | 54.5 | 18.4 M |
+| C `luaL_ref` + `lua_rawgeti` + `luaL_unref` | 167.8 | 5.96 M |
+
+Re-measured in I3 on the merged LuaNC runtime (the earlier I1 numbers were
+12.1 / 25.6 / 18.8 / 49.8 / 46.7 / 154.0): the C-boundary costs moved a
+little, the Lua costs stayed the same, and the qualitative reading below
+did not change.
 
 ## Reading
 
