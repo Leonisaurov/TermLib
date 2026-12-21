@@ -56,6 +56,14 @@ Finalizer registration is *not* in the runtime: `lua_setmetatable` in the
 adapter calls `lnc_mark_finalizable` when it attaches a metatable with
 `__gc`, mirroring `luaC_checkfinalizer`.
 
+11. When a thread object is swept or the state closes,
+    `lnc_interop_thread_freed(S, t)` lets the SDK release the API state it
+    keeps for that coroutine; `lnc_removeroot(S, rb)` unlinks one root block
+    registered with `lnc_addroot`.  Both are declared under `LNC_INTEROP` and
+    implemented by the SDK, so a build without the SDK does not reference
+    them.  Without the hook a coroutine's API state (and a permanent GC root
+    of the thread) would accumulate until the process ended.
+
 ## 3. Compiler changes (outside the runtime)
 
 All of them are inert unless the manifest declares `interop`.
