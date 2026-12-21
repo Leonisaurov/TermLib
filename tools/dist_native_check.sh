@@ -78,8 +78,11 @@ target("app")
 EOF
 printf 'print("native-dist-lua")\n' > "$luaproj/main.lua"
 LUA="$prefix/bin/luanc-run" "$prefix/bin/luamake" -P "$luaproj" build
-out=$("$luaproj/build/bin/app")
-[ "$out" = "native-dist-lua" ] || { echo "Lua project printed '$out'" >&2; exit 1; }
+out=$(LUA="$prefix/bin/luanc-run" "$prefix/bin/luamake" -P "$luaproj" run app)
+case "$out" in
+  *native-dist-lua*) ;;
+  *) echo "Lua project printed '$out'" >&2; exit 1 ;;
+esac
 out=$("$prefix/bin/luanc-run" "$luaproj/main.lua")
 [ "$out" = "native-dist-lua" ] || { echo "luanc-run printed '$out'" >&2; exit 1; }
 

@@ -165,8 +165,18 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
             try:
                 data = os.read(master, 65536)
             except OSError:
-                break
+                data = b""
             if not data:
+                # Output EOF is not process exit: the app closes its terminal
+                # in cleanup before the LSP shutdown and the session save.
+                # Wait for the process instead of racing it (a real hang
+                # still exceeds this bound and is reported as code None).
+                try:
+                    proc.wait(timeout=max(1.0, timeout - (time.time() - start)))
+                except subprocess.TimeoutExpired:
+                    pass
+                if proc.poll() is not None:
+                    times["__exit"] = time.time() - start
                 break
             output += data
         if pending and time.time() - start >= pending[0][0]:
@@ -197,6 +207,7 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
                 elif payload:
                     os.write(master, payload)
         if proc.poll() is not None:
+            times["__exit"] = time.time() - start
             time.sleep(0.1)
             while True:
                 ready, _, _ = select.select([master], [], [], 0.1)
