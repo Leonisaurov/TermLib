@@ -1883,13 +1883,15 @@ int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
   {
     lnc_value mm = lnc_metamethod(S, a, "__le");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, b, "__le");
-    if (mm.tag == LNC_TNIL) {
-      if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
-        lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
-      }
-      lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
+    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_call2(S, mm, a, b));
+    /* No __le: the reference tries b < a and negates it. */
+    mm = lnc_metamethod(S, b, "__lt");
+    if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, a, "__lt");
+    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_call2(S, mm, b, a));
+    if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
+      lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
     }
-    return lnc_truthy(lnc_call2(S, mm, a, b));
+    lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
   }
 }
 
