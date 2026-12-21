@@ -182,7 +182,10 @@ check("reproducible.binary", h1 == h2 and h1 ~= "", (h1:sub(1, 16) .. " vs " .. 
 -- 10. Xmake differential (CI-only: xmake is not installed here).
 local has_xmake = lab.exec("which xmake") == 0
 if has_xmake then
-  local ref = work .. "/xmake-project"
+  -- Outside the TermLib tree: Xmake would otherwise pick up the repository's
+  -- own xmake.lua as the project (set_basedir is not an Xmake 3.1.3 interface).
+  local xbase = os.getenv("RUNNER_TEMP") or os.getenv("TMPDIR") or "/tmp"
+  local ref = xbase .. "/quality-xmake-project"
   lab.mkdirp(ref .. "/src")
   lab.writefile(ref .. "/xmake.lua", [[
 set_project("quality-probe")
