@@ -253,6 +253,11 @@ int luaL_loadbufferx(lua_State *L, const char *buff, size_t sz,
   return lnc_no_load(L, name);
 }
 
+int luaL_loadbuffer(lua_State *L, const char *buff, size_t sz,
+                    const char *name) {
+  return luaL_loadbufferx(L, buff, sz, name, NULL);
+}
+
 int luaL_loadstring(lua_State *L, const char *s) {
   return luaL_loadbufferx(L, s, s ? strlen(s) : 0, s, NULL);
 }

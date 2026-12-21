@@ -91,6 +91,8 @@ int luaL_ref(lua_State *L, int t);
 void luaL_unref(lua_State *L, int t, int ref);
 int luaL_loadbufferx(lua_State *L, const char *buff, size_t sz,
                      const char *name, const char *mode);
+int luaL_loadbuffer(lua_State *L, const char *buff, size_t sz,
+                    const char *name);
 int luaL_loadstring(lua_State *L, const char *s);
 int luaL_loadfilex(lua_State *L, const char *filename, const char *mode);
 lua_Integer luaL_len(lua_State *L, int idx);

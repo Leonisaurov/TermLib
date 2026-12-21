@@ -186,13 +186,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: leafo/gh-actions-lua@v13
-        with:
-          luaVersion: "5.4.9"
       - name: Install LÖVE's Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --assume-yes build-essential git make cmake autoconf automake \
+            lua5.4 \
             libtool pkg-config libasound2-dev libpulse-dev libaudio-dev \
             libjack-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxfixes-dev libxi-dev libxinerama-dev libxxf86vm-dev libxss-dev \
@@ -219,7 +217,7 @@ jobs:
           git -C "$RUNNER_TEMP/love" status --short
       - name: Build and run the AOT game under Xvfb
         env:
-          LUA: lua
+          LUA: lua5.4
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/megasource" "$RUNNER_TEMP/love-build"
