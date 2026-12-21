@@ -224,7 +224,8 @@ check_app logviewer "Log Viewer"
 check_app files "Left"
 check_app monitor "TermLib metrics"
 check_app studio "Help"
-[ "$appfail" -eq 0 ] || { echo "an application failed its PTY contract" >&2; exit 1; }
+# Apps are not a hard stop: the rest of the artifact contract still runs, and
+# the final exit reports the app failure.
 
 echo "== explicit AOT compilation"
 aot="$WORK/aot"
@@ -243,6 +244,10 @@ PATH="$ORIG_PATH" NATIVE_ROOT="$prefix" lua -e 'package.path=os.getenv("NATIVE_R
 if [ -n "$(find "$prefix" -mindepth 1 -print -quit 2>/dev/null)" ]; then
   echo "prefix not empty after uninstall:" >&2
   find "$prefix" -mindepth 1 | head -10 >&2
+  exit 1
+fi
+if [ "$appfail" -ne 0 ]; then
+  echo "the application PTY contract failed (see above)" >&2
   exit 1
 fi
 echo "native distribution: ok"
