@@ -35,7 +35,11 @@ dir=$(ls -d "$tree"/termlib-native-*)
 lua tools/dist.lua verify "$dir"
 
 prefix="$WORK/prefix"
-lua tools/dist.lua native-install "$prefix" "$dir"
+# Install with the artifact's own copy of the installer, then throw the
+# unpacked tree away: everything below uses only the installed prefix.
+NATIVE_ROOT="$dir" lua -e 'package.path=os.getenv("NATIVE_ROOT").."/?.lua;"..package.path' \
+  "$dir/share/luamake-native/dist.lua" native-install "$prefix" "$dir"
+rm -rf "$dir"
 # Relocation: the whole prefix moves and must keep working.
 mv "$prefix" "$prefix-moved"
 prefix="$prefix-moved"
@@ -121,11 +125,15 @@ esac
 "$prefix/bin/luamake" -P "$pkgproj" pkg list | grep -q mypkg \
   || { echo "mypkg is not listed as installed" >&2; exit 1; }
 
-echo "== applications (execute + draw; termination is the G11.3 contract)"
+echo "== applications (interaction, clean exit, termios restored)"
+# Each app must render an expected marker, redraw after a real key, exit with
+# code 0 on Ctrl-Q, leave the terminal in canonical/echo mode, and not burn CPU
+# while idle. The runtime's timed stdin read is the current blocker: a spinning
+# read (or a sticky EOF that never reads the key again) fails here.
 pty="$WORK/pty_check.py"
 cat > "$pty" <<'EOF'
 import fcntl, os, pty, select, struct, subprocess, sys, termios, time
-exe, cwd = sys.argv[1], sys.argv[2]
+exe, cwd, expect = sys.argv[1], sys.argv[2], sys.argv[3]
 master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
 env = dict(os.environ, TERM="xterm-256color", COLUMNS="80", LINES="24")
@@ -134,8 +142,17 @@ p = subprocess.Popen([exe], stdin=slave, stdout=slave, stderr=slave,
 os.close(slave)
 buf = b""
 start = time.time()
-sent = False
-while time.time() - start < 2.5:
+marks = {}
+sent_tab = sent_arrow = sent_quit = False
+cpu = None
+def cpu_ticks():
+    try:
+        fields = open("/proc/%d/stat" % p.pid).read().rsplit(")", 1)[1].split()
+        return int(fields[11]) + int(fields[12])
+    except OSError:
+        return None
+first = cpu_ticks(); first_at = time.time()
+while time.time() - start < 12:
     r, _, _ = select.select([master], [], [], 0.05)
     if r:
         try:
@@ -145,36 +162,84 @@ while time.time() - start < 2.5:
         if not chunk:
             break
         buf += chunk
-    if not sent and time.time() - start >= 1.5:
+    now = time.time() - start
+    if cpu is None and first is not None and now >= 0.9:
+        last = cpu_ticks()
+        if last is not None:
+            cpu = (last - first) / max(0.1, time.time() - first_at) / os.sysconf("SC_CLK_TCK")
+    if not sent_tab and now >= 1.0:
+        marks["before_key"] = len(buf)
+        os.write(master, b"\t")
+        sent_tab = True
+    if sent_tab and not sent_arrow and now >= 1.5 and len(buf) == marks["before_key"]:
+        # No visible reaction to TAB: a terminal resize is the second real
+        # event every app must handle.
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+        sent_arrow = True
+    if not sent_quit and now >= 2.2:
         os.write(master, b"\x11")
-        sent = True
-alive = p.poll() is None
-if alive:
+        sent_quit = True
+    if p.poll() is not None:
+        break
+code = p.poll()
+if code is None:
     p.terminate()
     try:
-        p.wait(timeout=5)
+        code = p.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        p.kill(); p.wait()
-print("drew=%d bytes exited_on_key=%s" % (len(buf), not alive))
-sys.exit(0 if len(buf) > 200 else 1)
+        p.kill(); code = p.wait()
+try:
+    lflag = termios.tcgetattr(master)[3] if code is not None else 0
+except OSError:
+    lflag = 0
+os.close(master)
+text = buf.decode("utf-8", "replace")
+import re
+plain = re.sub(r"\x1b\[[0-9;?<>=]*[A-Za-z~]", "", text)
+interacted = sent_tab and len(buf) > marks.get("before_key", len(buf))
+restored = bool(lflag & termios.ICANON) and bool(lflag & termios.ECHO)
+ok = (code == 0 and expect in plain and interacted and restored
+      and cpu is not None and cpu < 0.5)
+print("marker=%s interacted=%s exit=%s termios_restored=%s idle_cpu=%.0f%%"
+      % (expect in plain, interacted, code, restored, (cpu or 0) * 100))
+if not ok:
+    print("--- rendered tail ---")
+    print(plain[-600:])
+sys.exit(0 if ok else 1)
 EOF
 appfail=0
-for app in "$prefix"/apps/*; do
-  name=$(basename "$app")
+check_app() {
+  name=$1; expect=$2
   appcwd="$WORK/app-$name"
   mkdir -p "$appcwd"
   if [ "$name" = studio ]; then
     printf 'target("demo")\n set_kind("phony")\n' > "$appcwd/xmake.lua"
   fi
-  result=$(python3 "$pty" "$app" "$appcwd" 2>&1) || appfail=1
+  result=$(python3 "$pty" "$prefix/apps/$name" "$appcwd" "$expect" 2>&1) || appfail=1
   echo "  $name: $result"
-done
-[ "$appfail" -eq 0 ] || { echo "an application did not draw" >&2; exit 1; }
+}
+check_app notes "Notes"
+check_app dbexplorer "DB Explorer"
+check_app logviewer "Log Viewer"
+check_app files "Left"
+check_app monitor "TermLib metrics"
+check_app studio "Help"
+[ "$appfail" -eq 0 ] || { echo "an application failed its PTY contract" >&2; exit 1; }
+
+echo "== explicit AOT compilation"
+aot="$WORK/aot"
+mkdir -p "$aot"
+printf 'print("aot-mode " .. 6 * 7)\n' > "$aot/prog.lua"
+"$prefix/bin/luanc" compile "$aot/prog.lua" -o "$aot/prog" --aot=strict --emit=exe
+out=$("$aot/prog")
+[ "$out" = "aot-mode 42" ] || { echo "AOT program printed '$out'" >&2; exit 1; }
 
 echo "== uninstall"
-# The uninstaller is a Lua script from the checkout: run it with the host
-# PATH, not the masked one.
-PATH="$ORIG_PATH" lua tools/dist.lua native-uninstall "$prefix"
+# The uninstaller is the artifact's own copy, run with a host Lua: the
+# installed stack needs no interpreter, but these two operations are Lua
+# scripts. It reads only the prefix manifest, never the original checkout.
+PATH="$ORIG_PATH" NATIVE_ROOT="$prefix" lua -e 'package.path=os.getenv("NATIVE_ROOT").."/?.lua;"..package.path' \
+  "$prefix/share/luamake-native/dist.lua" native-uninstall "$prefix"
 if [ -n "$(find "$prefix" -mindepth 1 -print -quit 2>/dev/null)" ]; then
   echo "prefix not empty after uninstall:" >&2
   find "$prefix" -mindepth 1 | head -10 >&2

@@ -229,6 +229,11 @@ local function cmd_native()
       "README.md", "LICENSE" }) do
       if exists(rel) then util.copy_file(util.join(root, rel), util.join(stage, rel)) end
     end
+    -- The installer/uninstaller travels inside the artifact: a prefix can be
+    -- installed and removed without the original checkout (a host Lua
+    -- interpreter is still needed to run it; the installed stack has none).
+    util.copy_file(util.join(root, "tools/dist.lua"),
+      util.join(stage, "share/luamake-native/dist.lua"))
   end)
 end
 
@@ -244,7 +249,7 @@ local function cmd_native_install(prefix, tree)
     if rel ~= "MANIFEST.sha256" then
       local dest = util.join(prefix, rel)
       util.copy_file(file, dest)
-      if rel:match("^bin/") then util.chmod_x(dest) end
+      if rel:match("^bin/") or rel:match("^apps/") then util.chmod_x(dest) end
       manifest[#manifest + 1] = rel
     end
   end
