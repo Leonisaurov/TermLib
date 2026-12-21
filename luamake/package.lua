@@ -659,8 +659,9 @@ function M.archive_urls(pkg)
       template = raw.url or raw[1]
       alias = raw.alias
       if type(raw.version) == "function" then
-        local ok, transformed = pcall(raw.version, version)
-        if ok and transformed then version = transformed end
+        local ok, transformed = pcall(raw.version,
+          require("luamake.pkgdef").version_object(version))
+        if ok and transformed then version = tostring(transformed) end
       end
     end
     local vars = { version = version, plat = require("luamake.toolchain").os(),
@@ -694,8 +695,9 @@ function M.archive_url_and_hash(pkg)
       template = raw.url or raw[1]
       alias = raw.alias
       if type(raw.version) == "function" then
-        local ok, transformed = pcall(raw.version, version)
-        if ok and transformed then version = transformed end
+        local ok, transformed = pcall(raw.version,
+          require("luamake.pkgdef").version_object(version))
+        if ok and transformed then version = tostring(transformed) end
       end
     end
     local vars = { version = version, plat = require("luamake.toolchain").os(),
@@ -1374,6 +1376,8 @@ function M.resolve(project, opts)
   -- Recipes read the install info of anything already in the graph
   -- (sol2 reads the lua include dirs with package:dep); install order is
   -- dependency-first, so earlier packages are installed when a later one runs.
+  -- Paths are made absolute against the package prefix and the real library
+  -- files are listed: recipes feed them straight to CMake's Find modules.
   local installed = {}
   for _, pkg in ipairs(resolved) do
     if next(installed) then
@@ -1382,7 +1386,32 @@ function M.resolve(project, opts)
       pkg._dep_manifests = deps
     end
     M.install(project, pkg, opts)
-    installed[pkg.name] = M.manifest(project, pkg)
+    local manifest = M.manifest(project, pkg)
+    if pkg.dir and pkg.dir ~= "" then
+      local fixed = {}
+      for key, value in pairs(manifest) do fixed[key] = value end
+      for _, field in ipairs({ "includedirs", "sysincludedirs", "linkdirs" }) do
+        local list = {}
+        for _, dir in ipairs(manifest[field] or {}) do
+          list[#list + 1] = util.is_absolute(dir) and dir
+            or util.absolute(util.join(pkg.dir, dir))
+        end
+        fixed[field] = list
+      end
+      local libfiles = {}
+      for _, link in ipairs(manifest.links or {}) do
+        for _, dir in ipairs(fixed.linkdirs or {}) do
+          for _, pattern in ipairs({ "lib%s.a", "lib%s.so", "lib%s.dylib", "lib%s.so.*" }) do
+            local found = util.trim(util.exec_capture("ls "
+              .. quote(util.join(dir, pattern:format(link))) .. " 2>/dev/null | head -1") or "")
+            if found ~= "" then libfiles[#libfiles + 1] = found; break end
+          end
+        end
+      end
+      fixed.libfiles = libfiles
+      manifest = fixed
+    end
+    installed[pkg.name] = manifest
   end
   table.sort(resolved, function(a, b) return a.name < b.name end)
   M.write_lock(project, resolved)
