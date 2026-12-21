@@ -64,7 +64,8 @@ local function parse_args(argv, start)
       elseif key == "--output" then
         opts.output = val
       elseif key == "--root" then
-        opts.root = val
+        opts.roots = opts.roots or {}
+        opts.roots[#opts.roots + 1] = val
       elseif key == "--chunkname" then
         opts.chunkname = val
       else
@@ -77,7 +78,8 @@ local function parse_args(argv, start)
     elseif a == "-o" or a == "--output" then
       opts.output = argv[i + 1]; i = i + 1
     elseif a == "--root" then
-      opts.root = argv[i + 1]; i = i + 1
+      opts.roots = opts.roots or {}
+      opts.roots[#opts.roots + 1] = argv[i + 1]; i = i + 1
     elseif a == "--chunkname" then
       opts.chunkname = argv[i + 1]; i = i + 1
     elseif a == "--explain" then
@@ -108,13 +110,15 @@ local function dirname(path)
 end
 
 
-local function make_module_reader(root)
+local function make_module_reader(roots)
+  if type(roots) == "string" then roots = { roots } end
   return function(name)
     local rel = name:gsub("%.", "/")
-    local candidates = { root .. "/" .. rel .. ".lua", root .. "/" .. rel .. "/init.lua" }
-    for _, path in ipairs(candidates) do
-      local src = read_file(path)
-      if src then return src, "@" .. path end
+    for _, root in ipairs(roots) do
+      for _, path in ipairs({ root .. "/" .. rel .. ".lua", root .. "/" .. rel .. "/init.lua" }) do
+        local src = read_file(path)
+        if src then return src, "@" .. path end
+      end
     end
     return nil
   end
@@ -143,7 +147,8 @@ local function parse_run_args(argv, start)
     elseif a == "--aot" then
       opts.mode = argv[i + 1]; i = i + 1
     elseif a == "--root" then
-      opts.root = argv[i + 1]; i = i + 1
+      opts.roots = opts.roots or {}
+      opts.roots[#opts.roots + 1] = argv[i + 1]; i = i + 1
     elseif a:match("^%-O%d$") then
       opts.optimize = tonumber(a:sub(3))
     elseif a:match("^%-%-") then
@@ -163,7 +168,7 @@ local function run_program(opts)
   if not source then fail(err) end
   local okb, backend = pcall(require, "luanc.backend.c")
   if not okb then fail("the C backend is not available in this build") end
-  local root = opts.root or dirname(opts.input)
+  local root = opts.roots or dirname(opts.input)
   local base = os.getenv("TMPDIR") or "/tmp"
   local key = require("luanc.cache").key({ "luanc-run", opts.input })
   local exe = base:gsub("/$", "") .. "/luanc-run-" .. key
@@ -201,7 +206,7 @@ local function run(opts)
   -- passes the load() chunk name so error positions match the reference).
   local chunkname = opts.chunkname or ("@" .. opts.input)
   local emit = opts.emit
-  local root = opts.root or dirname(opts.input)
+  local root = opts.roots or dirname(opts.input)
   opts.read_module = make_module_reader(root)
 
   if emit == "ast" then

@@ -57,28 +57,35 @@ so the library's dynamic `require` resolves through `package.loaded`):
 lua5.4 compiler/tools/luanc.lua build try_<app>.luanc.lua
 ```
 
-| Application | Source | Result |
-| --- | --- | --- |
-| Notes | `apps/notes/main.lua` | compiles |
-| DB Explorer | `apps/dbexplorer/main.lua` | compiles |
-| Log Viewer | `apps/logviewer/main.lua` | compiles |
-| Files | `examples/filemanager.lua` | compiles |
-| Monitor | `examples/dashboard.lua` | compiles |
-| Studio | `studio/main.lua` | compiles (output must not be named `studio`: it is a directory) |
-
-Compiled means the artifact was produced.  Execution is checked in a real
-PTY by `compiler/tests/pty_apps.py` (start, render, quit key, clean exit,
-terminal restored); the same harness runs the reference app on PUC Lua:
-
-| Application | Compiled | Started in a PTY | Functional |
+| Application | Source | Compiled | Functional (PTY) |
 | --- | --- | --- | --- |
-| Notes | yes | yes (native renders the same screen as the reference) | no: the native app does not react to the quit key after the first timed-out stdin read (`read(1)` returns nil, then the loop no longer processes input); under investigation |
-| Files, Monitor, DB Explorer, Log Viewer, Studio | yes | not yet | not yet |
+| Notes | `apps/notes/main.lua` | yes | yes |
+| DB Explorer | `apps/dbexplorer/main.lua` | yes | yes |
+| Log Viewer | `apps/logviewer/main.lua` | yes | yes |
+| Files | `examples/filemanager.lua` | yes | yes |
+| Monitor | `examples/dashboard.lua` | yes | yes |
+| Studio | `studio/main.lua` | yes | yes (E2E tour; load-sensitive on shared runners) |
 
-The Notes finding is real and reproducible:
-`NOTES_DIR=<dir> python3 compiler/tests/pty_apps.py --quit ctrl+q --expect Notes -- ./notes`
-renders the whole UI and then hangs, while the same harness with
-`lua5.4 apps/notes/main.lua` exits cleanly.
+`compiler/tests/build_apps.py` builds them (manifests with the `src` root and
+each application directory; the `termlib.*` modules are registered so the
+library's dynamic `require("termlib.widgets." .. name)` resolves).
+`compiler/tests/pty_apps.py` then drives each application twice - through
+the reference interpreter and as the LuaNC executable - and requires the
+same facts from both: the start screen, keys sent after several expired
+terminal reads, a resize that must not wedge the app, the quit key, exit
+code 0, the original termios attributes and no surviving process.  Notes
+also saves a note and finds it when reopened; Log Viewer and DB Explorer
+report a missing file as a controlled error.  Studio's complete end-to-end
+tour (`tests/studio_e2e.py`) runs against the native binary through
+`STUDIO_CMD`: it has completed 18/18 natively, but it is a long chain of
+timed stages against a live editor and stays load-sensitive on shared
+runners (the reference tour is flaky there too), so the CI step is
+diagnostic with one retry and the six-app scenarios are the gate.
+
+The native column is the CI job `termlib-apps` (Linux); the scenarios also
+pass under the reference interpreter alone (`--reference`), which is the
+oracle.  Compiled, executed on a physical device and executed under an
+emulator remain three different claims (see the platform matrix).
 
 Blockers that were found and what they needed:
 

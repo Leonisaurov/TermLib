@@ -24,7 +24,18 @@ what is verified today, not a promise.
   toolchain entry a build system can put in `LUA` (docs/ECOSYSTEM.md).
 - Real TermLib applications compile natively (Notes, DB Explorer, Log
   Viewer, Files, Monitor, Studio) through generated manifests
-  (docs/ECOSYSTEM.md); running the TUIs needs a terminal.
+  (docs/ECOSYSTEM.md), and an interactive PTY suite drives all six of them
+  side by side with their interpreted versions: start screen, keys after
+  expired terminal reads, resize, quit, exit code, termios restoration and
+  process cleanup (compiler/tests/pty_apps.py); Studio's full end-to-end
+  tour also runs against the native binary (tests/studio_e2e.py with
+  STUDIO_CMD).
+- Terminal reads start from a clean stream state like the reference
+  (clearerr + errno per read): a raw terminal with `min 0 time 1` reports a
+  timeout as EOF, and without the reset every later read returned nil.  The
+  same audit matched the reference for read(0), multiple formats, partial
+  reads, fractional counts, numeral prefixes, pipes, io.lines and read
+  errors (nil, message, errno).
 - Standard library subset: base, string (including the full pattern
   library: find/match/gmatch/gsub), table, math, os
   (clock/time/date/getenv/exit/remove/rename/tmpname/difftime/execute),
@@ -62,7 +73,7 @@ what is verified today, not a promise.
 - `lua5.4 compiler/tests/run_tests.lua` -> 93 passed, 0 failed.
 - Same suite on LuaJIT -> verified in CI (host matrix 5.1-5.5 + LuaJIT).
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 24 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 25 passed, 0 failed:
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results (including
   thousands of results through calls, constructors, pcall and tail
@@ -72,7 +83,31 @@ what is verified today, not a promise.
   binary strings with embedded zeros, weak tables/ephemerons, coroutines
   (nested suspension, pcall/xpcall, errors, close, states, shared
   closures, GC of threads and cycles, yield limits), and finalizers
-  (order, resurrection, weak interaction, errors, close).
+  (order, resurrection, weak interaction, errors, close), and io.read
+  (zero counts, multiple formats, partial reads at EOF, pipes, io.lines
+  with formats, fractional counts and read errors).
+- `python3 compiler/tests/io_timeout.py` -> ok: the regression that failed
+  before G7.0 (three expired reads followed by typed input in a real PTY)
+  now reads the input natively, matching the reference.
+- `python3 compiler/tests/pty_apps.py --app <app> --reference` -> all six
+  applications pass the PTY scenario under the reference interpreter
+  (Notes, Files, Monitor, DB Explorer, Log Viewer, Studio); the native
+  runs are the CI job `termlib-apps`, and there both modes pass for all
+  six: rendered start screen, keys after several expired terminal reads,
+  resize without wedging, quit key, exit code 0, original termios
+  attributes, no surviving process; Notes saves a note and finds it when
+  reopened; Log Viewer and DB Explorer report a missing file as a
+  controlled error.
+- Android/Bionic ARM64 in CI (`cross-android` job): the NDK-built binaries
+  of `hello`, `20_coroutines` and `13_patterns` execute under
+  `qemu-aarch64` and their stdout and exit code match the reference.  This
+  is emulated Bionic (Android's libc), not an Android device or emulator.
+- Studio's complete end-to-end tour through the native binary (the tour of
+  `tests/studio_e2e.py` with `STUDIO_CMD`): passed 18/18 checks once
+  (CI run 50759651242); it is a long chain of timed stages against a live
+  editor and stays load-sensitive on shared runners (the reference tour is
+  flaky there too), so the CI step is diagnostic with one retry while the
+  six-app scenarios are the gate.
 - `lua5.4 compiler/tests/run_ecosystem_tests.lua` -> 6 passed, 0 failed:
   genuine unmodified TermLib modules (luamake sha256/semver, termlib
   ansi/style/size/json) compiled from source and exercised by drivers
@@ -178,7 +213,7 @@ measured with `LUANC_GCSTATS=1` (see `benchmarks/README.md`).
 | Linux x86-64 (gcc, clang) | yes | yes | yes (differential corpus) |
 | Linux ARM64 (GNU) | CI workflow | CI (qemu) | yes, emulated (CI) |
 | macOS (arm64, clang) | CI workflow | CI | yes (unit + differential, CI) |
-| Android / Termux (Bionic) ARM64 | CI (NDK) | no | no - compiled only; an ARM64 GNU/Linux run is not Android |
+| Android / Termux (Bionic) ARM64 | CI (NDK) | CI (qemu-aarch64) | yes, emulated Bionic in CI: hello, coroutines and patterns match the reference; not a device run |
 | Windows x86-64 | no (runtime not audited for MSVC) | no | no |
 | WebAssembly | no backend yet | no | no |
 
