@@ -188,8 +188,8 @@ end
 
 if buildok then
   local function ext(tag, fn)
-    local ok, err = pcall(fn)
-    if not ok then fail("scenario " .. tag, debug.traceback(tostring(err), 2)) end
+    local ok, err = xpcall(fn, debug.traceback)
+    if not ok then fail("scenario " .. tag, tostring(err)) end
   end
 
   local function ext_capture(cmd, tag)
@@ -266,6 +266,13 @@ if buildok then
     --    manifest is evaluated by the dynamic CLI, then the app is compiled
     --    strictly and must print exactly what the LuaMake launcher printed.
     if nconsumer and natout then
+      local srcs = {}
+      local pkgs = io.popen("ls -d " .. T.shquote(nconsumer .. "/.luamake/packages")
+        .. "/* " .. T.shquote(nconsumer .. "/.luamake/packages") .. "/*/src 2>/dev/null")
+      if pkgs then
+        for line in pkgs:lines() do srcs[#srcs + 1] = line end
+        pkgs:close()
+      end
       local mods = {}
       local list = io.popen("find " .. T.shquote(here .. "/../../src/termlib")
         .. " -name '*.lua' 2>/dev/null")
@@ -366,10 +373,13 @@ exec gcc "$@"
       ok(string.format("first build compiles (%d compiler invocations) and publishes %d remote file(s)",
         n1, nfiles))
     end
-    -- Drop the local cache and change the source mtime: only the remote can
-    -- satisfy the rebuild, so zero compiler calls prove real reuse.
-    T.run("rm -rf " .. T.shquote(proj .. "/.luamake/objcache"))
-    T.run("touch " .. T.shquote(proj .. "/src/a.c"))
+    -- Drop every local artifact: only the remote can satisfy the rebuild,
+    -- so zero compiler calls prove real reuse (a content-based build may
+    -- ignore a touched source, so the outputs go too).
+    local function reset()
+      T.run("cd " .. T.shquote(proj) .. " && rm -rf build .luamake/objcache")
+    end
+    reset()
     local code2, n2, msg2 = build("second", "--remote-cache=" .. T.shquote(remote)
       .. " --remote-cache-secret=s3cret")
     if code2 == "0" and n2 == 0 then
@@ -378,10 +388,8 @@ exec gcc "$@"
       fail("remote reuse", string.format("exit %s, %d compiler calls: %s",
         T.exit_label(code2), n2, msg2:sub(-600)))
     end
-    -- Drop the local cache again: the successful reuse restored the objects
-    -- into it, and a local hit would hide whether the remote was rejected.
-    T.run("rm -rf " .. T.shquote(proj .. "/.luamake/objcache"))
-    T.run("touch " .. T.shquote(proj .. "/src/a.c"))
+    -- Same reset: a local hit would hide whether the remote was rejected.
+    reset()
     local code3, n3 = build("forged", "--remote-cache=" .. T.shquote(remote)
       .. " --remote-cache-secret=wrong-secret")
     if code3 == "0" and n3 > 0 then
