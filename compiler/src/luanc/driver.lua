@@ -146,16 +146,18 @@ function M.compile_project(entry_source, entry_name, opts)
             if not seen[first.value] then
               local source, chunkname
               if read_module then source, chunkname = read_module(first.value) end
-              if not source then
+              if source then
+                add(first.value, source, chunkname or ("@" .. first.value))
+              elseif not (opts.runtime_modules and opts.runtime_modules[first.value]) then
                 -- A native module preloaded by the executable resolves at
                 -- run time through package.preload; the graph does not
-                -- need a Lua source for it.
-                if not (opts.runtime_modules and opts.runtime_modules[first.value]) then
+                -- need a Lua source for it.  In dynamic mode an unresolved
+                -- module stays a runtime require: the native runtime
+                -- searches package.path.
+                if mode ~= "dynamic" then
                   diagnostics.raise("semantic", m.chunkname, first.line, first.col,
                     "module '" .. first.value .. "' not found")
                 end
-              else
-                add(first.value, source, chunkname or ("@" .. first.value))
               end
             end
           elseif first and mode == "strict" and not opts.manifest then

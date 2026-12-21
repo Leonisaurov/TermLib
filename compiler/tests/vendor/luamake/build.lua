@@ -444,6 +444,17 @@ local function object_command(ctx, target, source, obj, lang, module_files)
     .. command_line(ctx, object_argv(ctx, target, source, obj, lang, module_files))
 end
 
+local function link_flag(link)
+  link = tostring(link)
+  -- Xmake passes an exact file name when a link already looks like a library
+  -- file: "libfoo.so" becomes -l:libfoo.so (the linker searches the exact
+  -- name), while a plain name stays -lfoo. Verified against Xmake 3.1.3.
+  if link:match("%.so$") or link:match("%.a$") or link:match("%.dylib$") then
+    return "-l:" .. link
+  end
+  return "-l" .. link
+end
+
 local function link_flags(project, target)
   local flags = {}
   for _, f in ipairs(merged(project, target, "ldflags")) do
@@ -459,12 +470,12 @@ local function link_flags(project, target)
   local dep_names = {}
   for _, dep in ipairs(dependencies_closure(project, target)) do dep_names[dep.name] = true end
   for _, link in ipairs(merged(project, target, "links")) do
-    if not dep_names[link] then flags[#flags + 1] = quote("-l" .. link) end
+    if not dep_names[link] then flags[#flags + 1] = quote(link_flag(link)) end
   end
   -- public link settings exported by dependency targets
   for _, dep in ipairs(dependencies_closure(project, target)) do
     for _, dir in ipairs(dep.public_linkdirs or {}) do flags[#flags + 1] = quote("-L" .. dir) end
-    for _, link in ipairs(dep.public_links or {}) do flags[#flags + 1] = quote("-l" .. link) end
+    for _, link in ipairs(dep.public_links or {}) do flags[#flags + 1] = quote(link_flag(link)) end
   end
   return flags
 end

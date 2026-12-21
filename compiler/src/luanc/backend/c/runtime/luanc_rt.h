@@ -110,6 +110,8 @@ struct lnc_closure {
     lnc_luafn lfn;
   } f;
   int nup;
+  const char *source;   /* chunk that defined it ("@path"); NULL for C functions */
+  int linedefined;      /* line where the function starts, 0 when unknown */
   lnc_upval *upvals[1];
 };
 
@@ -127,6 +129,7 @@ struct lnc_frame {
   int ncells;          /* static size of cells (n may grow past it) */
   int tbc_base;        /* first entry in S->tbc belonging to this frame */
   const char *callwhere; /* source position of the call that created it */
+  lnc_closure *cl;     /* the function running in this frame */
   lnc_frame *prev;
 };
 

@@ -21,6 +21,7 @@ an installed tree.
 | Path | Contents |
 | --- | --- |
 | `bin/luanc` | native CLI (no Lua interpreter needed) |
+| `bin/luanc-run` | launcher for build tools that need one executable name (`LUA=.../luanc-run`) |
 | `share/luanc/runtime/` | C runtime sources and headers used when compiling |
 | `share/luanc/lib/src/` | compiler library sources (rebuild or embed the CLI) |
 | `share/luanc/lib/tools/luanc.lua` | CLI entry source |
@@ -54,8 +55,13 @@ cd "$PREFIX" && sha256sum -c share/luanc/SHA256SUMS
 ```sh
 luanc compile hello.lua -o hello && ./hello
 luanc compile main.lua --aot=dynamic -o app   # load() compiles at run time
+luanc run main.lua arg1 arg2                  # compile (cached) and run
 luanc build luanc.project.lua                # project manifest
 ```
+
+`bin/luanc-run` is the same as `luanc run`, as a single executable name:
+build tools that quote their interpreter as one command (LuaMake's Lua
+targets) can set `LUA="$PREFIX/bin/luanc-run"`.
 
 ## Rebuilding the CLI from the installed tree
 

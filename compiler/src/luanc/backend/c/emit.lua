@@ -123,6 +123,16 @@ local function constexpr(c, fnid)
 end
 
 local function fnname(id) return "lnc_fn" .. id end
+
+-- Source identity of a closure created at an entry point (the same fields
+-- the CLOSURE instruction sets), for debug.getinfo/debug.traceback.
+local function setmeta(varexpr, fid)
+  local irfn = M._functions and M._functions[fid + 1]
+  if not irfn then return "" end
+  return string.format(
+    "((lnc_closure *)(%s).u.gc)->source = %s; ((lnc_closure *)(%s).u.gc)->linedefined = %d;",
+    varexpr, cstring(irfn.source or "?"), varexpr, irfn.line or 0)
+end
 local function kname(id) return "lnc_k" .. id end
 
 local function sig(fn)
@@ -186,6 +196,8 @@ local function emit_function(fn, out, opts)
       w(string.format("  lnc_pushframe(S, &fr, r, %d, NULL, 0);", framesize))
     end
   end
+  -- Identity of the running function for debug.getinfo/debug.traceback.
+  w("  fr.cl = cl;")
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
 
   local lastline = nil
@@ -240,6 +252,8 @@ local function emit_function(fn, out, opts)
             w(string.format("    nc->upvals[%d] = cl->upvals[%d];", i - 1, uv.from_upvalue - 1))
           end
         end
+        w(string.format("    nc->source = %s; nc->linedefined = %d;",
+          cstring(target.source or "?"), target.line or 0))
         w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
       elseif ARITH_RT[op] then
         local spec = specialize and types.classify(instr) or nil
@@ -392,12 +406,14 @@ function M.emit(lowered, opts)
   w("  lnc_setargs(S, argc, argv);")
   w("  lnc_init_constants(S);")
   for _, mod in ipairs(lowered.modules or {}) do
-    w(string.format("  lnc_register_module(S, %s, lnc_newclosure(S, %s, 0));",
-      cstring(mod.name), fnname(mod.fnid)))
+    w(string.format("  { lnc_value m_ = lnc_newclosure(S, %s, 0);", fnname(mod.fnid)))
+    w("    " .. setmeta("m_", mod.fnid))
+    w(string.format("    lnc_register_module(S, %s, m_); }", cstring(mod.name)))
   end
   w("  {")
   w("    lnc_value base[2];")
   w(string.format("    base[0] = lnc_newclosure(S, %s, 0);", fnname(lowered.functions[1].id)))
+  w("    " .. setmeta("base[0]", lowered.functions[1].id))
   w("    lnc_callmain(S, base, 0, 0);")
   w("  }")
   w("  fflush(stdout);")
@@ -469,7 +485,9 @@ local function emit_unit(lowered, fns, index, units, opts)
     w(string.format("lnc_value %s(lnc_state *S) {", unit_open(index)))
     -- `units` is 1-based like every Lua array; `index` is the C-side 0-based
     -- unit number.
-    w(string.format("  return lnc_newclosure(S, %s, 0);", fnname(units[index + 1].fnid)))
+    w(string.format("  lnc_value m_ = lnc_newclosure(S, %s, 0);", fnname(units[index + 1].fnid)))
+    w("  " .. setmeta("m_", units[index + 1].fnid))
+    w("  return m_;")
     w("}")
     w("")
   elseif opts.dynamic then
@@ -489,6 +507,7 @@ local function emit_unit(lowered, fns, index, units, opts)
     w("int lnc_dynopen(lnc_state *S, lnc_value env, lnc_value *out) {")
     w("  lnc_value base[2];")
     w(string.format("  base[0] = lnc_newclosure(S, %s, 0);", fnname(units[1].fnid)))
+    w("  " .. setmeta("base[0]", units[1].fnid))
     w("  base[1] = env;")
     w("  lnc_call(S, base, 1, 1);")
     w("  *out = base[0];")
@@ -510,6 +529,7 @@ local function emit_unit(lowered, fns, index, units, opts)
     w("  {")
     w("    lnc_value base[2];")
     w(string.format("    base[0] = lnc_newclosure(S, %s, 0);", fnname(lowered.functions[1].id)))
+    w("    " .. setmeta("base[0]", lowered.functions[1].id))
     w("    lnc_callmain(S, base, 0, 0);")
     w("  }")
     w("  fflush(stdout);")

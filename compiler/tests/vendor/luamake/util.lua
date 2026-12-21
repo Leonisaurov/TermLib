@@ -183,6 +183,14 @@ function M.exists(path)
   return M.is_dir(path)
 end
 
+--- True for a regular file (or a symlink to one), false for a directory.
+function M.is_file(path)
+  if tostring(path) == "" then return false end
+  path = M.normalize(path)
+  local out = M.exec_capture("test -f " .. M.shell_quote(path) .. " && echo yes")
+  return out ~= nil and out:find("yes", 1, true) ~= nil
+end
+
 --- Create a directory tree. The existence check is a syscall, not a shell,
 -- and mkdir only runs when the directory is really missing.
 function M.mkdir_p(path)

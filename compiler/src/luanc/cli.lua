@@ -128,7 +128,11 @@ end
 -- LUA=<luanc> and get a compiled-and-cached execution of a Lua file,
 -- without an interpreter.  Everything after the file goes to the program.
 local function parse_run_args(argv, start)
-  local opts = { mode = "strict", optimize = 1, progargs = {} }
+  -- Dynamic by default: `run` executes an arbitrary Lua script exactly as
+  -- the interpreter would (load, dofile, modules from package.path).  The
+  -- strict-mode guarantee belongs to compile/build; --aot=strict still
+  -- selects it explicitly.
+  local opts = { mode = "dynamic", optimize = 1, progargs = {} }
   local i, input = start, nil
   while i <= #argv do
     local a = argv[i]

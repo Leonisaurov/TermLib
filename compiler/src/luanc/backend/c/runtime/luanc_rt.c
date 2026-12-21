@@ -1170,6 +1170,8 @@ lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   c->is_c = 0;
   c->f.lfn = fn;
   c->nup = nup;
+  c->source = NULL;
+  c->linedefined = 0;
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1183,6 +1185,8 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup) {
   c->is_c = 1;
   c->f.cfn = fn;
   c->nup = nup;
+  c->source = NULL;
+  c->linedefined = 0;
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1196,6 +1200,8 @@ lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup) {
   c->is_c = 2;
   c->f.cfnup = fn;
   c->nup = nup;
+  c->source = NULL;
+  c->linedefined = 0;
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1222,6 +1228,7 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->ncells = ncells;
   fr->tbc_base = S->ntbc;
   fr->callwhere = S->where;
+  fr->cl = NULL;
   fr->prev = S->frames;
   S->frames = fr;
 }
@@ -2717,7 +2724,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     lnc_shquote(qout, sizeof qout, tmpso);
     lnc_shquote(qerr, sizeof qerr, errfile);
     lnc_shquote(qname, sizeof qname, chunkid);
-    snprintf(cmd, sizeof cmd, "%s compile %s --emit=dynamic --chunkname %s -o %s 2> %s",
+    snprintf(cmd, sizeof cmd, "%s compile %s --aot=dynamic --emit=dynamic --chunkname %s -o %s 2> %s",
       compiler, qsrc, qname, qout, qerr);
     st = system(cmd);
     remove(tmpsrc);

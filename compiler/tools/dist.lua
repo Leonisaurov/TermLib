@@ -146,6 +146,11 @@ end
 -- 2. Runtime sources and headers (needed by later compilations).
 copy_tree(runtime, stage .. "/share/luanc/runtime")
 
+-- The launcher: the single-executable form of `luanc run` for build tools
+-- that quote their interpreter as one command name (G6.1).
+run("cp " .. shquote(here .. "/luanc-run") .. " " .. shquote(stage .. "/bin/luanc-run"))
+run("chmod +x " .. shquote(stage .. "/bin/luanc-run"))
+
 -- 3. Compiler library and CLI entry source (self-compilation, embedding).
 copy_tree(srcroot, stage .. "/share/luanc/lib/src")
 mkdir(stage .. "/share/luanc/lib/tools")

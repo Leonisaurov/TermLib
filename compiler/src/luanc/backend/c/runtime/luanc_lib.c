@@ -6,8 +6,10 @@
  * charpattern), io (file handles with open/close/read/write/lines/seek/
  * flush/input/output/type, stdin/stdout/stderr) and coroutine (see
  * luanc_co.c; threads run on separate C stacks).
- * Not implemented yet (see docs/limitations.md): debug, load/loadfile/
- * dofile, package search paths, __gc finalizers.
+ * Also implemented: load/loadfile/dofile (statically resolved in strict
+ * builds, compiled at run time in dynamic ones), package.path search for
+ * dynamic requires, debug.getinfo/debug.traceback and __gc finalizers.
+ * See docs/limitations.md for the remaining gaps.
  */
 #include "luanc_rt.h"
 #include "luanc_pattern.h"
@@ -1464,6 +1466,154 @@ static int lib_utf8_codes(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   return outcap >= 3 ? 3 : outcap;
 }
 
+/* ---------------- debug library ---------------- */
+
+/* The frame of `level` in the current call stack.  C functions do not push
+ * frames here, so level 1 is the Lua function that called the current C
+ * function (the reference counts the C function itself as level 0). */
+static lnc_frame *debug_frame(lnc_state *S, int64_t level) {
+  lnc_frame *fr = S->frames;
+  int64_t i;
+  if (level < 1) return NULL;
+  for (i = 1; i < level && fr; i++) fr = fr->prev;
+  return fr;
+}
+
+/* The line of a "source:line" position, or -1. */
+static int where_line(const char *where) {
+  const char *p, *last = NULL;
+  int line = 0;
+  if (!where) return -1;
+  for (p = where; *p; p++) if (*p == ':') last = p;
+  if (!last || last[1] < '0' || last[1] > '9') return -1;
+  for (p = last + 1; *p >= '0' && *p <= '9'; p++) line = line * 10 + (*p - '0');
+  return line;
+}
+
+static const char *frame_source(lnc_frame *fr) {
+  return fr && fr->cl && fr->cl->source ? fr->cl->source : "=[C]";
+}
+
+static void debug_short_src(const char *source, char *buf, size_t cap) {
+  const char *s = source;
+  size_t n;
+  if (s[0] == '@' || s[0] == '=') s++;
+  n = strlen(s);
+  if (n > cap - 1) n = cap - 1;
+  memcpy(buf, s, n);
+  buf[n] = '\0';
+}
+
+static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value lv = lnc_arg(args, nargs, 1);
+  lnc_value wv = lnc_arg(args, nargs, 2);
+  int64_t level = lv.tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, 1);
+  const char *what = wv.tag == LNC_TSTR ? ((lnc_str *)wv.u.gc)->data : "flnStu";
+  lnc_value t;
+  if (level < 0) return lnc_ret1(out, outcap, lnc_nilv());
+  t = lnc_newtable(S);
+  lnc_pushroot(S, t);
+  if (level == 0) {
+    if (strchr(what, 'S')) {
+      lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, "=[C]"));
+      lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, "[C]"));
+      lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S, "C"));
+      lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"), lnc_intv(-1));
+      lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
+    }
+    if (strchr(what, 'l')) {
+      lnc_setfield(S, t, lnc_newstr_c(S, "currentline"), lnc_intv(-1));
+    }
+  } else {
+    lnc_frame *fr = debug_frame(S, level);
+    const char *source;
+    char shortbuf[64];
+    if (!fr) {
+      lnc_poproot(S);
+      return lnc_ret1(out, outcap, lnc_nilv());
+    }
+    source = frame_source(fr);
+    debug_short_src(source, shortbuf, sizeof shortbuf);
+    if (strchr(what, 'S')) {
+      lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, source));
+      lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, shortbuf));
+      lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S,
+        source[0] == '=' ? "C" : (fr->cl && fr->cl->linedefined == 0) ? "main" : "Lua"));
+      lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"),
+        lnc_intv(fr->cl ? fr->cl->linedefined : -1));
+      lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
+    }
+    if (strchr(what, 'l')) {
+      lnc_setfield(S, t, lnc_newstr_c(S, "currentline"),
+        lnc_intv(where_line(level == 1 ? S->where : fr->callwhere)));
+    }
+  }
+  lnc_poproot(S);
+  return lnc_ret1(out, outcap, t);
+}
+
+static void trace_append(char **buf, size_t *len, size_t *cap, const char *text) {
+  size_t n = strlen(text);
+  if (*len + n + 1 > *cap) {
+    size_t ncap = (*len + n + 1) * 2 + 64;
+    char *nb = (char *)realloc(*buf, ncap);
+    if (!nb) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    *buf = nb;
+    *cap = ncap;
+  }
+  memcpy(*buf + *len, text, n);
+  *len += n;
+  (*buf)[*len] = '\0';
+}
+
+static int lib_debug_traceback(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value msg = lnc_arg(args, nargs, 1);
+  lnc_value lv = lnc_arg(args, nargs, 2);
+  int64_t level = lv.tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, 2);
+  char *buf = NULL;
+  size_t len = 0, cap = 0;
+  lnc_frame *fr;
+  const char *where;
+  if (msg.tag != LNC_TNIL && msg.tag != LNC_TSTR) return lnc_ret1(out, outcap, msg);
+  if (msg.tag == LNC_TSTR && ((lnc_str *)msg.u.gc)->len > 0) {
+    trace_append(&buf, &len, &cap, "\n");
+  }
+  trace_append(&buf, &len, &cap, "stack traceback:");
+  where = S->where;
+  for (fr = debug_frame(S, level < 1 ? 1 : level); fr; fr = fr->prev) {
+    const char *source = frame_source(fr);
+    char shortbuf[64], line[256];
+    debug_short_src(source, shortbuf, sizeof shortbuf);
+    snprintf(line, sizeof line, "\n\t%s:%d: in ", shortbuf, where_line(where));
+    trace_append(&buf, &len, &cap, line);
+    if (fr->cl && fr->cl->linedefined > 0) {
+      snprintf(line, sizeof line, "function <%s:%d>", shortbuf, fr->cl->linedefined);
+    } else {
+      snprintf(line, sizeof line, "main chunk");
+    }
+    trace_append(&buf, &len, &cap, line);
+    where = fr->callwhere;
+  }
+  /* The outermost frame was called from C (the executable's entry point). */
+  trace_append(&buf, &len, &cap, "\n\t[C]: in ?");
+  {
+    lnc_value result;
+    if (msg.tag == LNC_TSTR) {
+      lnc_str *m = (lnc_str *)msg.u.gc;
+      char *joined = (char *)malloc(m->len + len + 1);
+      if (!joined) { free(buf); fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+      memcpy(joined, m->data, m->len);
+      memcpy(joined + m->len, buf ? buf : "", len);
+      result = lnc_newstr(S, joined, m->len + len);
+      free(joined);
+    } else {
+      result = lnc_newstr(S, buf ? buf : "", len);
+    }
+    free(buf);
+    return lnc_ret1(out, outcap, result);
+  }
+}
+
 /* ---------------- io library ---------------- */
 
 static lnc_file *check_file(lnc_state *S, lnc_value *args, int nargs, int i) {
@@ -1896,6 +2046,55 @@ void lnc_register_module(lnc_state *S, const char *name, lnc_value loader) {
   lnc_poproot(S);
 }
 
+/* The Lua searcher from package.path (dynamic builds): the first readable
+ * file matching a template is compiled by the native loader and returned.
+ * A file that exists but does not compile raises its diagnostic (the
+ * reference would instead report it through the "not found" message). */
+#ifdef LNC_DYNAMIC
+static lnc_value search_package_path(lnc_state *S, lnc_value name) {
+  lnc_value pkg = lnc_getglobal(S, "package");
+  lnc_value path, result = lnc_nilv();
+  const char *modname = lnc_strdata(name), *p;
+  char modpath[512], fname[1200];
+  size_t i, j = 0;
+  if (pkg.tag != LNC_TTABLE) return lnc_nilv();
+  path = lnc_getfield(S, pkg, lnc_newstr_c(S, "path"));
+  if (path.tag != LNC_TSTR) return lnc_nilv();
+  for (i = 0; modname[i] && j + 1 < sizeof modpath; i++) {
+    modpath[j++] = modname[i] == '.' ? '/' : modname[i];
+  }
+  modpath[j] = '\0';
+  p = lnc_strdata(path);
+  while (*p && result.tag == LNC_TNIL) {
+    const char *sep = strchr(p, ';');
+    size_t tlen = sep ? (size_t)(sep - p) : strlen(p);
+    size_t n = 0, q;
+    for (q = 0; q < tlen; q++) {
+      if (p[q] == '?') {
+        size_t k, ml = strlen(modpath);
+        if (n + ml + 1 >= sizeof fname) break;
+        for (k = 0; k < ml; k++) fname[n++] = modpath[k];
+      } else if (n + 2 < sizeof fname) {
+        fname[n++] = p[q];
+      }
+    }
+    fname[n] = '\0';
+    if (n > 0) {
+      lnc_value src = lnc_readsource(S, lnc_newstr_c(S, fname));
+      if (src.tag == LNC_TSTR) {
+        lnc_value err = lnc_nilv();
+        lnc_value f = lnc_load_dynamic(S, src, name, lnc_nilv(), &err);
+        if (f.tag == LNC_TFUNC) result = f;
+        else lnc_error(S, err);
+      }
+    }
+    if (!sep) break;
+    p = sep + 1;
+  }
+  return result;
+}
+#endif
+
 int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value name = lnc_arg(args, nargs, 1);
   lnc_value v, loader;
@@ -1911,7 +2110,12 @@ int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int ou
   }
   loader = lnc_rawget(S, lnc_tablev(S->modules), name);
   if (loader.tag == LNC_TNIL) {
-    lnc_runtime_error(S, "module '%s' not found", lnc_strdata(name));
+#ifdef LNC_DYNAMIC
+    loader = search_package_path(S, name);
+#endif
+    if (loader.tag == LNC_TNIL) {
+      lnc_runtime_error(S, "module '%s' not found", lnc_strdata(name));
+    }
   }
   lnc_rawset(S, lnc_tablev(S->loaded), name, lnc_tablev(S->loading));
   {
@@ -1978,6 +2182,14 @@ void lnc_openlibs(lnc_state *S) {
       lnc_rawset(S, pkg, k, lnc_tablev(S->modules));
     }
     lnc_setglobal(S, "package", pkg);
+    lnc_poproot(S);
+  }
+  {
+    lnc_value dblib = lnc_newtable(S);
+    lnc_pushroot(S, dblib);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getinfo", lib_debug_getinfo);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "traceback", lib_debug_traceback);
+    lnc_setglobal(S, "debug", dblib);
     lnc_poproot(S);
   }
 
@@ -2115,10 +2327,15 @@ void lnc_openlibs(lnc_state *S) {
 
   /* package: config is plain data; loaded/preload are the very tables
    * require uses, so user code that inspects or edits them sees the real
-   * module state.  path/cpath are deliberately absent: in strict AOT mode
-   * modules are compiled in, there is no run-time search path (L-007). */
+   * module state.  path is LUA_PATH (or a default) because dynamic builds
+   * search it at run time; strict builds compile every module in and never
+   * use it (L-007). */
   {
     lnc_table *pkg = lnc_newlib(S, "package");
+    const char *lp = getenv("LUA_PATH");
+    const char *def = "./?.lua;./?/init.lua";
+    char pathbuf[2048];
+    size_t n = 0;
 #if defined(_WIN32)
     lnc_setlibfield(S, pkg, "config", lnc_newstr_c(S, "\\\n;\n?\n!\n-\n"));
 #else
@@ -2126,5 +2343,28 @@ void lnc_openlibs(lnc_state *S) {
 #endif
     lnc_setlibfield(S, pkg, "loaded", lnc_tablev(S->loaded));
     lnc_setlibfield(S, pkg, "preload", lnc_tablev(S->modules));
+    if (lp && *lp) {
+      /* ";;" means the default path, like the reference */
+      const char *q = lp;
+      while (*q && n + 1 < sizeof pathbuf) {
+        if (q[0] == ';' && q[1] == ';') {
+          size_t dl = strlen(def);
+          if (n + dl + 3 < sizeof pathbuf) {
+            pathbuf[n++] = ';';
+            memcpy(pathbuf + n, def, dl);
+            n += dl;
+            pathbuf[n++] = ';';
+          }
+          q += 2;
+        } else {
+          pathbuf[n++] = *q++;
+        }
+      }
+    } else {
+      n = strlen(def);
+      memcpy(pathbuf, def, n);
+    }
+    pathbuf[n] = '\0';
+    lnc_setlibfield(S, pkg, "path", lnc_newstr_c(S, pathbuf));
   }
 }
