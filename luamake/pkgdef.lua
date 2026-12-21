@@ -526,6 +526,7 @@ function M.new_package(def, prefix, version, configs, opts)
   function pkg:buildhash() return opts.buildhash or "" end
   function pkg:buildir() return opts.srcdir or "." end
   function pkg:sourcedir() return opts.srcdir or "." end
+  function pkg:scriptdir() return def.scriptdir or "." end
   -- No git ref is tracked for the install driver: archive versions are the
   -- normal case, and recipes use this only to skip version-specific branches.
   function pkg:gitref() return nil end
