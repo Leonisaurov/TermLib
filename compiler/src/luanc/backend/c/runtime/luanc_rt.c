@@ -2459,6 +2459,9 @@ static void lnc_chunkid(char *dst, size_t cap, const char *src, size_t len, cons
 }
 #endif
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 static const char *lnc_compiler_path(void) {
   const char *env = getenv("LUANC_BIN");
   static char buf[1300];

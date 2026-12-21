@@ -33,6 +33,9 @@ jobs:
     name: Studio E2E repeated (flake research)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Research job: a failure is the evidence (the intermittent Ctrl-Q exit is
+    # recorded, not hidden), so it must not turn the integration gate red.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: leafo/gh-actions-lua@v11

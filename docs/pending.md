@@ -21,9 +21,11 @@ claimed as implemented elsewhere in the docs.
 - Distribution: 0.5.0-dev internal candidates exist under `build/dist` with
   SHA-256 manifests; nothing is published.
 - Studio: the intermittent first-run failure of the final Ctrl-Q stage under
-  concurrent load (recorded in `HANDOFF_G8`) is still only an observation;
-  there is not enough evidence to attribute a cause, so it is neither
-  declared fixed nor reproduced away.
+  concurrent load (recorded in `HANDOFF_G8`) is now **reproduced**: in ten
+  sequential CI runs, run 9 ended with the Studio process still alive
+  (`code None`) after Ctrl-Q while every earlier stage passed. The state
+  before the quit was not captured yet, so no cause is attributed; the
+  research job keeps the evidence and never turns the gate red.
 - Benchmarks: the G9 micro-benchmarks and the luamake load timing were
   re-run on this host; the competitive Xmake comparison and the document
   storage comparison were not re-run (same host class, recorded in
