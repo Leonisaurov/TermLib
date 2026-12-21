@@ -1,0 +1,5 @@
+# Materialized source snapshots and generated artifacts of the lab.
+# Only reports, corpus and scripts are committed.
+.work/
+out/
+.oracle/

@@ -1,0 +1,17 @@
+# Audited pins
+
+Quality-lab worktree: ../TermLib-quality (branch feat/quality-lab, from main).
+
+| Product | Ref | Commit | Date of pin |
+| --- | --- | --- | --- |
+| TermLib + LuaMake | main (G9-Final checkpoint) | 2f56c1698b2a600d1d30db23587e3399c6d7e8c4 | 2026-12-20 |
+| LuaNC | feat/lua-native-compiler (G5 checkpoint) | 34a754edac583836c468a5570799c375cfc8e990 | 2026-12-20 |
+| Common merge base | - | 5e7f566ef8b36ab650a363462d820ff32b5876ed | 2026-12-20 |
+
+Rules:
+- These are the commits the audit statements in quality/reports/ refer to.
+- A successor ref is audited only after updating this file in the same change
+  that re-runs the affected checks.
+- The LuaNC snapshot is materialized read-only from the object database into
+  quality/.work/luanc (gitignored) by quality/scripts/setup.sh; the
+  developer's worktree ../TermLib-luanc is never touched.
