@@ -38,3 +38,8 @@ that may have moved. `PINS` holds the same pins in short form.
   5.4.9, LuaJIT 2.1.
 - ARM64/Bionic and Windows runs are CI-only (never QEMU on the host).
 - No `xmake` on the host: the Xmake differential runs in the deep CI profile.
+- Interop: no interop branch was published on `origin` when this matrix was
+  written (only `main`, `feat/lua-native-compiler` and
+  `integration/g10-luanc`); `quality/interop/` is reserved for it.
+- The LuaNC branch moves quickly (G5 `34a754e` -> G6 `82073ee` -> G7
+  `9015d7a` -> `ec99150`): each report records the commit it used.
