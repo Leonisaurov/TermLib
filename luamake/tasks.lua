@@ -495,6 +495,7 @@ M.tasks = {
   cache = M.cache,
   list = M.list,
   graph = M.graph,
+  love = function(project, args, opts) return require("luamake.love_task")(project, args, opts) end,
   version = function() M.version() end,
 }
 

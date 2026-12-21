@@ -47,6 +47,7 @@ local test_files = {
   "test_luanc_backend",
   "test_pkgtool",
   "test_package",
+  "test_love",
   "test_sdk",
   "test_plugin",
   "test_caps",

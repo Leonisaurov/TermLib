@@ -24,6 +24,7 @@ tasks:
   package   create build/<name>-<version>.tar.gz
   pkg       package manager (list, install, remove, update, clean)
             and authoring (init [dir] [name] [version], bump [manifest] [part])
+  love      LOVE Native project check (experimental, opt-in)
   list      list targets, kinds, deps and files
   graph     print the dependency graph (--dot for graphviz)
   cache     inspect the object cache (stats, list, verify, clean, prune,
