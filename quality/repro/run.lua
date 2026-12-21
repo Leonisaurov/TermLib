@@ -134,7 +134,9 @@ for _, case in ipairs(cases()) do
             local msg = (err or ""):match("luanc: [^\n]*")
               or ((err or ""):gsub("%s+", " "))
             local has_col = msg:match("^luanc: @?.-:%d+:%d+:") ~= nil
-            outcomes[#outcomes + 1] = { status = has_col and "DIAG_WITH_COL" or "DIAG_NO_COL",
+            -- A located diagnostic is the correct behaviour for this case:
+            -- only an unlocated one is the failure (QA-010).
+            outcomes[#outcomes + 1] = { status = has_col and "OK" or "DIAG_NO_COL",
               detail = msg:sub(1, 200) }
           end
         else

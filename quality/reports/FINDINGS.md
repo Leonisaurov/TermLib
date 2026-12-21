@@ -424,3 +424,12 @@ Component: LuaNC runtime/compiler. Commit: LuaNC `1c1ec00`, official suite.
 - Impact: possible hang or pathological slowdown; blocks that official file.
 - Reproduce in CI: `lua5.4 quality/oracle/run_official.lua --files=closure`.
 - Owner: LuaNC agent.
+
+## Re-confirmation
+
+QA-019, QA-020 and QA-021 were reproduced in a second independent run
+(`quality-g11-2`, run 50894133684, product `5158159`): the acceptance gate
+rejected both runs with the same three product statuses. The G11 evidence
+(distribution, terminals, soaks, PTY, Studio, native contract) is in the
+`quality-g11-*` artifacts; the gate reads their `.status` files, never the
+step's green check mark, because `record.sh` exits 0 by design.
