@@ -147,6 +147,14 @@ jobs:
         if: steps.rev.outputs.profile != 'quick'
         run: lua5.4 quality/luamake/audit.lua
 
+      - name: Build the example launcher for the PTY audit
+        if: steps.rev.outputs.profile != 'quick'
+        run: lua5.4 bin/luamake build hello
+
+      - name: PTY application audit
+        if: steps.rev.outputs.profile != 'quick'
+        run: python3 quality/apps/pty_audit.py
+
       - name: Official suite adapted to LuaNC (standard)
         if: steps.rev.outputs.profile == 'standard'
         continue-on-error: true
@@ -209,7 +217,8 @@ jobs:
             for f in quality/reports/corpus-*.md quality/reports/repro-*.md \
                      quality/reports/native-audit.md quality/reports/security-audit.md \
                      quality/reports/luamake-audit.md quality/reports/official-*.md \
-                     quality/reports/fuzz-*.md quality/reports/perf.md; do
+                     quality/reports/fuzz-*.md quality/reports/perf.md \
+                     quality/reports/pty-audit.md; do
               [ -f "$f" ] || continue
               echo "#### $f"
               head -8 "$f"
