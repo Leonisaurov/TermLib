@@ -201,18 +201,16 @@ function love.update(dt)
   ship_body:setPosition(clamp(ship_x, 30, VW - 30), VH - 40)
 
   world:update(dt)
-  -- LÖVE 11.5 has no World:destroyBody: bodies are owned by the world and
-  -- removed by Body:destroy (or by the GC), never during a contact callback.
-  for _, body in ipairs(to_destroy) do
-    if not body:isDestroyed() then body:destroy() end
-  end
+  -- Collected stars are deactivated, never destroyed during a contact
+  -- callback; dropping the reference lets the collector remove them.  (This
+  -- also keeps the game runnable on every LÖVE 11.x: Body:destroy is not in
+  -- all of them.)
+  for _, body in ipairs(to_destroy) do body:setActive(false) end
   to_destroy = {}
   do
     local kept = {}
     for _, b in ipairs(stars) do
-      if b:isDestroyed() then
-        -- body is gone from the world
-      elseif b:getY() < VH + 40 then kept[#kept + 1] = b end
+      if b:isActive() and b:getY() < VH + 40 then kept[#kept + 1] = b end
     end
     stars = kept
   end
@@ -275,7 +273,7 @@ function love.draw()
                           (love.math.random() - 0.5) * shake)
 
   for _, body in ipairs(stars) do
-    if not body:isDestroyed() then
+    if body:isActive() then
       love.graphics.setColor(1, 0.85, 0.3, 1)
       love.graphics.circle("fill", body:getX(), body:getY(), 8)
     end
