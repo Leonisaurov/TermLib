@@ -235,8 +235,30 @@ function Project:run_hook(hook, ...)
   return nil
 end
 
+--- Run every target's on_load hooks (rule-level first, then target-level)
+-- once, before on_config. Xmake calls on_load when the target is loaded; it
+-- may inspect the configuration and add values to the target.
+function Project:run_load_hooks()
+  local rules_mod = require("luamake.rules")
+  for _, target in ipairs(self.targets or {}) do
+    if not target._load_ran then
+      target._load_ran = true
+      for _, entry in ipairs(target.rules or {}) do
+        local rule_name = type(entry) == "table" and entry.name or entry
+        local rule = rules_mod.registry[rule_name]
+        if rule and rule.on_load then
+          self:run_hook(rule.on_load, target)
+        end
+      end
+      local hook = target.hooks and target.hooks.load
+      if hook then self:run_hook(hook, target) end
+    end
+  end
+end
+
 --- Run every target's on_config hook (function or module name) once.
 function Project:run_config_hooks()
+  self:run_load_hooks()
   for _, target in ipairs(self.targets or {}) do
     local hook = target.hooks and target.hooks.config
     if hook and not target._config_ran then
@@ -321,6 +343,21 @@ function Project:make_env(script_path)
     return util.join(base, value)
   end
 
+  -- Xmake expands builtin variables such as $(projectdir) in settings.
+  -- Expand the string values of an argument list in place; option tables
+  -- ({public=true}, {force=true}, ...) keep their keys untouched.
+  local function expand_args(args)
+    for i, value in ipairs(args) do
+      if type(value) == "string" then
+        args[i] = project:expand(value)
+      elseif type(value) == "table" then
+        for j, sub in ipairs(value) do
+          if type(sub) == "string" then value[j] = project:expand(sub) end
+        end
+      end
+    end
+  end
+
   env.os = setmetatable({
     exec = function(cmd)
       local ok = util.exec(cmd)
@@ -345,22 +382,17 @@ function Project:make_env(script_path)
       return (util.exec_capture(cmd) or ""):gsub("%s+$", "")
     end,
     mkdir = function(dir) util.mkdir_p(dir) end,
-    cp = function(src, dst)
-      util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
-      if not util.exec("cp -R " .. util.shell_quote(src) .. " " .. util.shell_quote(dst)) then
-        error("os.cp failed: " .. tostring(src) .. " -> " .. tostring(dst), 2)
-      end
-    end,
-    mv = function(src, dst)
-      util.mkdir_p(util.is_dir(dst) and dst or util.dirname(dst))
-      if not util.exec("mv " .. util.shell_quote(src) .. " " .. util.shell_quote(dst)) then
-        error("os.mv failed: " .. tostring(src) .. " -> " .. tostring(dst), 2)
-      end
-    end,
-    rm = function(path) util.remove_all(path, ".") end,
-    tryrm = function(path) util.remove_all(path, ".") end,
+    -- Xmake's os.cp/mv/rm accept wildcard patterns (package recipes rely on
+    -- it: os.cp("*.h", "include/stb")); shared with the package sandbox.
+    cp = function(src, dst) require("luamake.osops").cp(src, dst) end,
+    mv = function(src, dst) require("luamake.osops").mv(src, dst) end,
+    rm = function(path) require("luamake.osops").rm(path) end,
+    tryrm = function(path) require("luamake.osops").tryrm(path) end,
     isfile = function(path) return util.is_file(path) end,
+    -- Xmake exposes both spellings; real projects use each of them.
+    is_file = function(path) return util.is_file(path) end,
     isdir = function(path) return util.is_dir(path) end,
+    is_dir = function(path) return util.is_dir(path) end,
     curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
     default_njob = function()
       local count = tonumber(((util.exec_capture("nproc") or ""):match("%d+")))
@@ -772,6 +804,13 @@ function Project:make_env(script_path)
     if not current_rule then error("on_build_file() must be called inside rule()", 2) end
     current_rule.on_build_file = fn
   end
+  -- on_load runs when a target that uses the rule is loaded (before
+  -- on_config). Target scope is accepted too, like Xmake.
+  env.on_load = function(fn)
+    if current_rule then current_rule.on_load = fn; return end
+    if current then current:on_load(fn); return end
+    error("on_load() must be called inside rule() or after target()", 2)
+  end
   env.on_plan_file = function(fn)
     if not current_rule then error("on_plan_file() must be called inside rule()", 2) end
     current_rule.on_plan_file = fn
@@ -792,6 +831,13 @@ function Project:make_env(script_path)
     return false
   end
   env.is_plat = env.is_os
+  -- Xmake's is_host() asks whether the requested platform is the host one;
+  -- this builder only targets the host, so it is the same comparison.
+  env.is_host = function(...)
+    if select("#", ...) == 0 then return true end
+    return env.is_os(...)
+  end
+  env.is_cross = function() return false end
   env.is_arch = function(...)
     local arch = toolchain.arch()
     for _, name in ipairs({ ... }) do
@@ -898,16 +944,18 @@ function Project:make_env(script_path)
     "set_outputdir", "set_basedir", "set_entryfile", "set_entrymodule",
     "on_run", "on_build", "before_build", "after_build",
     "before_run", "after_run", "on_config", "on_install", "on_clean",
+    "before_install", "after_install", "before_clean", "after_clean",
     "add_links", "add_linkdirs", "add_syslinks", "add_rpathdirs",
     "set_warnings", "set_optimize", "set_symbols", "set_targetdir",
     "set_basename", "set_prefixname", "set_suffixname", "add_options",
     "set_rundir", "set_runargs", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
     "set_extension", "set_runtimes",
-    "add_headerfiles", "add_generator",
+    "add_headerfiles", "add_generator", "set_installdir",
   }
   for _, name in ipairs(target_fns) do
     env[name] = function(...)
       local args = { ... }
+      expand_args(args)
       if name == "set_kind" or name == "set_outputdir" or name == "set_targetdir" then
         args[1] = project:expand(args[1])
       end
@@ -970,6 +1018,7 @@ function Project:make_env(script_path)
   for name, field in pairs(shared_fns) do
     env[name] = function(...)
       local args = { ... }
+      expand_args(args)
       local package_scope = current and current._is_package
       if not package_scope and (name == "add_includedirs" or name == "add_linkdirs") then
         for i, value in ipairs(args) do
@@ -1009,6 +1058,7 @@ function Project:make_env(script_path)
   env.add_languages = env.set_languages
   env.add_cxflags = function(...)
     local args = { ... }
+    expand_args(args)
     local function push(list)
       for _, value in ipairs(args) do
         if type(value) == "string" then list[#list + 1] = value end
@@ -1095,7 +1145,11 @@ end
 
 function Project:validate()
   if #self.targets == 0 then
-    error("xmake.lua defines no targets", 0)
+    -- Xmake treats a project with no targets as a successful no-op; erroring
+    -- here classified authentic projects (TinyNetFlow's root script only calls
+    -- set_project) as incompatible even though the reference builds them.
+    log.warn("xmake.lua defines no targets; nothing to build")
+    return
   end
   for _, target in ipairs(self.targets) do
     if not target.kind then
@@ -1126,7 +1180,7 @@ function Project:validate()
   require("luamake.graph").sort(self.targets, self.target_map)
   for _, target in ipairs(self.targets) do
     target:resolve(self)
-    if target.kind ~= "phony" and #target.files == 0 then
+    if target.kind ~= "phony" and target.kind ~= "headeronly" and #target.files == 0 then
       log.warn("target '" .. target.name .. "' has no files")
     end
   end
