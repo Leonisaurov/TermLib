@@ -35,11 +35,11 @@ rest on a single source.
 `l2_run.log` (first run):
 
 ```
-reason=escape frames=686 elapsed=9.172 score=5 collected=5 spawned=21 contacts=36 anim_frames=58 image=32x32 sheet_frames=4 canvas=true shader=true font_sizes=2 audio_blips=5 music=true physics_bodies=20 keys=7 mouse_moves=3 clicks=1 resizes=1 resize_last=800x600 highscore_loaded=0 ship=400,440 saved=true
+reason=escape frames=1128 elapsed=9.276 score=9 collected=9 spawned=31 contacts=85 anim_frames=71 image=32x32 sheet_frames=4 canvas=true shader=true font_sizes=2 audio_blips=9 music=true physics_bodies=35 keys=7 mouse_moves=3 clicks=1 resizes=1 resize_last=800x600 highscore_loaded=0 ship=400,440 saved=true
 ```
 
-`l2_run2.log` (second run, same save directory): `collected=7`,
-`highscore_loaded=5` - the score saved by the first run was read back, and
+`l2_run2.log` (second run, same save directory): `collected=17`,
+`highscore_loaded=9` - the score saved by the first run was read back, and
 `saved=true` again.  Between the two runs the drive sends three Right keys,
 moves the mouse, clicks once, types three unhandled keys and resizes the
 window to 800x600; the logs show every one of them (`keys=7` includes
