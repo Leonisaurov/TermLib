@@ -38,6 +38,9 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-016 | low | LuaNC table library | `table.insert` accepts a non-integer `__len` | CONFIRMED |
 | QA-017 | medium | LuaNC register allocation | valid Lua rejected: "function or expression needs too many registers" (no `line:col`) | CONFIRMED |
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
+| QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CONFIRMED |
+| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED (environment condition recorded) |
+| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONFIRMED |
 
 ## QA-001 - `__pairs` stack buffer overflow (critical)
 
@@ -330,3 +333,47 @@ later commit - the affected revision stays recorded).
   job looked green despite 96 new failures; the gate now fails the job.
 - Recommendation: close `lnc_openlibs` before `lib_package_searchpath` (and
   check the surrounding merge).
+
+## QA-019 - G12 resolver test fails at the integration tip (high)
+
+Component: LuaMake package resolver (`luamake/package.lua`). Revision: product
+`5158159` (`integration/g10-luanc` tip, G12 resolver), CI run 50888323359.
+
+- Command: `lua5.4 tests/run.lua` from the materialized product tree.
+- Observed: `701 passed, 1 failed` ->
+  `FAIL: package manager / keeps a valid solution when the preferred
+  constraints cannot be met`, `tests/test_package.lua:296: expected 1.0,
+  got 2.0`.
+- Impact: after reconsidering a selection, the resolver returns a version that
+  does not satisfy the test's constraint set. Deterministic logic, not a
+  timing issue.
+- Owner: main TermLib/LuaMake agent. Recommendation: fix the resolver and keep
+  the test mandatory.
+
+## QA-020 - native contract, masked modality invokes an interpreter (high)
+
+Component: package application launcher. Revision: product `5158159`, CI run
+50888323359.
+
+- Command: `lua5.4 tools/g10_native_contract.lua` (four modalities, 22 checks
+  each).
+- Observed: `20 passed, 2 failed` in the masked-interpreter modality:
+  `FAIL package app runs`, `FAIL package modules load` ->
+  `a Lua interpreter was invoked: .../no-lua/lua5.4` for target `pkgapp`.
+- Condition: apt `lua5.4` on PATH (the shim shadows the bare name only). The
+  product's own CI passed this modality at G11, so the launcher likely bakes a
+  bare interpreter name here; the claim "no interpreter after bootstrap" is
+  not proven for this artifact.
+- Owner: main TermLib/LuaMake agent.
+
+## QA-021 - Studio E2E dialogs do not open (medium)
+
+Component: Studio. Revision: product `5158159`, CI run 50888323359.
+
+- Command: `python3 tests/studio_e2e.py` (real PTY, lua-language-server
+  3.19.4).
+- Observed: `FAIL completion dialog opened`, `FAIL diagnostics dialog opened`;
+  `PASS clean exit (Ctrl-Q)`.
+- Could be LSP timing or a real regression after G11; the product's ten-run
+  research job is the right place to separate them. Recorded, not excused.
+- Owner: main TermLib/Studio agent.
