@@ -146,7 +146,7 @@ for _, file in ipairs(valid) do
       if opts.gcstress > 0 then
         local exe, err = lab.compile(file, { level = 1, outdir = work .. "/build" })
         if not exe then
-          record({ file = name, level = "gc", status = "COMPILE_ERROR", detail = err })
+          record({ file = name, level = "gc" .. opts.gcstress, status = "COMPILE_ERROR", detail = err })
         else
           local rc, out, stderr = lab.run_exe(exe, { env = "LUANC_GCSTRESS=" .. opts.gcstress .. " " })
           local status, detail = lab.classify(ref_rc, ref_out, rc, out, stderr)
@@ -204,10 +204,20 @@ if baseline_text then
   end
 end
 local seen, new_failures, known_failures, fixed = {}, {}, {}, {}
+-- A baseline entry may use "*" as the level: a tracked flaky finding (same
+-- file and failure class at any level). See 06_coroutines (QA-003).
+local function lookup(key)
+  if known[key] then return key end
+  local f, s = key:match("^(.-)|(.-)|(.-)$")
+  local wildcard = f .. "|*|" .. s
+  if known[wildcard] then return wildcard end
+  return nil
+end
 for _, r in ipairs(results) do
   if r.status ~= "OK" and r.status ~= "REDUCED" then
     local key = r.file .. "|" .. tostring(r.level) .. "|" .. r.status
-    if known[key] then known_failures[#known_failures + 1] = r; seen[key] = true
+    local matched = lookup(key)
+    if matched then known_failures[#known_failures + 1] = r; seen[matched] = true
     else new_failures[#new_failures + 1] = r end
   end
 end

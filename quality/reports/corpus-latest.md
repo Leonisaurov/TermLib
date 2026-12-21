@@ -3,7 +3,7 @@
 - Reference: `lua5.4`; host: `lua5.4`
 - Pins: TermLib `2f56c16`, LuaNC `34a754e`
 - Levels: 0,1,2; GC stress: 50; dynamic: false
-- Result: **92 checks, 46 ok, 2 new failures, 44 known failures, 13 fixed**
+- Result: **100 checks, 46 ok, 1 new failures, 53 known failures, 5 fixed**
 
 | Verdict | Status | File | Level | Detail |
 | --- | --- | --- | --- | --- |
@@ -14,7 +14,7 @@
 | KNOWN | CRASH | `04_meta` | 0 | signal 6 (reference exit 0) |
 | KNOWN | CRASH | `04_meta` | 1 | signal 6 (reference exit 0) |
 | KNOWN | CRASH | `04_meta` | 2 | signal 6 (reference exit 0) |
-| NEW | CRASH | `04_meta` | gc50 | signal 6 (reference exit 0) |
+| KNOWN | CRASH | `04_meta` | gc50 | signal 6 (reference exit 0) |
 | KNOWN | STDOUT_DIFF | `06_coroutines` | 0 | line 32: ref="  false\9\"wrapped\"" got="  false\9nil" |
 | NEW | STDOUT_DIFF | `06_coroutines` | 1 | line 32: ref="  false\9\"wrapped\"" got="  false\9nil" |
 | KNOWN | STDOUT_DIFF | `07_weak_finalizers` | 0 | line 12: ref="  true" got="  false" |
@@ -53,4 +53,12 @@
 | KNOWN | STDOUT_DIFF | `23_stdlib_inventory` | 1 | line 1: ref="[assert=function collectgarbage=function dofile=function error=function getmetatable=function ipairs=function load=function loadfile=function next=function pairs=function pcall=function print=function rawequal=function rawget=function rawlen=function rawset=function require=function sel |
 | KNOWN | STDOUT_DIFF | `23_stdlib_inventory` | 2 | line 1: ref="[assert=function collectgarbage=function dofile=function error=function getmetatable=function ipairs=function load=function loadfile=function next=function pairs=function pcall=function print=function rawequal=function rawget=function rawlen=function rawset=function require=function sel |
 | KNOWN | STDOUT_DIFF | `23_stdlib_inventory` | gc50 | line 1: ref="[assert=function collectgarbage=function dofile=function error=function getmetatable=function ipairs=function load=function loadfile=function next=function pairs=function pcall=function print=function rawequal=function rawget=function rawlen=function rawset=function require=function sel |
+| KNOWN | COMPILE_ERROR | `24_close_multi` | 0 | compile exit 1 stdout:  stderr: luanc: @/home/leonisauro/Develop/Lua/TermLib-quality/quality/corpus/valid/24_close_multi.lua:4:1: semantic: to-be-closed variable must have a value |
+| KNOWN | COMPILE_ERROR | `24_close_multi` | 1 | compile exit 1 stdout:  stderr: luanc: @/home/leonisauro/Develop/Lua/TermLib-quality/quality/corpus/valid/24_close_multi.lua:4:1: semantic: to-be-closed variable must have a value |
+| KNOWN | COMPILE_ERROR | `24_close_multi` | 2 | compile exit 1 stdout:  stderr: luanc: @/home/leonisauro/Develop/Lua/TermLib-quality/quality/corpus/valid/24_close_multi.lua:4:1: semantic: to-be-closed variable must have a value |
+| KNOWN | COMPILE_ERROR | `24_close_multi` | gc | compile exit 1 stdout:  stderr: luanc: @/home/leonisauro/Develop/Lua/TermLib-quality/quality/corpus/valid/24_close_multi.lua:4:1: semantic: to-be-closed variable must have a value |
+| KNOWN | STDOUT_DIFF | `25_official` | 0 | line 2: ref="  \"-a-b-c-d-\"\0095" got="  \"-a--b--c-d-\"\0097" |
+| KNOWN | STDOUT_DIFF | `25_official` | 1 | line 2: ref="  \"-a-b-c-d-\"\0095" got="  \"-a--b--c-d-\"\0097" |
+| KNOWN | STDOUT_DIFF | `25_official` | 2 | line 2: ref="  \"-a-b-c-d-\"\0095" got="  \"-a--b--c-d-\"\0097" |
+| KNOWN | STDOUT_DIFF | `25_official` | gc50 | line 2: ref="  \"-a-b-c-d-\"\0095" got="  \"-a--b--c-d-\"\0097" |
 

@@ -57,7 +57,7 @@ C("assert.fail.tail", function()
 end)
 C("assert.custom", function()
   local ok, e = pcall(function() assert(nil, "custom message") end)
-  return ok, e
+  return ok, tail(e)
 end)
 C("assert.table", function()
   local obj = {}

@@ -35,11 +35,25 @@ local function normalize(path)
   return (absolute and "/" or "") .. table.concat(parts, "/")
 end
 
+local function cwd()
+  local pwd = os.getenv("PWD")
+  if pwd and pwd:sub(1, 1) == "/" then return pwd end
+  local p = io.popen("pwd")
+  local d = p:read("*l")
+  p:close()
+  return d or "/"
+end
+
+local function absolute(path)
+  if path:sub(1, 1) == "/" then return normalize(path) end
+  return normalize(cwd() .. "/" .. path)
+end
+
 -- Walk up from the harness directory until the lab root (quality/PINS).
 local function find_root()
   local dir = script_dir()
   for _ = 1, 6 do
-    if file_exists(dir .. "/PINS") then return normalize(dir) end
+    if file_exists(dir .. "/PINS") then return absolute(dir) end
     dir = dir .. "/.."
   end
   error("quality lab root not found (PINS missing above " .. script_dir() .. ")")
@@ -47,7 +61,7 @@ end
 
 M.quality = find_root()
 M.repo = normalize(M.quality .. "/..")
-M.luanc = normalize(os.getenv("LUANC_ROOT") or (M.quality .. "/.work/luanc"))
+M.luanc = absolute(os.getenv("LUANC_ROOT") or (M.quality .. "/.work/luanc"))
 M.reference = os.getenv("LUA") or "lua5.4"
 M.host_lua = os.getenv("HOST_LUA") or "lua5.4"
 M.timeout = tonumber(os.getenv("QUALITY_TIMEOUT") or "") or 20
@@ -99,6 +113,7 @@ function M.exec(cmd, opts)
   local full = cmd
   local tmo = opts.timeout or M.timeout
   if tmo and tmo > 0 then full = "timeout " .. tmo .. " " .. full end
+  if opts.cwd then full = "cd " .. M.shquote(opts.cwd) .. " && " .. full end
   full = full .. " > " .. M.shquote(out) .. " 2> " .. M.shquote(err)
     .. " < " .. M.shquote(opts.stdin or "/dev/null")
   local ok, what, code = os.execute(full)
@@ -160,8 +175,9 @@ end
 function M.run_exe(exe, opts)
   opts = opts or {}
   -- `env` keeps the assignment a real environment for the executable even
-  -- when a timeout wrapper is prepended by exec().
-  local prefix = opts.env and ("env " .. opts.env) or ""
+  -- when a timeout wrapper is prepended by exec(). The separator is
+  -- mandatory: without it the assignment and the path become one word.
+  local prefix = opts.env and ("env " .. opts.env:gsub("%s+$", "") .. " ") or ""
   return M.exec(prefix .. M.shquote(exe) .. (opts.args and (" " .. opts.args) or ""), opts)
 end
 

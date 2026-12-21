@@ -11,13 +11,20 @@ Pins: TermLib `2f56c16`, LuaNC `34a754e`. Oracle: PUC Lua 5.4.9.
 | --- | --- | --- | --- | --- |
 | QA-001 | critical | LuaNC runtime (`luanc_lib.c:165`) | `pairs` honours `__pairs` (5.3 semantics) and overflows a 2-slot stack buffer with a 3-result call: stack smashing, SIGABRT | CONFIRMED |
 | QA-002 | medium | LuaNC `string.format` | `%q` quotes numbers/booleans/nil, so the result no longer round-trips as the same type | CONFIRMED |
-| QA-003 | medium | LuaNC `coroutine.wrap` | an error raised inside a wrapped coroutine loses its error object (`false, nil` instead of `false, "wrapped"`); -O2 masks it | CONFIRMED |
+| QA-003 | high | LuaNC `coroutine.wrap` | an error raised inside a wrapped coroutine loses its error object (`false, nil` instead of `false, "wrapped"`); **non-deterministic across runs at the same level** | CONFIRMED |
 | QA-004 | medium | LuaNC GC | ephemeron tables do not converge: a cycle key<->value through weak keys is never collected | CONFIRMED |
 | QA-005 | medium | LuaNC `collectgarbage` | `isrunning` returns `0` (truthy) instead of a boolean; mode switches return numbers instead of the previous mode name; an unknown option is silently accepted | CONFIRMED |
 | QA-006 | high | LuaNC standard library | documented "math/string/table/os/io" surface is incomplete: 24 functions missing (list below) | CONFIRMED |
 | QA-007 | medium | LuaNC `io.lines` | `io.lines(name, fmt...)` fails with `bad argument #2 to 'read' (invalid format)` | CONFIRMED |
 | QA-008 | medium | LuaNC `os.date` | `os.date("*t", t)` and `os.date("!*t", t)` return a string instead of a table | CONFIRMED |
 | QA-009 | low | LuaNC `utf8.offset` | `utf8.offset(s, n, i)` accepts `i` on a continuation byte where the reference raises | CONFIRMED |
+| QA-010 | low | LuaNC diagnostics | a semantic diagnostic lacks the documented `:col:` field (`too many local variables`) | CONFIRMED |
+| QA-011 | medium | LuaNC semantic | valid `<close>` in a multi-assignment (`local w, y <close>, z = f()`) is rejected at compile time | CONFIRMED |
+| QA-012 | high | LuaNC module system | no standard-library module is resolvable by `require` (`math`, `string`, `table`, `os`, `io`, `utf8`, `coroutine`, `package`): compile-time "module not found" | CONFIRMED |
+| QA-013 | medium | LuaNC pattern library | `gsub` inserts extra substitutions when a pattern can match the empty string right after a match | CONFIRMED |
+| QA-014 | medium | LuaNC table library | `table.unpack(t, 0, 2^31-1)` does not raise "too many results" | CONFIRMED |
+| QA-015 | medium | LuaNC table library | `table.sort` accepts an invalid order function instead of raising; a huge `__len` is not rejected | CONFIRMED |
+| QA-016 | low | LuaNC table library | `table.insert` accepts a non-integer `__len` | CONFIRMED |
 
 ## QA-001 - `__pairs` stack buffer overflow (critical)
 
@@ -55,10 +62,12 @@ print(string.format("%q %q %q", 1.5, 42, true))
 - Regression test: `quality/corpus/valid/17_format.lua` (`q.numbers`,
   `q.bool.nil`).
 
-## QA-003 - `coroutine.wrap` loses the error object (medium)
+## QA-003 - `coroutine.wrap` loses the error object (high)
 
-Component: LuaNC coroutine library. Commit: LuaNC `34a754e`. Levels: -O0 and
--O1 fail; -O2 passes (the optimizer changes the code path).
+Component: LuaNC coroutine library. Commit: LuaNC `34a754e`. **Nondeterministic**:
+the same binary passes or fails from one run to the next at -O0, -O1 and -O2
+(five runs per level: O0 2/5 same, O1 3/5, O2 3/5), a symptom of uninitialized
+state rather than an optimization artifact.
 
 ```lua
 local f = coroutine.wrap(function() error("wrapped", 0) end)
@@ -67,10 +76,11 @@ print(ok, err)
 ```
 
 - Expected: `false wrapped`.
-- Observed: `false nil`.
+- Observed: `false nil` (sometimes).
 - Note: `coroutine.resume` preserves the message (covered by
   `error.in.coroutine` in `06_coroutines.lua`); the loss is specific to `wrap`.
-- Regression test: `quality/corpus/valid/06_coroutines.lua` (`wrap.error`).
+- Regression test: `quality/corpus/valid/06_coroutines.lua` (`wrap.error`),
+  tracked in `quality/baseline.txt` with a `*` level because of the flakiness.
 
 ## QA-004 - ephemeron cycles are not collected (medium)
 
@@ -166,3 +176,94 @@ print(pcall(utf8.offset, "héllo", 1, 3))
 - Expected: `false  ... initial position is a continuation byte`.
 - Observed: `true  3`.
 - Regression test: `quality/corpus/valid/11_utf8.lua` (`offset.mid`).
+
+## QA-010 - diagnostic without the documented column (low)
+
+`luanc: @file:201: semantic: too many local variables (limit is 200)` -
+`docs/contracts.md` documents `luanc: <chunkname>:<line>:<col>: <stage>:
+<message>`, and this semantic diagnostic has no `<col>`.
+
+- Reproduction: a file with 201 `local xN = 1` lines
+  (`quality/fuzz` invalid mode finds it too).
+- Regression test: `quality/fuzz/run.lua --mode=invalid` reports it as
+  `DIAG_FORMAT` (non-fatal).
+
+## QA-011 - `<close>` in a multi-assignment is rejected (medium)
+
+```lua
+local function f() return 1, setmetatable({}, { __close = function() end }), 3 end
+local w, y <close>, z = f()
+print(w, z)
+```
+
+- Expected: `1  3`.
+- Observed: compile error
+  `semantic: to-be-closed variable must have a value`.
+- Regression test: `quality/corpus/valid/24_close_multi.lua`.
+
+## QA-012 - standard modules cannot be required (high)
+
+```lua
+local utf8 = require("utf8")
+print(type(utf8))
+```
+
+- Expected: `table`.
+- Observed: compile-time `semantic: module 'utf8' not found`.
+- The same happens for `math`, `string`, `table`, `os`, `io`, `coroutine`
+  and `package` (`quality/scripts/require_probe.lua`, 10/10 rejected).
+  `require("debug")`/`require("bit32")` are expected to fail for documented
+  reasons; the other eight are standard modules of the runtime that is
+  already linked in.
+- Recommendation: register the standard modules in the compiled registry
+  (`package.loaded`/`preload`) so the static resolver accepts them.
+
+## QA-013 - `gsub` and empty matches (medium)
+
+```lua
+print(("a b cd"):gsub(" *", "-"))
+```
+
+- Expected: `-a-b-c-d-  5`.
+- Observed: `-a--b--c-d-  7` (an extra substitution after every non-empty
+  match, because the empty match at the end position is not skipped).
+- The same off-by-one appears with `"b*"` and with `" *"` on spaces.
+- Regression test: `quality/corpus/valid/25_official.lua`
+  (`gsub.empty.match*`); found by the official `pm.lua`.
+
+## QA-014 - `table.unpack` without range protection (medium)
+
+```lua
+print(pcall(table.unpack, {}, 0, (1 << 31) - 1))
+```
+
+- Expected: `false  too many results to unpack`.
+- Observed: `true` (LuaNC attempts the range instead of rejecting it; a real
+  table would turn this into a huge allocation).
+- Regression test: `quality/corpus/valid/25_official.lua`
+  (`unpack.too.many`); found by the official `sort.lua`.
+
+## QA-015 - `table.sort` validation (medium)
+
+```lua
+print(pcall(table.sort, { 1, 2, 3, 4 }, function() return true end))
+local a = setmetatable({}, { __len = function() return math.maxinteger end })
+print(pcall(table.sort, a))
+```
+
+- Expected: `false` twice (invalid order function; array too big).
+- Observed: `true` twice.
+- Regression test: `quality/corpus/valid/25_official.lua`
+  (`sort.invalid.order`, `sort.too.big`); found by the official `sort.lua`.
+
+## QA-016 - `table.insert` accepts a non-integer length (low)
+
+```lua
+local t = setmetatable({}, { __len = function() return "abc" end })
+print(pcall(table.insert, t, 1))
+```
+
+- Expected: `false  object length is not an integer`.
+- Observed: `true`.
+- Regression test: `quality/corpus/valid/25_official.lua`
+  (`len.not.integer.insert`); found by the official `sort.lua`.
