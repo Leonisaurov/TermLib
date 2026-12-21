@@ -183,6 +183,66 @@ static int t_userdata(lua_State *L) {
   return 0;
 }
 
+static int thread_yielder(lua_State *L) {
+  lua_pushinteger(L, 1);
+  lua_yield(L, 1);
+  lua_pushinteger(L, 2);
+  return 1;
+}
+
+static int t_thread(lua_State *L) {
+  lua_State *NL = lua_newthread(L);
+  int threadidx = lua_gettop(L);
+  int nres = 0;
+  CHECK(lua_type(L, -1) == LUA_TTHREAD, "newthread pushes a thread");
+  CHECK(lua_tothread(L, -1) == NL, "tothread returns the same state");
+  CHECK(lua_status(NL) == LUA_OK, "fresh thread status");
+  CHECK(lua_pushthread(NL) == 0, "pushthread on a coroutine returns 0");
+  lua_pop(NL, 1);
+  lua_pushcfunction(NL, thread_yielder);
+  CHECK(lua_resume(NL, L, 0, &nres) == LUA_YIELD && nres == 1,
+        "resume until the first yield");
+  CHECK(lua_tointeger(NL, -1) == 1, "yielded value");
+  lua_pop(NL, 1);
+  CHECK(lua_resume(NL, L, 0, &nres) == LUA_OK && nres == 1,
+        "resume to completion");
+  CHECK(lua_tointeger(NL, -1) == 2, "final value");
+  lua_pop(NL, 1);
+  CHECK(lua_resume(NL, L, 0, &nres) == LUA_ERRRUN, "resuming a dead thread fails");
+  lua_pop(NL, 1);
+  lua_settop(L, threadidx - 1);
+  return 0;
+}
+
+static int reenter_c(lua_State *L) {
+  lua_pushinteger(L, lua_tointeger(L, 1) * 2);
+  return 1;
+}
+
+static int t_reentrant(lua_State *L) {
+  int ref;
+  lua_getglobal(L, "apitest_reenter");
+  CHECK(lua_isfunction(L, -1), "callback exists");
+  lua_pushcfunction(L, reenter_c);
+  lua_pushinteger(L, 21);
+  CHECK(lua_pcall(L, 2, 1, 0) == LUA_OK, "C -> Lua -> C call");
+  CHECK(lua_tointeger(L, -1) == 42, "value roundtrip through the callback");
+  lua_pop(L, 1);
+  /* A callback retained by reference must stay valid across a collection. */
+  lua_getglobal(L, "apitest_callback");
+  CHECK(lua_isfunction(L, -1), "callback for the ref exists");
+  ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  lua_gc(L, LUA_GCCOLLECT);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+  CHECK(lua_isfunction(L, -1), "referenced callback survives a collection");
+  lua_pushinteger(L, 7);
+  CHECK(lua_pcall(L, 1, 1, 0) == LUA_OK, "call the retained callback");
+  CHECK(lua_tointeger(L, -1) == 14, "retained callback result");
+  lua_pop(L, 1);
+  luaL_unref(L, LUA_REGISTRYINDEX, ref);
+  return 0;
+}
+
 static int pc_raises(lua_State *L) {
   (void)L;
   luaL_error(L, "intentional");
@@ -229,6 +289,8 @@ static const luaL_Reg api[] = {
   { "upvalues", t_upvalues },
   { "userdata", t_userdata },
   { "pcall", t_pcall },
+  { "thread", t_thread },
+  { "reentrant", t_reentrant },
   { "misc", t_misc },
   { NULL, NULL }
 };

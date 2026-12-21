@@ -198,19 +198,24 @@ void *lua_upvalueid(lua_State *L, int fidx, int n);
 void lua_upvaluejoin(lua_State *L, int fidx1, int n1, int fidx2, int n2);
 
 /* --- Coroutines / threads ------------------------------------------- */
+lua_State *lua_newthread(lua_State *L);
+int lua_resume(lua_State *L, lua_State *from, int nargs, int *nresults);
+int lua_yieldk(lua_State *L, int nresults, lua_KContext ctx, lua_KFunction k);
+int lua_yield(lua_State *L, int nresults);
+int lua_pushthread(lua_State *L);
+lua_State *lua_tothread(lua_State *L, int idx);
+lua_CFunction lua_atpanic(lua_State *L, lua_CFunction panicf);
 int lua_status(lua_State *L);
 int lua_isyieldable(lua_State *L);
-
-/* --- Unsupported by contract in AOT --------------------------------- */
-/* load/dump need source or bytecode at run time; they are deliberately
- * absent from the SDK (see compiler/docs/limitations.md). */
 
 /* --- Lua 5.1 compatibility aliases (LÖVE Native phase) -------------- */
 /* The engine ecosystem was written for the Lua 5.1 API; these aliases map
  * the parts that have an exact 5.4 equivalent.  lua_newthread/lua_resume
- * are not aliased: they need a per-coroutine API state (LOVE_NATIVE.md). */
+ * are provided above with their 5.4 signatures; LÖVE's luax_resume shim
+ * selects the 5.4 call shape when LUA_VERSION_NUM is 504. */
 #define lua_objlen(L, i) lua_rawlen(L, (i))
 int lua_cpcall(lua_State *L, lua_CFunction func, void *ud);
+int lua_getctx(lua_State *L, int *ctx);
 
 /* --- Convenience macros (same shape as the reference) ---------------- */
 #define lua_pop(L, n) lua_settop(L, -(n) - 1)

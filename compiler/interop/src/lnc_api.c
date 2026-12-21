@@ -21,6 +21,8 @@
 #include "luanc/lnc.h"
 #include "luanc/lnc_aux.h"
 
+#include "lnc_internal.h"
+
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -30,13 +32,30 @@
 
 struct lua_State {
   lnc_state *S;
+  lnc_thread *co;          /* thread this state represents (main if ismain) */
   lnc_value *stk;          /* API stack (a GC root) */
   int top;                 /* first free slot */
   int cap;
   int base;                /* first slot of the running C function's frame */
   lnc_closure *cl;         /* C closure being called (upvalues) */
   lnc_rootblock *rb;       /* root block covering stk */
+  lua_CFunction panicf;    /* lua_atpanic handler for this state */
 };
+
+/* One API state per runtime thread that C code runs on.  The main thread's
+ * state is anchored in the registry (it owns the SDK's finalizer); a
+ * coroutine's state is created on demand and kept in this list so that the
+ * same lua_State* is returned every time the thread is entered.  Entries are
+ * kept until the process ends, like the thread objects the reference cannot
+ * free while a lua_State* still points at them. */
+typedef struct lnc_apithread {
+  lnc_state *S;
+  lnc_thread *co;
+  lua_State *L;
+  struct lnc_apithread *next;
+} lnc_apithread;
+
+static lnc_apithread *lnc_apithreads;
 
 /* Registry key anchors: light userdata keys, so no string is allocated and
  * the key is stable for the process. */
@@ -67,6 +86,21 @@ static void lnc_pushapi(lua_State *L, lnc_value v) {
   lnc_growapi(L, L->top + 1);
   L->stk[L->top] = v;
   lnc_topset(L, L->top + 1);
+}
+
+/* AOT registry bridge (see lnc_internal.h). */
+static lnc_aot_open_fn lnc_aot_open;
+
+void lnc_sdk_set_aot_open(lnc_aot_open_fn fn) {
+  lnc_aot_open = fn;
+}
+
+int lnc_sdk_push_aot(lua_State *L, const char *name) {
+  lnc_value fn;
+  if (!lnc_aot_open || !name) return 0;
+  if (!lnc_aot_open(L->S, name, &fn)) return 0;
+  lnc_pushapi(L, fn);
+  return 1;
 }
 
 /* Resolve an index to a stack slot.  Pseudo indices are handled by
@@ -148,6 +182,7 @@ lua_State *lnc_interop_state(struct lnc_state *St) {
   L = (lua_State *)calloc(1, sizeof(lua_State));
   if (!L) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
   L->S = S;
+  L->co = S->mainthread;
   L->cap = 32;
   L->stk = (lnc_value *)malloc((size_t)L->cap * sizeof(lnc_value));
   if (!L->stk) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
@@ -190,8 +225,37 @@ lua_State *lnc_interop_state(struct lnc_state *St) {
   return L;
 }
 
-int lnc_interop_register(struct lnc_state *St, const char *name, lua_CFunction openf) {
-  lnc_state *S = (lnc_state *)St;
+/* Returns the API state of `co`, creating it on first entry.  Creation only
+ * mallocs and registers a GC root; it never allocates a Lua object, so it is
+ * safe to call from a trampoline. */
+static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
+  lnc_apithread *t;
+  lua_State *L;
+  int i;
+  if (!co || co == S->mainthread) return lnc_interop_state(S);
+  for (t = lnc_apithreads; t; t = t->next)
+    if (t->S == S && t->co == co) return t->L;
+  L = (lua_State *)calloc(1, sizeof(lua_State));
+  if (!L) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  L->S = S;
+  L->co = co;
+  L->cap = 32;
+  L->stk = (lnc_value *)malloc((size_t)L->cap * sizeof(lnc_value));
+  if (!L->stk) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  for (i = 0; i < L->cap; i++) L->stk[i] = lnc_nilv();
+  lnc_addroot(S, L->stk, L->cap);
+  L->rb = S->rootblocks;
+  t = (lnc_apithread *)malloc(sizeof(*t));
+  if (!t) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  t->S = S;
+  t->co = co;
+  t->L = L;
+  t->next = lnc_apithreads;
+  lnc_apithreads = t;
+  return L;
+}
+
+int lnc_interop_register(struct lnc_state *St, const char *name, lua_CFunction openf) {  lnc_state *S = (lnc_state *)St;
   lua_State *L = lnc_interop_state(S);
   int base = L->top;
   lua_pushcfunction(L, openf);
@@ -206,7 +270,7 @@ int lnc_interop_register(struct lnc_state *St, const char *name, lua_CFunction o
 
 static int lnc_api_trampoline(lnc_state *S, lnc_closure *cl, lnc_value *args,
                               int nargs, lnc_value *out, int outcap) {
-  lua_State *L = lnc_interop_state(S);
+  lua_State *L = lnc_api_thread_state(S, S->current);
   lua_CFunction fn = (lua_CFunction)(intptr_t)cl->upvals[0]->v.u.i;
   int base = L->top;
   int oldbase = L->base;
@@ -1184,12 +1248,123 @@ void lua_upvaluejoin(lua_State *L, int fidx1, int n1, int fidx2, int n2) {
 /* ------------------------------------------------------------------ */
 
 int lua_status(lua_State *L) {
-  (void)L;
+  lnc_thread *co = L->co;
+  if (!co || co->ismain) return LUA_OK;
+  if (co->status == LNC_COSUSPENDED && co->started) return LUA_YIELD;
   return LUA_OK;
 }
 
 int lua_isyieldable(lua_State *L) {
+  if (L->co && L->co->ismain) return 0;
   return L->S->nny == 0;
+}
+
+lua_CFunction lua_atpanic(lua_State *L, lua_CFunction panicf) {
+  lua_CFunction old = L->panicf;
+  L->panicf = panicf;
+  return old;
+}
+
+/* 5.1 continuation context: this SDK runs continuations to completion, so a
+ * continuation is never entered after a yield and the context is always 0. */
+int lua_getctx(lua_State *L, int *ctx) {
+  (void)L;
+  if (ctx) *ctx = 0;
+  return LUA_OK;
+}
+
+lua_State *lua_newthread(lua_State *L) {
+  lnc_thread *t = lnc_newthread(L->S);
+  lua_State *NL = lnc_api_thread_state(L->S, t);
+  lnc_pushapi(L, lnc_threadv(t));
+  return NL;
+}
+
+int lua_pushthread(lua_State *L) {
+  lnc_thread *co = L->co ? L->co : L->S->mainthread;
+  lnc_pushapi(L, lnc_threadv(co));
+  return co->ismain ? 1 : 0;
+}
+
+lua_State *lua_tothread(lua_State *L, int idx) {
+  lnc_value v;
+  if (!lnc_indexvalue(L, idx, &v) || v.tag != LNC_TTHREAD) return NULL;
+  return lnc_api_thread_state(L->S, (lnc_thread *)v.u.gc);
+}
+
+/* Resumes `L`.  Two shapes are supported, matching what the reference does:
+ * a thread state (created by lua_newthread or lua_tothread), and the main
+ * state, where lua_resume runs the function sitting below the arguments -
+ * LÖVE's boot path relies on exactly that behaviour. */
+int lua_resume(lua_State *L, lua_State *from, int nargs, int *nresults) {
+  (void)from;
+  if (L->co == NULL || L->co->ismain) {
+    int base = L->top - nargs - 1;
+    int status;
+    if (base < 0) {
+      lua_pushstring(L, "cannot resume dead coroutine");
+      if (nresults) *nresults = 1;
+      return LUA_ERRRUN;
+    }
+    status = lua_pcallk(L, nargs, LUA_MULTRET, 0, 0, NULL);
+    if (nresults) *nresults = L->top - base - (status == LUA_OK ? 0 : 1);
+    if (status != LUA_OK && nresults) *nresults = 1;
+    return status;
+  }
+  {
+    lnc_thread *co = L->co;
+    int fresh = !co->started;
+    int consumed = nargs + (fresh ? 1 : 0);
+    /* Like the reference, resume consumes the function and arguments from
+     * the thread's stack before running it.  Keep a private copy so the
+     * values stay valid while the thread executes. */
+    lnc_value *args = (lnc_value *)malloc((size_t)(consumed > 0 ? consumed : 1) * sizeof(lnc_value));
+    lnc_value out[64];
+    int n, i;
+    if (!args) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    for (i = 0; i < consumed; i++) args[i] = L->stk[L->top - consumed + i];
+    lnc_topset(L, L->top - consumed);
+    if (fresh) {
+      if (consumed < 1 || args[0].tag != LNC_TFUNC) {
+        free(args);
+        lua_pushstring(L, "cannot resume dead coroutine");
+        if (nresults) *nresults = 1;
+        return LUA_ERRRUN;
+      }
+      co->entry = args[0];
+      n = lnc_resume(L->S, co, args + 1, nargs, out, 64);
+    } else {
+      n = lnc_resume(L->S, co, args, nargs, out, 64);
+    }
+    free(args);
+    if (n < 0) {
+      lnc_pushapi(L, out[0]);
+      if (nresults) *nresults = 1;
+      return LUA_ERRRUN;
+    }
+    for (i = 0; i < n; i++) lnc_pushapi(L, out[i]);
+    if (nresults) *nresults = n;
+    return co->status == LNC_COSUSPENDED ? LUA_YIELD : LUA_OK;
+  }
+}
+
+/* Yields from a running coroutine.  Unlike the reference this returns when
+ * the coroutine is resumed again (the runtime keeps C stacks), so it also
+ * works for C functions written for the 5.1 API.  Continuations are not
+ * entered; `k` and `ctx` are accepted for source compatibility only. */
+int lua_yieldk(lua_State *L, int nresults, lua_KContext ctx, lua_KFunction k) {
+  lnc_value out[64];
+  lnc_value *vals = L->stk + (L->top - nresults);
+  int n, i;
+  (void)ctx; (void)k;
+  n = lnc_yield(L->S, vals, nresults, out, 64);
+  lnc_topset(L, L->top - nresults);
+  for (i = 0; i < n; i++) lnc_pushapi(L, out[i]);
+  return n;
+}
+
+int lua_yield(lua_State *L, int nresults) {
+  return lua_yieldk(L, nresults, 0, NULL);
 }
 
 /* ------------------------------------------------------------------ */

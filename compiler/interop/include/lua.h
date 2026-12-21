@@ -20,4 +20,10 @@
 
 #define LUA_GNAME "_G"
 
+/* The SDK does no internal consistency checks; modules that use the
+ * reference's assert sites compile unchanged. */
+#ifndef lua_assert
+#define lua_assert(c) ((void)0)
+#endif
+
 #endif

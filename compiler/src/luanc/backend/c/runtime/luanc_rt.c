@@ -2343,6 +2343,13 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
+    /* out may alias args (the C API does exactly that): shift the results up
+     * by one, from the end, before writing the status in out[0]. */
+    {
+      int keep = outcap >= 2 ? (n < outcap - 1 ? n : outcap - 1) : 0;
+      int i;
+      for (i = keep; i >= 1; i--) out[i] = args[i - 1];
+    }
     if (outcap >= 1) out[0] = lnc_boolv(1);
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
@@ -2377,6 +2384,13 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
+    /* out may alias args (the C API does exactly that): shift the results up
+     * by one, from the end, before writing the status in out[0]. */
+    {
+      int keep = outcap >= 2 ? (n < outcap - 1 ? n : outcap - 1) : 0;
+      int i;
+      for (i = keep; i >= 1; i--) out[i] = args[i - 1];
+    }
     if (outcap >= 1) out[0] = lnc_boolv(1);
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {

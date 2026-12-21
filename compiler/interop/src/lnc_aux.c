@@ -236,7 +236,11 @@ void luaL_unref(lua_State *L, int t, int ref) {
 /* Loading (not available in AOT executables)                         */
 /* ------------------------------------------------------------------ */
 
+/* Defined by lnc_api.c: pushes a chunk precompiled into this executable. */
+int lnc_sdk_push_aot(lua_State *L, const char *name);
+
 static int lnc_no_load(lua_State *L, const char *name) {
+  if (lnc_sdk_push_aot(L, name)) return LUA_OK;
   lua_pushfstring(L, "unable to load %s: this LuaNC executable was compiled "
                      "ahead of time and has no run-time loader",
                   name ? name : "chunk");
