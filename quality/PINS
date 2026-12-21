@@ -1,17 +1,32 @@
 # Audited pins
 
-Quality-lab worktree: ../TermLib-quality (branch feat/quality-lab, from main).
+Quality-lab worktree: `../TermLib-quality` (branch `feat/quality-lab`, based on
+TermLib main `2f56c16`). Snapshots are materialized read-only from the object
+database with `quality/scripts/setup.sh REF DIR`; another agent's working tree
+is never audited.
 
-| Product | Ref | Commit | Date of pin |
+| Product | Ref | Commit | Role |
 | --- | --- | --- | --- |
-| TermLib + LuaMake | main (G9-Final checkpoint) | 2f56c1698b2a600d1d30db23587e3399c6d7e8c4 | 2026-12-20 |
-| LuaNC | feat/lua-native-compiler (G5 checkpoint) | 34a754edac583836c468a5570799c375cfc8e990 | 2026-12-20 |
-| Common merge base | - | 5e7f566ef8b36ab650a363462d820ff32b5876ed | 2026-12-20 |
+| TermLib main | `main` | `e56c1ec` | current main (docs/corpus only since G9-Final) |
+| TermLib G9-Final | checkpoint | `2f56c16` | base of this branch; identical product code |
+| Integration | `integration/g10-luanc` | `7226f04` | TermLib + LuaNC G6 merged |
+| LuaNC G6 | `feat/lua-native-compiler` | `82073ee` | current LuaNC revision |
+| LuaNC G5 | checkpoint | `34a754e` | previous revision, regression comparison |
+| G10 checkpoint | checkpoint | `c9b8338` | historical integration record |
 
-Rules:
-- These are the commits the audit statements in quality/reports/ refer to.
-- A successor ref is audited only after updating this file in the same change
-  that re-runs the affected checks.
-- The LuaNC snapshot is materialized read-only from the object database into
-  quality/.work/luanc (gitignored) by quality/scripts/setup.sh; the
-  developer's worktree ../TermLib-luanc is never touched.
+Every report records the commits it actually used: the harness reads
+`.quality-ref` from a materialized snapshot or `git rev-parse HEAD` from a
+worktree (`lab.pins()`), so a branch name is never the evidence.
+
+## Report provenance
+
+- `corpus-g5.*`, `corpus-g6.*`: differential corpus at the two LuaNC revisions
+  (pin lines corrected to the commits actually used).
+- `official-g6.*`: adapted official Lua 5.4.9 suite at LuaNC G6.
+- `repro-g6.*`, `repro-qa003.*`: minimal reproductions of the inherited
+  findings at G6.
+- `luamake-audit.*`: LuaMake audit at product `50a1233` (quality branch =
+  main `2f56c16` + `quality/`) and LuaNC `82073ee`.
+- `native-audit.*`, `security-audit.*`: local runs at product `50a1233` and
+  LuaNC `82073ee`; CI regenerates them with the current scripts.
+- `fuzz-valid-10.*`, `fuzz-invalid-100.*`: earlier fuzz campaigns at G5.
