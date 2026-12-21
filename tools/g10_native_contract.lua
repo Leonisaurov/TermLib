@@ -43,37 +43,35 @@ local hostlua = util.trim(util.exec_capture(
 assert(hostlua ~= "", "cannot resolve the interpreter running the contract")
 
 local failures = 0
--- Two checks need a run-time `require` search path, which LuaNC's runtime
--- deliberately does not provide (L-007). They are the documented limit of the
--- plain native backend; the LuaNC backend run resolves the same requires
--- statically. Any other failing check still fails this tool.
-local KNOWN_NATIVE_LIMIT = {
-  ["package app runs"] = true,
-  ["package modules load"] = true,
-}
-local function contract(label, env, allow_known)
+-- G11.2: no tolerated failure. Every modality must run the full contract with
+-- exactly the expected number of checks, exit code 0 and no FAIL line. The
+-- run-time `require` search path (the old L-007 limit) is part of the runtime
+-- since G6, so a failure there is a real regression, not a documented limit.
+local EXPECTED_CHECKS = 22
+local function contract(label, env)
   print("\n== contract: " .. label)
   local log = outdir .. "/contract-" .. label:gsub("[^%w]+", "-") .. ".log"
   local cmd = env .. " " .. T.shquote(hostlua) .. " " .. T.shquote(root .. "/tests/luanc_contract.lua")
     .. " > " .. T.shquote(log) .. " 2>&1"
   local ok = T.run(cmd)
   local text = T.readfile(log) or ""
-  local unexpected, known = {}, 0
+  local failed_checks = {}
   for name in text:gmatch("FAIL%s+([^\n]+)") do
-    name = name:gsub("%s+$", "")
-    if allow_known and KNOWN_NATIVE_LIMIT[name] then
-      known = known + 1
-    else
-      unexpected[#unexpected + 1] = name
-    end
+    failed_checks[#failed_checks + 1] = (name:gsub("%s+$", ""))
   end
-  if ok or (allow_known and #unexpected == 0 and known > 0) then
-    print("contract " .. label .. ": PASS"
-      .. ((not ok) and " (only the documented LuaNC search-path limit failed)" or ""))
+  local passed, failed = text:match("(%d+) passed, (%d+) failed")
+  passed, failed = tonumber(passed), tonumber(failed)
+  local count_ok = passed == EXPECTED_CHECKS and failed == 0
+  if ok and count_ok and #failed_checks == 0 then
+    print(string.format("contract %s: PASS (%d/%d)", label, passed, EXPECTED_CHECKS))
   else
     failures = failures + 1
-    print("contract " .. label .. ": FAIL"
-      .. (#unexpected > 0 and (" (" .. table.concat(unexpected, ", ") .. ")") or ""))
+    print(string.format("contract %s: FAIL (exit %s, %s passed, %s failed%s)",
+      label, tostring(ok), tostring(passed), tostring(failed),
+      (not count_ok) and ("; expected " .. EXPECTED_CHECKS .. " checks") or ""))
+    if #failed_checks > 0 then
+      print("  failed: " .. table.concat(failed_checks, ", "))
+    end
     local tail = {}
     for line in text:gmatch("[^\n]+") do tail[#tail + 1] = line end
     local from = math.max(1, #tail - 30)
@@ -86,7 +84,7 @@ contract("conventional", "")
 contract("native", "LUAMAKE_LAUNCHER=" .. T.shquote(native)
   .. " LUANC_BIN=" .. T.shquote(ecli)
   .. " LUANC_RUNTIME_DIR=" .. T.shquote(runtime)
-  .. " LUANC_DYNCACHE=" .. T.shquote(outdir .. "/dyncache"), true)
+  .. " LUANC_DYNCACHE=" .. T.shquote(outdir .. "/dyncache"))
 contract("native with the LuaNC backend", "LUAMAKE_LAUNCHER=" .. T.shquote(native)
   .. " LUAMAKE_FLAGS=" .. T.shquote("--lua-backend=luanc --luanc=" .. T.shquote(ecli))
   .. " LUANC_BIN=" .. T.shquote(ecli)
@@ -96,7 +94,7 @@ contract("native, interpreters masked", "PATH=" .. T.shquote(shims) .. ":\"$PATH
   .. " LUAMAKE_LAUNCHER=" .. T.shquote(native)
   .. " LUANC_BIN=" .. T.shquote(ecli)
   .. " LUANC_RUNTIME_DIR=" .. T.shquote(runtime)
-  .. " LUANC_DYNCACHE=" .. T.shquote(outdir .. "/dyncache"), true)
+  .. " LUANC_DYNCACHE=" .. T.shquote(outdir .. "/dyncache"))
 
 if failures > 0 then
   print(string.format("%d contract run(s) failed", failures))
