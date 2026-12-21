@@ -359,6 +359,7 @@ function M.emit(lowered, opts)
   w("#include <string.h>")
   w("#include <stdio.h>")
   w("#include <math.h>")
+  if opts.interop then w('#include "luanc/lnc_host.h"') end
   w("")
   for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
   w("")
@@ -387,6 +388,7 @@ function M.emit(lowered, opts)
   w("  lnc_state *S = lnc_newstate();")
   w("  int code;")
   w("  lnc_openlibs(S);")
+  if opts.interop then w("  lnc_interop_open(S);") end
   w("  lnc_setargs(S, argc, argv);")
   w("  lnc_init_constants(S);")
   for _, mod in ipairs(lowered.modules or {}) do
@@ -431,6 +433,7 @@ local function emit_unit(lowered, fns, index, units, opts)
   w("#include <string.h>")
   w("#include <stdio.h>")
   w("#include <math.h>")
+  if opts.interop then w('#include "luanc/lnc_host.h"') end
   w("")
   for _, fn in ipairs(fns) do w(sig(fn) .. ";") end
   w("")
@@ -497,6 +500,7 @@ local function emit_unit(lowered, fns, index, units, opts)
     w("  lnc_state *S = lnc_newstate();")
     w("  int code;")
     w("  lnc_openlibs(S);")
+    if opts.interop then w("  lnc_interop_open(S);") end
     w("  lnc_setargs(S, argc, argv);")
     for j = 1, #units do w(string.format("  %s(S);", unit_init(j - 1))) end
     for j = 2, #units do

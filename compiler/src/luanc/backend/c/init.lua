@@ -15,9 +15,10 @@ function M.compile(lowered, opts)
   end
   local units = emit.units(lowered, opts)
   local result
-  if #units > 1 or opts.dynamic then
+  if #units > 1 or opts.dynamic or opts.interop then
     -- separate compilation: one cached object per module (and the shared
-    -- object of a Native Dynamic module)
+    -- object of a Native Dynamic module); native modules always take this
+    -- path because they add SDK, glue and module objects
     result = build.build_units(units, opts)
   else
     result = build.build(units[1].code, opts)

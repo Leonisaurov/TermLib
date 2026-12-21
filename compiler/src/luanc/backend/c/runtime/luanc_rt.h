@@ -73,6 +73,19 @@ enum {
   LNC_GCTHREAD
 };
 
+/* Interop extension (compiler/interop, the LuaNC Native SDK).
+ *
+ * Full userdata and light userdata are real runtime values so C modules get
+ * the identity, metatable and finalizer semantics the Lua C API promises.
+ * Everything here is inert unless LNC_INTEROP is defined; the default
+ * compiler build and the AOT audit are unchanged.  This block is the
+ * runtime side of the integration contract in compiler/interop/INTEGRATION.md. */
+#ifdef LNC_INTEROP
+#define LNC_TLIGHTUD 9
+#define LNC_TUSERDATA 10
+#define LNC_GCUSERDATA 7
+#endif
+
 struct lnc_gcobj {
   lnc_gcobj *next;
   unsigned char type;
@@ -198,6 +211,20 @@ struct lnc_str {
   uint32_t hash;
   char data[1];
 };
+
+#ifdef LNC_INTEROP
+/* Full userdata: a GC object with a metatable, `nuvalue` user values and a
+ * raw payload that follows `uv` (aligned for any C type).  `total` is the
+ * allocation size, so the sweep frees exactly what was allocated. */
+typedef struct lnc_udata {
+  lnc_gcobj hdr;
+  lnc_table *metatable;
+  size_t len;
+  int nuvalue;
+  size_t total;
+  lnc_value uv[1];
+} lnc_udata;
+#endif
 
 /* File handle (io.open, io.stdin...).  type() is "userdata" and methods
  * come from the shared file metatable. */
@@ -377,6 +404,15 @@ lnc_upval *lnc_newupval(lnc_state *S, lnc_value v);
 lnc_value lnc_newfile(lnc_state *S, FILE *fp, int is_std);
 lnc_value lnc_newpipe(lnc_state *S, FILE *fp);void lnc_checkgc(lnc_state *S);
 void lnc_fullgc(lnc_state *S);
+
+#ifdef LNC_INTEROP
+/* Interop extension: see the tag block above. */
+lnc_value lnc_newuserdata(lnc_state *S, size_t size, int nuvalue);
+lnc_value lnc_newlightud(void *p);
+void *lnc_touserdata(lnc_value v);
+int lnc_isuserdata(lnc_value v);
+int lnc_islightud(lnc_value v);
+#endif
 
 /* Frames and calls --------------------------------------------------- */
 

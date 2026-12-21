@@ -1,0 +1,35 @@
+# Portability matrix
+
+"Compiled" never implies "validated" (the same rule as the LuaNC status
+page).  Heavy or foreign platforms run only in CI; see
+`.github/workflows/luanc-interop.yml`.
+
+| Platform | SDK compiled | Module compiled | Executed | Validated | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Linux x86-64 (gcc 14, clang) | yes | yes (LuaFileSystem, examples) | yes | yes | local: interop runner 11/11, lfs suite `Ok!`, ASan+UBSan, GC stress 50/500 |
+| Linux ARM64 (GNU) | CI | CI | CI (QEMU user) | emulated only | `cross-aarch64` job; not hardware |
+| Android / Bionic ARM64 | CI (NDK) | CI (lfs.c) | no | no | `android` job: compile only; an ARM64 GNU/Linux run is not Android |
+| macOS (arm64, clang) | CI | CI | CI | CI only | `macos` job |
+| Windows x86-64 (MinGW) | CI | no | no | no | `windows` job: SDK objects compile; the runtime's Windows path is not audited |
+
+## Portability requirements in the code
+
+- The SDK is C11 with no OS-specific code.  `_Alignof(max_align_t)` and
+  `offsetof` come from `<stddef.h>`.
+- `lua_Integer` is `int64_t` and `lua_Number` is `double` on every target,
+  matching the runtime's value representation.
+- Light userdata store a C pointer in the value union; `intptr_t` is used
+  when a C function pointer is stored in an integer upvalue.
+- The adapter has no assumption about the pointer width beyond the C
+  standard.  32-bit targets are not validated.
+- LuaFileSystem is the portability probe for modules: its own source has
+  POSIX and Windows branches, so compiling it for Bionic and MinGW exercises
+  the SDK headers in both environments.
+
+## Known platform gaps
+
+1. Windows execution of the runtime is not audited (upstream LuaNC status),
+   so interop there is compile-only.
+2. Android execution needs Termux/device infrastructure owned by the main
+   LuaNC agent; the interop CI only proves Bionic compilation.
+3. macOS is exercised entirely in CI (no local machine).

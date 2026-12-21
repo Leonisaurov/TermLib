@@ -1,0 +1,179 @@
+name: luanc-interop
+# Independent workflow for the LuaNC Native SDK (compiler/interop/**).
+# Heavy, foreign or graphical work belongs here, never on the developer
+# machine.  Every job states what it proves: "compiled" is never reported
+# as "validated".
+
+on:
+  push:
+    branches: [feat/luanc-interop, feat/lua-native-compiler, main]
+    paths:
+      - "compiler/interop/**"
+      - "compiler/src/luanc/backend/c/**"
+      - ".github/workflows/luanc-interop.yml"
+  pull_request:
+    paths:
+      - "compiler/interop/**"
+      - "compiler/src/luanc/backend/c/**"
+      - ".github/workflows/luanc-interop.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: luanc-interop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: interop (Linux x86-64, ${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: SDK, authentic LuaFileSystem, bindings and package format
+        env:
+          CC: ${{ matrix.cc }}
+        run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: Interop artifact audit (no interpreter, no bytecode)
+        if: matrix.cc == 'gcc'
+        run: lua compiler/interop/tools/interop_audit.lua
+      - name: No regressions in the existing suite
+        if: matrix.cc == 'gcc'
+        run: lua compiler/tests/run_tests.lua
+      - name: Interop executable links no Lua interpreter
+        if: matrix.cc == 'gcc'
+        run: |
+          lua compiler/tools/luanc.lua build compiler/interop/examples/hello_native/luanc.project.lua
+          ./hello_native > /dev/null
+          if ldd hello_native | grep -i lua; then
+            echo "interop executable links a Lua library" >&2
+            exit 1
+          fi
+          # The SDK provides the lua_*/luaL_* C API symbols itself; what must
+          # never appear is a Lua VM or LuaJIT.
+          if nm hello_native | grep -E ' (lua[VDUFHCGOSTXMY]_|luaJIT|lj_)'; then
+            echo "interop executable contains Lua VM symbols" >&2
+            exit 1
+          fi
+
+  sanitizers:
+    name: ASan + UBSan + GC stress
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: SDK and LuaFileSystem under sanitizers
+        env:
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # The native CLI is spawned as a subprocess by the dynamic loader and
+          # long-lived runtime state is never unloaded (L-035): leak detection
+          # is off, memory errors and UB are still checked.
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+          LUANC_TIMEOUT: "300"
+        run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: Same with GC stress
+        env:
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # The native CLI is spawned as a subprocess by the dynamic loader and
+          # long-lived runtime state is never unloaded (L-035): leak detection
+          # is off, memory errors and UB are still checked.
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+          LUANC_GCSTRESS: "50"
+          LUANC_TIMEOUT: "600"
+        run: lua compiler/interop/tests/run_interop_tests.lua
+
+  cross-aarch64:
+    name: cross aarch64 (QEMU user)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install cross toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Cross-compile and execute the interop suite under QEMU
+        env:
+          CC: aarch64-linux-gnu-gcc
+          LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
+        run: lua compiler/interop/tests/run_interop_tests.lua
+
+  macos:
+    name: macOS (clang)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Interop suite on a second real operating system
+        run: lua compiler/interop/tests/run_interop_tests.lua
+
+  android:
+    name: Android NDK (compile only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Cross-compile the SDK and a module against Bionic
+        run: |
+          NDK=""
+          for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+            [ -n "$base" ] || continue
+            if [ -d "$base" ]; then NDK=$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1); fi
+            [ -n "$NDK" ] && [ -d "$NDK/toolchains" ] && break
+          done
+          if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TC/aarch64-linux-android21-clang"
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_api.c -o lnc_api-android.o
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_aux.c -o lnc_aux-android.o
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/interop/include \
+            -I compiler/interop/vendor/luafilesystem/src \
+            compiler/interop/vendor/luafilesystem/src/lfs.c -o lfs-android.o
+          file lnc_api-android.o lfs-android.o
+          # compiled, not executed: an ARM64 GNU/Linux QEMU run is not Android
+
+  windows:
+    name: Windows (MinGW, compile only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Cross-compile the SDK objects (no link)
+        run: |
+          CC=x86_64-w64-mingw32-gcc
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_api.c -o lnc_api-win.o
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_aux.c -o lnc_aux-win.o
+          file lnc_api-win.o lnc_aux-win.o
+          # The runtime's Windows path is not audited yet (STATUS.md):
+          # this job proves the SDK sources compile for the target only.

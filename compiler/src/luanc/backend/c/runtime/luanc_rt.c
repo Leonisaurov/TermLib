@@ -71,6 +71,9 @@ static void lnc_markobj(lnc_state *S, lnc_gcobj *o);
 static void lnc_markvalue(lnc_state *S, lnc_value v) {
   switch (v.tag) {
     case LNC_TSTR: case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA:
+#endif
       lnc_markobj(S, v.u.gc);
       break;
     default: break;
@@ -144,6 +147,9 @@ static int lnc_cleared(lnc_state *S, lnc_value v) {
       ((lnc_gcobj *)v.u.gc)->marked = 1;
       return 0;
     case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA:
+#endif
       return !v.u.gc->marked;
     default:
       return 0;
@@ -232,6 +238,15 @@ static void lnc_propagate(lnc_state *S) {
       case LNC_GCTHREAD:
         lnc_markthread(S, (lnc_thread *)o);
         break;
+#ifdef LNC_INTEROP
+      case LNC_GCUSERDATA: {
+        lnc_udata *u = (lnc_udata *)o;
+        int k;
+        lnc_markobj(S, (lnc_gcobj *)u->metatable);
+        for (k = 0; k < u->nuvalue; k++) lnc_markvalue(S, u->uv[k]);
+        break;
+      }
+#endif
       default:
         break;
     }
@@ -256,7 +271,11 @@ static void lnc_converge_ephemerons(lnc_state *S) {
           if (n->value.tag == LNC_TSTR) {
             lnc_markobj(S, n->value.u.gc);
           } else if ((n->value.tag == LNC_TTABLE || n->value.tag == LNC_TFUNC ||
-                      n->value.tag == LNC_TFILE) && !n->value.u.gc->marked) {
+                      n->value.tag == LNC_TFILE
+#ifdef LNC_INTEROP
+                      || n->value.tag == LNC_TUSERDATA
+#endif
+                      ) && !n->value.u.gc->marked) {
             lnc_markobj(S, n->value.u.gc);
             changed = 1;
           }
@@ -334,8 +353,16 @@ static void lnc_finobj_remove(lnc_state *S, lnc_gcobj *o) {
 static void lnc_call_finalizer(lnc_state *S, lnc_gcobj *o) {
   lnc_value v, mm;
   lnc_value base[3];
-  if (o->type != LNC_GCTABLE) return;
-  v = lnc_tablev((lnc_table *)o);
+#ifdef LNC_INTEROP
+  if (o->type == LNC_GCUSERDATA) {
+    v = lnc_gcv(LNC_TUSERDATA, o);
+  } else
+#endif
+  if (o->type == LNC_GCTABLE) {
+    v = lnc_tablev((lnc_table *)o);
+  } else {
+    return;
+  }
   mm = lnc_metamethod(S, v, "__gc");
   if (mm.tag == LNC_TNIL) return;
   base[0] = mm;
@@ -472,6 +499,13 @@ void lnc_fullgc(lnc_state *S) {
             lnc_memfree(S, o, sizeof(lnc_thread));
             break;
           }
+#ifdef LNC_INTEROP
+          case LNC_GCUSERDATA: {
+            lnc_udata *u = (lnc_udata *)o;
+            lnc_memfree(S, o, u->total);
+            break;
+          }
+#endif
           default: lnc_memfree(S, o, 0); break;
         }
       }
@@ -595,6 +629,13 @@ void lnc_closestate(lnc_state *S) {
         lnc_thread_free_contents(S, (lnc_thread *)o);
         free(o);
         break;
+#ifdef LNC_INTEROP
+      case LNC_GCUSERDATA: {
+        lnc_udata *u = (lnc_udata *)o;
+        free(u);
+        break;
+      }
+#endif
       default: free(o); break;
     }
     o = next;
@@ -1074,6 +1115,52 @@ lnc_value lnc_newpipe(lnc_state *S, FILE *fp) {
   return v;
 }
 
+#ifdef LNC_INTEROP
+/* Full userdata (interop extension): metatable, `nuvalue` user values and
+ * `size` bytes of payload, all in one GC allocation.  The payload is aligned
+ * for any C type and its address is stable for the object's lifetime. */
+lnc_value lnc_newuserdata(lnc_state *S, size_t size, int nuvalue) {
+  size_t off, total, align = _Alignof(max_align_t);
+  lnc_udata *u;
+  int i;
+  if (nuvalue < 0) nuvalue = 0;
+  off = offsetof(lnc_udata, uv) + (size_t)nuvalue * sizeof(lnc_value);
+  off = (off + align - 1) & ~(align - 1);
+  total = off + size;
+  lnc_checkgc(S);
+  u = (lnc_udata *)lnc_gcnew(S, LNC_GCUSERDATA, total);
+  u->metatable = NULL;
+  u->len = size;
+  u->nuvalue = nuvalue;
+  u->total = total;
+  for (i = 0; i < nuvalue; i++) u->uv[i] = lnc_nilv();
+  memset((char *)u + off, 0, size);
+  return lnc_gcv(LNC_TUSERDATA, u);
+}
+
+lnc_value lnc_newlightud(void *p) {
+  lnc_value v;
+  v.tag = LNC_TLIGHTUD;
+  v.u.gc = (lnc_gcobj *)p;
+  return v;
+}
+
+void *lnc_touserdata(lnc_value v) {
+  if (v.tag == LNC_TLIGHTUD) return (void *)v.u.gc;
+  if (v.tag == LNC_TUSERDATA) {
+    lnc_udata *u = (lnc_udata *)v.u.gc;
+    size_t off = offsetof(lnc_udata, uv) + (size_t)u->nuvalue * sizeof(lnc_value);
+    size_t align = _Alignof(max_align_t);
+    off = (off + align - 1) & ~(align - 1);
+    return (char *)u + off;
+  }
+  return NULL;
+}
+
+int lnc_isuserdata(lnc_value v) { return v.tag == LNC_TUSERDATA; }
+int lnc_islightud(lnc_value v) { return v.tag == LNC_TLIGHTUD; }
+#endif
+
 lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   lnc_closure *c;
   int i;
@@ -1322,6 +1409,9 @@ const char *lnc_typename(lnc_value v) {
     case LNC_TTABLE: return "table";
     case LNC_TFUNC: return "function";
     case LNC_TFILE: return "userdata";
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA: case LNC_TLIGHTUD: return "userdata";
+#endif
     case LNC_TTHREAD: return "thread";
     default: return "?";
   }
@@ -1509,6 +1599,9 @@ lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v) {
   if (v.tag == LNC_TTABLE) return ((lnc_table *)v.u.gc)->metatable;
   if (v.tag == LNC_TSTR) return S->string_meta;
   if (v.tag == LNC_TFILE) return S->file_meta;
+#ifdef LNC_INTEROP
+  if (v.tag == LNC_TUSERDATA) return ((lnc_udata *)v.u.gc)->metatable;
+#endif
   return NULL;
 }
 
@@ -1891,6 +1984,18 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
         return lnc_truthy(lnc_call2(S, m1, a, b));
       }
     }
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA: {
+      if (a.u.gc == b.u.gc) return 1;
+      {
+        lnc_value m1 = lnc_metamethod(S, a, "__eq");
+        lnc_value m2 = lnc_metamethod(S, b, "__eq");
+        if (m1.tag == LNC_TNIL || m2.tag == LNC_TNIL) return 0;
+        if (!lnc_keyequal(m1, m2)) return 0;
+        return lnc_truthy(lnc_call2(S, m1, a, b));
+      }
+    }
+#endif
     default: return a.u.gc == b.u.gc;
   }
 }
@@ -1966,7 +2071,18 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
       return lnc_newstr(S, buf, len);
     }
     case LNC_TSTR: return v;
-    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD: {
+#ifdef LNC_INTEROP
+    case LNC_TLIGHTUD: {
+      char buf[64];
+      int n = snprintf(buf, sizeof(buf), "userdata: %p", (void *)v.u.gc);
+      return lnc_newstr(S, buf, (size_t)n);
+    }
+#endif
+    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA:
+#endif
+    {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
       if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
       {
@@ -1980,6 +2096,15 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
             if (nm.tag == LNC_TSTR) name = ((lnc_str *)nm.u.gc)->data;
           }
         }
+#ifdef LNC_INTEROP
+        else if (v.tag == LNC_TUSERDATA) {
+          lnc_udata *u = (lnc_udata *)v.u.gc;
+          if (u->metatable) {
+            lnc_value nm = lnc_table_getcstr(u->metatable, "__name");
+            if (nm.tag == LNC_TSTR) name = ((lnc_str *)nm.u.gc)->data;
+          }
+        }
+#endif
         {
           int n = snprintf(buf, sizeof(buf), "%s: %p", name, (void *)v.u.gc);
           return lnc_newstr(S, buf, (size_t)n);
