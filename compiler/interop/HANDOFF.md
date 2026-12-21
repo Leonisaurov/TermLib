@@ -57,11 +57,12 @@ there is one runtime, not two.
 
 ### Open findings
 
-- **Error position attribution**: after a function called from C returns,
-  an error in a later call can be reported at the line of the last
-  may-fail instruction of the earlier function (LPeg's `loadstring` failure
-  is reported at `test_core.lua:484` instead of 506).  The behaviour is
-  correct; the reported position is not.
+- ~~Error position attribution~~ (fixed): the emitter deduplicated
+  `S->where` updates by line inside one function, but a callee overwrites
+  the value; an error after a callback was reported at the callee's last
+  line (LPeg's `loadstring` failure showed 484 instead of 506).  Every
+  may-fail instruction now records its position; 93 compiler tests, 26
+  differential tests and the LPeg case report the right line.
 - **Continuations** (`lua_KFunction`): a continuation is accepted and the
   call completes without resumption.
 - The generated AOT registry is one state per process (its constant pools

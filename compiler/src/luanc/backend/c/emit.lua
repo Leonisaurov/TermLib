@@ -200,10 +200,13 @@ local function emit_function(fn, out, opts)
   w("  fr.cl = cl;")
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
 
-  local lastline = nil
+  -- Every may-fail instruction records its position: a called function (or
+  -- a metamethod) overwrites S->where, so the value from the last instruction
+  -- of this function cannot be assumed to survive.  Deduplicating by line
+  -- here made an error inside a later call report the line of the last
+  -- failing instruction of an earlier callee.
   local function setwhere(instr)
-    if instr.line and instr.line ~= lastline then
-      lastline = instr.line
+    if instr.line then
       w(string.format("  S->where = %s;", cstring(fn.source:gsub("^@", "") .. ":" .. instr.line)))
     end
   end

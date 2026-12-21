@@ -41,6 +41,6 @@ page).  Heavy or foreign platforms run only in CI; see
    `system()` starts.  Reproduced on x86-64 by running the same suite without
    `LUANC_BIN`: same message at the same line.  Fixed by linking a Mach-O
    bundle with `-undefined dynamic_lookup` and by wrapping `LUANC_BIN` in the
-   QEMU runner; both jobs are green.  A separate finding remains: the error
-   position is reported 22 lines before the failing call (line attribution,
-   not behaviour).
+   QEMU runner; both jobs are green.  The misleading error position seen
+   during the investigation (22 lines before the failing call) was a
+   separate emitter bug and is fixed in I3.
