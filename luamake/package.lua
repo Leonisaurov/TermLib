@@ -1035,6 +1035,33 @@ local function manifest_deps(manifest)
 end
 
 --- Dependencies of a candidate without installing it.
+-- on_load() may add dependencies (sol2 constrains lua to 5.4) and Xmake runs
+-- it while resolving. It is a pure description hook here, cached per candidate
+-- and config set because the resolver backtracks over the same candidate.
+local on_load_cache = {}
+local function on_load_deps(project, cand)
+  local def = cand.def
+  if not (def and def.hooks and def.hooks.load) then return {} end
+  local names = {}
+  for name, value in pairs(cand.configs or {}) do
+    names[#names + 1] = name .. "=" .. tostring(value)
+  end
+  table.sort(names)
+  local key = table.concat({ tostring(cand.def_path), tostring(cand.version),
+    table.concat(names, ",") }, "|")
+  if on_load_cache[key] then return on_load_cache[key] end
+  local pkg = require("luamake.pkgdef").new_package(def, "", cand.version,
+    cand.configs or {}, { mode = project:mode() })
+  local ok, err = pcall(def.hooks.load, pkg)
+  if not ok then
+    log.warn("on_load failed for " .. tostring(def.name) .. ": " .. tostring(err))
+    on_load_cache[key] = {}
+  else
+    on_load_cache[key] = (pkg._added and pkg._added.deps) or {}
+  end
+  return on_load_cache[key]
+end
+
 local function candidate_deps(project, cand)
   if cand.kind == "dir" then
     local path = util.join(cand.path, "luamake.pkg")
@@ -1044,7 +1071,9 @@ local function candidate_deps(project, cand)
     end
     return {}
   elseif cand.kind == "source" then
-    return requirement_deps(cand)
+    local deps = requirement_deps(cand)
+    for _, dep in ipairs(on_load_deps(project, cand)) do deps[#deps + 1] = dep end
+    return deps
   elseif cand.kind == "archive" then
     return requirement_deps(cand)
   end

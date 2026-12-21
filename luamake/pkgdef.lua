@@ -534,6 +534,13 @@ function M.new_package(def, prefix, version, configs, opts)
     return dep
   end
   function pkg:_record_engine(name) pkg._engines[name] = true end
+  -- Runtime package:add() used by on_load/on_install hooks (deps, links...).
+  function pkg:add(kind, ...)
+    pkg._added = pkg._added or {}
+    local list = pkg._added[kind] or {}
+    for _, item in ipairs({ ... }) do list[#list + 1] = item end
+    pkg._added[kind] = list
+  end
   function pkg:engines()
     local list = {}
     for name in pairs(pkg._engines) do list[#list + 1] = name end

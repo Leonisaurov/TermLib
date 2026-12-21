@@ -67,6 +67,12 @@ local pkg = pkgdef.new_package(def, prefix, version, configs, {
   deps = deps,
 })
 
+-- on_load runs before on_install, as in Xmake: it may add deps or links.
+if def.hooks.load then
+  local okload, loaderr = pcall(def.hooks.load, pkg)
+  if not okload then io.stderr:write("on_load failed: ", tostring(loaderr), "\n") end
+end
+
 local fn = def.hooks.install
 if not fn then
   io.stderr:write("package " .. tostring(def.name) .. " has no on_install\n")
