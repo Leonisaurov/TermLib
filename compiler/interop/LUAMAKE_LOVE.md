@@ -1,0 +1,125 @@
+# LuaMake contract for LOVE Native projects (I2.10)
+
+Status: design only.  LuaMake is owned by the main agent; this document is
+the contract proposal, coordinated through `docs/luanc.md`
+(`git show origin/main:docs/luanc.md`), not an implementation in this
+branch.  It extends the existing LuaNC backend contract with the one thing
+LÖVE adds: a native engine, embedded Lua snippets and a game asset tree.
+
+## User experience
+
+```sh
+# Discover a LÖVE project (main.lua / conf.lua at the root) and build it.
+luamake love build
+
+# The same through a project file, so the settings are reviewable.
+luamake build            # xmake.lua with set_framework("love")
+luamake love run --renderers opengl
+luamake love package --platform linux-x86_64
+```
+
+Rules, inherited from the LuaNC contract:
+
+- LÖVE is explicit: `set_framework("love")` or `--framework=love`.  It is
+  never auto-detected as the default backend.
+- Without LÖVE, every existing target keeps working unchanged.
+- A missing engine source, SDK or toolchain is a clear diagnostic naming
+  the missing path, never a silent fallback to the interpreter.
+
+## Project description
+
+```lua
+-- xmake.lua
+set_framework("love")             -- selects the LÖVE native rules
+
+love_project {
+  game = ".",                     -- main.lua, conf.lua and modules
+  engine = "deps/love",            -- authentic LÖVE source (pinned commit)
+  megasource = "deps/megasource",  -- or a prebuilt liblove
+  luanc = "luanc",                -- the compiler CLI on PATH
+  sdk = "compiler/interop",        -- LuaNC Native SDK
+  identity = "marbles",
+  assets = { "assets" },          -- packaged as data, never as Lua
+  modules = {                     -- conf.lua style module selection
+    physics = false, thread = false,
+  },
+}
+```
+
+Every path is resolved against the project directory, like the existing
+manifest roots.  Pins are recorded by the lockfile, so a build is
+reproducible: LÖVE commit, Megasource commit, LuaNC version and target
+triple are part of the action identity.
+
+## Target graph
+
+| Target | Kind | Produced by |
+| --- | --- | --- |
+| `love_engine` | static/shared library | Megasource + LÖVE CMake, patched with `compiler/interop/love/patches` |
+| `love_aot` | native object | `tools/love_aot.lua`: engine snippets + every game module |
+| `love_game` | executable | links `love_engine` + `love_aot` + the LuaNC SDK |
+| `love_assets` | data archive | zipped game directory without Lua sources |
+| `love_package` | distribution | `love_game` + `love_assets` + license files |
+
+The executable is the same product as `compiler/interop/love/` produces in
+CI; LuaMake only orchestrates it.
+
+## Compilation rules
+
+1. **Discovery** - a directory is a LÖVE game when `main.lua` exists (or an
+   explicit `game` path is given).  `conf.lua` is compiled as the `conf`
+   module when present.
+2. **Module graph** - every `.lua` file under `game` is compiled; `require`
+   names are the relative path without extension (`lib/foo.lua` is
+   `lib.foo`).  Unresolved requires are reported by LuaNC, never silently
+   deferred, unless they name an engine module (`love.*`) or a standard
+   library.
+3. **Engine snippets** - the 13 embedded snippets are read from the pinned
+   LÖVE tree, so a version change is visible as a diff in the generated
+   registry.
+4. **Strict AOT** - `love.filesystem.load` of an uncompiled chunk, thread
+   code created from strings and any other run-time compilation are
+   rejected with `file:line:column: message`.  Native Dynamic is an explicit
+   `set_mode("dynamic")`, never a fallback.
+5. **Assets** - images, fonts, audio and data are copied into the asset
+   archive.  Lua sources are never packaged; the AOT registry replaces them.
+6. **Caching** - the object cache identity includes the LuaNC identity, the
+   LÖVE and Megasource commits, the SDK sources, the game sources and the
+   target triple.  A header change invalidates the dependent objects.
+7. **Linking** - static where the platform allows it (`liblove.a` + the SDK
+   static library); SDL3 and OpenAL stay shared on Linux, bundled as
+   frameworks/DLLs on macOS/Windows.  The package records which libraries
+   are dynamic for each platform.
+8. **Distribution** - the existing `package`/`install` tasks lay out:
+   `bin/love-game`, the shared libraries the platform requires, the asset
+   archive, and `LICENSES/` with LÖVE's zlib license and every bundled
+   dependency's notice.
+
+## Diagnostics
+
+| Situation | Message (non-zero exit) |
+| --- | --- |
+| no `main.lua` | `love: <dir> is not a LÖVE project (main.lua not found)` |
+| engine missing | `love: engine source not found at <path>` |
+| uncompiled chunk | `main.lua:12: love.filesystem.load('mod.lua'): not compiled ahead of time (strict AOT)` |
+| dynamic thread code | `main.lua:20: love.thread.newThread(source): run-time compilation is disabled in strict AOT` |
+| unsupported module | `love: module 'video' is not available in this build` |
+
+## Work split
+
+- LuaNC Interop owns: the SDK, the patched LÖVE build, the AOT registry
+  tool, the minimal game and the CI evidence (`compiler/interop/love/`).
+- LuaMake owns: the target rules, the manifest fields, the asset/package
+  tasks and the integration tests (`tests/luanc_contract.lua` style).
+- The main agent decides the user-facing names; the table above is a
+  proposal.
+
+## Acceptance
+
+The integration is done when, on a clean machine:
+
+1. `luamake love build` produces an executable;
+2. it runs the example game with no Lua source in the asset tree;
+3. `luamake love package` produces a portable archive;
+4. the same project still runs under conventional `love`, unchanged;
+5. a deliberately uncompiled module fails with the diagnostic above.

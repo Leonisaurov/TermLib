@@ -125,6 +125,20 @@ do
   end
 end
 
+-- 2b. C++ module: exception conversion and C++ object lifetime ----------
+do
+  local exe, err = build("cpptest", "cpptest")
+  if not exe then
+    report("cpptest builds", false, err)
+  else
+    report("cpptest builds", true)
+    local code, out, err = run(exe)
+    local sanit = T.sanitizer_report(err)
+    report("cpptest checks", code == "0" and out:match("cpp ok%s*$") ~= nil and not sanit,
+      sanit or (out .. (err or "")))
+  end
+end
+
 -- 3. Authentic LuaFileSystem suite -------------------------------------
 do
   local exe, err = build("lfs", "lfs_test")

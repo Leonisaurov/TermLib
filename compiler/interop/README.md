@@ -24,11 +24,16 @@ examples/apitest/          one check per implemented C API area
 examples/lfs/              the authentic LuaFileSystem test suite
 examples/lpeg/             the authentic LPeg test suite (dynamic mode)
 examples/bindings/         declarative libm bindings (AOT generated)
-examples/love_native/      LOVE Native L1 fixture (not runnable yet)
+examples/cpptest/          C++ module: exception conversion, object lifetime
+examples/love_native/      LOVE Native L1 game (same code as conventional LOVE)
+love/                      LOVE build integration, patch set and CI script
+benchmarks/                SDK microbenchmarks (BENCHMARKS.md)
 tools/bindgen.lua          declarative C declaration -> C wrappers
 tools/nativepack.lua       native package builder (manifest, integrity)
+tools/love_aot.lua         LÖVE snippets + game -> native AOT registry
 tests/run_interop_tests.lua  the interop suite
 tests/host_test.c          host embedding (engine owns the state)
+CMakeLists.txt             the SDK as a static library (LOVE Native build)
 ```
 
 ## Quick start

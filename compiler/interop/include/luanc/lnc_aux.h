@@ -12,6 +12,10 @@
 
 #include "luanc/lnc.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define LUAL_BUFFERSIZE 1024
 
 typedef struct luaL_Reg {
@@ -117,5 +121,9 @@ void luaL_addvalue(luaL_Buffer *B);
 void luaL_addchar(luaL_Buffer *B, char c);
 void luaL_pushresult(luaL_Buffer *B);
 void luaL_pushresultsize(luaL_Buffer *B, size_t sz);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
