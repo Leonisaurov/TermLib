@@ -90,8 +90,9 @@ run_native() {
   mkdir -p "$home"
   HOME="$home" timeout 90 "$BIN" "$GAMEDIR" > "$WORK/$log.out" 2> "$WORK/$log.err" &
   local game=$!
-  local wid
+  local wid start=$EPOCHREALTIME
   wid=$(wait_window) || { cat "$WORK/$log.out" "$WORK/$log.err" >&2; fail "no window in $log"; }
+  awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "startup native:    %.2f s to window\n", b - a }' 
   drive "$wid" "$WORK/$log.screen.png"
   wait "$game" || { cat "$WORK/$log.out" "$WORK/$log.err" >&2; fail "the game did not exit cleanly in $log"; }
   local logpath
@@ -163,7 +164,9 @@ if command -v love > /dev/null 2>&1; then
   REFHOME="$WORK/homeref"; mkdir -p "$REFHOME"
   HOME="$REFHOME" timeout 90 love "$REFDIR" > "$WORK/ref.out" 2> "$WORK/ref.err" &
   refgame=$!
+  start=$EPOCHREALTIME
   wid=$(wait_window) || { cat "$WORK/ref.out" "$WORK/ref.err" >&2; fail "no window in the reference run"; }
+  awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "startup reference: %.2f s to window\n", b - a }' 
   drive "$wid" "$WORK/reference.screen.png"
   wait "$refgame" || { cat "$WORK/ref.out" "$WORK/ref.err" >&2; fail "the reference game did not exit cleanly"; }
   reflog=$(find "$REFHOME" -name run.log | head -1)

@@ -1,56 +1,74 @@
-# Handoff - LuaNC Interop (I1 -> I2)
+# Handoff - LuaNC Interop (I1 -> I2 -> I3)
 
 Branch `feat/luanc-interop`, worktree `../TermLib-interop`.  I1 was based on
-`origin/feat/lua-native-compiler` at `34a754e` (G5 checkpoint); in I2 the
-branch is reconciled with the published G6 checkpoint `82073ee`
-(merge `02dd8f0`, conflict in `driver.lua` resolved keeping both policies:
-runtime-preloaded modules and dynamic-mode requires).
+`origin/feat/lua-native-compiler` at `34a754e` (G5 checkpoint); I2 reconciled
+the branch with G6 `82073ee` (merge `02dd8f0`); I3 merged the latest LuaNC
+checkpoint `94ea4e4` (G7 plus the Quality Lab campaign and the GC fixes), so
+there is one runtime, not two.
 
-## I2 state
+## I3 state
 
-- **Published**: the branch is on `origin` and the `luanc-interop.yml`
-  workflow runs on it (`workflow_dispatch` + pushes).
-- **Runtime GC defects** (`RUNTIME_GC_REPORT.md`): three heap-use-after-free
-  bugs reproduced with `LUANC_GCSTRESS=1` + ASan, root-caused and fixed
-  (unrooted temporaries in `lnc_openlibs` and in the SDK state holder,
-  `lnc_call` collecting a C-array base), plus a `lnc_pcall` result
-  aliasing bug found by the new reentrancy test.
-- **C API**: coroutine/thread functions (`lua_newthread`, `lua_resume`,
-  `lua_yield(k)`, `lua_pushthread`, `lua_tothread`, `lua_atpanic`,
-  `lua_getctx`) with one API state per runtime thread; `luaL_loadbufferx`
-  consults an AOT registry and otherwise rejects with the strict-AOT
-  diagnostic.  `apitest` covers thread yield/resume, C -> Lua -> C and a
-  retained callback at `GCSTRESS=1` under ASan/UBSan.
-- **LÖVE Native** (`love/README.md`, `love/patches/0001-luanc-native.patch`):
-  the first base is the released **LÖVE 11.5** (`6eb8d54`) built with
-  distribution SDL2.  The I1 research pinned 12.0-dev + Megasource, but
-  Megasource's Linux build is not self-contained (libogg's generated
-  `config_types.h`, libmodplug's missing `<stdint.h>`), so the 12.0 path stays
-  the medium-term target.  The patch links the SDK, installs the AOT
-  registry, resolves embedded snippets by name and accepts an AOT main
-  module.  `tools/love_aot.lua` compiles the embedded engine snippets
-  (14 in 11.5) plus the game into one registry, `love/aot_smoke.sh` proves
-  every snippet resolves and an unknown chunk is rejected (ASan/UBSan,
-  GCSTRESS=1, verified locally for 11.5 and 12.0), and
-  `love/audit_love_native.sh` checks the produced binary.  **L1 runs end to
-  end locally** (LÖVE 11.5 + SDK, Xvfb + llvmpipe, openbox): 511 frames,
-  paddle 270.0 -> 363.5 after three Right keys, a collision, a rejected
-  uncompiled module (`poison=rejected`, strict AOT), a real 640x480
-  framebuffer capture and an independent X11 screenshot, clean Escape exit,
-  audit passed.  The captures and the log are
-  kept in `love/evidence/` (local artifacts; CI artifacts are ephemeral).
-  The same script is in CI and waits for the (heavily queued) runner.
-- **Native package format** now writes a deterministic ustar archive itself
-  (portable: macOS BSD tar has no `--sort`), verified by extraction.
+- **Run 50757016890 reviewed** (I3.0).  Five jobs green, three red:
+  - *macOS and cross-aarch64*: the authentic LPeg suite aborted at
+    `test_core.lua:484`.  Root cause: that assertion compiles a chunk at run
+    time (Native Dynamic) and `LUANC_BIN` was unusable in those environments -
+    the Mach-O module was linked with ELF-only flags (`-Wl,-Bsymbolic`), and
+    under QEMU the guest compiler could not be executed by the host shell that
+    `system()` starts.  Reproduced on x86-64 by running the suite without
+    `LUANC_BIN` (same message, same line).  Fixed (Mach-O bundle with
+    `-undefined dynamic_lookup`, `LUANC_BIN` wrapped in the runner,
+    `g++-aarch64-linux-gnu` installed); both jobs are green in run
+    50887327777.  A separate line-attribution finding remains (the message
+    points 22 lines before the failing call).
+  - *LOVE Native*: the job passed the AOT smoke test and the engine build,
+    then exited 124.  Cause: `xdotool search --sync` timed out after 30 s and
+    `set -e` aborted the script through the command substitution before any
+    diagnostic.  The script now polls with a 90 s deadline, pins
+    `SDL_VIDEODRIVER=x11`, and dumps the game's output, the X window tree and
+    the Xvfb/openbox logs on failure; logs are uploaded.  Green in run
+    50887327777.
+- **LÖVE Native L2** (`examples/love_native2`, `love/love_native_l2.sh`):
+  a second original game exercising images, quads, two font sizes, a canvas,
+  a shader, a camera transform, audio effects and music, `love.physics`
+  with contact callbacks, keyboard, mouse, window resize and a persisted
+  high score.  CI drives it with xdotool (keys, mouse, click, resize to
+  800x600), validates every capability in the state log, runs it twice to
+  prove the saved score is loaded, and runs the same game under conventional
+  LÖVE as the reference.  The assets are generated deterministically
+  (`love/make_l2_assets.lua`, PNG and WAV written from scratch) and CI
+  compares the committed files with their generator.
+- **AOT project manifest** (I3.2): `love.project.lua` (format
+  `luanc-love-project` v1) declares the entry point, modules (pinned or
+  discovered), assets (hashed), engine identity and commit, runtime mode
+  (strict only), target and optimize level.  `tools/love_aot.lua` validates
+  it (unknown fields and non-reproducible paths are errors with the reason),
+  resolves the engine snippets from the pinned tree, and emits a registry
+  that is byte-identical across runs; the build identity is embedded in the
+  executable and checked by the audit.
+- **Packaging** (I3.4, `PACKAGING.md`): `love/package_love_native.sh`
+  assembles the system shape and the portable directory (own libraries plus
+  a launcher); the build has no build-tree RUNPATH, and CI runs the packaged
+  game from its own directory with a fresh `HOME`.
+- **SDK evolution** (I3.6): the AOT bridge is associated with a runtime
+  state instead of the process, coroutine API states root their threads and
+  are freed when the state closes, and `host_test` embeds two independent
+  states (references and finalizers per state, one closed while the other
+  keeps working).  `CAPI_MATRIX.md` records the exact status.
 
 ### Open findings
 
-- **ARM64 LPeg failure**: on macOS arm64 and aarch64 QEMU the authentic LPeg
-  suite aborts at `test_core.lua:484` (`attempt to call a nil value`); the
-  same tree passes on Linux x86-64.  Platform-correlated (both failures are
-  ARM64), not yet root-caused.  It is not attributed to the GC fixes.
-- LÖVE L1 limits are listed in `love/README.md` (one state for the AOT
-  registry, no run-time compilation, continuation resumption).
+- **Error position attribution**: after a function called from C returns,
+  an error in a later call can be reported at the line of the last
+  may-fail instruction of the earlier function (LPeg's `loadstring` failure
+  is reported at `test_core.lua:484` instead of 506).  The behaviour is
+  correct; the reported position is not.
+- **Continuations** (`lua_KFunction`): a continuation is accepted and the
+  call completes without resumption.
+- The generated AOT registry is one state per process (its constant pools
+  are static); a second state is refused with a diagnostic, while the SDK
+  itself is per-state.
+- LÖVE L1/L2 limits are listed in `love/README.md` (no run-time
+  compilation in strict mode, thread/continuation semantics).
 
 ## Delivered in I1
 
@@ -95,17 +113,21 @@ runtime-preloaded modules and dynamic-mode requires).
 
 Run on this machine (Linux x86-64, gcc 14, Lua 5.4.7 host):
 
-- `lua5.4 compiler/interop/tests/run_interop_tests.lua` -> **15 passed, 0
-  failed**: SDK example, API self-test, authentic LuaFileSystem suite,
-  authentic LPeg suite, host embedding, declarative bindings, GC stress and
-  the native package format (including corruption detection).
+- `lua5.4 compiler/interop/tests/run_interop_tests.lua` -> **17 passed, 0
+  failed** (after the LuaNC G7+ merge and the SDK lifecycle changes): SDK
+  example, API self-test, C++ module, authentic LuaFileSystem suite,
+  authentic LPeg suite, host embedding with two independent states,
+  declarative bindings, GC stress and the native package format (including
+  corruption detection).
 - LuaFileSystem's own suite prints `LuaFileSystem 1.9.0` ... `Ok!` and exits
   0; also under `-fsanitize=address,undefined` with `LUANC_GCSTRESS=50` and
   `500` (CI job `sanitizers` runs exactly that).
 - The complete interop runner under `-fsanitize=address,undefined`
-  (`ASAN_OPTIONS=detect_leaks=1`, `UBSAN_OPTIONS=halt_on_error=1`): **15
+  (`ASAN_OPTIONS=detect_leaks=1`, `UBSAN_OPTIONS=halt_on_error=1`): **17
   passed, 0 failed** - every example, both authentic suites and the host
-  embedding are sanitizer-clean.
+  embedding are sanitizer-clean.  CI now runs leak detection for every test
+  executable (the LPeg run opts out only for the compiler subprocess it
+  spawns) and proves the sanitizers catch a known-bad program.
 - `lua5.4 compiler/tests/run_tests.lua` -> **93 passed, 0 failed** (no
   regression in the compiler).
 - `lua5.4 compiler/tests/run_differential.lua` -> **24 passed, 0 failed** (no
@@ -117,25 +139,11 @@ Run on this machine (Linux x86-64, gcc 14, Lua 5.4.7 host):
 
 ## Runtime integration status
 
-`INTEGRATION.md` is the contract. The runtime extension is small and
-guarded by `LNC_INTEROP`; the default compiler build is unchanged (the two
-suites above run without the macro). It has **not** been merged into the
-runtime branch: the runtime owner must accept it.
-
-### Open finding (pre-existing, not from this branch)
-
-`LUANC_GCSTRESS=1` with an ASan build of a plain `hello.lua` (no interop)
-reports a heap-use-after-free in `lnc_propagate` while marking a closure's
-upvalue during `lnc_openlibs`. Reproduce on the base branch:
-
-```
-LUANC_CFLAGS="-g -fsanitize=address" lua5.4 compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello-asan
-LUANC_GCSTRESS=1 ./hello-asan
-```
-
-Interop validation therefore uses `LUANC_GCSTRESS=50..1000`. This should be
-fixed by the runtime owner; it is tracked here so it is not mistaken for an
-interop regression.
+`INTEGRATION.md` is the contract.  The runtime extension is guarded by
+`LNC_INTEROP`; the default compiler build is unchanged.  The runtime owner
+has cherry-picked the GC fixes from this branch (`675f7ae`), and I3 merged
+their branch, so the two runtimes have converged: the interop branch no
+longer carries a private copy of the runtime fixes.
 
 ## Files
 
@@ -158,18 +166,18 @@ Shared files touched (all guarded/inert without an `interop` manifest):
 
 ## Next actions (ordered)
 
-1. Runtime owner reviews `INTEGRATION.md` and runs both suites with and
-   without `-DLNC_INTEROP`.
-2. Fix the pre-existing GC-stress bug above, then run `LUANC_GCSTRESS=1` in
-   CI.
-3. Add per-coroutine API state (`lua_newthread`/`lua_resume`/`lua_yield`)
-   and `lua_KFunction` continuations - required by LÖVE L4.
-4. Grow the matrix with more authentic modules (LuaSocket, a small game library) and record
-   each in `CAPI_MATRIX.md`.
-5. Shared native modules with ABI + runtime signature checks.
-6. LÖVE Native L1: build the authentic engine against the SDK and replace
-   the boot path (`LOVE_NATIVE.md` §4-5).
-7. Ship the SDK in the compiler distribution (`tools/dist.lua`) once the
+1. Read the CI result of the L2 job (graphics, audio, physics, packaging and
+   the conventional-LÖVE reference) and record its numbers in
+   `BENCHMARKS.md` only when they come from a real run.
+2. `lua_KFunction` continuations with real resumption; per-thread API states
+   are rooted and freed with the state, but continuations still run to
+   completion.
+3. Grow the matrix with more authentic modules (LuaSocket, a small game
+   library) and record each in `CAPI_MATRIX.md`.
+4. Shared native modules with ABI + runtime signature checks.
+5. LÖVE Native L3/L4: threads, networking, video, and the full continuation
+   semantics (`LOVE_NATIVE.md`).
+6. Ship the SDK in the compiler distribution (`tools/dist.lua`) once the
    runtime owner accepts the contract.
 
 ## Known limitations found by authentic modules
@@ -180,8 +188,9 @@ Shared files touched (all guarded/inert without an `interop` manifest):
 - LPeg's suite runs in dynamic mode because one assertion compiles a chunk
   at run time; that path needs a native CLI as `LUANC_BIN` (the test runner
   builds one).
-- The LPeg run opts out of LeakSanitizer because it spawns that short-lived
-  CLI; memory errors are still checked.
+- The LPeg run opts out of LeakSanitizer only for the short-lived compiler
+  CLI it spawns; memory errors are still checked, and every other test
+  executable runs with leak detection on.
 
 ## Open questions for the runtime owner
 

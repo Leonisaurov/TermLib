@@ -1,10 +1,20 @@
-# LuaMake contract for LOVE Native projects (I2.10)
+# LuaMake contract for LOVE Native projects (I2.10, updated in I3.5)
 
-Status: design only.  LuaMake is owned by the main agent; this document is
-the contract proposal, coordinated through `docs/luanc.md`
-(`git show origin/main:docs/luanc.md`), not an implementation in this
-branch.  It extends the existing LuaNC backend contract with the one thing
-LÖVE adds: a native engine, embedded Lua snippets and a game asset tree.
+Status: the contract is published; the LuaMake-side rules are not
+implemented in this branch (LuaMake is owned by the main agent).  What is
+implemented and verified here is everything the rules would call:
+
+| Piece | Where |
+| --- | --- |
+| project manifest (entry, modules, assets, engine, target, optimize) | `examples/love_native2/love.project.lua`, read by `tools/love_aot.lua` |
+| deterministic AOT registry | `tools/love_aot.lua` (byte-identical for the same input; CI compares two runs) |
+| authentic engine build against the SDK | `love/ci_love_native.sh`, `love/patches/0001-luanc-native.patch` |
+| graphical game runs (L1, L2) and the conventional reference | `love/ci_love_native.sh`, `love/love_native_l2.sh` |
+| distribution assembly | `love/package_love_native.sh` (`PACKAGING.md`) |
+
+This document extends the existing LuaNC backend contract (`docs/luanc.md`)
+with the one thing LÖVE adds: a native engine, embedded Lua snippets and a
+game asset tree.
 
 ## User experience
 
@@ -74,9 +84,10 @@ CI; LuaMake only orchestrates it.
    `lib.foo`).  Unresolved requires are reported by LuaNC, never silently
    deferred, unless they name an engine module (`love.*`) or a standard
    library.
-3. **Engine snippets** - the 13 embedded snippets are read from the pinned
-   LÖVE tree, so a version change is visible as a diff in the generated
-   registry.
+3. **Engine snippets** - the embedded snippets of the pinned LÖVE version
+   (14 in 11.5) are read from the LÖVE tree, so a version change is visible
+   as a diff in the generated registry.  The manifest declares the engine
+   version and the commit; the tool rejects a mismatch with the tree.
 4. **Strict AOT** - `love.filesystem.load` of an uncompiled chunk, thread
    code created from strings and any other run-time compilation are
    rejected with `file:line:column: message`.  Native Dynamic is an explicit
@@ -87,9 +98,9 @@ CI; LuaMake only orchestrates it.
    LÖVE and Megasource commits, the SDK sources, the game sources and the
    target triple.  A header change invalidates the dependent objects.
 7. **Linking** - static where the platform allows it (`liblove.a` + the SDK
-   static library); SDL3 and OpenAL stay shared on Linux, bundled as
-   frameworks/DLLs on macOS/Windows.  The package records which libraries
-   are dynamic for each platform.
+   static library); in LÖVE 11.5 SDL2 and OpenAL stay shared on Linux,
+   bundled as frameworks/DLLs on macOS/Windows.  The package records which
+   libraries are dynamic for each platform (`PACKAGING.md`).
 8. **Distribution** - the existing `package`/`install` tasks lay out:
    `bin/love-game`, the shared libraries the platform requires, the asset
    archive, and `LICENSES/` with LÖVE's zlib license and every bundled
@@ -110,7 +121,9 @@ CI; LuaMake only orchestrates it.
 - LuaNC Interop owns: the SDK, the patched LÖVE build, the AOT registry
   tool, the minimal game and the CI evidence (`compiler/interop/love/`).
 - LuaMake owns: the target rules, the manifest fields, the asset/package
-  tasks and the integration tests (`tests/luanc_contract.lua` style).
+  tasks and the integration tests (`tests/luanc_contract.lua` style).  The
+  manifest schema above is the one `tools/love_aot.lua` already validates;
+  the LÖVE rules should read it instead of inventing a second format.
 - The main agent decides the user-facing names; the table above is a
   proposal.
 

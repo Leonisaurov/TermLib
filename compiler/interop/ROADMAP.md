@@ -52,7 +52,7 @@ Full research and design: `LOVE_NATIVE.md`.
 | --- | --- | --- |
 | **L0** | Host embedding: create/close a state from C, open libraries, load a native module | `tests/host_test.c` (done) |
 | **L1** | Minimal window game with the authentic engine: window, graphics, input, update loop | CI build + Xvfb/llvmpipe screenshot and input test - implemented and green locally (`love/ci_love_native.sh`), CI run pending |
-| **L2** | Images, fonts, audio, filesystem | asset tests, no Lua source at run time |
+| **L2** | Images, fonts, audio, filesystem | done: `examples/love_native2` with images, quads, fonts, canvas, shader, camera, audio, physics, mouse, resize and persistence |
 | **L3** | Physics, shaders, video | box2d/shader/theora tests |
 | **L4** | Threads and full ecosystem | per-coroutine API state, `love.thread`, socket/enet/https |
 

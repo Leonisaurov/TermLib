@@ -104,6 +104,7 @@ return {
 | `ROADMAP.md` | next phases, including LÖVE Native |
 | `LOVE_NATIVE.md` | LÖVE research, 5.1 compat design, milestones |
 | `COMPAT_51.md` | Lua 5.1/LuaJIT game features on a 5.4 runtime |
+| `PACKAGING.md` | distribution shapes, dependencies, static limits, licenses |
 | `LUAMAKE_LOVE.md` | proposed LuaMake contract for LÖVE native projects |
 | `RUNTIME_GC_REPORT.md` | GC defects reproduced with GCSTRESS=1 + ASan |
 | `BENCHMARKS.md` | SDK microbenchmarks and methodology |

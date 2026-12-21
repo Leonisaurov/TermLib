@@ -1,13 +1,16 @@
 # LÖVE Native (experimental phase)
 
-Status: L1 works.  The authentic LÖVE 11.5 engine is built against the SDK,
-the engine snippets and the game are AOT-compiled (`tools/love_aot.lua`), and
-the graphical run is automated under Xvfb with software OpenGL.  Locally the
-CI script runs the game end to end: window, delta-time updates, keyboard
-input moving the paddle, a collision, a real framebuffer capture, an
-independent X11 screenshot and a clean Escape exit, with the native audit
-passing.  CI (`love-native` job) runs the same script; `HANDOFF.md` records
-the last result.  Heavy builds and graphical tests belong to GitHub Actions.
+Status: L1 and L2 work.  The authentic LÖVE 11.5 engine is built against the
+SDK, the engine snippets and the games are AOT-compiled from a versioned
+project manifest (`love.project.lua` -> `tools/love_aot.lua`), and the
+graphical runs are automated under Xvfb with software OpenGL.  L1 proves a
+window, delta-time updates, keyboard input, a collision, framebuffer and X11
+captures and a clean exit.  L2 (`examples/love_native2`) adds images, quads,
+fonts, a canvas, a shader, a camera transform, audio effects and music,
+`love.physics` with contacts, mouse input, a window resize and a persisted
+high score, and the same game runs under conventional LÖVE as the
+reference.  CI (`love-native` job) runs both; `HANDOFF.md` records the last
+result.  Heavy builds and graphical tests belong to GitHub Actions.
 
 ## 1. Objective
 
@@ -137,7 +140,7 @@ love executable (authentic C++ engine)
 | --- | --- | --- |
 | **L0** | Host embedding | `luaL_newstate`/`openlibs`/`close` + a native module run outside generated code (done: `tests/host_test.c`) |
 | **L1** | Minimal window game | authentic `liblove` + `love` link against the SDK; native boot; `examples/love_native/main.lua` opens a window, draws, processes keys, updates; screenshot test in CI |
-| **L2** | Images, fonts, audio, filesystem | image/sound/audio/font/filesystem modules; PNG/WAV/OGG assets served by PhysFS; no Lua source at run time |
+| **L2** | Images, fonts, audio, filesystem | image/sound/audio/font/filesystem modules; PNG/WAV assets served by PhysFS; no Lua source at run time (done: `examples/love_native2`, verified in CI) |
 | **L3** | Physics, shaders, video | box2d, the GLSL pipeline, theora playback |
 | **L4** | Threads and full ecosystem | per-coroutine API state, `love.thread` OS threads, luasocket/enet/https; LÖVE's own test suite subset |
 
