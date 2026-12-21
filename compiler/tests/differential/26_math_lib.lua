@@ -38,5 +38,5 @@ show("ult", math.ult(1, 2), math.ult(2, 1), math.ult(-1, 2), math.ult(2, -1),
 -- Every new function rejects a non-number argument (the exact wording is
 -- covered by 08_errors.lua, not contracted here).
 for _, bad in ipairs({ "sin", "cos", "tan", "asin", "acos", "atan", "exp", "log", "deg", "rad", "modf", "ult" }) do
-  print("error " .. bad, pcall(math[bad], "x"))
+  print("error " .. bad, (pcall(math[bad], "x")))  -- the message text is not contracted
 end
