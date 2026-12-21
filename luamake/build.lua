@@ -128,8 +128,15 @@ function M.modules_probe(cxx)
   local quoted = util.shell_quote(cxx)
   local version = util.trim(util.exec_capture(quoted .. " --version 2>&1") or "")
   version = version:match("^[^\n]*") or version
-  local gcc_modules = util.exec(quoted .. " -std=c++23 -fmodules-ts -fsyntax-only "
-    .. util.shell_quote(source) .. " >/dev/null 2>&1")
+  -- GCC: a real BMI round trip, not just argument acceptance. The interface
+  -- is compiled to an object (which writes gcm.cache/luamake_probe.gcm) and
+  -- the consumer is compiled against it. The probe runs inside its own
+  -- directory so the implicit gcm.cache never lands in the project root.
+  local in_dir = "cd " .. util.shell_quote(dir) .. " && " .. quoted .. " -std=c++23 -fmodules-ts "
+  local gcc_modules = util.exec(in_dir .. "-c probe.cppm -o probe.o >/dev/null 2>&1")
+  if gcc_modules then
+    gcc_modules = util.exec(in_dir .. "-c use.cpp -o use.o >/dev/null 2>&1")
+  end
   local clang_modules = false
   if version:lower():find("clang", 1, true) then
     clang_modules = util.exec(quoted .. " -std=c++20 --precompile -x c++-module "
@@ -141,6 +148,9 @@ function M.modules_probe(cxx)
     end
   end
   for _, file in ipairs({ source, consumer, pcm, object }) do os.remove(file) end
+  util.remove_all(util.join(dir, "gcm.cache"), dir)
+  os.remove(util.join(dir, "probe.o"))
+  os.remove(util.join(dir, "use.o"))
   local backend
   if gcc_modules then backend = "gcc" elseif clang_modules then backend = "clang" end
   local result = {
@@ -434,6 +444,17 @@ local function object_command(ctx, target, source, obj, lang, module_files)
     .. command_line(ctx, object_argv(ctx, target, source, obj, lang, module_files))
 end
 
+local function link_flag(link)
+  link = tostring(link)
+  -- Xmake passes an exact file name when a link already looks like a library
+  -- file: "libfoo.so" becomes -l:libfoo.so (the linker searches the exact
+  -- name), while a plain name stays -lfoo. Verified against Xmake 3.1.3.
+  if link:match("%.so$") or link:match("%.a$") or link:match("%.dylib$") then
+    return "-l:" .. link
+  end
+  return "-l" .. link
+end
+
 local function link_flags(project, target)
   local flags = {}
   for _, f in ipairs(merged(project, target, "ldflags")) do
@@ -449,12 +470,12 @@ local function link_flags(project, target)
   local dep_names = {}
   for _, dep in ipairs(dependencies_closure(project, target)) do dep_names[dep.name] = true end
   for _, link in ipairs(merged(project, target, "links")) do
-    if not dep_names[link] then flags[#flags + 1] = quote("-l" .. link) end
+    if not dep_names[link] then flags[#flags + 1] = quote(link_flag(link)) end
   end
   -- public link settings exported by dependency targets
   for _, dep in ipairs(dependencies_closure(project, target)) do
     for _, dir in ipairs(dep.public_linkdirs or {}) do flags[#flags + 1] = quote("-L" .. dir) end
-    for _, link in ipairs(dep.public_links or {}) do flags[#flags + 1] = quote("-l" .. link) end
+    for _, link in ipairs(dep.public_links or {}) do flags[#flags + 1] = quote(link_flag(link)) end
   end
   return flags
 end
@@ -796,12 +817,25 @@ local function objcache_restore(ctx, target, source, lang, obj)
   if not possible then
     local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
     possible = #store:candidates(approx) > 0
+    if not possible and store.remote then
+      -- A cold checkout has no local index: ask the remote which identities
+      -- exist for this approximate key before paying for a compiler scan.
+      store:remote_pull_index(approx)
+      possible = #store:candidates(approx) > 0
+    end
   end
   if not possible then return false end
   local scanned = scan_deps(ctx, target, source, lang)
   if not scanned then return false end
   local exact = store:identity(source_material(ctx, target, source, lang, scanned))
-  return store:restore(exact, ctx.project:path(obj), ctx.project:path(obj .. ".d"))
+  local obj_path, dep_path = ctx.project:path(obj), ctx.project:path(obj .. ".d")
+  local restored = store:restore(exact, obj_path, dep_path)
+  if not restored and store.remote then
+    if store:remote_fetch(exact, true) then
+      restored = store:restore(exact, obj_path, dep_path)
+    end
+  end
+  return restored
 end
 
 local function objcache_store(ctx, target, source, lang, obj)
@@ -817,7 +851,14 @@ local function objcache_store(ctx, target, source, lang, obj)
     source = source,
   })
   if stored then
-    store:link_index(store:approx_identity(source_approx_material(ctx, target, source, lang)), identity)
+    local approx = store:approx_identity(source_approx_material(ctx, target, source, lang))
+    store:link_index(approx, identity)
+    if store.remote then
+      -- The object is published before its index marker, so a client never
+      -- sees an identity whose entry is not there yet.
+      store:remote_publish(identity)
+      store:remote_push_index(approx, identity)
+    end
   end
   return stored
 end
@@ -831,8 +872,8 @@ local builders = {}
 local function check_lua_syntax(project, target)
   for _, file in ipairs(target.files) do
     if file:match("%.lua$") then
-      local chunk, err = loadfile(project:path(file))
-      if not chunk then
+      local ok, err = require("luamake.evaluator").check(project:path(file))
+      if not ok then
         error("syntax error in " .. file .. ": " .. tostring(err), 0)
       end
     end
@@ -857,8 +898,12 @@ function builders.binary(project, target)
   for _, dir in ipairs(target.includedirs) do dirs[#dirs + 1] = dir end
   if #dirs == 0 then dirs = { "." } end
 
+  -- Android has no /bin/sh (Termux included): the system shell lives in
+  -- /system/bin/sh. The launcher is generated on the machine that runs it,
+  -- so the shebang follows the build host.
+  local shell = util.exists("/bin/sh") and "/bin/sh" or "/system/bin/sh"
   local lines = {
-    "#!/bin/sh",
+    "#!" .. shell,
     "_=[[",
     'if [ -n "${LUA:-}" ]; then exec "$LUA" "$0" "$@"; fi',
     "for candidate in lua lua5.5 lua5.4 lua5.3 lua5.2 lua5.1 luajit; do",
@@ -912,35 +957,34 @@ function builders.bundle(project, target)
 
   local out = {
     "-- generated by luamake; do not edit",
-    "local __modules = {}",
-    "local __cache = {}",
-    "local function __require(name)",
-    "  local cached = __cache[name]",
-    "  if cached ~= nil then return cached end",
-    "  local loader = __modules[name]",
-    "  if not loader then return require(name) end",
-    "  local mod = loader(__require)",
-    "  if mod == nil then mod = true end",
-    "  __cache[name] = mod",
-    "  return mod",
-    "end",
+    "-- Modules are registered in the standard package.preload table and the",
+    "-- entry is loaded with the standard require: the canonical shape for",
+    "-- static analysis (and native compilation), no custom loader.",
   }
   for _, module in ipairs(modules) do
     local content = util.read_file(project:path(module.file)) or ""
     if content:sub(-1) ~= "\n" then content = content .. "\n" end
-    out[#out + 1] = "__modules[" .. string.format("%q", module.name) .. "] = function(require)"
+    local quoted = string.format("%q", module.name)
+    out[#out + 1] = "if package.preload[" .. quoted .. "] == nil then"
+    out[#out + 1] = "package.preload[" .. quoted .. "] = function()"
     out[#out + 1] = content
     out[#out + 1] = "end"
+    out[#out + 1] = "end"
   end
-  -- The bundle is a drop-in replacement for the module directory: every
-  -- bundled module must also answer require("termlib.<name>"), not just the
-  -- internal __require of the entry module.
-  out[#out + 1] = "for __name in pairs(__modules) do"
-  out[#out + 1] = "  if package.preload[__name] == nil then"
-  out[#out + 1] = "    package.preload[__name] = function() return __require(__name) end"
-  out[#out + 1] = "  end"
+  out[#out + 1] = "local __entry = " .. string.format("%q", entry_module)
+  out[#out + 1] = "-- Run the entry loader directly instead of require(__entry): while"
+  out[#out + 1] = "-- this bundle is being loaded as __entry, Lua 5.1-5.3 and LuaJIT"
+  out[#out + 1] = "-- detect a require loop (their sentinel is a userdata on 5.1-5.3 and"
+  out[#out + 1] = "-- a light userdata on LuaJIT). The result is stored exactly as"
+  out[#out + 1] = "-- require would store it."
+  out[#out + 1] = "local __loader = package.preload[__entry]"
+  out[#out + 1] = "if __loader then"
+  out[#out + 1] = "  local __mod = __loader()"
+  out[#out + 1] = "  if __mod == nil then __mod = true end"
+  out[#out + 1] = "  package.loaded[__entry] = __mod"
+  out[#out + 1] = "  return __mod"
   out[#out + 1] = "end"
-  out[#out + 1] = "return __require(" .. string.format("%q", entry_module) .. ")"
+  out[#out + 1] = "return require(__entry)"
   local outfile = target:output_file()
   util.write_file(project:path(outfile), table.concat(out, "\n") .. "\n")
   return { outfile }
@@ -1301,6 +1345,13 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
   if backend == "gcc" then
     for _, source in ipairs(order) do
       local obj = object_path(target, source)
+      -- GCC's BMI cache is implicit: every interface writes
+      -- gcm.cache/<module>.gcm (a partition math:ops becomes math-ops.gcm)
+      -- in the compiler's working directory, the project root. Treating it as
+      -- an output of the interface task makes a missing or corrupted BMI a
+      -- rebuild instead of an importer failing with "failed to read compiled
+      -- module".
+      local gcm = "gcm.cache/" .. name_of[source]:gsub(":", "-") .. ".gcm"
       if not ctx.opts.dry_run then util.mkdir_p(ctx.project:path(util.dirname(obj))) end
       local sig = source_signature(ctx, target, source, "cxx", obj)
       local key = "file:" .. target.name .. ":" .. source
@@ -1318,19 +1369,42 @@ local function plan_modules(ctx, target, sources, dep_ids, objects, object_sigs)
         if dep and ids[dep] then module_deps[#module_deps + 1] = ids[dep] end
       end
       info.module_deps[source] = module_deps
-      if not up_to_date(ctx, key, sig, { obj }) then
+      -- Old cache entries may only list the object; the BMI is checked
+      -- explicitly so an entry written before this change cannot authorize a
+      -- build with no BMI on disk.
+      if not up_to_date(ctx, key, sig, { obj, gcm })
+        or not util.exists(ctx.project:path(gcm)) then
         ids[source] = add_task(ctx, {
           name = "cxx-module " .. target.name .. " " .. source,
           cmd = object_command(ctx, target, source, obj, "cxx"),
           deps = concat_lists(dep_ids, module_deps),
           sig_key = key,
           sig = sig,
-          outputs = { obj },
+          outputs = { obj, gcm },
           on_success = function(task)
             local final_sig = source_signature(ctx, target, source, "cxx", obj)
-            ctx.cache:set(task.sig_key, { sig = final_sig, outputs = task.outputs })
+            local gcm_data = util.read_file(ctx.project:path(gcm))
+            ctx.cache:set(task.sig_key, {
+              sig = final_sig,
+              outputs = task.outputs,
+              digests = gcm_data and { [gcm] = cache.digest128(gcm_data) } or nil,
+            })
           end,
         })
+      end
+    end
+    -- Importers and implementation units must wait for every interface they
+    -- reach transitively: with the implicit GCC cache there is no command-line
+    -- file argument that would make the dependency visible otherwise.
+    for _, source in ipairs(sources) do
+      if not interfaces[source] and source_language(source) == "cxx" then
+        local closure = module_closure(imports, declared, source, implementations[source])
+        local deps = {}
+        for dep in pairs(closure) do
+          if ids[dep] then deps[#deps + 1] = ids[dep] end
+        end
+        table.sort(deps)
+        info.module_deps[source] = deps
       end
     end
     return info
@@ -1741,10 +1815,28 @@ function M.build(project, targets, opts)
       if enabled then
         local root = opts.objcache_dir or os.getenv("LUAMAKE_OBJCACHE_DIR") or ".luamake/objcache"
         if not util.is_absolute(root) then root = project:path(root) end
+        -- Optional remote cache: explicit configuration only, never
+        -- required, and never allowed to fail the build.
+        local remote_base = opts.remote_cache or os.getenv("LUAMAKE_REMOTE_CACHE")
+        local remote
+        if remote_base and remote_base ~= "" and not opts.remote_cache_offline then
+          remote = require("luamake.remote").new{
+            base = remote_base,
+            timeout = opts.remote_cache_timeout
+              or tonumber(os.getenv("LUAMAKE_REMOTE_CACHE_TIMEOUT") or ""),
+            readonly = opts.remote_cache_readonly
+              or os.getenv("LUAMAKE_REMOTE_CACHE_READONLY") == "1",
+            max_bytes = opts.remote_cache_max_bytes
+              or tonumber(os.getenv("LUAMAKE_REMOTE_CACHE_MAX_BYTES") or ""),
+            secret = opts.remote_cache_secret or os.getenv("LUAMAKE_REMOTE_CACHE_SECRET"),
+            tmpdir = project:path("build/.remote-cache"),
+          }
+        end
         objcache = require("luamake.objcache").new{
           root = root,
           verify = opts.objcache_verify or os.getenv("LUAMAKE_OBJCACHE_VERIFY") or "fast",
           budget = opts.objcache_budget or tonumber(os.getenv("LUAMAKE_OBJCACHE_BUDGET")) or 0,
+          remote = remote,
         }
       end
     end
@@ -1787,7 +1879,10 @@ function M.build(project, targets, opts)
   ctx.cache:save()
   if objcache then
     objcache:enforce_budget()
-    if opts.objcache_stats or opts.verbose then log.info(objcache:report()) end
+    if opts.objcache_stats or opts.verbose then
+      log.info(objcache:report())
+      if objcache.remote then log.info(objcache.remote:report()) end
+    end
   end
   if not opts.dry_run and not opts.no_compile_commands then
     M.write_compile_commands(project, ctx.compile_commands)

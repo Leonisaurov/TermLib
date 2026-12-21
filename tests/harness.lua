@@ -72,6 +72,19 @@ function M.error_matches(fn, pattern, msg)
   end
 end
 
+--- Shebang line for generated shell wrappers. Android/Termux has no
+-- /bin/sh: the system shell is /system/bin/sh.
+function M.shell_shebang()
+  for _, candidate in ipairs({ "/bin/sh", "/system/bin/sh" }) do
+    local handle = io.open(candidate, "r")
+    if handle then
+      handle:close()
+      return "#!" .. candidate
+    end
+  end
+  return "#!/bin/sh"
+end
+
 --- Run a TermLib app on a headless terminal with scripted keys.
 function M.run_app(opts)
   local tui = require("termlib")

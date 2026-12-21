@@ -26,7 +26,16 @@ local function process_alive(pid)
   -- make a live lock look stale. On Linux /proc/<pid> exists regardless of
   -- the owner, so it is the honest check; elsewhere the old probe is kept
   -- (and the "same user" assumption is documented).
-  if util.is_dir("/proc") then return util.is_dir("/proc/" .. pid) end
+  --
+  -- A zombie is dead for locking purposes: it exists in /proc until its
+  -- parent reaps it, but it can never release or use the lock. Containers
+  -- whose PID 1 does not reap orphans would otherwise hold a lock forever.
+  if util.is_dir("/proc") then
+    local stat = util.read_file("/proc/" .. pid .. "/stat")
+    if not stat then return false end
+    local fields = stat:match("%)%s+(.*)$") -- comm may contain spaces/parens
+    return not (fields and fields:sub(1, 1) == "Z")
+  end
   return util.exec("kill -0 " .. pid .. " 2>/dev/null")
 end
 

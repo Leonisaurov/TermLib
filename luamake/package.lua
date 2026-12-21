@@ -58,13 +58,8 @@ local function list_subdirs(path)
 end
 
 local function load_lua_file(path, env)
-  local chunk, err
-  if setfenv then
-    chunk, err = loadfile(path)
-    if chunk then setfenv(chunk, env or {}) end
-  else
-    chunk, err = loadfile(path, "t", env or {})
-  end
+  -- A package source file is a user script: executable by design, sandboxed.
+  local chunk, err = require("luamake.evaluator").load_script(path, env or {})
   if not chunk then error(err, 0) end
   local ok, result = pcall(chunk)
   if not ok then error("error loading " .. path .. ": " .. tostring(result), 0) end
@@ -131,15 +126,9 @@ local function read_index(project, repo, opts)
     data = util.read_file(cached)
   end
   if not data then return {} end
-  local chunk
-  if loadstring then
-    chunk = loadstring(data, "@" .. tostring(cached))
-  else
-    chunk = load(data, "@" .. tostring(cached), "t", {})
-  end
-  if not chunk then return {} end
-  local ok, result = pcall(chunk)
-  if not ok or type(result) ~= "table" then return {} end
+  -- The repository index is serialized data, never a script.
+  local result = require("luamake.evaluator").load_data(data, "@" .. tostring(cached))
+  if not result then return {} end
   return result
 end
 
@@ -291,15 +280,9 @@ function M.read_lock(project)
   local path = M.lock_path(project)
   local data = util.read_file(path)
   if not data then return nil end
-  local chunk
-  if loadstring then
-    chunk = loadstring(data, "@luamake.lock")
-  else
-    chunk = load(data, "@luamake.lock", "t", {})
-  end
-  if not chunk then return nil end
-  local ok, result = pcall(chunk)
-  if not ok or type(result) ~= "table" then return nil end
+  -- The lockfile is serialized data, never a script.
+  local result = require("luamake.evaluator").load_data(data, "@luamake.lock")
+  if not result then return nil end
   local map = {}
   for _, pkg in ipairs(result.packages or {}) do map[pkg.name] = pkg end
   return map
@@ -768,9 +751,9 @@ local function install_source_package(project, pkg, dest, opts)
   local result = util.read_file(result_path)
   pkg.engines = {}
   if result then
-    local chunk = loadstring and loadstring(result) or load(result, "@result", "t", {})
-    local ok, value = pcall(chunk or function() return nil end)
-    if ok and type(value) == "table" then pkg.engines = value.engines end
+    -- The install driver's result is serialized data, never a script.
+    local value = require("luamake.evaluator").load_data(result, "@result")
+    if value then pkg.engines = value.engines end
   end
 
   local export = export_from_prefix(dest, def)

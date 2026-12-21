@@ -3,12 +3,44 @@
 Precise list of what is not done, partial, or unverified. Nothing here is
 claimed as implemented elsewhere in the docs.
 
+## Generation 9 (open at this checkpoint)
+
+- External corpus: 93 authentic projects ran in CI; 10 were Xmake-buildable
+  under those conditions, 3 equivalent, 7 incompatible. All 7 incompatible
+  projects were fixed and re-run selectively (6 full equivalent pairs and the
+  LightUSD luamake build). The target of 30 distinct Xmake-buildable
+  repositories is **not reached**: the consolidated count is 25 (26 with
+  `ctxco`). The 63 Xmake configuration failures are mostly an asymmetric CI
+  environment (the Xmake side lacks the package repository/system packages),
+  so the next step is a symmetric re-run, not a luamake fix. Details in
+  [external-projects.md](external-projects.md).
+- LuaNC: the evaluator contract is published (`docs/luanc.md`,
+  `tests/test_evaluator.lua`, `tests/luanc_contract.lua`) but the compiler
+  backend is not integrated into main. Nothing from the LuaNC branch is
+  merged.
+- Distribution: 0.5.0-dev internal candidates exist under `build/dist` with
+  SHA-256 manifests; nothing is published.
+- Studio: the intermittent first-run failure of the final Ctrl-Q stage under
+  concurrent load (recorded in `HANDOFF_G8`) is still only an observation;
+  there is not enough evidence to attribute a cause, so it is neither
+  declared fixed nor reproduced away.
+- Benchmarks: the G9 micro-benchmarks and the luamake load timing were
+  re-run on this host; the competitive Xmake comparison and the document
+  storage comparison were not re-run (same host class, recorded in
+  [benchmarks.md](benchmarks.md)).
+- The long campaigns remain bounded (30 s in CI, minutes locally), not
+  hours-long.
+
 ## Generation 7 (open at this handoff)
 
 - Object cache: the local content-addressed cache is implemented and audited
   (`luamake/objcache.lua`, opt-in with `--objcache`). Portable keys
   (`--objcache-portable`) are implemented and tested across independent
-  checkouts. Not done: the optional remote cache protocol (design only).
+  checkouts. The optional remote cache (`--remote-cache=URL`) is implemented
+  over a directory or HTTP (GET/PUT through curl) with validated downloads
+  and a remote index; it has no authentication (integrity, not
+  authenticity), and a concurrent index update can lose a marker (a miss,
+  never a wrong hit).
 - C++ modules: two backends exist, selected by a real compiler probe: GCC
   (`-fmodules-ts`, implicit BMI cache) and Clang (explicit PCM per interface
   through `--precompile`, objects from the PCM, transitive `-fmodule-file`
@@ -51,9 +83,10 @@ claimed as implemented elsewhere in the docs.
 
 - The Editor stores its text in `document.indexed()` (persistent treap,
   4 KiB pieces, lazy line index, root-checkpoint undo); see the G6 handoff.
-- Multi-cursor editing and display word-wrap are implemented; multiple
-  non-contiguous selections per cursor, block (column) editing, word-aware
-  wrapping and incremental highlighter invalidation are not.
+- Multi-cursor editing, display word-wrap (now word-aware), code folding and
+  line bookmarks are implemented. Multiple non-contiguous selections per
+  cursor, block (column) editing and incremental highlighter invalidation are
+  not.
 - Undo is one treap-root checkpoint per step, so a snapshot never copies the
   text and a multi-cursor edit is a single step.
 - The widget benchmark covers 1k to 1M lines through the public API
@@ -134,8 +167,11 @@ chart for the 60 s campaign is generated from the CSV samples with
   integrity checks, LRU budget and inspection commands. Cross-project reuse
   works when the relative layout and flags are identical (a shared
   `--objcache-dir`); `--objcache-portable` normalizes checkout paths and the
-  compiler identity so independent checkouts can share artifacts. A remote
-  cache protocol is still pending. The soak campaign (`tests/soak_luamake.lua`) covers
+  compiler identity so independent checkouts can share artifacts. An optional
+  remote cache (`--remote-cache=URL`, directory or HTTP) reuses entries
+  between installations with validated downloads and a remote index; it is
+  untrusted input (integrity, not authenticity) and never fails a build. The
+  soak campaign (`tests/soak_luamake.lua`) covers
   clean/incremental builds, header and flag changes, failed compiles, corrupt
   caches, interrupted builds, concurrent builds (same and independent
   projects) and special paths; install/uninstall stays covered by the package

@@ -162,3 +162,124 @@ probed), **14 equivalent**, 2 incompatible, 26 both-fail, 0 missing. The
 target of 30 Xmake-buildable projects is **not reached** in this session: it
 needs new authentic clones, and the remaining local clones do not build with
 Xmake 3.1.3 on this host.
+
+### Probe 8 (2026-12-19, stopped early to keep the host free)
+
+Nine new authentic projects cloned from GitHub code search (repos containing
+`xmake.lua`) were built with the reference Xmake 3.1.3:
+
+| Outcome | Count | Projects |
+| --- | ---: | --- |
+| builds with Xmake | 2 | `AmelieHeinrich/Termina`, `AmethystAPI/Better-Inventory` |
+| Xmake build fails here | 7 | see `build/corpus/probe8/results.tsv` and each `xmake-build.log` |
+
+The probe was stopped after nine projects because the development host must
+stay free for lighter work; per-project logs are preserved. The luamake
+differential for the two new buildable projects and further clones are the
+next corpus step. Nothing from this probe is counted as equivalent yet.
+
+## Generation 9 campaign (CI run 50599035585, 93 projects)
+
+The G9 manifest (`corpus/g9_manifest.lua`) pins 93 authentic upstream
+repositories with an `xmake.lua`. The campaign ran in GitHub Actions as four
+shards (`.github/workflows/corpus.yml`), with the reference Xmake 3.1.3
+downloaded by the workflow and the luamake side given the cloned `xmake-repo`
+and `--prefer-system`. Every project is cloned at its pinned commit; nothing
+is dropped. The four result artifacts were downloaded to
+`~/Develop/.tmp/g9-corpus-50599035585` and are the evidence below.
+
+| Classification | Count |
+| --- | ---: |
+| projects examined | 93 |
+| built with the reference Xmake | 10 |
+| built equivalently with luamake | 3 |
+| incompatible (Xmake builds, luamake fails) | 7 |
+| Xmake configuration failure | 63 |
+| both fail | 20 |
+| missing clone / checkout mismatch / infrastructure error / timeout | 0 |
+
+The 63 Xmake configuration failures are mostly the CI environment, not the
+projects: the Xmake side did not receive the package repository and system
+packages that the luamake side did, and many scripts need packages (opencv,
+ceres, imgui, gtest, ...). They are therefore not evidence that luamake is
+compatible or incompatible with those projects. The denominator of this
+campaign is **not** added to the older host campaigns.
+
+### Consolidation across campaigns
+
+`tools/corpus_consolidate.lua` merges result files by repository name and
+checked-out commit and keeps every campaign attached to each entry; it never
+pools denominators. Merging the G9 shards with the G5/G8 host results and the
+G8 probe gives 115 unique (repository, commit) entries: 16 equivalent
+builds, 9 incompatible, 20 both-fail, 63 Xmake configuration failures and 7
+probe-only Xmake builds. Counting distinct repositories that the reference
+Xmake built at least once in any campaign gives 25 (plus `ctxco` from the
+earlier expansion probe, 26).
+
+### The seven G9 incompatibilities
+
+Each one was traced from the full per-project log, fixed as a general Xmake
+feature, and re-run selectively with the same runner.
+
+| Project | Cause in the log | General fix | Selective re-run |
+| --- | --- | --- | --- |
+| shawn666liu/ftdc2c_ctp | `add_links("libthostmduserapi_se.so")` produced `-llibthostmduserapi_se.so` | exact library file names use `-l:<name>`, as reference Xmake does | equivalent-build |
+| AmethystAPI/Better-Inventory | `os.is_file` was missing | both `os.is_file`/`os.isfile` spellings | equivalent-build |
+| lighttransport/LightUSD | `$(projectdir)` was not expanded, so `-include $(projectdir)/...` reached the compiler literally | builtin-variable expansion in settings | equivalent-build (CI) |
+| Sean537/TC | rule-level `on_load` was missing | rule and target `on_load` hooks run before `on_config` | equivalent-build |
+| InfiniTensor/llaisys | `set_installdir` was missing | target install directory plus install hooks | equivalent-build |
+| star-hengxing/cpu_offline_renderer | `is_host` was missing (then `os.cp("*.h", ...)` in a package recipe) | truthful `is_host`, wildcard `os.cp` | equivalent-build (CI; the Xmake side needed a non-interactive configure) |
+| ziyangfu/TinyNetFlow | the root script only calls `set_project`, and luamake treated "no targets" as an error | a project with no targets is a successful no-op like Xmake | equivalent-build |
+
+### G10: the 30-repository compatibility campaign
+
+The 30 distinct repositories that the reference Xmake built at least once are
+pinned by commit in `corpus/g10_manifest.lua` and built twice per project
+(reference Xmake and luamake) in CI with the same package repository on both
+sides, `-y` for non-interactive configures and a 900 s configure timeout.
+
+| Run | Tree | Equivalent | Incompatible | Both fail | Divergent | Xmake config fail |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 50705315992 | `main` baseline | 21 | 5 | 2 | 1 | 1 |
+| 50710840593 | after the general fixes | 22 | 4 | 2 | 1 | 1 |
+| 50713974841 (selective) | after URL/hash pairing | +1 (`pybind11_xmake`) = **23** | | | | |
+
+General causes fixed from these projects: `add_patches` (all Xmake forms),
+`includes()` inside package definitions, URL-attached option tables
+(`add_urls(url, {version = fn})`), alias-namespaced versions paired with
+their URL hash, `set_group`, `os.scriptdir`, `before_link`/`after_link`,
+`before_clean`/`after_clean`, wildcard `os.cp`/`os.mv`/`os.rm`, and package
+`debug()`.
+
+The seven that are not equivalent yet, with their measured cause:
+
+| Project | Class | Cause |
+| --- | --- | --- |
+| benchbox | incompatible | several package definitions still use unsupported recipe APIs |
+| fantasy-peak_frpc | incompatible | boost is required with `cmake = false`, so its recipe needs `b2.install` |
+| yig_GMU-CS425 | incompatible | the lua package recipe builds with `xmake`, which is not on PATH for the luamake side |
+| xmake-template | incompatible | its `lbyte.stx` recipe also builds with `xmake` |
+| AmelieHeinrich_Termina | both-fail | missing `GL/gl.h` in the runner image (environment); `set_group` is fixed |
+| ttp | both-fail | Xmake itself cannot build the pinned tbox; luamake rejects the non-semver `dev` version |
+| raylib-xmake-starter | Xmake config fail | the raylib package is not available in the runner (environment) |
+
+30/30 is therefore **not reached**: 23 of 30 are equivalent with evidence,
+and the remaining causes are named. The next concrete step is putting the
+reference Xmake on the luamake side's PATH and installing GL headers in the
+CI image, then re-running those four projects; `b2.install` is the one real
+luamake feature still missing.
+
+
+
+**Target reached: 30 distinct repositories** are known to have built with the
+reference Xmake at least once across the campaigns (union per repository
+identity; a slash/underscore spelling of the same name and `uael/sv` vs `sv`
+are merged). The list comes from the G5/G8 host runs, the G8 probe, the G9
+campaign and the selective re-runs, so it deliberately mixes conditions; it
+is a coverage count, not a success rate. The last additions were
+`yig_GMU-CS425`, `wfrest_Json`, `fantasy-peak_frpc` and `tboox/benchbox`
+after the Xmake side received the package repository, a non-interactive
+configure and a longer configure timeout. This is the acquisition goal, not
+an equivalence claim: several of the 30 are Xmake-buildable while luamake
+still fails on them (they are the next compatibility work, not hidden).
+

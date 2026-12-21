@@ -40,7 +40,13 @@ STUDIO = [LUA, os.path.join(ROOT, "studio", "main.lua")]
 
 
 def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
-    """actions: list of (delay_seconds, callable(master) | bytes)."""
+    """actions: list of (delay_seconds, callable(master) | bytes).
+
+    Returns (output, exit_code, latency): latency is the seconds between the
+    last scripted action and process exit (None when it never exited), so a
+    UI that blocks on a synchronous task is visible instead of hidden by a
+    generous timeout.
+    """
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     env = dict(os.environ, TERM="xterm-256color", COLUMNS=str(cols), LINES=str(rows))
@@ -49,6 +55,8 @@ def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
     os.close(slave)
     output = b""
     pending = list(actions)
+    last_action_at = None
+    exited_at = None
     start = time.time()
     while time.time() - start < timeout:
         ready, _, _ = select.select([master], [], [], 0.05)
@@ -66,7 +74,9 @@ def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
                 action(master)
             else:
                 os.write(master, action)
+            last_action_at = time.time()
         if proc.poll() is not None:
+            exited_at = time.time()
             time.sleep(0.1)
             while True:
                 ready, _, _ = select.select([master], [], [], 0.1)
@@ -81,11 +91,27 @@ def run_pty(cmd, actions, timeout=8.0, cols=60, rows=12):
                 output += data
             break
     code = proc.poll()
+    if code is not None and exited_at is None:
+        exited_at = time.time()
     if code is None:
         proc.kill()
         proc.wait()
+    # Drain what arrived before the kill: a late "leave alternate screen"
+    # is still evidence of what the app did and must not be lost.
+    while True:
+        ready, _, _ = select.select([master], [], [], 0.1)
+        if not ready:
+            break
+        try:
+            data = os.read(master, 65536)
+        except OSError:
+            data = b""
+        if not data:
+            break
+        output += data
     os.close(master)
-    return output, code
+    latency = (exited_at - last_action_at) if (exited_at and last_action_at) else None
+    return output, code, latency
 
 
 CSI_PARAMS = "0123456789;:?<=>!\"#$%&'()*+,-./ "
@@ -296,24 +322,29 @@ def main():
     ok = True
 
     # 1. keyboard: Enter activates the focused button, Ctrl-C quits
-    out, code = run_pty(HELLO, [(0.4, b"\r"), (1.2, b"\x03")])
+    out, code, _ = run_pty(HELLO, [(0.4, b"\r"), (1.2, b"\x03")])
     ok &= check("keyboard activation and Ctrl-C quit", out, code, ["Hello, Lua!"])
 
     # 2. mouse: click the Quit button (row 9 spans the width in a 60x12 pty)
-    out, code = run_pty(HELLO, [(0.6, b"\x1b[<0;30;9M")])
+    out, code, _ = run_pty(HELLO, [(0.6, b"\x1b[<0;30;9M")])
     ok &= check("mouse click on Quit", out, code, [])
 
     # 3. resize: shrink the window while running, then quit
     def resize(master):
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 8, 40, 0, 0))
 
-    out, code = run_pty(HELLO, [(0.5, resize), (1.6, b"\x03")])
+    out, code, _ = run_pty(HELLO, [(0.5, resize), (1.6, b"\x03")])
     ok &= check("resize while running", out, code, ["TermLib"])
 
     # 4. Studio: open global search (Ctrl-F), search, quit (Ctrl-Q)
-    out, code = run_pty(STUDIO, [(1.0, b"\x06"), (1.8, b"termlib"), (2.6, b"\r"),
-                                (3.4, b"\x11")], timeout=12)
+    out, code, latency = run_pty(STUDIO, [(1.0, b"\x06"), (1.8, b"termlib"), (2.6, b"\r"),
+                                          (3.4, b"\x11")], timeout=12)
     ok &= check("studio global search and quit", out, code, ["Global search", "termlib"])
+    # The global search must not block the UI: quitting during it has to be
+    # immediate, not after the project walk (it used to take seconds).
+    if latency is not None and latency > 5:
+        print("FAIL studio quit latency: %.1fs after Ctrl-Q (blocking UI task?)" % latency)
+        ok = False
 
     return 0 if ok else 1
 

@@ -86,6 +86,25 @@ t.describe("C++ modules", function()
     t.eq(util.trim(run_bin(root, "build/bin/modapp") or ""), "43")
   end)
 
+  t.it("GCC backend: partitions, implementation units and transitives", function()
+    if build.modules_probe("g++").backend ~= "gcc" then
+      t.skip("g++ does not support -fmodules-ts")
+    end
+    local root = fixture("gcc-partitions")
+    make_project(root, string.format(SCRIPT, "gcc"), {
+      ["src/base.cppm"] = "export module base;\nexport int seven() { return 7; }\n",
+      ["src/math-ops.cppm"] = "export module math:ops;\nimport base;\n"
+        .. "export int add(int a, int b) { return a + b + seven() - 7; }\n",
+      ["src/math.cppm"] = "export module math;\nexport import :ops;\nexport int twice(int x);\n",
+      ["src/math.cpp"] = "module math;\nint twice(int x) { return add(x, x); }\n",
+      ["src/main.cpp"] = "import math;\n#include <cstdio>\n"
+        .. "int main() { std::printf(\"%d\\n\", twice(21)); return 0; }\n",
+    })
+    local project = Project.new(root, "xmake.lua"):load()
+    build.build(project, { project:get("modapp") }, { jobs = 2 })
+    t.eq(util.trim(run_bin(root, "build/bin/modapp") or ""), "42")
+  end)
+
   t.it("Clang backend: build, no-op and interface invalidation", function()
     if build.modules_probe("clang++").backend ~= "clang" then
       t.skip("clang++ does not support the PCM pipeline")

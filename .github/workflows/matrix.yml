@@ -16,14 +16,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: leafo/gh-actions-lua@v11
+        if: matrix.lua != '5.5'
         with:
           luaVersion: ${{ matrix.lua }}
+      - name: Install Lua 5.5 from official sources
+        if: matrix.lua == '5.5'
+        # leafo/gh-actions-lua v11 has no Lua 5.5 build (HTTP 404), so 5.5 is
+        # built from the official tarball with its SHA-256 verified. Update
+        # both the version and the checksum together.
+        run: |
+          set -eu
+          version=5.5.1
+          sha256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce
+          curl -fsSL -o "lua-$version.tar.gz" "https://www.lua.org/ftp/lua-$version.tar.gz"
+          echo "$sha256  lua-$version.tar.gz" | sha256sum -c -
+          tar -xzf "lua-$version.tar.gz"
+          make -C "lua-$version" -j"$(nproc)" posix
+          sudo make -C "lua-$version" install INSTALL_TOP=/usr/local
+          lua -v 2>&1 | grep -F "Lua 5.5"
       - name: Test suite
         run: lua tests/run.lua
       - name: Document fuzz (compaction interleaved)
-        run: lua tests/fuzz_document.lua 20 400
+        run: lua tests/fuzz_document.lua 30 600
+      - name: Editor fuzz (multi-cursor model)
+        run: lua tests/fuzz_editor.lua 20 500
       - name: Editor soak (bounded)
-        run: lua tests/soak.lua 20
+        run: lua tests/soak.lua 30
+      - name: Build engine soak (bounded)
+        run: lua tests/soak_luamake.lua 30
 
   studio-e2e:
     name: Studio end-to-end (real PTY)
@@ -33,8 +53,31 @@ jobs:
       - uses: leafo/gh-actions-lua@v11
         with:
           luaVersion: "5.4"
-      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git clangd
+      - name: Install lua-language-server (pinned)
+        # The Lua completion stage needs the same server the developer uses.
+        # Pinned release, verified by extracting and running --version.
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/luals/bin/lua-language-server" --version
       - run: python3 tests/studio_e2e.py
+
+  terminals:
+    name: Real terminals (tmux, kitty, foot)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y tmux kitty foot weston xvfb
+      - run: sh tests/terminals.sh
 
   # Cross-architecture matrix. The user decided QEMU is never run on the
   # development host; it runs here, in CI, under a registered binfmt.
@@ -45,18 +88,32 @@ jobs:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
       - name: Suite on arm64 Ubuntu
+        # One bounded retry after `dpkg --configure -a`: QEMU occasionally
+        # segfaults a post-install script (libc-bin), which is an emulator
+        # artifact, not a product failure. The suite itself is never retried.
         run: |
           docker run --rm --platform linux/arm64 \
             -v "$PWD:/work" -w /work arm64v8/ubuntu:22.04 \
-            bash -c "apt-get update && apt-get install -y lua5.4 make gcc && lua5.4 tests/run.lua"
+            bash -c "apt-get update && \
+              (apt-get install -y lua5.4 make gcc g++ curl sqlite3 git || \
+               (dpkg --configure -a; apt-get install -y -f lua5.4 make gcc g++ curl sqlite3 git)) && \
+              lua5.4 tests/run.lua"
 
   arm64-bionic:
-    # Prepared, not executed: needs an arm64 Android/NDK image with the
-    # Bionic-linked Lua 5.4.9 build (see docs/portability.md). Kept disabled
-    # so it can never be mistaken for a passing job.
-    if: ${{ false }}
-    name: ARM64 Android Bionic (NDK, QEMU)
+    # Real Bionic validation in a Termux userland (Android libc), ARM64 under
+    # QEMU in CI - never on the development host. The checkout is copied into
+    # the container's writable home because the Termux entrypoint runs as its
+    # own user, then the full suite runs on the Termux Lua 5.4.
+    name: ARM64 Android Bionic (Termux, QEMU)
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: echo "requires an arm64 Android NDK image; see docs/portability.md"
+      - uses: docker/setup-qemu-action@v3
+      - name: Suite in a Termux userland (Bionic libc)
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/work:ro" termux/termux-docker:aarch64 \
+            bash -c 'cp -a /work "$HOME/project" && cd "$HOME/project" \
+              && pkg update -y && pkg install -y lua54 make clang sqlite git \
+              && lua5.4 tests/run.lua'

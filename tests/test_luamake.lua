@@ -158,6 +158,22 @@ t.describe("luamake glob", function()
     t.ok(glob.match("src/?.lua", "src/a.lua"))
     t.not_ok(glob.match("src/?.lua", "src/ab.lua"))
   end)
+
+  t.it("limits the walk to the pattern's literal prefix without changing results", function()
+    local root = fixture_dir("glob-prefix")
+    util.remove_all(root, ROOT)
+    util.mkdir_p(util.join(root, "src/deep"))
+    util.mkdir_p(util.join(root, "other/src"))
+    util.write_file(util.join(root, "src/a.c"), "")
+    util.write_file(util.join(root, "src/deep/b.c"), "")
+    util.write_file(util.join(root, "other/src/c.c"), "")
+    glob.invalidate()
+    t.eq(table.concat(glob.expand(root, "src/**.c"), ","), "src/a.c,src/deep/b.c")
+    t.eq(table.concat(glob.expand(root, "src/*.c"), ","), "src/a.c")
+    -- A pattern with no literal directory still scans everything.
+    t.eq(table.concat(glob.expand(root, "**.c"), ","), "other/src/c.c,src/a.c,src/deep/b.c")
+    t.eq(#glob.expand(root, "nothing/**/*.c"), 0)
+  end)
 end)
 
 t.describe("luamake graph", function()
@@ -355,6 +371,116 @@ target("app")
     t.eq(#project.targets, 2)
   end)
 
+  t.it("treats a project with no targets as a no-op like Xmake", function()
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", 'set_project("empty")\n')
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    t.eq(#project.targets, 0)
+  end)
+
+  t.it("expands $(projectdir) in compiler flags", function()
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("a")
+    set_kind("phony")
+    add_cxxflags("-include $(projectdir)/inc.h")
+    add_ldflags("$(projectdir)/build/lib")
+]])
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    local dir = util.absolute(root)
+    t.eq(project:get("a").cxxflags[1], "-include " .. dir .. "/inc.h")
+    t.eq(project:get("a").ldflags[1], dir .. "/build/lib")
+  end)
+
+  t.it("exposes both os.is_file spellings and is_host", function()
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+if os.is_file("xmake.lua") and os.isfile("xmake.lua") then add_defines("SAW_FILE") end
+if os.is_dir(".") and os.isdir(".") then add_defines("SAW_DIR") end
+if is_host(os.host()) then add_defines("HOST_SELF") end
+if is_host() then add_defines("HOST_DEFAULT") end
+if is_cross() then add_defines("CROSS") end
+target("a")
+    set_kind("phony")
+]])
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    local joined = table.concat(project.defines, " ")
+    t.contains(joined, "SAW_FILE")
+    t.contains(joined, "SAW_DIR")
+    t.contains(joined, "HOST_SELF")
+    t.contains(joined, "HOST_DEFAULT")
+    t.not_ok(joined:find("CROSS", 1, true), "host builds are not cross builds")
+  end)
+
+  t.it("expands wildcards in os.cp like Xmake", function()
+    local cp_root = fixture_dir("os-cp")
+    util.remove_all(cp_root, ROOT)
+    util.mkdir_p(cp_root)
+    write(cp_root, "a.h", "a")
+    write(cp_root, "b.h", "b")
+    write(cp_root, "xmake.lua", "")
+    local repo = util.absolute(ROOT)
+    write(cp_root, "cp.lua", string.format([[
+package.path = %q .. "/?.lua;" .. package.path
+local Project = require("luamake.project")
+local env = Project.new(".", "xmake.lua"):load_file("xmake.lua")
+env.os.cp("*.h", "include/pkg")
+]], repo))
+    local ok = util.exec("cd " .. util.shell_quote(cp_root) .. " && "
+      .. util.shell_quote(util.interpreter()) .. " cp.lua")
+    t.ok(ok, "os.cp glob failed")
+    t.ok(util.exists(util.join(cp_root, "include/pkg/a.h")), "a.h copied")
+    t.ok(util.exists(util.join(cp_root, "include/pkg/b.h")), "b.h copied")
+  end)
+
+  t.it("runs rule and target on_load hooks before on_config", function()
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+rule("probe")
+    on_load(function (target)
+        target:add("defines", "FROM_RULE")
+    end)
+rule_end()
+
+target("a")
+    set_kind("phony")
+    add_rules("probe")
+    on_load(function (target)
+        target:add("defines", "FROM_TARGET")
+    end)
+    on_config(function (target)
+        for _, define in ipairs(target.defines) do
+            if define == "FROM_RULE" then target:add("defines", "SEEN_BY_CONFIG") end
+        end
+    end)
+]])
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    project:run_config_hooks()
+    local target = project:get("a")
+    local joined = table.concat(target.defines, " ")
+    t.contains(joined, "FROM_RULE")
+    t.contains(joined, "FROM_TARGET")
+    t.contains(joined, "SEEN_BY_CONFIG")
+  end)
+
+  t.it("records set_installdir for install", function()
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("a")
+    set_kind("binary")
+    add_files("a.lua")
+    set_installdir(".")
+]])
+    write(root, "a.lua", "print('a')\n")
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    t.eq(project:get("a").installdir, ".")
+  end)
+
   t.it("rejects unknown dependency targets", function()
     util.remove_all(root, ROOT)
     write(root, "xmake.lua", 'target("a")\n set_kind("phony")\n add_deps("nope")\n')
@@ -449,6 +575,26 @@ print(mathx.double(50))
     t.not_ok(util.exists(util.join(root, "build/bin")), "bin removed")
     t.not_ok(util.exists(util.join(root, "build/lib")), "lib removed")
     t.not_ok(util.exists(util.join(root, ".luamake")), "cache removed")
+  end)
+
+  t.it("runs before_clean and after_clean hooks", function()
+    local root = fixture_dir("clean-hooks")
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("a")
+    set_kind("phony")
+    before_clean(function (target)
+        os.mkdir(target.project.rootdir .. "/before-marker")
+    end)
+    after_clean(function (target)
+        io.writefile(target.project.rootdir .. "/after-marker", target.kind)
+    end)
+]])
+    glob.invalidate()
+    local project = Project.new(root, "xmake.lua"):load()
+    require("luamake.tasks").clean(project, {}, {})
+    t.ok(util.exists(util.join(root, "before-marker")), "before_clean ran")
+    t.eq(read(root, "after-marker"), "phony")
   end)
 
   t.it("installs only the requested, installable targets", function()
@@ -767,6 +913,10 @@ t.describe("luamake lock", function()
   end)
 
   t.it("gives up at the deadline when the lock cannot be reclaimed", function()
+    if util.trim(util.exec_capture("id -u") or "") == "0" then
+      -- root ignores directory permissions, so the reclaim cannot be blocked
+      t.skip("running as root: permissions cannot make the lock unreclaimable")
+    end
     local dir = fixture_dir("lock/readonly")
     util.remove_all(dir, ROOT)
     util.mkdir_p(dir .. "/held.lock")
@@ -779,14 +929,35 @@ t.describe("luamake lock", function()
     util.remove_all(dir, ROOT)
   end)
 
+  t.it("gives up at the deadline when a live holder does not exit", function()
+    local path = fixture_dir("lock/deadline") .. ".lock"
+    util.remove_all(path, ROOT)
+    util.mkdir_p(path)
+    local pidfile = fixture_dir("lock/deadline.pid")
+    os.remove(pidfile)
+    os.execute("sh -c 'sleep 5 & echo $! > " .. util.shell_quote(pidfile) .. "'")
+    local pid
+    for _ = 1, 100 do
+      pid = (util.read_file(pidfile) or ""):gsub("%s", "")
+      if pid ~= "" then break end
+      os.execute("sleep 0.01")
+    end
+    t.ok(pid ~= "", "the holder process did not start")
+    util.write_file(util.join(path, "pid"), pid .. "\n")
+    t.error_matches(function() lock.acquire_path(path, { timeout = 1 }) end,
+      "held by another")
+    util.exec("kill " .. pid .. " 2>/dev/null")
+    util.remove_all(path, ROOT)
+  end)
+
   t.it("waits for a live holder that exits", function()
     local path = fixture_dir("lock/wait") .. ".lock"
     util.remove_all(path, ROOT)
     util.mkdir_p(path)
     local pidfile = fixture_dir("lock/wait.pid")
     os.remove(pidfile)
-    -- a real process that stays alive ~0.3 s, without inheriting a pipe
-    os.execute("sh -c 'sleep 0.3 & echo $! > " .. util.shell_quote(pidfile) .. "'")
+    -- a real process that stays alive ~0.8 s, without inheriting a pipe
+    os.execute("sh -c 'sleep 0.8 & echo $! > " .. util.shell_quote(pidfile) .. "'")
     local pid
     for _ = 1, 100 do
       pid = (util.read_file(pidfile) or ""):gsub("%s", "")
@@ -795,10 +966,16 @@ t.describe("luamake lock", function()
     end
     t.ok(pid ~= "", "the helper process did not start")
     util.write_file(util.join(path, "pid"), pid .. "\n")
+    local function clock_ns()
+      return tonumber(util.trim(util.exec_capture("date +%s%N") or "0")) or 0
+    end
+    local started = clock_ns()
     local release = lock.acquire_path(path, { timeout = 5 })
-    -- the holder is gone: the acquisition waited for it instead of failing
-    -- or racing it (os.clock would not advance while waiting on a child)
-    t.not_ok(util.exec("kill -0 " .. pid .. " 2>/dev/null"), "acquired while the holder was alive")
+    local elapsed = (clock_ns() - started) / 1e9
+    -- The acquisition waited for the holder instead of racing it. The
+    -- elapsed time is asserted rather than the process: in containers the
+    -- orphaned holder can stay a zombie, which process_alive treats as dead.
+    t.ok(elapsed >= 0.3, "did not wait for the holder: " .. string.format("%.2f s", elapsed))
     release()
   end)
 end)

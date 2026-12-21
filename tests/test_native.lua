@@ -143,7 +143,7 @@ target("app")
     local version_file = util.join(absolute, "version.txt")
     write(root, "version.txt", "1")
     write(root, "fakecc.sh",
-      "#!/bin/sh\n"
+      t.shell_shebang() .. "\n"
       .. "if [ \"$1\" = \"--version\" ]; then echo \"fakecc $(cat " .. version_file .. ")\"; exit 0; fi\n"
       .. "exec cc \"$@\" \"-DFAKE_VERSION=$(cat " .. version_file .. ")\"\n")
     util.exec("chmod +x " .. util.shell_quote(wrapper))
@@ -394,7 +394,7 @@ target("app")
   end)
 end)
 
-t.describe("C++ modules (GCC subset)", function()
+t.describe("C++ modules", function()
   local root = fixture("modules")
   local CXX = os.getenv("CXX") or "g++"
   local MODULE_SKIP = build.modules_unavailable_reason(CXX)
@@ -436,8 +436,34 @@ int main() { std::printf("%d\n", add(20, 22)); return 0; }
     local project = make_module_project()
     build.build(project, { project:get("app") }, { jobs = 2 })
     t.eq(run_bin(root, "build/bin/app"), "42")
-    t.ok(util.exists(util.join(root, "gcm.cache/hello.gcm")), "GCC BMI written")
+    -- The BMI artifact depends on the real backend, not on the compiler name:
+    -- Termux ships g++ as a link to Clang.
+    if build.modules_backend(CXX) == "gcc" then
+      t.ok(util.exists(util.join(root, "gcm.cache/hello.gcm")), "GCC BMI written")
+    else
+      local pcm = util.trim(util.exec_capture("find " .. util.shell_quote(util.join(root, "build"))
+        .. " -name '*.pcm' | head -1") or "")
+      t.ok(pcm ~= "", "Clang PCM written")
+    end
     t.contains(read(root, "compile_commands.json") or "", "src/hello.cppm")
+  end)
+
+  t.it("an importer waits for its interface under parallel builds", function()
+    require_modules()
+    -- A heavy interface makes the race deterministic: with jobs=2 the
+    -- importer used to start while the interface was still compiling and GCC
+    -- failed with "failed to read compiled module". gcm.cache is removed by
+    -- make_module_project, so no stale BMI can mask it.
+    local heavy = {
+      "export module hello;",
+      "export int add(int a, int b) { return a + b; }",
+    }
+    for i = 1, 400 do
+      heavy[#heavy + 1] = ("export int f%d(int x) { return x + %d; }"):format(i, i)
+    end
+    local project = make_module_project(table.concat(heavy, "\n"))
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(run_bin(root, "build/bin/app"), "42")
   end)
 
   t.it("rebuilds importers when the interface changes", function()
@@ -538,15 +564,25 @@ t.describe("parallel scheduler", function()
       local out = util.exec_capture("date +%s%N")
       return tonumber(util.trim(out or "0")) or 0
     end
+    -- Calibrate against this machine's process-spawn cost instead of a fixed
+    -- wall-clock bound: under QEMU one spawn can cost ~150 ms, while four
+    -- 250 ms sleeps still overlap. One task gives the per-task baseline;
+    -- four parallel tasks must cost far less than four times it.
+    local start = now_ns()
+    t.ok(Scheduler.new{ jobs = 1 }:run({ { name = "one", cmd = "sleep 0.25" } }), "baseline task")
+    local single = (now_ns() - start) / 1e6
     local tasks = {}
     for i = 1, 4 do
       tasks[i] = { name = "sleep " .. i, cmd = "sleep 0.25" }
     end
-    local start = now_ns()
+    start = now_ns()
     local ok = Scheduler.new{ jobs = 4 }:run(tasks)
     local elapsed = (now_ns() - start) / 1e6
     t.ok(ok, "tasks succeeded")
-    t.ok(elapsed < 800, "4 x 250ms ran in parallel: " .. elapsed .. "ms")
+    -- Serial execution costs roughly 4 x single; real overlap stays well
+    -- under it. 2.5x leaves margin for spawn jitter on emulated CPUs.
+    t.ok(elapsed < 2.5 * single,
+      string.format("4 x 250ms ran in parallel: %.0fms (one: %.0fms)", elapsed, single))
   end)
 
   t.it("respects the jobs limit", function()

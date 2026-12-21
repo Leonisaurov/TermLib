@@ -273,6 +273,51 @@ The default key is unchanged (conservative); portable mode is opt-in and its
 equivalence assumption is documented: two toolchains that report the same
 family, name, target and version are assumed to compile identically.
 
+### Remote cache (optional)
+
+`--remote-cache=URL` (or `LUAMAKE_REMOTE_CACHE`) shares the same entries
+between installations. The URL is either an `http(s)://` endpoint or a plain
+directory (a mounted share, `file:///path`). It never replaces the local
+cache: the local cache is always consulted first and the remote is only a
+second source.
+
+- Entries are stored as one immutable envelope per action identity, with an
+  index per approximate key. On a cold checkout the index is what makes a
+  remote lookup possible without a local entry.
+- Every downloaded envelope is validated before it enters the local cache:
+  the identity must match the request, and the declared size, rolling hash
+  and SHA-256 digest of the object (and the depfile hashes) must match the
+  metadata. A corrupt or misplaced object is rejected, never compiled.
+- Integrity is not authenticity: the digest proves the bytes are the ones
+  the metadata describes, not who wrote them. A remote cache is trusted as
+  far as its server is; without a shared secret nothing is signed.
+- **Origin authentication** (opt-in): `--remote-cache-secret=SECRET`,
+  `--remote-cache-secret-file=FILE` or `LUAMAKE_REMOTE_CACHE_SECRET` makes
+  every envelope and every index line carry an HMAC-SHA256 tag over its
+  identity, lengths and payload. With a secret configured, unsigned legacy
+  envelopes, forged tags and untagged index lines are rejected and counted
+  as authentication failures; without it, entries are only integrity-checked.
+  The model is a symmetric shared secret: it authenticates the origin to
+  holders of the secret (so the secret must be distributed only to trusted
+  writers and readers) and it is not repudiable. Use the secret-file form to
+  keep it out of the process list and shell history.
+- Failures are counted, never fatal: an unreachable remote is a miss and the
+  build continues locally. `--remote-cache-timeout=N` bounds each transfer
+  (default 5 s), `--remote-cache-offline` configures it without contacting
+  it, `--remote-cache-readonly` never publishes.
+- HTTP transfers go through `curl` (GET to fetch, PUT to publish); the
+  directory transport publishes with an atomic rename. `--objcache-stats`
+  reports gets, hits, puts, errors, authentication failures, bytes and
+  transfer seconds.
+- A concurrent index update can lose a marker (a future miss, never a wrong
+  hit: identities are content hashes and every fetched entry is revalidated).
+- Directory remotes can be maintained: `luamake cache remote-stats
+  --remote-cache=DIR` prints objects, bytes and age; `luamake cache
+  remote-gc --remote-cache=DIR --remote-cache-max-age=DAYS
+  --remote-cache-budget=SIZE` removes expired objects and then the oldest
+  ones until the size fits the budget. HTTP remotes have no delete
+  operation, so maintenance is defined for directory remotes only.
+
 ## Packages
 
 ```lua
@@ -299,6 +344,11 @@ add_repositories("file:///srv/repo", "https://example.com/packages")
 - A package manifest `luamake.pkg` is a Lua file:
   `{ name, version, deps = {...}, includedirs, linkdirs, links, defines, cflags }`.
 - `luamake pkg list|install|remove|update|clean` manages the cache.
+- `luamake pkg init [dir] [name] [version]` writes a package skeleton
+  (`luamake.pkg`, `src/init.lua`, `README.md`) that the manager accepts as-is;
+  it never overwrites an existing manifest. `luamake pkg bump [manifest]
+  [major|minor|patch]` rewrites only the version line (comments preserved,
+  prerelease dropped). Both work outside a build project.
 
 ## Security and trust model
 

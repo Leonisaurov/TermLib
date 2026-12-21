@@ -54,6 +54,7 @@ function Editor:init(opts)
   self.max_segment_bytes = opts.max_segment_bytes or 4 * 1024 * 1024
   self._edits_since_compact = 0
   self.tab_width = opts.tab_width or 2
+  self.indent_width = opts.indent_width or self.tab_width
   self.tab_inserts = opts.tab_inserts or false
   self.show_numbers = opts.show_numbers or false
   self.wrap = opts.wrap or false
@@ -65,6 +66,8 @@ function Editor:init(opts)
   self.redo_stack = {}
   self.anchor = nil
   self.secondary = {}
+  self.folds = {} -- start line -> last hidden line
+  self.bookmarks = {} -- line -> true
   self.scroll = 1
   self.scroll_x = 0
   self.cursor = { line = 1, col = 1 }
@@ -178,6 +181,13 @@ end
 
 --- Find plain text from the cursor (wraps around), select the match and
 -- return line, column.
+--- Byte offset -> (line, column in grapheme clusters).
+function Editor:_offset_position(offset)
+  local line_no = self.doc:line_of_offset(offset)
+  local start = self.doc:line_offset(line_no) or 0
+  return line_no, unicode.len((self.doc:line(line_no) or ""):sub(1, offset - start)) + 1
+end
+
 function Editor:search(query, from_cursor)
   if not query or query == "" then return nil end
   local init = from_cursor and self:_offset(self.cursor.line, self.cursor.col) or 0
@@ -185,36 +195,90 @@ function Editor:search(query, from_cursor)
   if not match_start then match_start = self.doc:find_plain(query, 0) end -- wrap
   if not match_start then return nil end
   local match_end = match_start + #query
-  local function position(offset)
-    local line_no = self.doc:line_of_offset(offset)
-    local start = self.doc:line_offset(line_no) or 0
-    local col = unicode.len((self.doc:line(line_no) or ""):sub(1, offset - start)) + 1
-    return line_no, col
-  end
-  local line, col = position(match_start)
-  local end_line, end_col = position(match_end)
+  local line, col = self:_offset_position(match_start)
+  local end_line, end_col = self:_offset_position(match_end)
   self:select_range(line, col, end_line, end_col)
   return line, col
 end
 
+--- Every non-overlapping occurrence of `query` as { start, stop } byte offsets.
+-- Only the persistent document structure is walked: nothing is copied.
+function Editor:_match_ranges(query)
+  local ranges = {}
+  local init = 0
+  while true do
+    local start = self.doc:find_plain(query, init)
+    if not start then break end
+    ranges[#ranges + 1] = { start, start + #query }
+    init = start + #query
+  end
+  return ranges
+end
+
+--- One selection per byte range: the first is primary, the rest are cursors.
+function Editor:_select_ranges(ranges)
+  self.secondary = {}
+  for index, range in ipairs(ranges) do
+    local line1, col1 = self:_offset_position(range[1])
+    local line2, col2 = self:_offset_position(range[2])
+    if index == 1 then
+      self.anchor = { line = line1, col = col1 }
+      self.cursor = { line = line2, col = col2 }
+    else
+      self.secondary[#self.secondary + 1] = {
+        line = line2, col = col2, anchor = { line = line1, col = col1 },
+      }
+    end
+  end
+  self:_clamp()
+end
+
 --- Replace every occurrence of a plain-text query (one undo step).
+-- The document is edited in place through its persistent structure, one
+-- multi-cursor edit over all matches: it is never copied as a whole.
 -- Returns the number of replacements.
 function Editor:replace_all(query, replacement)
   if not query or query == "" then return 0 end
-  local text = self:text()
-  local count = 0
-  local out = text:gsub(query:gsub("(%W)", "%%%1"), function()
-    count = count + 1
-    return replacement or ""
-  end)
-  if count > 0 then
-    self:_snapshot()
-    local undo = self.undo_stack
-    self:set_text(out, true)
-    self.undo_stack = undo
-    self:invalidate()
+  replacement = replacement or ""
+  local ranges = self:_match_ranges(query)
+  if #ranges == 0 then return 0 end
+  self:_select_ranges(ranges)
+  self:_run_multi(function()
+    if replacement ~= "" then
+      self:_insert_one(replacement)
+    else
+      self:_snapshot()
+      self:_delete_selection_raw()
+    end
+  end, true)
+  return #ranges
+end
+
+--- Select every occurrence of the current selection (or of the word under
+-- the cursor) as one cursor each (Ctrl+Shift+L in common editors).
+-- Returns the number of selections.
+function Editor:select_all_occurrences()
+  local needle
+  if self:_selection() then
+    needle = self:selected_text()
+  else
+    local clusters = self:_clusters(self.cursor.line)
+    local from = self.cursor.col
+    local function word_char(i) return clusters[i] and clusters[i]:match("[%w_]") end
+    if not word_char(from) then from = from - 1 end
+    if not word_char(from) then return 0 end
+    local first, last = from, from
+    while first > 1 and word_char(first - 1) do first = first - 1 end
+    while word_char(last + 1) do last = last + 1 end
+    needle = table.concat(clusters, "", first, last)
   end
-  return count
+  if not needle or needle == "" or needle:find("\n", 1, true) then return 0 end
+  local ranges = self:_match_ranges(needle)
+  if #ranges < 2 then return #ranges end
+  self:_select_ranges(ranges)
+  self:_dedupe_cursors()
+  self:invalidate()
+  return #ranges
 end
 
 function Editor:_clusters(line_no)
@@ -459,8 +523,53 @@ function Editor:_insert_one(text)
   self:_changed()
 end
 
+--- One indentation step: spaces only (tabs are expanded when text is loaded).
+function Editor:_indent_unit()
+  return string.rep(" ", self.indent_width or self.tab_width or 2)
+end
+
+--- Leading spaces of a line.
+function Editor:_indent_of(line_no)
+  return (self:_line_text(line_no):match("^[ ]*")) or ""
+end
+
+local AUTO_INDENT_OPENERS = { ["{"] = true, ["("] = true, ["["] = true, [":"] = true }
+
+function Editor:_newline_one()
+  local indent = self:_indent_of(self.cursor.line)
+  local before = self:_line_text(self.cursor.line)
+    :sub(1, self:_byte_col(self.cursor.line, self.cursor.col))
+  local extra = ""
+  local last = before:match("%S$")
+  if last and AUTO_INDENT_OPENERS[last] then extra = self:_indent_unit() end
+  self:_insert_one("\n" .. indent .. extra)
+end
+
 function Editor:newline()
-  self:insert("\n")
+  if self.readonly then return end
+  self:_run_multi(function() self:_newline_one() end, true)
+end
+
+--- Remove one indentation step from the current line of every cursor.
+function Editor:outdent()
+  if self.readonly then return end
+  self:_run_multi(function()
+    local line_no = self.cursor.line
+    local text = self:_line_text(line_no)
+    local width = #(text:match("^[ ]*") or "")
+    local remove = math.min(width, self.indent_width or self.tab_width or 2)
+    if remove > 0 then
+      self:_snapshot()
+      local offset = self.doc:line_offset(line_no) or 0
+      self.doc:delete(offset, remove)
+      local length = self:_line_len(line_no) + 1
+      self.cursor.col = math.max(1, math.min(self.cursor.col - remove, length))
+      if self.anchor then
+        self.anchor.col = math.max(1, math.min(self.anchor.col - remove, length))
+      end
+      self:_changed()
+    end
+  end, true)
 end
 
 function Editor:backspace()
@@ -525,7 +634,135 @@ function Editor:_delete_forward_one()
   self:_changed()
 end
 
+-- ---------------------------------------------------------------------------
+-- folding (view state, never part of the document or its history)
+-- ---------------------------------------------------------------------------
+
+--- Fold end for a line hidden by a fold, or nil: returns start, stop.
+function Editor:fold_containing(line)
+  for start, stop in pairs(self.folds) do
+    if line > start and line <= stop then return start, stop end
+  end
+  return nil
+end
+
+local function indent_width(text)
+  return #(text:match("^[ \t]*") or "")
+end
+
+--- Fold the block starting at `line` (default: cursor line): every following
+-- line indented deeper than it, blank lines included while the block
+-- continues. Returns the last hidden line, or nil when there is nothing to
+-- fold.
+function Editor:fold(line)
+  line = line or self.cursor.line
+  local count = self:_line_count()
+  if line >= count then return nil end
+  local base = indent_width(self:_line_text(line))
+  local last, index = line, line + 1
+  while index <= count do
+    local text = self:_line_text(index)
+    if text:match("^%s*$") then
+      index = index + 1 -- a blank line belongs to the block if it continues
+    elseif indent_width(text) > base then
+      last = index
+      index = index + 1
+    else
+      break
+    end
+  end
+  if last == line then return nil end
+  self.folds[line] = last
+  self:invalidate()
+  return last
+end
+
+--- Unfold the block starting at `line` (default: cursor line).
+function Editor:unfold(line)
+  line = line or self.cursor.line
+  local had = self.folds[line]
+  self.folds[line] = nil
+  if had then self:invalidate() end
+  return had
+end
+
+--- Fold when unfolded, unfold when folded. Returns true when now folded.
+function Editor:toggle_fold(line)
+  line = line or self.cursor.line
+  if self.folds[line] then
+    self:unfold(line)
+    return false
+  end
+  return self:fold(line) ~= nil
+end
+
+--- Sorted fold start lines.
+function Editor:folded_lines()
+  local list = {}
+  for start in pairs(self.folds) do list[#list + 1] = start end
+  table.sort(list)
+  return list
+end
+
+--- Drop every fold.
+function Editor:clear_folds()
+  self.folds = {}
+  self:invalidate()
+end
+
+--- Toggle a bookmark on `line` (default: cursor line). Returns true when set.
+function Editor:toggle_bookmark(line)
+  line = line or self.cursor.line
+  if self.bookmarks[line] then
+    self.bookmarks[line] = nil
+    self:invalidate()
+    return false
+  end
+  self.bookmarks[line] = true
+  self:invalidate()
+  return true
+end
+
+--- Sorted bookmarked lines.
+function Editor:bookmark_lines()
+  local list = {}
+  for line in pairs(self.bookmarks) do list[#list + 1] = line end
+  table.sort(list)
+  return list
+end
+
+--- Move the cursor to the next (direction 1) or previous (-1) bookmark,
+-- wrapping around. Returns the target line or nil when there is none.
+function Editor:goto_bookmark(direction)
+  local list = self:bookmark_lines()
+  if #list == 0 then return nil end
+  local line = self.cursor.line
+  local target
+  if (direction or 1) > 0 then
+    for _, candidate in ipairs(list) do
+      if candidate > line then target = candidate; break end
+    end
+    target = target or list[1]
+  else
+    for index = #list, 1, -1 do
+      if list[index] < line then target = list[index]; break end
+    end
+    target = target or list[#list]
+  end
+  self:goto_line(target, 1)
+  return target
+end
+
+--- Drop every bookmark.
+function Editor:clear_bookmarks()
+  self.bookmarks = {}
+  self:invalidate()
+end
+
 function Editor:_move(line, col, extend)
+  -- A hidden line cannot hold the cursor: navigating to it unfolds the block.
+  local fold_start = self:fold_containing(line)
+  if fold_start then self.folds[fold_start] = nil end
   if extend then
     self.anchor = self.anchor or copy_cursor(self.cursor)
   else
@@ -629,7 +866,11 @@ function Editor:goto_line(line, col, extend)
   else
     self.anchor = nil
   end
-  self.cursor = { line = line or 1, col = col or 1 }
+  line = line or 1
+  -- A hidden line cannot hold the cursor: unfold the block that hides it.
+  local fold_start = self:fold_containing(line)
+  if fold_start then self.folds[fold_start] = nil end
+  self.cursor = { line = line, col = col or 1 }
   self:_clamp()
   self:invalidate()
 end
@@ -640,6 +881,124 @@ function Editor:select_range(line1, col1, line2, col2)
   self.cursor = { line = line2 or line1 or 1, col = col2 or col1 or 1 }
   self:_clamp()
   self:invalidate()
+end
+
+-- ---------------------------------------------------------------------------
+-- multiple cursors and column selection
+-- ---------------------------------------------------------------------------
+
+--- Add one cursor on the line `delta` away, keeping the column and, when a
+-- selection is active, the same selection shape (a vertical/column block as
+-- it grows). Returns true when a cursor was added.
+function Editor:add_cursor_vertical(delta)
+  local count = self:_line_count()
+  local line = self.cursor.line + delta
+  if line < 1 or line > count then return false end
+  local target = {
+    line = line,
+    col = math.min(self.cursor.col, self:_line_len(line) + 1),
+  }
+  if self.anchor then
+    local anchor_line = math.max(1, math.min(count, self.anchor.line + delta))
+    target.anchor = {
+      line = anchor_line,
+      col = math.min(self.anchor.col, self:_line_len(anchor_line) + 1),
+    }
+  end
+  self.secondary = self.secondary or {}
+  self.secondary[#self.secondary + 1] = target
+  self:_dedupe_cursors()
+  self:invalidate()
+  return true
+end
+
+--- Materialize a rectangular selection between a fixed corner and the
+-- current one: one selection per line, so edits, undo and rendering reuse the
+-- same multi-cursor machinery as any other cursor.
+function Editor:_rebuild_block(line, col)
+  local corner = self._block_anchor
+  if not corner then return end
+  local from, to = math.min(corner.line, line), math.max(corner.line, line)
+  local col_a, col_b = math.min(corner.col, col), math.max(corner.col, col)
+  self.secondary = {}
+  self.anchor, self.cursor = nil, nil
+  for line_no = from, to do
+    local limit = self:_line_len(line_no) + 1
+    local selection = {
+      line = line_no,
+      col = math.min(col_b, limit),
+      anchor = { line = line_no, col = math.min(col_a, limit) },
+    }
+    if line_no == line then
+      self.cursor = { line = selection.line, col = selection.col }
+      self.anchor = selection.anchor
+    else
+      self.secondary[#self.secondary + 1] = selection
+    end
+  end
+  self:_dedupe_cursors()
+  self:invalidate()
+end
+
+--- Find `needle` (plain text) from a position, wrapping around the document.
+-- Only single-line needles are searched line by line (no whole-document copy).
+function Editor:_find_occurrence(needle, from_line, from_col)
+  local count = self:_line_count()
+  for step = 0, count - 1 do
+    local line_no = ((from_line - 1 + step) % count) + 1
+    local text = self:_line_text(line_no)
+    local init = 1
+    if step == 0 then init = self:_byte_col(line_no, from_col) + 1 end
+    local found = text:find(needle, init, true)
+    if found then
+      return line_no, unicode.len(text:sub(1, found - 1)) + 1
+    end
+  end
+  return nil
+end
+
+--- Select the word under the cursor, or add the next occurrence of the
+-- current selection as another cursor (Ctrl+D in common editors).
+function Editor:select_next_occurrence()
+  local a, b = self:_selection()
+  if not a then
+    local clusters = self:_clusters(self.cursor.line)
+    local from = self.cursor.col
+    local function word_char(i) return clusters[i] and clusters[i]:match("[%w_]") end
+    if not word_char(from) then from = from - 1 end
+    if not word_char(from) then return false end
+    local first, last = from, from
+    while first > 1 and word_char(first - 1) do first = first - 1 end
+    while word_char(last + 1) do last = last + 1 end
+    self.anchor = { line = self.cursor.line, col = first }
+    self.cursor = { line = self.cursor.line, col = last + 1 }
+    self:invalidate()
+    return true
+  end
+  local needle = self:selected_text()
+  if needle == "" or needle:find("\n", 1, true) then return false end
+  -- Search after the furthest selection so repeated presses advance.
+  local last = b
+  for _, c in ipairs(self.secondary or {}) do
+    local stop = c.anchor and (c.line > c.anchor.line
+      or (c.line == c.anchor.line and c.col >= c.anchor.col)) and c or c.anchor
+    if stop and (stop.line > last.line
+      or (stop.line == last.line and stop.col > last.col)) then
+      last = stop
+    end
+  end
+  local line_no, col = self:_find_occurrence(needle, last.line, last.col)
+  if not line_no then return false end
+  local target = {
+    line = line_no,
+    col = col + unicode.len(needle),
+    anchor = { line = line_no, col = col },
+  }
+  self.secondary = self.secondary or {}
+  self.secondary[#self.secondary + 1] = target
+  self:_dedupe_cursors()
+  self:invalidate()
+  return true
 end
 
 function Editor:undo()
@@ -680,10 +1039,15 @@ end
 function Editor:on_key(event)
   local key = event.key
   local shift = event.shift
+  if event.ctrl and event.alt then
+    if key == "up" then self:add_cursor_vertical(-1); return true end
+    if key == "down" then self:add_cursor_vertical(1); return true end
+  end
   if event.ctrl then
     if key == "z" then self:undo(); return true end
     if key == "y" then self:redo(); return true end
     if key == "a" then self:select_all(); return true end
+    if key == "d" then self:select_next_occurrence(); return true end
     if key == "home" then self:_move(1, 1, shift); return true end
     if key == "end" then
       local count = self:_line_count()
@@ -692,6 +1056,15 @@ function Editor:on_key(event)
     end
     if key == "left" then self:move_word_left(shift); return true end
     if key == "right" then self:move_word_right(shift); return true end
+    return false
+  end
+  if key == "escape" then
+    if #(self.secondary or {}) > 0 or self.anchor then
+      self.secondary = {}
+      self.anchor = nil
+      self:invalidate()
+      return true
+    end
     return false
   end
   if key == "left" then self:move_left(shift)
@@ -706,8 +1079,9 @@ function Editor:on_key(event)
     for _ = 1, math.max(1, self.h - 1) do self:move_down(shift) end
   elseif key == "enter" then self:newline()
   elseif key == "tab" then
+    if shift then self:outdent(); return true end
     if not self.tab_inserts then return false end
-    self:insert(string.rep(" ", self.tab_width))
+    self:insert(self:_indent_unit())
   elseif key == "backspace" then self:backspace()
   elseif key == "delete" then self:delete_forward()
   elseif event.text and event.text ~= "" and not event.alt then
@@ -752,7 +1126,13 @@ function Editor:on_mouse(event)
     end
     if event.action == "press" then
       self.anchor = nil
-      if event.ctrl then
+      self._block_anchor = nil
+      if event.alt then
+        -- Alt+click/drag starts a rectangular (column) selection.
+        self._block_anchor = { line = line, col = col }
+        self.secondary = {}
+        self.cursor = { line = line, col = col }
+      elseif event.ctrl then
         -- Ctrl+click adds a cursor instead of moving the only one.
         self.secondary = self.secondary or {}
         self.secondary[#self.secondary + 1] = { line = line, col = col }
@@ -761,6 +1141,8 @@ function Editor:on_mouse(event)
         self.cursor = { line = line, col = col }
       end
       if self.app then self.app:capture_mouse(self) end
+    elseif self._block_anchor then
+      self:_rebuild_block(line, col)
     else
       self.anchor = self.anchor or copy_cursor(self.cursor)
       self.cursor = { line = line, col = col }
@@ -798,6 +1180,17 @@ function Editor:_wrap_chunks(line_no, text_w)
       stop = stop + 1
     end
     if stop == col - 1 and stop < #clusters then stop = col end -- at least one cluster
+    if stop < #clusters then
+      -- Word-aware: break after the last whitespace of the chunk so a word is
+      -- split only when it does not fit on a line of its own.
+      for index = stop, col, -1 do
+        local cluster = clusters[index]
+        if cluster == " " or cluster == "\t" then
+          stop = index
+          break
+        end
+      end
+    end
     chunks[#chunks + 1] = { from = col, to = stop + 1 }
     col = stop + 1
   until col > #clusters or #chunks > 100000
@@ -806,8 +1199,16 @@ function Editor:_wrap_chunks(line_no, text_w)
 end
 
 function Editor:_move_vertical(delta, extend)
+  -- Vertical movement skips folded blocks: down enters after the fold, up
+  -- lands on its header.
+  local function skip_folds(target)
+    local start, stop = self:fold_containing(target)
+    if not start then return target end
+    if delta > 0 then return math.min(stop + 1, self:_line_count()) end
+    return start
+  end
   if not self.wrap then
-    return self:_move(self.cursor.line + delta, self.cursor.col, extend)
+    return self:_move(skip_folds(self.cursor.line + delta), self.cursor.col, extend)
   end
   local line, col = self.cursor.line, self.cursor.col
   local chunks = self:_wrap_chunks(line)
@@ -836,6 +1237,12 @@ function Editor:_move_vertical(delta, extend)
   end
   if not target_line then
     return self:_move(line, col, extend)
+  end
+  local skipped = skip_folds(target_line)
+  if skipped ~= target_line then
+    target_line = skipped
+    local visible = self:_wrap_chunks(target_line)
+    target_chunk = delta > 0 and visible[1] or visible[#visible]
   end
   self:_move(target_line, math.min(target_chunk.from + offset, target_chunk.to), extend)
 end
@@ -889,7 +1296,7 @@ function Editor:draw(screen)
         rows[#rows + 1] = { line = line_no, from = chunk.from, to = chunk.to }
         if #rows >= self.h then break end
       end
-      line_no = line_no + 1
+      line_no = (self.folds[line_no] or line_no) + 1
     end
     -- Keep the cursor line on screen even when earlier lines wrap a lot.
     local visible = false
@@ -903,14 +1310,16 @@ function Editor:draw(screen)
           rows[#rows + 1] = { line = current, from = chunk.from, to = chunk.to }
           if #rows >= self.h then break end
         end
-        current = current + 1
+        current = (self.folds[current] or current) + 1
       end
     end
   else
-    for i = 0, self.h - 1 do
-      local line_no = self.scroll + i
-      if line_no > count then break end
+    local line_no = self.scroll
+    local fold_start = self:fold_containing(line_no)
+    if fold_start then line_no = fold_start end
+    while #rows < self.h and line_no <= count do
       rows[#rows + 1] = { line = line_no, from = 1, to = math.huge }
+      line_no = (self.folds[line_no] or line_no) + 1
     end
   end
   self._visible_rows = rows
@@ -921,7 +1330,9 @@ function Editor:draw(screen)
     local line = self:_line_text(line_no)
     local y = self.y + index - 1
     if self.show_numbers and from_col == 1 then
-      screen:print(self.x, y, string.format("%" .. digits .. "d ", line_no), num_st)
+      screen:print(self.x, y, string.format("%" .. digits .. "d", line_no), num_st)
+      local marker = self.folds[line_no] and "▸" or (self.bookmarks[line_no] and "*" or " ")
+      screen:print(self.x + digits, y, marker, num_st)
     end
     local text_x = self.x + gutter - self.scroll_x
     local clusters = self:_clusters(line_no)

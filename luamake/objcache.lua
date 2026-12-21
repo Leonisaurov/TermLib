@@ -84,6 +84,7 @@ ObjCache.__index = ObjCache
 --   verify    "fast" (size + rolling hash, default) or "sha256"
 --   budget    bytes, 0 or nil disables automatic trimming
 --   portable  callers may refine identities themselves
+--   remote    an optional luamake.remote instance (never required)
 function M.new(opts)
   opts = opts or {}
   local self = setmetatable({
@@ -92,6 +93,7 @@ function M.new(opts)
     readonly = opts.readonly or false,
     verify = opts.verify or "fast",
     budget = tonumber(opts.budget) or 0,
+    remote = opts.remote,
     stats = { hits = 0, misses = 0, stores = 0, rejected = 0, bytes = 0, hits_bytes = 0 },
   }, ObjCache)
   return self
@@ -148,6 +150,119 @@ function ObjCache:candidates(approx)
     return a.identity > b.identity
   end)
   return out
+end
+
+-- ---------------------------------------------------------------------------
+-- remote cache (optional, untrusted, never fatal)
+-- ---------------------------------------------------------------------------
+
+--- Merge the remote index markers of one approximate key into the local
+-- index. A miss is free. With an authenticated remote only correctly tagged
+-- markers are accepted. Returns how many identities were added.
+function ObjCache:remote_pull_index(approx)
+  local remote = self.remote
+  if not remote then return 0 end
+  local text = remote:get(require("luamake.remote").index_path(approx))
+  if not text then return 0 end
+  local added = 0
+  local parsed = require("luamake.remote").index_parse(approx, text, remote.secret)
+  local seen = {}
+  for _, id in ipairs(parsed) do
+    seen[id] = true
+    if not util.exists(util.join(self:index_dir(approx), id)) then
+      self:link_index(approx, id)
+      added = added + 1
+    end
+  end
+  -- A line that did not survive authentication is a rejected input, not a
+  -- silent miss.
+  local lines = 0
+  for _ in (text or ""):gmatch("[^\n]+") do lines = lines + 1 end
+  if lines > #parsed then
+    remote.stats.auth_failures = (remote.stats.auth_failures or 0) + (lines - #parsed)
+  end
+  return added
+end
+
+--- Append one identity to the remote index. Best effort: a concurrent update
+-- can lose an entry, which only costs a future cache miss (identities are
+-- content hashes, so a stale entry is never unsafe).
+function ObjCache:remote_push_index(approx, identity)
+  local remote = self.remote
+  if not remote or remote.readonly or remote.offline then return false end
+  local mod = require("luamake.remote")
+  local path = mod.index_path(approx)
+  local text = remote:get(path) or ""
+  local kept, seen = {}, {}
+  for _, id in ipairs(mod.index_parse(approx, text, remote.secret)) do
+    if not seen[id] then
+      seen[id] = true
+      kept[#kept + 1] = mod.index_encode(approx, id, remote.secret)
+    end
+  end
+  if seen[identity] then return true end
+  kept[#kept + 1] = mod.index_encode(approx, identity, remote.secret)
+  local out = table.concat(kept, "\n") .. "\n"
+  if #out > 1024 * 1024 then
+    -- Keep the index bounded: drop the oldest half (misses only, never unsafe).
+    out = table.concat(kept, "\n", math.floor(#kept / 2) + 1) .. "\n"
+  end
+  return remote:put(path, out)
+end
+
+--- Fetch one entry from the remote and publish it locally when it validates:
+-- identity, declared sizes, rolling hash and the SHA-256 digest must all
+-- agree before anything enters the local cache.
+function ObjCache:remote_fetch(identity, want_dep)
+  local remote = self.remote
+  if not remote or remote.offline then return false end
+  local text = remote:get(require("luamake.remote").entry_path(identity))
+  if not text then return false end
+  local envelope, reason = require("luamake.remote").decode(text, remote.secret)
+  if not envelope then
+    if reason == "unauthenticated" or reason == "bad mac" then
+      remote.stats.auth_failures = (remote.stats.auth_failures or 0) + 1
+    end
+    return false
+  end
+  if envelope.identity ~= identity then return false end
+  local meta = decode_meta(envelope.meta)
+  if not meta or meta.identity ~= identity then return false end
+  if meta["artifact-size"] ~= #envelope.data then return false end
+  if fast.hash(envelope.data) ~= meta["artifact-fast"] then return false end
+  if meta["artifact-sha256"] and sha256.sha256(envelope.data) ~= meta["artifact-sha256"] then
+    return false
+  end
+  if (meta["depfile-size"] or 0) ~= #envelope.dep then return false end
+  if #envelope.dep > 0 and fast.hash(envelope.dep) ~= meta["depfile-fast"] then
+    return false
+  end
+  local tmp = util.join(self.root, FORMAT .. "/tmp")
+  util.mkdir_p(tmp)
+  local obj_tmp = util.join(tmp, "remote-" .. identity .. ".obj")
+  local dep_tmp = util.join(tmp, "remote-" .. identity .. ".dep")
+  util.write_file(obj_tmp, envelope.data)
+  if not util.exists(obj_tmp) then return false end
+  if #envelope.dep > 0 then util.write_file(dep_tmp, envelope.dep) end
+  local ok = pcall(self.store, self, identity, obj_tmp,
+    #envelope.dep > 0 and dep_tmp or nil, { origin = "remote" })
+  os.remove(obj_tmp)
+  os.remove(dep_tmp)
+  if not ok then return false end
+  return self:lookup(identity, want_dep) ~= nil
+end
+
+--- Publish one locally stored entry to the remote. Best effort.
+function ObjCache:remote_publish(identity)
+  local remote = self.remote
+  if not remote or remote.readonly or remote.offline then return false end
+  local dir = self:entry_dir(identity)
+  local meta = util.read_file(util.join(dir, "meta"))
+  local data = util.read_file(util.join(dir, "data"))
+  if not (meta and data) then return false end
+  local dep = util.read_file(util.join(dir, "dep")) or ""
+  return remote:put(require("luamake.remote").entry_path(identity),
+    require("luamake.remote").encode(identity, meta, data, dep, remote.secret))
 end
 
 --- The stored depfile of an entry (used to recompute its exact identity).

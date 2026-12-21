@@ -5,6 +5,7 @@
 local tui = require("termlib")
 local highlighter = require("studio.highlighter")
 local git = require("studio.git")
+local keys = require("studio.keys")
 local process = require("shared.process")
 
 local M = {}
@@ -26,9 +27,19 @@ local HELP = [[
 - **F7** change the project directory
 - **Ctrl-Space** LSP completion
 - **F10** LSP hover
+- **F11** fold / unfold the block at the cursor
 - **F12 / Shift-F12** LSP definition / references
 - **Ctrl-R** restart the language server
+- **Ctrl-B** bookmark the current line
+- **Ctrl-N / Ctrl-Shift-N** next / previous bookmark
+- **Ctrl-D** select the word / next occurrence (in the editor)
+- **Ctrl-Shift-L** select every occurrence of the selection / word
+- **Ctrl-Alt-Up/Down** add a cursor above / below
+- **Alt-drag** rectangular selection
 - **Ctrl-Q** quit (Ctrl-C also quits)
+
+Keys can be rebound per project in `.luamake/studio.lua`
+(`keys = { build = "f5" }`); the menu shows the effective actions.
 
 ## Navigation
 Tab moves focus between the menu, explorer, tab bar, editor and output.
@@ -80,6 +91,12 @@ end
 function M.run(root_dir, project_dir)
   local settings = require("studio.settings")
   local saved = settings.load(settings.path(project_dir or root_dir))
+  -- Unsaved buffers survive a crash: recovered in memory, never written to
+  -- disk without an explicit save.
+  local drafts_mod = require("studio.drafts")
+  local drafts_path = drafts_mod.path(project_dir or root_dir)
+  local drafts = drafts_mod.load(drafts_path)
+  local persist_drafts
   local app = tui.app({ mouse = true })
   local state = {
     root = root_dir,
@@ -96,6 +113,28 @@ function M.run(root_dir, project_dir)
     },
   }
 
+  -- Drafts: modified buffers of open files are persisted (timer and exit) so
+  -- a crash never loses them; saving or reloading a file clears its draft.
+  local last_drafts
+  persist_drafts = function()
+    for path, info in pairs(state.files) do
+      if info.dirty then drafts[path] = info.editor:text() end
+    end
+    local same = last_drafts ~= nil
+    if same then
+      for file, text in pairs(drafts) do
+        if last_drafts[file] ~= text then same = false; break end
+      end
+      for file in pairs(last_drafts or {}) do
+        if drafts[file] == nil then same = false; break end
+      end
+    end
+    if same then return end
+    drafts_mod.save(drafts, drafts_path)
+    last_drafts = {}
+    for file, text in pairs(drafts) do last_drafts[file] = text end
+  end
+
   -- Optional language servers: used only when the binary is installed.
   local LSP_SERVERS = {
     lua = { command = { "lua-language-server" }, language = "lua" },
@@ -106,10 +145,12 @@ function M.run(root_dir, project_dir)
   -- widgets -----------------------------------------------------------------
   local root_box = tui.box{ direction = "column" }
   local menu_bar = root_box:add(tui.box{ direction = "row", height = 1, gap = 1 })
-  local main = root_box:add(tui.splitpane{ direction = "row", ratio = 0.28, min_size = 14, flex = 1 })
+  local main = root_box:add(tui.splitpane{ direction = "row",
+    ratio = saved.layout.main or 0.28, min_size = 14, flex = 1 })
   local explorer_box = main:add(tui.box{ border = "rounded", title = " Files " })
   local explorer = explorer_box:add(tui.fileexplorer{ path = state.project, flex = 1 })
-  local right = main:add(tui.splitpane{ direction = "column", ratio = 0.72, min_size = 3 })
+  local right = main:add(tui.splitpane{ direction = "column",
+    ratio = saved.layout.right or 0.72, min_size = 3 })
   local tabs = right:add(tui.tabs{ flex = 1 })
   local output_box = right:add(tui.box{ border = "rounded", title = " Output " })
   local output = output_box:add(tui.textarea{
@@ -189,6 +230,13 @@ function M.run(root_dir, project_dir)
     tabs:add_tab(name, editor)
     local index = #tabs.tabs
     state.files[path] = { editor = editor, tab = index, dirty = false, name = name }
+    local recovered = drafts_mod.recovered(drafts, path, content)
+    if recovered then
+      editor:set_text(recovered, true)
+      state.files[path].dirty = true
+      if tabs.tabs[index] then tabs.tabs[index].title = "● " .. name end
+      output:set_value("recovered unsaved changes of " .. path)
+    end
     tabs:set_active(index)
     if lsp_did_open then lsp_did_open(path, content) end
     app:focus_widget(editor)
@@ -441,6 +489,7 @@ function M.run(root_dir, project_dir)
     if ok then
       info.dirty = false
       info.disk_changed = false
+      drafts[path] = nil
       local tab = tabs.tabs[info.tab]
       if tab then tab.title = info.name end
       output:set_value("saved " .. path)
@@ -711,6 +760,7 @@ function M.run(root_dir, project_dir)
       info.editor:set_text(content)
       info.dirty = false
       info.disk_changed = false
+      drafts[path] = nil
       local tab = tabs.tabs[info.tab]
       if tab then tab.title = info.name end
       tabs:invalidate()
@@ -785,36 +835,16 @@ function M.run(root_dir, project_dir)
     local results = {}
     local list = tui.list{ items = {}, flex = 1 }
     local dialog
-    local function run(query)
-      results = {}
-      if not query or query == "" then return end
-      local pipe = io.popen("find " .. tui.util.shell_quote(state.project)
-        .. " -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/.luamake/*' 2>/dev/null")
-      local files = {}
-      if pipe then
-        for line in pipe:lines() do files[#files + 1] = line end
-        pipe:close()
-      end
-      table.sort(files)
-      for _, path in ipairs(files) do
-        local f = io.open(path, "rb")
-        if f then
-          local data = f:read("*a") or ""
-          f:close()
-          -- skip binary and huge files
-          if not data:find("\0", 1, true) and #data <= 2 * 1024 * 1024 then
-            local line_no = 0
-            for line in (data .. "\n"):gmatch("(.-)\n") do
-              line_no = line_no + 1
-              if line:find(query, 1, true) then
-                results[#results + 1] = { path = path, line = line_no, text = line }
-                if #results >= 300 then break end
-              end
-            end
-          end
-        end
-        if #results >= 300 then break end
-      end
+    local scan -- { query, job, files, consumed, partial, index, timer }
+
+    local function stop_scan()
+      if not scan then return end
+      if scan.timer then app:cancel(scan.timer) end
+      if scan.job then scan.job:cancel(); scan.job:cleanup() end
+      scan = nil
+    end
+
+    local function render()
       local items = {}
       for _, result in ipairs(results) do
         local rel = result.path:gsub("^" .. state.project:gsub("([^%w])", "%%%1") .. "/", "")
@@ -823,12 +853,85 @@ function M.run(root_dir, project_dir)
       end
       list.items = items
       list:invalidate()
-      output:set_value(string.format("%d matches for %q", #results, query))
+    end
+
+    -- One slice per timer tick: the file listing streams from a real job and
+    -- a few files are scanned each time, so keys (Ctrl-Q included) are always
+    -- processed. A synchronous walk here froze the UI for seconds.
+    local function tick()
+      if not scan then return end
+      if scan.job then
+        local job_state = scan.job:poll()
+        local text = scan.job:stdout()
+        local fresh = text:sub(scan.consumed + 1)
+        scan.consumed = #text
+        local data = scan.partial .. fresh
+        for line in data:gmatch("([^\n]*)\n") do
+          if line ~= "" then scan.files[#scan.files + 1] = line end
+        end
+        scan.partial = data:match("([^\n]*)$") or ""
+        if job_state == "exited" then
+          if scan.partial ~= "" then scan.files[#scan.files + 1] = scan.partial end
+          scan.partial = ""
+          scan.job:cleanup()
+          scan.job = nil
+        end
+      end
+      local budget = 12
+      while budget > 0 and scan.index <= #scan.files and #results < 300 do
+        local path = scan.files[scan.index]
+        scan.index = scan.index + 1
+        budget = budget - 1
+        local handle = io.open(path, "rb")
+        if handle then
+          local data = handle:read("*a") or ""
+          handle:close()
+          -- skip binary and huge files
+          if not data:find("\0", 1, true) and #data <= 2 * 1024 * 1024 then
+            local line_no = 0
+            for line in (data .. "\n"):gmatch("(.-)\n") do
+              line_no = line_no + 1
+              if line:find(scan.query, 1, true) then
+                results[#results + 1] = { path = path, line = line_no, text = line }
+                if #results >= 300 then break end
+              end
+            end
+          end
+        end
+      end
+      render()
+      if #results >= 300 and scan.job then
+        scan.job:cancel()
+        scan.job:cleanup()
+        scan.job = nil
+      end
+      if not scan.job and (#results >= 300 or scan.index > #scan.files) then
+        app:cancel(scan.timer)
+        output:set_value(string.format("%d matches for %q", #results, scan.query))
+        scan = nil
+      end
+    end
+
+    local function run(query)
+      stop_scan()
+      results = {}
+      render()
+      if not query or query == "" then return end
+      local job = process.spawn("find " .. tui.util.shell_quote(state.project)
+        .. " -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/.luamake/*' 2>/dev/null")
+      if not job then
+        output:set_value("could not start find")
+        return
+      end
+      scan = { query = query, job = job, files = {}, consumed = 0, partial = "", index = 1 }
+      scan.timer = app:every(25, tick)
+      output:set_value(string.format("searching %q...", query))
     end
     search_input.on_submit = run
     list.on_select = function(_, index)
       local result = results[index]
       if not result then return end
+      stop_scan()
       if dialog then dialog:close() end
       open_file(result.path)
       local editor = current_editor()
@@ -843,6 +946,7 @@ function M.run(root_dir, project_dir)
       height = math.min(18, app.height - 2),
       content = content,
       buttons = { { text = "Close" } },
+      on_close = function() stop_scan() end,
     }
     dialog:open(app)
   end
@@ -1139,59 +1243,116 @@ function M.run(root_dir, project_dir)
   explorer.on_open = function(path) open_file(path) end
   explorer.on_change_dir = function() refresh_status() end
 
-  app.on_key = function(event)
-    if event.key == "f1" then
-      open_help()
-    elseif event.key == "f2" then
-      save_current()
-    elseif event.key == "f3" then
-      run_luamake("build")
-    elseif event.key == "f4" then
-      run_luamake("run hello")
-    elseif event.key == "f5" then
-      open_search()
-    elseif event.key == "f6" then
-      cycle_theme()
-    elseif event.key == "f7" then
-      open_project()
-    elseif event.key == "f8" then
-      cancel_build()
-    elseif event.key == "f9" then
-      open_diagnostics()
-    elseif event.ctrl and event.key == "p" then
-      open_palette()
-    elseif event.ctrl and event.key == "f" then
-      open_global_search()
-    elseif event.ctrl and event.key == "t" then
-      open_targets()
-    elseif event.ctrl and event.key == "g" then
-      open_dependency_graph()
-    elseif event.ctrl and event.key == "k" then
-      open_packages()
-    elseif event.ctrl and event.key == "u" then
-      open_git_status()
-    elseif event.ctrl and event.key == "d" then
+  -- Keybindings: one chord table, overridable per project in settings.keys.
+  -- The focused widget sees the event first, so an editor binding (Ctrl+D is
+  -- the next occurrence there) wins over a Studio one; Studio's diff moved to
+  -- Ctrl+Shift+D for that reason. Chords are "ctrl+alt+shift+key".
+  local DEFAULT_KEYS = {
+    help = "f1",
+    save = { "f2", "ctrl+s" },
+    build = "f3",
+    run = "f4",
+    find = "f5",
+    theme = "f6",
+    project = "f7",
+    stop = "f8",
+    diagnostics = "f9",
+    hover = "f10",
+    fold = "f11",
+    definition = "f12",
+    references = "shift+f12",
+    palette = "ctrl+p",
+    global_search = "ctrl+f",
+    targets = "ctrl+t",
+    graph = "ctrl+g",
+    packages = "ctrl+k",
+    git_status = "ctrl+u",
+    diff = "ctrl+shift+d",
+    history = "ctrl+h",
+    completion = "ctrl+space",
+    lsp_restart = "ctrl+r",
+    bookmark = "ctrl+b",
+    bookmark_next = "ctrl+n",
+    bookmark_prev = "ctrl+shift+n",
+    select_all_occurrences = "ctrl+shift+l",
+    quit = "ctrl+q",
+  }
+  local key_actions = {
+    help = open_help,
+    save = save_current,
+    build = function() run_luamake("build") end,
+    run = function() run_luamake("run hello") end,
+    find = open_search,
+    theme = cycle_theme,
+    project = open_project,
+    stop = cancel_build,
+    diagnostics = open_diagnostics,
+    hover = open_hover,
+    fold = function()
+      local editor = current_editor()
+      if editor then
+        editor:toggle_fold()
+        refresh_status()
+      end
+    end,
+    definition = open_definition,
+    references = open_references,
+    palette = open_palette,
+    global_search = open_global_search,
+    targets = open_targets,
+    graph = open_dependency_graph,
+    packages = open_packages,
+    git_status = open_git_status,
+    diff = function()
       local path = current_path()
       if path then open_diff(path) end
-    elseif event.ctrl and event.key == "h" then
+    end,
+    history = function()
       local path = current_path()
       if path then open_history(path) end
-    elseif event.ctrl and event.key == "s" then
-      save_current()
-    elseif event.ctrl and event.key == "space" then
-      open_completion()
-    elseif event.key == "f10" then
-      open_hover()
-    elseif event.key == "f12" then
-      if event.shift then open_references() else open_definition() end
-    elseif event.ctrl and event.key == "r" then
-      lsp_restart()
-    elseif event.ctrl and event.key == "q" then
-      app:quit()
-    end
+    end,
+    completion = open_completion,
+    lsp_restart = lsp_restart,
+    bookmark = function()
+      local editor = current_editor()
+      if editor then
+        editor:toggle_bookmark()
+        refresh_status()
+      end
+    end,
+    bookmark_next = function()
+      local editor = current_editor()
+      if editor then
+        editor:goto_bookmark(1)
+        refresh_status()
+      end
+    end,
+    bookmark_prev = function()
+      local editor = current_editor()
+      if editor then
+        editor:goto_bookmark(-1)
+        refresh_status()
+      end
+    end,
+    select_all_occurrences = function()
+      local editor = current_editor()
+      if editor then
+        editor:select_all_occurrences()
+        refresh_status()
+      end
+    end,
+    quit = function() app:quit() end,
+  }
+  local keymap = keys.configure(DEFAULT_KEYS, saved.keys, key_actions)
+  app.on_key = function(event)
+    local name = keys.action_for(keymap, event)
+    local action = name and key_actions[name]
+    if action then action() end
   end
 
   app:every(200, refresh_status)
+  -- Unsaved buffers are persisted every few seconds (crash recovery).
+  app:every(5000, function() persist_drafts() end)
   -- Git state is polled in the background (the editor stays responsive).
   app:every(3000, function() refresh_git() end)
   app:every(2000, function() check_disk_changes() end)
@@ -1219,6 +1380,18 @@ function M.run(root_dir, project_dir)
     tabs:set_active(math.max(1, math.min(#tabs.tabs, saved.active or 1)))
     local tab = tabs:active_tab()
     if tab and tab.page then app:focus_widget(tab.page) end
+    -- Restore folds after the files and before the cursor: a folded block is
+    -- view state that belongs to its file, and goto_line never lands inside it.
+    for path, folds in pairs(saved.folds or {}) do
+      local info = state.files[path]
+      if info then info.editor.folds = folds end
+    end
+    for path, lines in pairs(saved.bookmarks or {}) do
+      local info = state.files[path]
+      if info then
+        for _, line in ipairs(lines) do info.editor.bookmarks[line] = true end
+      end
+    end
     for path, position in pairs(saved.cursors) do
       local info = state.files[path]
       if info then info.editor:goto_line(position[1], position[2]) end
@@ -1234,12 +1407,20 @@ function M.run(root_dir, project_dir)
   refresh_git()
   app:run()
 
-  -- persist the session for the next start
-  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {} }
+  -- keep the final unsaved buffers, then persist the session for the next start
+  persist_drafts()
+  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {},
+    folds = {}, bookmarks = {}, keys = saved.keys,
+    layout = { main = main.ratio, right = right.ratio } }
   local ordered = {}
   for path, info in pairs(state.files) do
     ordered[#ordered + 1] = { tab = info.tab, path = path }
     session.cursors[path] = { info.editor.cursor.line, info.editor.cursor.col }
+    local folds = {}
+    for start, stop in pairs(info.editor.folds or {}) do folds[start] = stop end
+    if next(folds) then session.folds[path] = folds end
+    local marks = info.editor:bookmark_lines()
+    if #marks > 0 then session.bookmarks[path] = marks end
   end
   table.sort(ordered, function(a, b) return a.tab < b.tab end)
   for _, item in ipairs(ordered) do session.files[#session.files + 1] = item.path end

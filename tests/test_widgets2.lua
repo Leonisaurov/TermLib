@@ -353,6 +353,54 @@ t.describe("editor", function()
     t.eq(e:text(), "a\nc")
   end)
 
+  t.it("selects the next occurrence and edits every selection", function()
+    local e = editor("foo bar foo baz foo")
+    e.cursor = { line = 1, col = 2 }
+    t.ok(e:select_next_occurrence(), "the word was not selected")
+    t.eq(e:selected_text(), "foo")
+    t.ok(e:select_next_occurrence(), "no second occurrence")
+    t.eq(#e.secondary, 1)
+    e:insert("qux")
+    t.eq(e:text(), "qux bar qux baz foo")
+    e:undo()
+    t.eq(e:text(), "foo bar foo baz foo")
+  end)
+
+  t.it("adds a cursor above and below at the same column", function()
+    local e = editor("abcd\nefgh\nijkl")
+    e.cursor = { line = 2, col = 3 }
+    t.ok(e:add_cursor_vertical(-1), "above")
+    t.ok(e:add_cursor_vertical(1), "below")
+    e:insert("X")
+    t.eq(e:text(), "abXcd\nefXgh\nijXkl")
+    e:undo()
+    t.eq(e:text(), "abcd\nefgh\nijkl")
+  end)
+
+  t.it("materializes a column selection as one selection per line", function()
+    local e = editor("abcd\nefgh\nijkl")
+    e._block_anchor = { line = 1, col = 2 }
+    e:_rebuild_block(3, 4)
+    t.eq(#e.secondary, 2)
+    e:insert("X")
+    t.eq(e:text(), "aXd\neXh\niXl")
+  end)
+
+  t.it("auto-indents a newline and outdents", function()
+    local e = tui.editor{ text = "  if x then", indent_width = 4 }
+    e:layout{ x = 1, y = 1, w = 40, h = 10 }
+    e.cursor = { line = 1, col = 12 }
+    e:newline()
+    t.eq(e:text(), "  if x then\n  ")
+    e:insert("y")
+    e:outdent()
+    t.eq(e:text(), "  if x then\ny")
+    local block = editor("do {")
+    block.cursor = { line = 1, col = 5 }
+    block:newline()
+    t.eq(block:text(), "do {\n  ")
+  end)
+
   t.it("wraps long lines when wrap is enabled", function()
     local e = tui.editor{ text = "0123456789ABCDEF", wrap = true }
     e:layout{ x = 1, y = 1, w = 8, h = 6 }
@@ -361,6 +409,72 @@ t.describe("editor", function()
     local text = s:to_string()
     t.contains(text, "01234567")
     t.contains(text, "89ABCDEF")
+  end)
+
+  t.it("wraps on word boundaries when wrap is enabled", function()
+    local e = tui.editor{ text = "hello wonderful world", wrap = true }
+    e:layout{ x = 1, y = 1, w = 12, h = 6 }
+    local s = tui.screen.new(12, 6)
+    e:draw(s)
+    local text = s:to_string()
+    -- "hello " then "wonderful " then "world": no word is cut in half.
+    local lines = {}
+    for line in text:gmatch("[^\n]+") do lines[#lines + 1] = (line:gsub("%s+$", "")) end
+    t.eq(lines[1], "hello")
+    t.eq(lines[2], "wonderful")
+    t.eq(lines[3], "world")
+  end)
+
+  t.it("folds an indented block and skips it when navigating", function()
+    local e = tui.editor{ text = "head\n  a\n  b\ntail", show_numbers = true }
+    e:layout{ x = 1, y = 1, w = 20, h = 6 }
+    t.eq(e:fold(1), 3)
+    t.eq(select(2, e:fold_containing(2)), 3)
+    local s = tui.screen.new(20, 6)
+    e:draw(s)
+    local rendered = s:to_string()
+    t.contains(rendered, "head")
+    t.not_contains(rendered, "  a")
+    t.contains(rendered, "tail")
+    -- vertical movement skips the hidden block
+    e:goto_line(1, 1)
+    e:move_down()
+    t.eq(e.cursor.line, 4)
+    e:move_up()
+    t.eq(e.cursor.line, 1)
+    -- navigating into a hidden line unfolds it
+    e:goto_line(2, 1)
+    t.eq(e:fold_containing(2), nil)
+    t.eq(#e:folded_lines(), 0)
+  end)
+
+  t.it("toggles bookmarks and navigates them", function()
+    local e = tui.editor{ text = "one\ntwo\nthree\nfour", show_numbers = true }
+    e:layout{ x = 1, y = 1, w = 20, h = 6 }
+    e:goto_line(2, 1)
+    t.eq(e:toggle_bookmark(), true)
+    e:goto_line(4, 1)
+    e:toggle_bookmark()
+    t.eq(table.concat(e:bookmark_lines(), ","), "2,4")
+    e:goto_line(1, 1)
+    t.eq(e:goto_bookmark(1), 2)
+    t.eq(e:goto_bookmark(1), 4)
+    t.eq(e:goto_bookmark(1), 2) -- wraps forward
+    t.eq(e:goto_bookmark(-1), 4) -- wraps backward
+    e:goto_line(2, 1)
+    e:toggle_bookmark()
+    t.eq(table.concat(e:bookmark_lines(), ","), "4")
+    local s = tui.screen.new(20, 6)
+    e:draw(s)
+    t.contains(s:to_string(), "*four")
+  end)
+
+  t.it("includes blank lines only while a block continues", function()
+    local e = tui.editor{ text = "a\n  b\n\n  c\nd" }
+    t.eq(e:fold(1), 4)
+    t.eq(e:toggle_fold(1), false)
+    t.eq(#e:folded_lines(), 0)
+    e:clear_folds()
   end)
 
   t.it("moves vertically between wrapped chunks", function()
@@ -373,6 +487,54 @@ t.describe("editor", function()
     e:move_up()
     t.eq(e.cursor.line, 1)
     t.eq(e.cursor.col, 1)
+  end)
+
+  t.it("replaces all occurrences in one undo step, in place", function()
+    local e = editor("foo bar foo baz foo")
+    local before = e.doc:stats().length
+    t.eq(e:replace_all("foo", "quux"), 3)
+    t.eq(e:text(), "quux bar quux baz quux")
+    t.eq(e.doc:stats().length, before + 3, "each match grew by one byte")
+    e:undo()
+    t.eq(e:text(), "foo bar foo baz foo", "the whole replacement is one undo step")
+    t.eq(e:replace_all("nope", "x"), 0)
+    t.eq(e:replace_all("", "x"), 0)
+  end)
+
+  t.it("deletes all occurrences when the replacement is empty", function()
+    local e = editor("a-b-a-b-a")
+    t.eq(e:replace_all("a-", ""), 2)
+    t.eq(e:text(), "b-b-a")
+    e:undo()
+    t.eq(e:text(), "a-b-a-b-a")
+  end)
+
+  t.it("selects every occurrence as a cursor", function()
+    local e = editor("one two one three one")
+    e:goto_line(1, 1)
+    t.eq(e:select_all_occurrences(), 3)
+    t.eq(#e.secondary, 2)
+    -- every selection is editable at once: one undo step
+    e:insert("X")
+    t.eq(e:text(), "X two X three X")
+    e:undo()
+    t.eq(e:text(), "one two one three one")
+  end)
+
+  t.it("selects all occurrences of an existing selection", function()
+    local e = editor("ab ab ab")
+    e:select_range(1, 1, 1, 3)
+    t.eq(e:select_all_occurrences(), 3)
+    t.eq(#e.secondary, 2)
+  end)
+
+  t.it("keeps selections correct with combining and wide characters", function()
+    -- é is one grapheme (two bytes), 世 is two columns wide
+    local e = editor("éx éy éx")
+    t.eq(e:replace_all("éx", "世"), 2)
+    t.eq(e:text(), "世 éy 世")
+    e:undo()
+    t.eq(e:text(), "éx éy éx")
   end)
 end)
 

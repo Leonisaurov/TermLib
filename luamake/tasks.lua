@@ -161,8 +161,8 @@ function M.check(project, args, opts)
   for _, target in ipairs(targets) do
     for _, file in ipairs(target.files) do
       if file:match("%.lua$") then
-        local chunk, err = loadfile(project:path(file))
-        if not chunk then
+        local ok, err = require("luamake.evaluator").check(project:path(file))
+        if not ok then
           error("syntax error in " .. file .. ": " .. tostring(err), 0)
         end
         count = count + 1
@@ -176,12 +176,16 @@ function M.clean(project, args, opts)
   local targets = select_targets(project, args, true)
   local removed = {}
   for _, target in ipairs(targets) do
+    local hook = target.hooks and target.hooks.before_clean
+    if hook then project:run_hook(hook, target) end
     local dir = target:outputdir()
     if dir and not removed[dir] then
       removed[dir] = true
       util.remove_all(project:path(dir), project.rootdir)
       log.step("removed " .. dir)
     end
+    local after = target.hooks and target.hooks.after_clean
+    if after then project:run_hook(after, target) end
   end
   util.remove_all(project:path(".luamake"), project.rootdir)
   log.ok("clean")
@@ -199,15 +203,29 @@ local function target_names(args)
   return names
 end
 
+-- Install path of a target under a prefix: Xmake's set_installdir overrides
+-- the default build-relative layout (the artifact keeps its file name).
+local function install_relpath(target, out)
+  if target.installdir then
+    local dir = target.installdir
+    local base = out:match("([^/]+)$")
+    if dir == "." or dir == "" then return base end
+    return (dir:gsub("/+$", "") .. "/" .. base)
+  end
+  return (out:gsub("^build/", ""))
+end
+
 function M.install(project, args, opts)
   local dest = args[1] or (os.getenv("HOME") or ".") .. "/.local"
   local names = target_names(args)
   local targets = select_targets(project, names)
   M.build(project, names, opts)
   for _, target in ipairs(targets) do
+    local hook = target.hooks and target.hooks.before_install
+    if hook then project:run_hook(hook, target) end
     local out = installable(target) and target:output_file() or nil
     if out and util.exists(project:path(out)) then
-      local rel = out:gsub("^build/", "")
+      local rel = install_relpath(target, out)
       local dest_path = util.join(dest, rel)
       if util.is_dir(project:path(out)) then
         for _, file in ipairs(util.list_files(project:path(out))) do
@@ -220,6 +238,8 @@ function M.install(project, args, opts)
       end
       log.ok("installed " .. rel .. " -> " .. dest_path)
     end
+    local after = target.hooks and target.hooks.after_install
+    if after then project:run_hook(after, target) end
   end
 end
 
@@ -249,7 +269,7 @@ function M.uninstall(project, args, opts)
   for _, target in ipairs(select_targets(project, target_names(args), true)) do
     local out = installable(target) and target:output_file() or nil
     if out then
-      local rel = out:gsub("^build/", "")
+      local rel = install_relpath(target, out)
       local path = util.join(dest, rel)
       if util.exists(path) then
         util.remove_all(path, dest)
@@ -336,13 +356,60 @@ function M.cache(project, args, opts)
   elseif sub == "prune" then
     local removed, freed = cache:enforce_budget()
     log.ok(string.format("pruned %d entr(ies), %d bytes", removed, freed))
+  elseif sub == "remote-stats" or sub == "remote-gc" then
+    local remote_mod = require("luamake.remote")
+    local base = opts.remote_cache or os.getenv("LUAMAKE_REMOTE_CACHE")
+    if not base or base == "" then
+      error("cache " .. sub .. " needs --remote-cache=DIR", 0)
+    end
+    if sub == "remote-stats" then
+      local stats = remote_mod.remote_stats(base)
+      print(string.format("remote: %s", base))
+      print(string.format("objects: %d", stats.objects))
+      print(string.format("size: %d bytes", stats.bytes))
+      if stats.oldest then
+        print(string.format("oldest: %s", os.date("%Y-%m-%d %H:%M:%S", stats.oldest)))
+        print(string.format("newest: %s", os.date("%Y-%m-%d %H:%M:%S", stats.newest)))
+      end
+    else
+      local max_age = opts.remote_cache_max_age and opts.remote_cache_max_age * 86400
+      local result, err = remote_mod.gc_directory(base, {
+        max_age = max_age,
+        budget = opts.remote_cache_budget or 0,
+      })
+      if not result then error(err, 0) end
+      log.ok(string.format("remote cache: %d object(s), removed %d, freed %d bytes, %d remaining",
+        result.objects, result.removed, result.freed, result.remaining))
+    end
   else
-    error("unknown cache subcommand '" .. sub .. "' (stats, list, verify, clean, prune)", 0)
+    error("unknown cache subcommand '" .. sub
+      .. "' (stats, list, verify, clean, prune, remote-stats, remote-gc)", 0)
   end
 end
 
-function M.pkg(project, args, opts)
-  local pkg = require("luamake.package")
+--- Package authoring without a project: `pkg init [dir] [name] [version]` and
+-- `pkg bump [manifest] [major|minor|patch]`.
+function M.pkg_author(positional, opts)
+  local pkgtool = require("luamake.pkgtool")
+  local sub = positional[2]
+  if sub == "init" then
+    local dir = positional[3] or "."
+    local result, err = pkgtool.init(dir, {
+      name = positional[4],
+      version = positional[5],
+    })
+    if not result then error(err, 0) end
+    log.ok(string.format("created package %s %s in %s", result.name, result.version, dir))
+  elseif sub == "bump" then
+    local path = positional[3] or "luamake.pkg"
+    local part = positional[4] or "patch"
+    local version, err = pkgtool.bump(path, part)
+    if not version then error(err, 0) end
+    log.ok("version bumped to " .. version)
+  end
+end
+
+function M.pkg(project, args, opts)  local pkg = require("luamake.package")
   local sub = args[1] or "list"
   if sub == "list" then
     local installed = pkg.list_installed(project)
