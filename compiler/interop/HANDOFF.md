@@ -32,8 +32,12 @@ runtime-preloaded modules and dynamic-mode requires).
   (14 in 11.5) plus the game into one registry, `love/aot_smoke.sh` proves
   every snippet resolves and an unknown chunk is rejected (ASan/UBSan,
   GCSTRESS=1, verified locally for 11.5 and 12.0), and
-  `love/audit_love_native.sh` checks the produced binary.  **No green
-  graphical run has been observed yet**; CI is heavily queued.
+  `love/audit_love_native.sh` checks the produced binary.  **L1 runs end to
+  end locally** (LÖVE 11.5 + SDK, Xvfb + llvmpipe, openbox): 154 frames,
+  paddle 270.0 -> 347.8 after three Right keys, a collision, a real 640x480
+  framebuffer capture (228 colours) and an independent X11 screenshot (736
+  colours), clean Escape exit, audit passed.  The same script is in CI and
+  waits for the (heavily queued) runner.
 - **Native package format** now writes a deterministic ustar archive itself
   (portable: macOS BSD tar has no `--sort`), verified by extraction.
 

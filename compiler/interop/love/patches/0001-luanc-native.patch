@@ -43,7 +43,7 @@ index dfb44de..e27d905 100644
  set_target_properties(${LOVE_EXE_NAME} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
  
 diff --git a/src/common/runtime.cpp b/src/common/runtime.cpp
-index 0915f7b..f31ade4 100644
+index 0915f7b..4297ace 100644
 --- a/src/common/runtime.cpp
 +++ b/src/common/runtime.cpp
 @@ -36,6 +36,12 @@
@@ -59,7 +59,29 @@ index 0915f7b..f31ade4 100644
  // VS2013 doesn't support alignof
  #if defined(_MSC_VER) && _MSC_VER <= 1800
  #define LOVE_ALIGNOF(x) __alignof(x)
-@@ -996,6 +1002,9 @@ void luax_runwrapper(lua_State *L, const char *filedata, size_t datalen, const c
+@@ -585,6 +591,13 @@ int luax_table_insert(lua_State *L, int tindex, int vindex, int pos)
+ 
+ int luax_register_searcher(lua_State *L, lua_CFunction f, int pos)
+ {
++#ifdef LOVE_LUANC
++	// Strict AOT: engine and game modules come from the AOT registry via
++	// package.preload, and the LuaNC runtime's require does not expose a
++	// package.searchers table.  There is no source searcher to register.
++	(void) L; (void) f; (void) pos;
++	return 0;
++#else
+ 	// Add the package loader to the package.loaders table.
+ 	lua_getglobal(L, "package");
+ 
+@@ -607,6 +620,7 @@ int luax_register_searcher(lua_State *L, lua_CFunction f, int pos)
+ 	luax_table_insert(L, -2, -1, pos);
+ 	lua_pop(L, 3);
+ 	return 0;
++#endif
+ }
+ 
+ void luax_rawnewtype(lua_State *L, love::Type &type, love::Object *object)
+@@ -996,6 +1010,9 @@ void luax_runwrapper(lua_State *L, const char *filedata, size_t datalen, const c
  	{
  		std::string chunkname = std::string("=[love \"") + std::string(filename) + std::string("\"]");
  
@@ -70,7 +92,7 @@ index 0915f7b..f31ade4 100644
  		lua_pushvalue(L, -2);
  		if (ffifuncs != nullptr)
 diff --git a/src/love.cpp b/src/love.cpp
-index 97673a3..c769d9e 100644
+index 97673a3..e8b7a8c 100644
 --- a/src/love.cpp
 +++ b/src/love.cpp
 @@ -32,6 +32,11 @@ extern "C" {
@@ -85,14 +107,24 @@ index 97673a3..c769d9e 100644
  #ifdef LOVE_WINDOWS
  #include <windows.h>
  #endif // LOVE_WINDOWS
-@@ -209,6 +214,14 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+@@ -163,6 +168,12 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	lua_State *L = luaL_newstate();
+ 	luaL_openlibs(L);
+ 
++#ifdef LOVE_LUANC
++	// Install the AOT registry before anything requires an embedded Lua
++	// snippet: love itself loads Data.lua while "love" is required.
++	lnc_aot_setup(L);
++#endif
++
+ 	// LuaJIT-specific setup needs to be done as early as possible - before
+ 	// get_app_arguments because that loads external library code. This is also
+ 	// loaded inside love's Lua threads. Note that it doesn't use the love table.
+@@ -209,6 +220,11 @@ static DoneAction runlove(int argc, char **argv, int &retval)
  	lua_pushstring(L, "love");
  	lua_call(L, 1, 1); // leave the returned table on the stack.
  
 +#ifdef LOVE_LUANC
-+	// Install the AOT registry: engine snippets and game modules resolve to
-+	// native code; no Lua source is loaded at run time.
-+	lnc_aot_setup(L);
 +	lua_pushboolean(L, 1);
 +	lua_setfield(L, -2, "_aot_game");
 +#endif
@@ -100,6 +132,36 @@ index 97673a3..c769d9e 100644
  	// Add love._exe = true.
  	// This indicates that we're running the standalone version of love, and not
  	// the library version.
+@@ -226,16 +242,21 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	lua_call(L, 1, 1);
+ 
+ 	// Turn the returned boot function into a coroutine and call it until done.
++	// The boot function must run *inside* the coroutine: it yields after every
++	// iteration of its root loop.  (LuaNC: lua_newthread, then move the
++	// function to the thread with lua_xmove, then resume the thread.)
+ 	lua_newthread(L);
+ 	lua_pushvalue(L, -2);
+-	int stackpos = lua_gettop(L);
+-	int nres;
+-	while (love::luax_resume(L, 0, &nres) == LUA_YIELD)
+-#if LUA_VERSION_NUM >= 504
+-		lua_pop(L, nres);
+-#else
+-		lua_pop(L, lua_gettop(L) - stackpos);
+-#endif
++	lua_State *bootthread = lua_tothread(L, -2);
++	lua_xmove(L, bootthread, 1);
++	int stackpos = lua_gettop(L) + 1;
++	int nres = 0;
++	int bootstatus;
++	while ((bootstatus = love::luax_resume(bootthread, 0, &nres)) == LUA_YIELD)
++		lua_pop(bootthread, nres);
++	if (bootstatus != LUA_OK)
++		nres = 1; // the error object is on the thread
++	lua_xmove(bootthread, L, nres);
+ 
+ 	retval = 0;
+ 	DoneAction done = DONE_QUIT;
 diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
 index 038cab6..946403f 100644
 --- a/src/modules/love/boot.lua

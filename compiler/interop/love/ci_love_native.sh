@@ -46,32 +46,49 @@ GAMEDIR="$WORK/gamedata"
 mkdir -p "$GAMEDIR"
 echo "asset-only game directory" > "$GAMEDIR/readme.txt"
 
-# 5. Virtual X server and software OpenGL.
+# 5. Virtual X server, a window manager (SDL waits for map events) and
+# software OpenGL.
 export DISPLAY=:99
 Xvfb :99 -screen 0 800x600x24 > "$WORK/xvfb.log" 2>&1 &
 XVFB=$!
-trap 'kill $XVFB 2>/dev/null || true' EXIT
 sleep 2
+openbox > "$WORK/openbox.log" 2>&1 &
+OPENBOX=$!
+trap 'kill $XVFB $OPENBOX 2>/dev/null || true' EXIT
 
 export HOME="$WORK/home"
 mkdir -p "$HOME"
 export LIBGL_ALWAYS_SOFTWARE=1
 export ALSOFT_DRIVERS=null
-export LOVE_NATIVE_AUTO_FRAMES=0
+# Safety net only: the test drives the game with xdotool and Escape.
+export LOVE_NATIVE_AUTO_FRAMES=6000
 
 # LÖVE 11.5 has a single OpenGL renderer: no renderer argument.
+set +e
 timeout 90 "$BIN" "$GAMEDIR" \
   > "$WORK/game.out" 2> "$WORK/game.err" &
 GAME=$!
+set -e
 WID=$(timeout 30 xdotool search --sync --onlyvisible --name "LOVE Native" | head -1)
-[ -n "$WID" ] || { echo "the game window never appeared" >&2; kill "$GAME" 2>/dev/null || true; exit 1; }
+if [ -z "$WID" ]; then
+  echo "the game window never appeared" >&2
+  kill "$GAME" 2>/dev/null || true
+  exit 1
+fi
 sleep 1
-xdotool windowfocus --sync "$WID" || true
+xdotool windowfocus --sync "$WID"
 xdotool key Right Right Right
 sleep 1
 import -window root "$WORK/screen.png"
 xdotool key Escape
-wait "$GAME" || true
+set +e
+wait "$GAME"
+GAMESTATUS=$?
+set -e
+if [ "$GAMESTATUS" -ne 0 ]; then
+  echo "the game did not exit cleanly (status $GAMESTATUS; 124 is the timeout)" >&2
+  exit 1
+fi
 
 # 6. Evidence: the game's own log and framebuffer capture, plus the
 # independent X11 screenshot.
@@ -82,8 +99,14 @@ SHOT=$(find "$HOME" -name frame.png | head -1)
 [ -n "$LOG" ] || { echo "the game did not write its state log" >&2; exit 1; }
 [ -n "$SHOT" ] || { echo "the game did not write its framebuffer capture" >&2; exit 1; }
 echo "--- run.log"; cat "$LOG"
-grep -q "keys=[1-9]" "$LOG" || { echo "no key event reached the game" >&2; exit 1; }
 grep -q "frames=[1-9]" "$LOG" || { echo "no frame was updated" >&2; exit 1; }
+# The three Right presses must be visible in the state: the paddle moves.
+MOVES=$(sed -n 's/.*moves=\([0-9]*\).*/\1/p' "$LOG")
+PADDLE=$(sed -n 's/.*[^_]paddle=\([-0-9.]*\).*/\1/p' "$LOG")
+PSTART=$(sed -n 's/.*paddle_start=\([-0-9.]*\).*/\1/p' "$LOG")
+[ -n "$MOVES" ] && [ "$MOVES" -ge 3 ] || { echo "the Right keys did not reach the game (moves=$MOVES)" >&2; exit 1; }
+[ -n "$PADDLE" ] && [ "$PADDLE" != "$PSTART" ] || { echo "the paddle did not move (start=$PSTART end=$PADDLE)" >&2; exit 1; }
+echo "input: $MOVES key moves, paddle $PSTART -> $PADDLE"
 COLORS=$(identify -format "%k" "$SHOT")
 echo "capture $SHOT: $COLORS unique colors"
 [ "$COLORS" -gt 3 ] || { echo "the framebuffer capture looks blank" >&2; exit 1; }

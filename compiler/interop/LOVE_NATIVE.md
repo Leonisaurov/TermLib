@@ -1,11 +1,13 @@
 # LÖVE Native (experimental phase)
 
-Status: L1 implementation.  The authentic engine is built against the SDK in
-CI (`love/`), the boot snippets and the game are AOT-compiled
-(`tools/love_aot.lua`), and the graphical run is automated under Xvfb.  No
-green graphical run has been observed yet; `HANDOFF.md` records the exact
-state.  Heavy builds and graphical tests belong to GitHub Actions
-(`.github/workflows/luanc-interop.yml`, job `love-native`).
+Status: L1 works.  The authentic LÖVE 11.5 engine is built against the SDK,
+the engine snippets and the game are AOT-compiled (`tools/love_aot.lua`), and
+the graphical run is automated under Xvfb with software OpenGL.  Locally the
+CI script runs the game end to end: window, delta-time updates, keyboard
+input moving the paddle, a collision, a real framebuffer capture, an
+independent X11 screenshot and a clean Escape exit, with the native audit
+passing.  CI (`love-native` job) runs the same script; `HANDOFF.md` records
+the last result.  Heavy builds and graphical tests belong to GitHub Actions.
 
 ## 1. Objective
 

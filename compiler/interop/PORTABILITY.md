@@ -38,4 +38,9 @@ page).  Heavy or foreign platforms run only in CI; see
    value`); the same tree passes on Linux x86-64.  Both failing platforms are
    ARM64, so a code-generation or runtime assumption is suspected (signedness
    of `char` is a classic candidate).  It is not root-caused and it is not
-   attributed to the GC fixes in `RUNTIME_GC_REPORT.md`.
+   attributed to the GC fixes in `RUNTIME_GC_REPORT.md`.  Reproduced locally
+   under QEMU with `CC=aarch64-linux-gnu-gcc ... lua5.4 compiler/tools/luanc.lua
+   build compiler/interop/examples/lpeg/luanc.project.lua && qemu-aarch64 -L
+   /usr/aarch64-linux-gnu ./lpeg_test`; UBSan (`-fsanitize=undefined`) reports
+   nothing before the failure, and ASan cannot run under this QEMU setup
+   (shadow-memory crash at startup).
