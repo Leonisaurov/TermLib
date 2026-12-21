@@ -2,9 +2,11 @@
 
 Status: three defects reproduced, root-caused and fixed in this branch
 (commit `923c174` plus the `lnc_pcall` fix in `5164e18`).  This report is
-addressed to the LuaNC runtime owner and to Quality Lab; the runtime
-changes are proposed through the integration contract
-(`INTEGRATION.md`), not merged into the compiler branch from here.
+addressed to the LuaNC runtime owner and to Quality Lab.  The runtime owner
+cherry-picked the runtime part as `675f7ae` on `feat/lua-native-compiler`,
+and the Interop branch merged that branch in I3: the two runtimes have
+converged (the SDK-only part stays here).  The integration contract is
+`INTEGRATION.md`.
 
 ## Reproduction
 
