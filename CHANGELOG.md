@@ -4,6 +4,65 @@ All notable changes to TermLib and luamake. The products share a repository
 but keep independent versions in `src/termlib/init.lua` and
 `luamake/init.lua`.
 
+## Generation 10 (integration branch `integration/g10-luanc`)
+
+### Integration
+
+- LuaNC G5 checkpoint `34a754e` merged as 183 added files (no existing file
+  changed by the compiler branch).
+- The LuaNC backend is explicit: `--lua-backend=lua|luajit|luanc`,
+  `--luanc[=PATH]`, `--luanc-opt`, `--luanc-aot`, `--luanc-root` and the
+  per-target `set_lua_backend`. The compiler is invoked as a structured argv
+  list and its version probe is a path-free cache identity; Lua and LuaJIT
+  remain the default.
+- Lua targets under the LuaNC backend generate a multi-root project manifest
+  and run `luanc build` (the CLI accepts one `--root`; a manifest names the
+  project and every package root), then execute the produced artifact with
+  the target's run arguments.
+- A native LuaMake re-executes itself with `--run-script` to run Lua
+  subprocesses (package install driver, Lua launchers) instead of assuming an
+  interpreter on `PATH`.
+- `tools/g10_native_contract.lua` builds the LuaNC CLI and LuaMake natively
+  and runs `tests/luanc_contract.lua` through four launch mechanisms; the
+  LuaNC-backend run passes all 22 checks, the plain native run fails only the
+  two dynamic-require checks blocked by L-007.
+- `tests/luanc_contract.lua` accepts `LUAMAKE_FLAGS` and `LUAMAKE_LAUNCHER`
+  so the same expectations run against another launcher or backend.
+
+### luamake
+
+- Package definitions: `includes()` helper files, `add_patches` (version
+  selector, SHA-256, applied with `patch -p1`), URL-attached option tables
+  (`add_urls(url, {version = fn})`), alias-namespaced versions paired with
+  their URL (`cmake:1.93.0`), `package:debug()`, `os.scriptdir()`.
+- `set_group` is recorded; `before_link`/`after_link` hooks run around the
+  link task.
+- The early Lua syntax check does not report a LuaNC `semantic:` resolution
+  error as a syntax error (the file parsed; the real build has the roots).
+
+### LuaNC (reconciled in the integration tree)
+
+- The dynamic loader rewrote a shebang as `-#!`, which is not valid Lua; it
+  now rewrites the line as a same-length comment.
+- The native runtime was found to spin on `io.stdin:read(1)` in a terminal
+  (2.86 s CPU in 3 s, no key ever terminates a native TUI); recorded as a
+  runtime I/O gap, not declared fixed.
+
+### Applications
+
+- Entry scripts use `(package.path or "")`; the native runtime has no search
+  path (L007). All six applications compile natively and render on a PTY;
+  none exits on a key yet because of the runtime I/O gap above.
+
+### Distribution and CI
+
+- `.github/workflows/g10.yml`: native contract, distribution restore and ten
+  repeated Studio E2E runs for the intermittent failure research.
+- `tools/g10_native_apps.lua`: native compile + real PTY smoke of the six
+  applications.
+- `docs/G10_SECURITY_AUDIT.md`: data/scripts separation, cache identity and
+  integrity, remote authenticity, paths, permissions and native modules.
+
 ## Generation 9 (0.5.0-dev) - candidate
 
 ### luamake

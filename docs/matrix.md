@@ -1,3 +1,26 @@
+# G10 verification matrix
+
+Branch `integration/g10-luanc`. PASS means the command ran and succeeded on
+this branch; a documented limitation is named, never counted as PASS.
+
+| Item | Status | Evidence | Commit |
+| --- | --- | --- | --- |
+| TermLib suite (Lua 5.4) | PASS | `lua tests/run.lua`: 696 passed, 0 failed | 615d63d |
+| TermLib suite (six families) | RUNNING | the matrix workflow on the integration branch | - |
+| LuaNC unit suite | PASS | `lua5.4 compiler/tests/run_tests.lua`: 93 passed | 615d63d |
+| LuaNC differential | PASS | `lua5.4 compiler/tests/run_differential.lua`: 24 passed | 615d63d |
+| LuaNC Native Dynamic | PASS | `lua5.4 compiler/tests/run_dynamic_tests.lua`: 5 passed | 615d63d |
+| LuaMake contract, conventional | PASS | `tests/luanc_contract.lua`: 22/22 | 615d63d |
+| LuaMake contract, native + LuaNC backend | PASS | `tools/g10_native_contract.lua`: 22/22 | 615d63d |
+| LuaMake contract, plain native | PARTIAL | 20/22: the two dynamic-require checks need `package.path` search (L-007) | 615d63d |
+| Native with every interpreter masked | PARTIAL | no interpreter invoked; same two L-007 checks | 615d63d |
+| Native applications | PARTIAL | six compile and render on a PTY; none exits on a key (runtime `io.stdin:read` does not block) | 615d63d |
+| ARM64 Bionic | FIXED, RE-RUNNING | failed on `fcecec1` because the test fixture used `/bin/sh` (absent on Termux); the fixture now uses the real shell | - |
+| External corpus (30 pinned) | 22 equivalent of 30 after the fixes | `corpus/g10_manifest.lua`, campaign 50710840593; remaining causes in `external-projects.md` | 108f486 |
+| Security audit | PASS (2 partials documented) | `docs/G10_SECURITY_AUDIT.md` | 615d63d |
+| Studio repeated E2E | RUNNING | ten sequential runs in `.github/workflows/g10.yml` | - |
+| Native distribution | NOT DONE | the conventional 0.5.0-dev candidate is verified; TermLib Native packaging is the next step | - |
+
 # G9 verification matrix
 
 Every row was executed on this tree unless it says otherwise. PASS means the
