@@ -94,6 +94,7 @@ def normalized_lines(text, workdir):
     """Stable line multiset: no ANSI, no path or per-run timestamp noise."""
     text = text.replace(workdir, "<WORK>")
     text = re.sub(r"note-[\d-]+", "note-<TS>", text)
+    text = re.sub(r"(<WORK>)/\d+", r"\1", text)  # per-run timing in the status line
     lines = []
     for line in text.splitlines():
         line = " ".join(line.split())
