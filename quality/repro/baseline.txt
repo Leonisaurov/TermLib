@@ -18,3 +18,7 @@ QA-013	2	STDOUT_DIFF
 QA-022	0	STDOUT_DIFF
 QA-022	1	STDOUT_DIFF
 QA-022	2	STDOUT_DIFF
+# QA-024: official tpack round-trip; the exact native output is recorded by CI.
+QA-024	0	STDOUT_DIFF
+QA-024	1	STDOUT_DIFF
+QA-024	2	STDOUT_DIFF
