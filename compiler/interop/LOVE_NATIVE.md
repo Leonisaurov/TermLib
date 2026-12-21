@@ -23,14 +23,16 @@ Pinned sources inspected for this document:
 
 | Source | Version / commit | License |
 | --- | --- | --- |
-| `love2d/love` | 12.0 dev, commit `ad0304f286a863108f69afe32f60f230ffe6eaf2` | zlib |
-| `love2d/megasource` | commit `14937cda16712142223af85301d261153a35719b` | per bundled library |
+| `love2d/love` | release 11.5, commit `6eb8d546736d5915a8b5af30b2cf33456dfdcb1a` | zlib |
+| `love2d/love` (medium-term target) | 12.0 dev, commit `ad0304f286a863108f69afe32f60f230ffe6eaf2` | zlib |
+| `love2d/megasource` (12.0 path, not used for L1) | commit `14937cda16712142223af85301d261153a35719b` | per bundled library |
 
 ### 2.1 Engine shape
 
-- C++17, CMake ≥ 3.19.  `liblove` is a static library; `love` (and
+- C++17 (12.0) / C++11 (11.5), CMake.  `liblove` is a library; `love` (and
   `lovec` on Windows) are the executables.  On Android `love` is a shared
-  library.
+  library.  L1 builds 11.5 with distribution SDL2; see `love/README.md` for
+  why the 12.0-dev + Megasource pin was not the first base.
 - 21 module directories under `src/modules/` (the core `love` module plus
   20 subsystems): `audio data event filesystem font graphics image joystick
   keyboard love math mouse physics sensor sound system thread timer touch
@@ -65,9 +67,11 @@ Game code additionally comes from `love.filesystem.load`/`require`.
 
 ### 2.3 Dependencies (Megasource and LÖVE's own libraries)
 
-Megasource pins: zlib 1.3.1, Lua 5.1.5, LuaJIT 2.1.1734355927, libogg
-1.3.2, libvorbis 1.3.5, libtheora 1.1.1, freetype 2.13.2, SDL2 2.28.5,
-SDL3 3.4.10, OpenAL-soft 1.24.3, libmodplug 0.8.8.4.  LÖVE additionally
+The 12.0 path pins through Megasource: zlib 1.3.1, Lua 5.1.5, LuaJIT
+2.1.1734355927, libogg 1.3.2, libvorbis 1.3.5, libtheora 1.1.1, freetype
+2.13.2, SDL2 2.28.5, SDL3 3.4.10, OpenAL-soft 1.24.3, libmodplug 0.8.8.4.
+L1 (11.5) uses the Ubuntu packages of the same libraries, listed in the
+`love-native` CI job.  LÖVE additionally
 vendors box2d, PhysFS, enet, luasocket, luahttps, lz4, lodepng, qoi,
 simplewebp, tinyexr, xxHash, volk, VMA, glslang, SPIRV-Cross, Wuff, glad,
 stb, utf8, dr_flac/dr_mp3.

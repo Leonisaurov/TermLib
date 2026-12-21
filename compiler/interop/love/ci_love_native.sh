@@ -7,12 +7,11 @@
 # machine without those tools.
 #
 # usage (from the repository root):
-#   compiler/interop/love/ci_love_native.sh <love-src> <megasource-src> <workdir>
+#   compiler/interop/love/ci_love_native.sh <love-src> <workdir>
 set -euo pipefail
 
 LOVE_SRC=${1:?love source directory}
-MEGA_SRC=${2:?megasource source directory}
-WORK=${3:?work directory}
+WORK=${2:?work directory}
 REPO=$(pwd)
 LUA=${LUA:-lua5.4}
 mkdir -p "$WORK"
@@ -22,20 +21,20 @@ mkdir -p "$WORK"
   --love "$LOVE_SRC" --game compiler/interop/examples/love_native \
   --out "$WORK/love_aot.c"
 
+# 1b. Fast registry check (no engine needed): every snippet resolves and an
+# unknown chunk is rejected, under ASan/UBSan with GC stress.
+compiler/interop/love/aot_smoke.sh "$LOVE_SRC" "$WORK/aot-smoke"
+
 # 2. Configure and build.  Megasource provides every third-party library;
 # LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.
-# Clang: Megasource applies the MSVC-only -W0 to every non-Clang compiler
-# (its disable_warnings helper), which GCC rejects.
-cmake -S "$MEGA_SRC" -B "$WORK/build" \
+cmake -S "$LOVE_SRC" -B "$WORK/build" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DLOVE_JIT=OFF \
   -DLUANC_SDK_DIR="$REPO/compiler/interop" \
-  -DLUANC_AOT_SOURCE="$WORK/love_aot.c" \
-  -DMEGA_LOVE="$LOVE_SRC"
+  -DLUANC_AOT_SOURCE="$WORK/love_aot.c"
 cmake --build "$WORK/build" -j"$(nproc)"
 
-# 3. Locate the executable and the shared libraries megasource built.
+# 3. Locate the executable and the engine library the build produced.
 BIN=$(find "$WORK/build" -type f -name love -perm -u+x | head -1)
 [ -n "$BIN" ] || { echo "love executable not found" >&2; exit 1; }
 echo "executable: $BIN"

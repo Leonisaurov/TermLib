@@ -1,49 +1,49 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 239b399..7f46c87 100644
+index dfb44de..e27d905 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -45,6 +45,14 @@ endif()
+@@ -27,6 +27,13 @@ cmake_minimum_required(VERSION 3.1)
  
- include(LoveMacros)
+ project(love)
  
 +# LuaNC Native: build the SDK and link the engine against it instead of
-+# LuaJIT/Lua 5.1.  The SDK provides the Lua C API on the LuaNC runtime.
++# LuaJIT/Lua 5.1.
 +if(LUANC_SDK_DIR)
 +	add_subdirectory(${LUANC_SDK_DIR} ${CMAKE_BINARY_DIR}/luanc)
-+	# liblove (runtime.cpp) and the love executable (love.cpp) both use it.
 +	add_compile_definitions(LOVE_LUANC=1)
 +endif()
 +
- # Extract version.h contents.
- file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/common/version.h LOVE_VERSION_FILE_CONTENTS)
+ set(LOVE_EXE_NAME love)
+ set(LOVE_LIB_NAME liblove)
  
-@@ -146,7 +154,10 @@ if(MEGA)
- 	target_link_libraries(lovedep::Ogg INTERFACE ${MEGA_LIBOGG})
- 	target_link_libraries(lovedep::Zlib INTERFACE ${MEGA_ZLIB})
+@@ -234,7 +241,11 @@ Please see https://github.com/love2d/megasource
+ 		)
+ 	endif()
  
 -	if(LOVE_JIT)
 +	if(LUANC_SDK_DIR)
-+		# LuaNC Native: the SDK target carries its include directory.
-+		target_link_libraries(lovedep::Lua INTERFACE luanc)
++		# LuaNC Native: the SDK target provides the Lua C API.
++		set(LOVE_LUA_LIBRARY luanc)
++		set(LOVE_LUA_INCLUDE_DIR ${LUANC_SDK_DIR}/include)
 +	elseif(LOVE_JIT)
- 		target_include_directories(lovedep::Lua INTERFACE ${MEGA_LUAJIT_INCLUDE})
- 		target_link_libraries(lovedep::Lua INTERFACE ${MEGA_LUAJIT_LIB})
- 		set(LOVE_EXTRA_DLLS ${LOVE_EXTRA_DLLS} ${MEGA_LUAJIT_DLL})
-@@ -2008,6 +2019,12 @@ else()
- endif()
- 
- target_sources(love PRIVATE src/love.cpp)
+ 		find_package(LuaJIT REQUIRED)
+ 		set(LOVE_LUA_LIBRARY ${LUAJIT_LIBRARY})
+ 		set(LOVE_LUA_INCLUDE_DIR ${LUAJIT_INCLUDE_DIR})
+@@ -1802,6 +1813,12 @@ endif()
+ # love (executable)
+ #
+ add_executable(${LOVE_EXE_NAME} WIN32 src/love.cpp ${LOVE_RC})
 +if(LUANC_AOT_SOURCE)
-+	target_sources(love PRIVATE ${LUANC_AOT_SOURCE})
++	target_sources(${LOVE_EXE_NAME} PRIVATE ${LUANC_AOT_SOURCE})
 +	# The generated registry includes the runtime's internal header.
-+	target_include_directories(love PRIVATE
++	target_include_directories(${LOVE_EXE_NAME} PRIVATE
 +		${LUANC_SDK_DIR}/../src/luanc/backend/c/runtime)
 +endif()
- target_link_libraries(love liblove)
- set_target_properties(love PROPERTIES
- 	C_VISIBILITY_PRESET hidden
+ target_link_libraries(${LOVE_EXE_NAME} ${LOVE_LIB_NAME})
+ set_target_properties(${LOVE_EXE_NAME} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+ 
 diff --git a/src/common/runtime.cpp b/src/common/runtime.cpp
-index de80f5d..f270a16 100644
+index 0915f7b..f31ade4 100644
 --- a/src/common/runtime.cpp
 +++ b/src/common/runtime.cpp
 @@ -36,6 +36,12 @@
@@ -56,10 +56,10 @@ index de80f5d..f270a16 100644
 +extern "C" int lnc_aot_push_named(lua_State *L, const char *name);
 +#endif
 +
- namespace love
- {
- 
-@@ -1178,6 +1184,9 @@ void luax_runwrapper(lua_State *L, const char *filedata, size_t datalen, const c
+ // VS2013 doesn't support alignof
+ #if defined(_MSC_VER) && _MSC_VER <= 1800
+ #define LOVE_ALIGNOF(x) __alignof(x)
+@@ -996,6 +1002,9 @@ void luax_runwrapper(lua_State *L, const char *filedata, size_t datalen, const c
  	{
  		std::string chunkname = std::string("=[love \"") + std::string(filename) + std::string("\"]");
  
@@ -70,10 +70,10 @@ index de80f5d..f270a16 100644
  		lua_pushvalue(L, -2);
  		if (ffifuncs != nullptr)
 diff --git a/src/love.cpp b/src/love.cpp
-index 8db471f..4c706dd 100644
+index 97673a3..c769d9e 100644
 --- a/src/love.cpp
 +++ b/src/love.cpp
-@@ -36,6 +36,11 @@ extern "C" {
+@@ -32,6 +32,11 @@ extern "C" {
  	#include <lauxlib.h>
  }
  
@@ -83,9 +83,9 @@ index 8db471f..4c706dd 100644
 +#endif
 +
  #ifdef LOVE_WINDOWS
- #define WIN32_LEAN_AND_MEAN
  #include <windows.h>
-@@ -236,6 +241,14 @@ static DoneAction runlove(int argc, char **argv, int &retval, love::Variant &res
+ #endif // LOVE_WINDOWS
+@@ -209,6 +214,14 @@ static DoneAction runlove(int argc, char **argv, int &retval)
  	lua_pushstring(L, "love");
  	lua_call(L, 1, 1); // leave the returned table on the stack.
  
@@ -101,26 +101,26 @@ index 8db471f..4c706dd 100644
  	// This indicates that we're running the standalone version of love, and not
  	// the library version.
 diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
-index 57622cf..f701592 100644
+index 038cab6..946403f 100644
 --- a/src/modules/love/boot.lua
 +++ b/src/modules/love/boot.lua
-@@ -149,7 +149,9 @@ function love.boot()
+@@ -113,7 +113,9 @@ function love.boot()
  	-- before the save directory (the identity should be appended.)
  	pcall(love.filesystem.setIdentity, identity, true)
  
--	if can_has_game and not (love.filesystem.getInfo(main_file) or (not custom_main_file and love.filesystem.getInfo("conf.lua"))) then
+-	if can_has_game and not (love.filesystem.getInfo("main.lua") or love.filesystem.getInfo("conf.lua")) then
 +	-- LuaNC Native: when the game was compiled ahead of time there is no
 +	-- main.lua on disk; the AOT registry provides it.
-+	if can_has_game and not (love._aot_game or love.filesystem.getInfo(main_file) or (not custom_main_file and love.filesystem.getInfo("conf.lua"))) then
++	if can_has_game and not (love._aot_game or love.filesystem.getInfo("main.lua") or love.filesystem.getInfo("conf.lua")) then
  		no_game_code = true
  	end
  
-@@ -440,7 +442,7 @@ function love.init()
+@@ -319,7 +321,7 @@ function love.init()
  	if love.filesystem then
  		love.filesystem._setAndroidSaveExternal(c.externalstorage)
  		love.filesystem.setIdentity(c.identity or love.filesystem.getIdentity(), c.appendidentity)
--		if love.filesystem.getInfo(main_file) then
-+		if love._aot_game or love.filesystem.getInfo(main_file) then
- 			require(main_file:gsub("%.lua$", ""))
+-		if love.filesystem.getInfo("main.lua") then
++		if love._aot_game or love.filesystem.getInfo("main.lua") then
+ 			require("main")
  		end
  	end

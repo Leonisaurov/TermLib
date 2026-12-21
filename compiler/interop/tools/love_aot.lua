@@ -69,6 +69,8 @@ local snippets = {
   { key = "wrap_Event.lua", path = "src/modules/event/wrap_Event.lua" },
   { key = "wrap_Math.lua", path = "src/modules/math/wrap_Math.lua" },
   { key = "wrap_Graphics.lua", path = "src/modules/graphics/wrap_Graphics.lua" },
+  -- LÖVE 11.x only (12.0 folded the shader wrapper into wrap_Graphics).
+  { key = "wrap_GraphicsShader.lua", path = "src/modules/graphics/wrap_GraphicsShader.lua" },
   { key = "Video.lua", path = "src/modules/graphics/wrap_Video.lua" },
   { key = "ImageData.lua", path = "src/modules/image/wrap_ImageData.lua" },
   { key = "RandomGenerator.lua", path = "src/modules/math/wrap_RandomGenerator.lua" },
@@ -77,8 +79,10 @@ local snippets = {
 }
 
 local extras, registry = {}, {}
-local function add(regkey, source, chunkname)
-  local modname = "aot_" .. tostring(#extras + 1)
+local function add(regkey, source, chunkname, modname)
+  -- Game modules keep their require name so boot's `require("main")`, a
+  -- literal, resolves statically to the compiled module.
+  modname = modname or ("aot_" .. tostring(#extras + 1))
   extras[#extras + 1] = { name = modname, source = source, chunkname = chunkname }
   registry[#registry + 1] = { key = regkey, mod = modname }
 end
@@ -86,8 +90,13 @@ end
 for _, s in ipairs(snippets) do
   local path = opts.love .. "/" .. s.path
   local src = readfile(path)
-  if not src then error("love_aot: cannot read " .. path) end
-  add("script:" .. s.key, strip_wrapper(src), "@" .. s.path)
+  if not src then
+    -- The snippet list covers several pinned LÖVE versions; a file that a
+    -- version does not have is reported, never silently invented.
+    io.stderr:write("love_aot: " .. path .. " not in this LÖVE tree, skipped\n")
+  else
+    add("script:" .. s.key, strip_wrapper(src), "@" .. s.path)
+  end
 end
 
 if opts.game then
@@ -99,7 +108,7 @@ if opts.game then
     local rel = path:sub(#opts.game + 2)
     local src = readfile(path)
     if not src then error("love_aot: cannot read " .. path) end
-    add("game:" .. rel, src, "@" .. rel)
+    add("game:" .. rel, src, "@" .. rel, (rel:gsub("%.lua$", ""):gsub("/", ".")))
   end
 end
 
@@ -114,6 +123,8 @@ for _, name in ipairs({
   "love.physics", "love.sensor", "love.thread", "love.font", "love.jitsetup",
   -- standard libraries the engine snippets require by name
   "utf8", "string", "table", "math", "os", "io", "coroutine", "debug", "package",
+  -- optional game configuration loaded by boot through a literal require
+  "conf",
 }) do runtime_modules[name] = true end
 
 local result = driver.compile_project("return true", "@love_aot", {
@@ -200,6 +211,14 @@ for _, r in ipairs(registry) do
     w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", reqname, r.key))
   end
 end
+-- Lua 5.1 conveniences for LÖVE games (COMPAT_51.md): aliases only, never
+-- a second language runtime.
+w("  lua_getglobal(L, \"table\");")
+w("  if (lua_istable(L, -1)) {")
+w("    lua_getfield(L, -1, \"unpack\");")
+w("    if (lua_isfunction(L, -1)) lua_setglobal(L, \"unpack\"); else lua_pop(L, 1);")
+w("  }")
+w("  lua_pop(L, 1);")
 w("}")
 w("")
 

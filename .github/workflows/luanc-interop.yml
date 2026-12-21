@@ -186,30 +186,21 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Install LÖVE's Linux build dependencies
+      - name: Install LÖVE 11.5's Linux build dependencies (system SDL2)
         run: |
           sudo apt-get update
-          sudo apt-get install --assume-yes build-essential git make cmake autoconf automake \
-            lua5.4 \
-            libtool pkg-config libasound2-dev libpulse-dev libaudio-dev \
-            libjack-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxfixes-dev libxi-dev libxinerama-dev libxxf86vm-dev libxss-dev \
-            libxtst-dev \
-            libgl1-mesa-dev libdbus-1-dev libudev-dev libgles2-mesa-dev \
-            libegl1-mesa-dev libibus-1.0-dev fcitx-libs-dev libsamplerate0-dev \
-            libsndio-dev libwayland-dev libxkbcommon-dev libdrm-dev libgbm-dev \
-            libpipewire-0.3-dev libdecor-0-dev liburing-dev \
-            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox clang
-      - name: Pinned LÖVE and Megasource sources
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev \
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox
+      - name: Pinned LÖVE source
         run: |
-          LOVE_COMMIT=ad0304f286a863108f69afe32f60f230ffe6eaf2
-          MEGA_COMMIT=14937cda16712142223af85301d261153a35719b
+          # 11.5 tag (annotated) -> commit; a stable release is the first base.
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
           git init -q "$RUNNER_TEMP/love"
           git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
           git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
-          git init -q "$RUNNER_TEMP/megasource"
-          git -C "$RUNNER_TEMP/megasource" fetch -q --depth 1 https://github.com/love2d/megasource.git "$MEGA_COMMIT"
-          git -C "$RUNNER_TEMP/megasource" checkout -q FETCH_HEAD
       - name: Apply the LuaNC patch set
         run: |
           git -C "$RUNNER_TEMP/love" apply \
@@ -220,7 +211,7 @@ jobs:
           LUA: lua5.4
         run: |
           compiler/interop/love/ci_love_native.sh \
-            "$RUNNER_TEMP/love" "$RUNNER_TEMP/megasource" "$RUNNER_TEMP/love-build"
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
       - name: Artifacts (executable, captures, logs)
         if: always()
         uses: actions/upload-artifact@v4
