@@ -47,7 +47,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    runs-on: ubuntu-24.04
+    # Not pinned to an older LTS: the reference Xmake bundle requires the
+    # newest glibc (it failed on ubuntu-24.04 with GLIBC_2.43 not found).
+    # xmake-repo is pinned instead, and the image is recorded in every run.
+    runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
