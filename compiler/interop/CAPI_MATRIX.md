@@ -70,8 +70,8 @@ authentic LuaFileSystem 1.9.0 suite.
 ### Calls and protected calls
 | Function | Status | Notes |
 | --- | --- | --- |
-| `lua_callk` | yes | a continuation is accepted but the call completes before returning |
-| `lua_pcallk` | yes | same continuation limitation; message handler supported |
+| `lua_callk` | part | a continuation is accepted but never called: the C function resumes in place after a yield (stackful coroutines), so the call returns normally |
+| `lua_pcallk` | part | same continuation behaviour; message handler supported |
 | `lua_error` | yes | longjmp through the runtime's protected boundary |
 | `lua_concat` | yes | |
 | `lua_len` | yes | metamethods honored |
@@ -87,7 +87,7 @@ authentic LuaFileSystem 1.9.0 suite.
 | `lua_upvalueid`, `lua_upvaluejoin` | yes | |
 | `lua_status` | part | `LUA_OK` or `LUA_YIELD` from the runtime thread status; a dead thread with an error reports `LUA_OK` (the error is returned by `lua_resume`) |
 | `lua_isyieldable` | yes | false on the main thread or at a non-yieldable C boundary |
-| `lua_newthread`, `lua_resume`, `lua_yield(k)` | part | one API state per runtime thread, created on demand and freed when the thread object is collected (the runtime notifies the SDK) or when the runtime state closes; `lua_resume` on the main state runs the function below the arguments (the shape LOVE's boot relies on); continuations (`lua_KFunction`) run to completion without resumption; results are capped at 64 values per resume/yield |
+| `lua_newthread`, `lua_resume`, `lua_yield(k)` | part | one API state per runtime thread, created on demand and freed when the thread object is collected (the runtime notifies the SDK) or when the runtime state closes; `lua_resume` on the main state runs the function below the arguments (the shape LOVE's boot relies on); a `lua_KFunction` is never called because the C function itself resumes after the yield (a side-effecting continuation is not supported); results are capped at 64 values per resume/yield |
 | `lua_close` | yes | host entry point: closes a state created by `luaL_newstate` |
 | `lua_arith`, `lua_compare`, `lua_atpanic`, `lua_version`, `lua_getallocf`, `lua_setallocf`, `lua_setwarnf`, `lua_warning`, `lua_getextraspace`, `lua_newstate` | no | the runtime creates the state (`luaL_newstate` is the host entry point) |
 | `lua_objlen` (5.1 alias) | yes | macro over `lua_rawlen` |

@@ -55,6 +55,16 @@ there is one runtime, not two.
   states (references and finalizers per state, one closed while the other
   keeps working).  `CAPI_MATRIX.md` records the exact status.
 
+- **Adversarial review** (critico subagent, I3): one confirmed leak (a
+  coroutine's API state was only freed at state close and its thread was
+  rooted forever) and several smaller findings were fixed: the API state
+  is now released by a runtime hook when the collector frees the thread,
+  empty path components are rejected, the audit no longer aborts on a
+  missing comment, the portable package leaves the Mesa stack to the
+  machine, the VM-symbol check covers every PUC prefix, and the L2 log
+  carries measured evidence (font width, quad viewport, shader uniform,
+  canvas pixels) instead of flags.
+
 ### Open findings
 
 - ~~Error position attribution~~ (fixed): the emitter deduplicated
