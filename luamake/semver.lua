@@ -69,6 +69,16 @@ end
 local function satisfies_one(version, part)
   local op, rest = part:match("^([<>=~^]*)(.*)$")
   if rest == "" or rest == "*" then return true end
+  -- Versions outside semver (a git branch such as "dev") only match literally:
+  -- Xmake accepts them as version tags, so they must never crash the resolver.
+  if not M.valid(version) or not M.valid(rest) then
+    if op ~= "" and op ~= "=" then return false end
+    if rest:match("[xX]") then
+      local prefix = rest:gsub("[xX].*$", "")
+      return tostring(version):sub(1, #prefix) == prefix
+    end
+    return tostring(version) == rest
+  end
   if op == "^" then
     local base = M.parse(rest)
     if not base then return false end

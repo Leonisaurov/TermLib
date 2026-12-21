@@ -55,7 +55,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential git curl unzip pkg-config \
-            cmake ninja-build python3
+            cmake ninja-build python3 \
+            libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev \
+            libxi-dev libxcursor-dev libxinerama-dev
       - name: Reference Xmake 3.1.3
         run: |
           mkdir -p build/xmake-ref
@@ -90,6 +92,9 @@ jobs:
           XMAKE_BUILD_TIMEOUT: "900"
           LUAMAKE_TIMEOUT: "1200"
           LUAMAKE_XMAKE_REPO: ${{ github.workspace }}/build/xmake-home/.xmake/repositories/xmake-repo
+          # Package interoperability, not a native implementation: recipes that
+          # delegate their build to Xmake use the reference binary explicitly.
+          LUAMAKE_XMAKE: ${{ github.workspace }}/build/xmake-ref/xmake
           LUAMAKE_PREFER_SYSTEM: "1"
           LUAMAKE_PACKAGE_CACHE: ${{ github.workspace }}/build/corpus/package-cache
         run: sh corpus/ci_run.sh
