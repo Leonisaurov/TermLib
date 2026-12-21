@@ -9,6 +9,7 @@ PASS.
 | LuaMake contract, four modalities | PASS | g10 workflow 50773221605: conventional, native, native + LuaNC backend and native with every interpreter masked, each exactly 22/22, exit 0, no tolerated failure | bc6a7b2 |
 | Native distribution | PASS | g10 workflow 50773221605: built and verified, installed with the artifact's own installer, unpacked tree deleted, prefix relocated, C and Lua projects, package from a local repository, `luanc-run`, explicit AOT, six apps on a PTY (expected marker, reaction to a key or resize, exit 0, termios restored, idle CPU 0-7%), complete uninstall to empty | bc6a7b2 |
 | Studio E2E repeated | PASS | ten runs green in 50773221605 after the EOF-wait race fix (the app closes the terminal before the LSP shutdown; the test polled too early). The mandatory single Studio E2E runs in the matrix job | bc6a7b2 |
+| TermLib suite (six families) | PASS | matrix run 50773229507: six Lua families, Studio E2E, real terminals, ARM64 glibc and Bionic | bc6a7b2 |
 | External corpus (30 pinned) | IN PROGRESS | the final comparable campaign runs on the final commit; rounds so far are recorded in `external-projects.md` | - |
 
 # G10 verification matrix
