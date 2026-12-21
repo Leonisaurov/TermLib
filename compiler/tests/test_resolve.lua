@@ -166,3 +166,14 @@ H.test("resolve: function records", function()
   H.eq(fn.locals[3].slot, 2)
   H.eq(#fn.children, 0)
 end)
+
+H.test("resolve: a closed scope gives its slots back", function()
+  local _, chunk = resolve("do local a = 1 end\ndo local b = 2 end")
+  local a = chunk.block.stats[1].block.stats[1].names[1].decl
+  local b = chunk.block.stats[2].block.stats[1].names[1].decl
+  H.eq(a.slot, b.slot)
+  -- Parameters keep their slots while the body reuses freed ones.
+  local _, fchunk = resolve("local function f(p) do local q = 1 end local r = 2 end")
+  local f = fchunk.block.stats[1].func.body.stats
+  H.eq(f[1].block.stats[1].names[1].decl.slot, f[2].names[1].decl.slot)
+end)

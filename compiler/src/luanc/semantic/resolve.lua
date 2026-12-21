@@ -39,7 +39,8 @@ local function new_function(parent, ast, is_main)
     locals = {},
     scopes = {},
     upvalues = {},
-    next_slot = 0,
+    next_slot = 0,     -- high-water mark of local slots (the frame size)
+    slot_free = {},    -- slots returned by closed scopes, kept sorted
     active = 0,
     children = {},
   }
@@ -54,6 +55,15 @@ function Resolver:leave_scope(fn)
   if scope then
     for _, decl in ipairs(scope.decls) do
       if decl.counts then fn.active = fn.active - 1 end
+      -- A local's slot is free once its scope ends: later statements in the
+      -- same function reuse it (the reference's freereg), so a function
+      -- with many sequential scopes does not exhaust the register file.
+      local free = fn.slot_free
+      local at = #free + 1
+      for k = 1, #free do
+        if free[k] > decl.slot then at = k; break end
+      end
+      table.insert(free, at, decl.slot)
     end
   end
 end
@@ -106,16 +116,22 @@ function Resolver:declare(fn, name, attrib, node, counts)
   if counts ~= false and fn.active + 1 > MAX_LOCALS then
     self:error(node, "too many local variables (limit is " .. MAX_LOCALS .. ")")
   end
+  local slot
+  if #fn.slot_free > 0 then
+    slot = table.remove(fn.slot_free, 1)  -- the lowest free slot
+  else
+    slot = fn.next_slot
+    fn.next_slot = fn.next_slot + 1
+  end
   local decl = {
     name = name,
-    slot = fn.next_slot,
+    slot = slot,
     captured = false,
     attrib = attrib,
     fn = fn,
     line = node and node.line,
     counts = counts ~= false,
   }
-  fn.next_slot = fn.next_slot + 1
   if decl.counts then fn.active = fn.active + 1 end
   fn.locals[#fn.locals + 1] = decl
   local scope = fn.scopes[#fn.scopes]
