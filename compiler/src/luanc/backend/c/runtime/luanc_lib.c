@@ -168,7 +168,10 @@ static int lib_pairs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, i
   lnc_value t = lnc_arg(args, nargs, 1);
   lnc_value mm = lnc_metamethod(S, t, "__pairs");
   if (mm.tag != LNC_TNIL) {
-    lnc_value base[2];
+    /* Lua 5.4 still honours __pairs (only __ipairs was removed), and the call
+       is requested with three results: the buffer must hold three values
+       (QA-001: a 2-slot buffer was smashed). */
+    lnc_value base[3];
     base[0] = mm; base[1] = t;
     lnc_call(S, base, 1, 3);
     if (outcap >= 1) out[0] = base[0];
@@ -1685,7 +1688,15 @@ static void read_all(lnc_state *S, FILE *fp, lnc_value *res) {
 static void read_count(lnc_state *S, FILE *fp, size_t count, lnc_value *res) {
   char *buf;
   size_t n;
-  if (count == 0) { *res = lnc_newstr(S, "", 0); return; }
+  if (count == 0) {
+    /* Like the reference: read(0) tests whether anything is left.  It
+     * returns "" when a character is available (put back) and nil at EOF. */
+    int c = getc(fp);
+    if (c == EOF) { *res = lnc_nilv(); return; }
+    ungetc(c, fp);
+    *res = lnc_newstr(S, "", 0);
+    return;
+  }
   buf = (char *)malloc(count);
   if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
   n = fread(buf, 1, count, fp);
@@ -1694,34 +1705,88 @@ static void read_count(lnc_state *S, FILE *fp, size_t count, lnc_value *res) {
   free(buf);
 }
 
-/* Reads a numeral: skip spaces, take the longest plausible token and
- * convert it.  Like the reference, an invalid token yields nil. */
-static void read_number(lnc_state *S, FILE *fp, lnc_value *res) {
-  char buf[256];
-  int len = 0, c, ok;
-  lnc_value v, n;
-  do { c = fgetc(fp); } while (c != EOF && isspace(c));
-  while (c != EOF && len < 255 &&
-         (isalnum(c) || c == '.' || c == '+' || c == '-' || c == 'x' || c == 'X')) {
-    buf[len++] = (char)c;
-    c = fgetc(fp);
-  }
-  if (c != EOF) ungetc(c, fp);
-  if (len == 0) { *res = lnc_nilv(); return; }
-  buf[len] = '\0';
-  v = lnc_newstr(S, buf, (size_t)len);
-  ok = lnc_tonumber(v, &n);
-  *res = ok ? n : lnc_nilv();
+/* Reads a numeral: like the reference (5.4.9 read_number), it reads the
+ * longest valid numeral prefix into a buffer and converts it; only the
+ * lookahead character is pushed back, so an invalid token is consumed up
+ * to that prefix and conversion failure yields nil. */
+typedef struct {
+  FILE *f;
+  int c;   /* current character (look ahead) */
+  int n;   /* elements in buff */
+  char buff[201];  /* L_MAXLENNUM + 1 */
+} lnc_rn;
+
+static int rn_next(lnc_rn *rn) {
+  if (rn->n >= 200) { rn->buff[0] = '\0'; return 0; }  /* overflow: invalid */
+  rn->buff[rn->n++] = (char)rn->c;
+  rn->c = fgetc(rn->f);
+  return 1;
 }
 
+static int rn_test2(lnc_rn *rn, const char *set) {
+  if (rn->c == set[0] || rn->c == set[1]) return rn_next(rn);
+  return 0;
+}
+
+static int rn_digits(lnc_rn *rn, int hex) {
+  int count = 0;
+  while ((hex ? isxdigit(rn->c) : isdigit(rn->c)) && rn_next(rn)) count++;
+  return count;
+}
+
+static void read_number(lnc_state *S, FILE *fp, lnc_value *res) {
+  lnc_rn rn;
+  int count = 0, hex = 0;
+  lnc_value v, num;
+  rn.f = fp; rn.n = 0;
+  do { rn.c = fgetc(fp); } while (isspace(rn.c));  /* skip spaces */
+  rn_test2(&rn, "-+");                             /* optional sign */
+  if (rn_test2(&rn, "00")) {
+    if (rn_test2(&rn, "xX")) hex = 1;              /* hexadecimal numeral */
+    else count = 1;                               /* initial '0' is a digit */
+  }
+  count += rn_digits(&rn, hex);                    /* integral part */
+  if (rn_test2(&rn, ".")) count += rn_digits(&rn, hex);  /* fractional part */
+  if (count > 0 && rn_test2(&rn, hex ? "pP" : "eE")) {   /* exponent mark */
+    rn_test2(&rn, "-+");                           /* exponent sign */
+    rn_digits(&rn, 0);                             /* exponent digits */
+  }
+  ungetc(rn.c, fp);                               /* unread look-ahead char */
+  rn.buff[rn.n] = '\0';
+  if (rn.buff[0] == '\0') { *res = lnc_nilv(); return; }
+  v = lnc_newstr(S, rn.buff, (size_t)rn.n);
+  if (lnc_tonumber(v, &num)) *res = num;
+  else *res = lnc_nilv();
+}
+
+/* A real read error replaces the results, like luaL_fileresult: nil, the
+ * message for the saved errno and the error number. */
+static int read_error(lnc_state *S, lnc_value *out, int outcap) {
+  int e = errno;
+  if (outcap >= 1) out[0] = lnc_nilv();
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, strerror(e));
+  if (outcap >= 3) out[2] = lnc_intv(e);
+  return outcap >= 3 ? 3 : outcap >= 2 ? 2 : outcap >= 1 ? 1 : 0;
+}
+
+/* argbase is the number of arguments before the formats in the Lua call
+ * (1 for file:read and lines iterators, whose first argument is the file),
+ * so argument-error messages use the reference's numbering. */
 static int io_read_impl(lnc_state *S, FILE *fp, lnc_value *fmts, int nfmt,
-                        lnc_value *out, int outcap) {
+                        int argbase, lnc_value *out, int outcap) {
   int n = 0, i;
+  /* Like the reference (g_read): each read starts from a clean stream
+   * state.  A terminal in raw mode with min 0/time 1 makes read(2) return
+   * 0 on a timeout, which stdio reports as EOF; without this the stream
+   * would stay at EOF and never see later input. */
+  clearerr(fp);
+  errno = 0;
   if (nfmt == 0) {
     lnc_value v;
     read_line(S, fp, 0, &v);
-    if (outcap >= 1) { out[0] = v; return 1; }
-    return 0;
+    if (outcap >= 1) out[0] = v;
+    if (ferror(fp)) return read_error(S, out, outcap);
+    return outcap >= 1 ? 1 : 0;
   }
   for (i = 0; i < nfmt && n < outcap; i++) {
     lnc_value fmt = fmts[i];
@@ -1735,25 +1800,29 @@ static int io_read_impl(lnc_state *S, FILE *fp, lnc_value *fmts, int nfmt,
       else if (spec == 'L') read_line(S, fp, 1, &v);
       else if (spec == 'a') read_all(S, fp, &v);
       else if (spec == 'n') read_number(S, fp, &v);
-      else lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+      else lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", argbase + i + 1);
     } else if (lnc_isnum(fmt)) {
       int64_t count;
       if (fmt.tag == LNC_TINT) count = fmt.u.i;
       else {
+        /* A count is an integer: the reference rejects a float without an
+         * exact integer representation. */
         double d = fmt.u.n;
-        if (!(d >= 0.0 && d < 9223372036854775808.0)) {
-          lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+        if (!(d >= -9223372036854775808.0 && d < 9223372036854775808.0) ||
+            (double)(int64_t)d != d) {
+          lnc_runtime_error(S, "bad argument #%d to 'read' (number has no integer representation)", argbase + i + 1);
         }
         count = (int64_t)d;
       }
-      if (count < 0) lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+      if (count < 0) lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", argbase + i + 1);
       read_count(S, fp, (size_t)count, &v);
     } else {
-      lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", i + 1);
+      lnc_runtime_error(S, "bad argument #%d to 'read' (invalid format)", argbase + i + 1);
     }
     out[n++] = v;
     if (v.tag == LNC_TNIL) break;
   }
+  if (ferror(fp)) return read_error(S, out, outcap);
   return n;
 }
 
@@ -1771,7 +1840,7 @@ static int io_write_impl(lnc_state *S, FILE *fp, lnc_value *args, int nargs) {
 
 static int lib_file_read(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_file *f = check_file(S, args, nargs, 1);
-  return io_read_impl(S, check_open(S, f), args + 1, nargs - 1, out, outcap);
+  return io_read_impl(S, check_open(S, f), args + 1, nargs - 1, 1, out, outcap);
 }
 
 static int lib_file_write(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -1829,17 +1898,19 @@ static int lib_file_seek(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 }
 
 /* Iterator shared by io.lines and file:lines: upvalues are the file, a
- * table of formats and whether EOF must close the file. */
+ * table of formats, whether EOF must close the file and the format count
+ * (the table's array size can be larger than the number of formats). */
 static int io_lines_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs,
                          lnc_value *out, int outcap) {
   lnc_file *f = (lnc_file *)cl->upvals[0]->v.u.gc;
   lnc_table *fmts = (lnc_table *)cl->upvals[1]->v.u.gc;
   int closeeof = lnc_truthy(cl->upvals[2]->v);
+  int nfmt = (int)cl->upvals[3]->v.u.i;
   FILE *fp;
   int n;
   (void)args; (void)nargs;
   fp = check_open(S, f);
-  n = io_read_impl(S, fp, fmts->array, fmts->asize, out, outcap);
+  n = io_read_impl(S, fp, fmts->array, nfmt, 1, out, outcap);
   if (n == 0 || out[0].tag == LNC_TNIL) {
     if (closeeof) close_file(S, f);
     return 0;
@@ -1849,7 +1920,7 @@ static int io_lines_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
 
 static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
                             lnc_value *fmts, int nfmt) {
-  lnc_value clv = lnc_newcclosure_up(S, io_lines_iter, 3);
+  lnc_value clv = lnc_newcclosure_up(S, io_lines_iter, 4);
   lnc_closure *cl;
   lnc_value ft;
   int i;
@@ -1861,6 +1932,7 @@ static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
   cl->upvals[0] = lnc_newupval(S, file);
   cl->upvals[1] = lnc_newupval(S, ft);
   cl->upvals[2] = lnc_newupval(S, lnc_boolv(closeeof));
+  cl->upvals[3] = lnc_newupval(S, lnc_intv(nfmt));
   lnc_poproot(S);
   lnc_poproot(S);
   return clv;
@@ -1881,7 +1953,8 @@ static int lib_io_lines(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     lnc_value fv;
     if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
     fv = lnc_newfile(S, fp, 0);
-    return lnc_ret1(out, outcap, make_lines(S, fv, 1, args + 2, nargs - 2));
+    /* no formats after the file name: nargs is 1 and the count is 0 */
+    return lnc_ret1(out, outcap, make_lines(S, fv, 1, args + 2, nargs > 2 ? nargs - 2 : 0));
   }
   lnc_runtime_error(S, "bad argument #1 to 'lines' (string expected, got %s)", lnc_typename(v));
   return 0;
@@ -1960,7 +2033,7 @@ static int lib_io_write(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 
 static int lib_io_read(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_file *f = (lnc_file *)S->io_input.u.gc;
-  return io_read_impl(S, check_open(S, f), args, nargs, out, outcap);
+  return io_read_impl(S, check_open(S, f), args, nargs, 0, out, outcap);
 }
 
 static int lib_io_input(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {

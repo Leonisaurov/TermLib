@@ -65,16 +65,9 @@ function M.new(path)
   local util = require("luamake.util")
   local data = util.read_file(path)
   if data then
-    local chunk
-    if loadstring then
-      chunk = loadstring(data, "@" .. path)
-    else
-      chunk = load(data, "@" .. path, "t", {})
-    end
-    if chunk then
-      local ok, result = pcall(chunk)
-      if ok and type(result) == "table" then self.data = result end
-    end
+    -- The cache is serialized data, never a script.
+    local result = require("luamake.evaluator").load_data(data, "@" .. path)
+    if result then self.data = result end
   end
   return self
 end

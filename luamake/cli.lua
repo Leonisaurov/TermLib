@@ -22,9 +22,12 @@ tasks:
   install   copy build outputs into a prefix (default ~/.local)
   uninstall remove installed outputs from a prefix
   package   create build/<name>-<version>.tar.gz
+  pkg       package manager (list, install, remove, update, clean)
+            and authoring (init [dir] [name] [version], bump [manifest] [part])
   list      list targets, kinds, deps and files
   graph     print the dependency graph (--dot for graphviz)
-  cache     inspect the object cache (stats, list, verify, clean, prune)
+  cache     inspect the object cache (stats, list, verify, clean, prune,
+            remote-stats, remote-gc)
   help      show this help
   version   print the version
 
@@ -45,6 +48,12 @@ options:
   --objcache-budget=N storage budget in bytes (accepts 512M, 2G)
   --objcache-dir=DIR  cache directory (default .luamake/objcache)
   --objcache-stats   print cache hit/miss statistics
+  --remote-cache=URL  optional remote object cache (http(s):// or a directory)
+  --remote-cache-readonly  only read from the remote cache
+  --remote-cache-offline   configure the remote but do not contact it
+  --remote-cache-timeout=N seconds per remote transfer (default 5)
+  --remote-cache-secret=S shared secret: authenticate every remote object (HMAC)
+  --remote-cache-secret-file=F read the shared secret from a file
   --prefer-system     use an installed system package before building it
   --repo URL          add a package repository for this invocation
   -h, --help          show this help]]
@@ -105,6 +114,31 @@ function M.parse_args(argv)
       opts.objcache_budget = math.floor(tonumber(number) * scale)
     elseif a:match("^%-%-objcache%-dir=") then
       opts.objcache_dir = a:match("=(.*)$")
+    elseif a:match("^%-%-remote%-cache=") then
+      opts.remote_cache = a:match("=(.*)$")
+      opts.objcache = true
+    elseif a == "--remote-cache-readonly" then
+      opts.remote_cache_readonly = true
+    elseif a == "--remote-cache-offline" then
+      opts.remote_cache_offline = true
+    elseif a:match("^%-%-remote%-cache%-timeout=") then
+      opts.remote_cache_timeout = tonumber(a:match("=(.*)$"))
+    elseif a:match("^%-%-remote%-cache%-secret=") then
+      opts.remote_cache_secret = a:match("=(.*)$")
+    elseif a:match("^%-%-remote%-cache%-secret%-file=") then
+      local path = a:match("=(.*)$")
+      local text = util.read_file(path)
+      if not text then error("cannot read remote cache secret file " .. path, 0) end
+      opts.remote_cache_secret = util.trim(text)
+    elseif a:match("^%-%-remote%-cache%-max%-age=") then
+      opts.remote_cache_max_age = tonumber(a:match("=(.*)$"))
+    elseif a:match("^%-%-remote%-cache%-budget=") then
+      local number, unit = a:match("=(%d+%.?%d*)(%a*)")
+      if not number then error("--remote-cache-budget expects a size (e.g. 512M)", 0) end
+      local scale = ({ [""] = 1, K = 1024, M = 1024 * 1024, G = 1024 * 1024 * 1024 })
+        [unit:upper() or ""]
+      if not scale then error("--remote-cache-budget: unknown unit '" .. unit .. "'", 0) end
+      opts.remote_cache_budget = math.floor(tonumber(number) * scale)
     elseif a == "--prefer-system" then
       opts.prefer_system = true
     elseif a == "-k" or a == "--keep-going" then
@@ -154,6 +188,11 @@ function M.run(argv)
   local task_name = positional[1] or "build"
   if task_name == "help" then
     M.usage()
+    return
+  end
+  -- Package authoring works without a project: there may be no xmake.lua yet.
+  if task_name == "pkg" and (positional[2] == "init" or positional[2] == "bump") then
+    tasks.pkg_author(positional, opts)
     return
   end
   local task = tasks.tasks[task_name]

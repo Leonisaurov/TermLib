@@ -7,6 +7,7 @@ lua tests/run.lua
 lua5.4 tests/run.lua
 build/interpreters/lua-5.1.5/src/lua tests/run.lua   # built locally
 luajit tests/run.lua
+lua tests/luanc_contract.lua                        # LuaNC runtime contract (CLI end to end)
 lua bin/luamake test
 python3 tests/pty_test.py
 python3 tests/studio_e2e.py                           # Studio end-to-end in a real PTY
@@ -36,10 +37,11 @@ process, so interpreter runs can execute in parallel.
 
 ## Results
 
-**588 tests, 0 failed, 0 skipped** on Lua 5.4.9 and 5.5.1 (Linux x86_64) at
-the current tree. The six-family matrix (PUC 5.1.5, 5.2.4, 5.3.6, 5.4.9,
-5.5.1 plus LuaJIT) was last run at 455 tests at the start of G8 (`HANDOFF_G8`
-records it); it must be re-run on the final frozen candidate. The Studio PTY
+**687 tests, 0 failed, 0 skipped** on Lua 5.4.9 at the G9 candidate. The
+six-family matrix was run on PUC Lua 5.1.5, 5.2.4, 5.3.6, 5.4.9, 5.5.1 and
+LuaJIT: 686/686 green on every family before the last regression block was
+added, and the final CI matrix runs the 687-test tree on all six. The
+`luanc_contract` end-to-end checks pass separately (22/22). The Studio PTY
 end-to-end flow passes all its checks (`tests/studio_e2e.py`) and the four
 real-pty scenarios pass (`tests/pty_test.py`): keyboard activation + Ctrl-C
 restore, mouse click, resize while running, and Studio global search + quit.
@@ -52,8 +54,8 @@ device; see [pending.md](pending.md)).
 
 ## Suites
 
-Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 531);
-the executed total is 588 because the render differential registers 40
+Static `t.it` blocks per file (`grep -c "t.it(" tests/test_*.lua` = 630);
+the executed total is 687 because the render differential registers 40
 cases in a loop and the Unicode conformance block runs 1187 official cases
 inside two blocks (older 267/328 figures belong to earlier generations):
 
@@ -86,6 +88,14 @@ inside two blocks (older 267/328 figures belong to earlier generations):
 | `test_logviewer_app` | 14 | headless UI: filter+level, highlight, navigation, bookmarks, export, follow/pause, control sequences |
 | `test_modules` | 6 | real C++ modules: GCC and Clang backends, incremental no-op, interface invalidation, partitions, corrupted PCM, configurations, circular imports |
 | `test_accessibility` | 6 | focus cycles (Tab/Shift-Tab), visible focus from rendered SGR, keyboard-only filter, non-color markers, high contrast, tiny terminals |
+| `test_evaluator` | 5 | data chunks cannot reach a library, scripts keep their sandbox, syntax checks do not run a file |
+| `test_remote_cache` | 16 | authenticated remote cache, constant-time tag comparison, credential redaction, forged/corrupt entries, isolation |
+| `test_corpus` | 9 | corpus harness path resolution and outcome classification |
+| `test_sdk` | 13 | package recipe SDK: manifest, dependencies, install helpers |
+| `test_studio` | 17 | settings, session restore, keybindings, panel layout, buffer recovery |
+
+`tests/luanc_contract.lua` is not in the list above: it drives the CLI in
+subprocesses (22 checks) and is run on its own.
 
 ## Stress campaign (paths and concurrency)
 

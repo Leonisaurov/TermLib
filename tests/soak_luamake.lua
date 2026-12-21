@@ -335,10 +335,7 @@ local heap_start = heap_kb()
 local rss_start = rss_kb() or 0
 local operations = 0
 local failures = 0
-local started = os.time()
-while os.time() - started < seconds do
-  local index = rand(#scenarios) + 1
-  local entry = scenarios[index]
+local function run_entry(entry)
   if os.getenv("SOAK_VERBOSE") then
     io.stderr:write(string.format("op %d: %s\n", operations, entry.name))
   end
@@ -350,6 +347,13 @@ while os.time() - started < seconds do
     failures = failures + 1
     entry.failures[#entry.failures + 1] = tostring(detail)
   end
+end
+local started = os.time()
+-- One deterministic round first: every scenario runs at least once even on a
+-- slow interpreter, so a bounded campaign never fails for coverage alone.
+for _, entry in ipairs(scenarios) do run_entry(entry) end
+while os.time() - started < seconds do
+  run_entry(scenarios[rand(#scenarios) + 1])
 end
 local heap_end = heap_kb()
 local rss_end = rss_kb() or 0

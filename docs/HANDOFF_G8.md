@@ -26,17 +26,17 @@ may be older than this file.
 | --- | --- | --- |
 | G8-A | Recovery: HEAD, checkpoint, 455-test baseline, `HANDOFF_G8.md` | done |
 | G8-L | Portable object-cache keys | in progress |
-| G8-LR | Optional remote object cache | pending |
+| G8-LR | Optional remote object cache | implemented: directory + HTTP transports, remote index, validated downloads, circuit breaker, metrics (`luamake/remote.lua`) |
 | G8-B | Clang C++ modules backend | pending |
 | G8-X | External corpus expansion to 30 projects | expanded probe done: 16 Xmake-buildable, 14 equivalent; 30 needs new authentic clones |
 | G8-P | Package SDK and local demo repository | repository, author tools and 12-step demo done; final distribution packaging pending |
 | G8-T | TermLib framework and components | async, DataGrid, VirtualList, lazy TreeView, Form, Dock, ContextMenu, Notifications, FilePicker, DiffView done; more as the apps need them |
-| G8-D | Document engine extensions | pending |
-| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; accessibility matrix for the app consumers done (Studio partial, Notes uncovered); real kitty/foot/Termux runs pending |
-| G8-I | Studio workspace and LSP hardening | pending |
+| G8-D | Document engine extensions | in progress: word-aware wrap, code folding, bookmarks (persisted by Studio); multi-selection, column editing and incremental highlight pending |
+| G8-R | Terminal matrix, protocols, accessibility | protocols + capability matrix done; accessibility matrix for the app consumers done (Studio partial, Notes uncovered); real tmux/kitty/foot checks in `tests/terminals.sh`, Termux/Bionic userland verified; physical device not attached |
+| G8-I | Studio workspace and LSP hardening | in progress: asynchronous global search, fold/bookmark session persistence, E2E green in CI; more panels and configurable keys pending |
 | G8-Apps | Two independent applications | DB Explorer done (independent run, README, 1k/100k/1M benchmark, stress, captures); Log Viewer done (data+UI tests, luamake build, independent PTY run, README, benchmark, captures) |
 | G8-SDK | External extension examples | pending |
-| G8-Port | Termux recovery and CI | pending |
+| G8-Port | Termux recovery and CI | Termux userland (Bionic) verified, GitHub Actions green on all jobs; physical device blocked (not attached); ARM64/Bionic CI only (QEMU never on this host) |
 | G8-Bench | Benchmarks | pending |
 | G8-Q | Soak and adversarial audits | continuous |
 | G8-Dist | Independent distribution candidates | candidates built and verified; publishing and apps pending |
@@ -326,3 +326,135 @@ and reads it back, which works on all supported Lua versions.
   conflict message never named the package whose constraints were impossible.
 - Security model documented in `examples/repository/README.md`: SHA-256 is
   integrity, not authenticity; no signature exists; recipes are trusted code.
+
+## G8-Final (relay 2026-12-19)
+
+The remote repository's first GitHub Actions run
+([50453103233](https://github.com/Leonisaurov/TermLib/actions/runs/50453103233),
+push of `5e7f566`) exposed failures that the local environment never showed.
+They were diagnosed from the CI logs, fixed with regressions, and the
+per-job causes live in `docs/matrix.md`:
+
+| Front | Root cause | Fix |
+| --- | --- | --- |
+| C++ modules (P0.1) | GCC importers had no dependency on their interface tasks, so `jobs=2` compiled them before `gcm.cache/<module>.gcm` existed; a stale local `gcm.cache` masked it | importers depend on the transitive interface closure; the BMI is an output with a digest; the probe compiles interface + consumer; regression with a heavy interface |
+| Studio E2E (P0.2) | `build/` does not exist in a clean checkout; a developer-specific temp path was assumed | directory created, system tmp dir, no checkout assumptions |
+| Intermittent Ctrl-Q exit (P0.2) | the global search walked the whole project synchronously in the event loop: quitting waited 1.4-8.6 s and hung >20 s under strace | find as a job + scanning in timer slices; quit latency 0.01 s; PTY harness asserts < 5 s |
+| Editor soak (P0.3) | the harness kept one table per sample (~1 MB of the measured heap) | scalars + one number per sample, streamed CSV; 60 s on 5.2 plateaus at 1.45 MB |
+| Lua 5.5 (P0.4) | `leafo/gh-actions-lua@v11` has no 5.5 build (404) | official tarball built in CI with SHA-256 verified (`1c4b4068...73dce`) |
+| ARM64 (P0.5) | the image lacked g++, curl, sqlite3 | installed; the Bionic job runs the full suite in `termux/termux-docker:aarch64` under QEMU in CI |
+
+Real Bionic validation was done in a Termux userland (`termux/termux-docker`,
+natively x86_64 on this host - no emulation, QEMU stays CI-only). It went
+from 8 failures to a green suite and drove general fixes, not project-name
+exceptions:
+
+- generated Lua launchers used `#!/bin/sh`; Android has `/system/bin/sh`
+  (the shebang now follows the build host);
+- SQLite 3.55 prints strings with control characters as `unistr('...')` in
+  `-quote` mode; the DB Explorer parser decodes the escapes;
+- Termux ships `g++` as a link to Clang, so the modules test must assert the
+  BMI of the real backend (and the probe must prove a real BMI round trip);
+- test wrappers and lock tests assumed `/bin/sh`, a reaping init and non-root;
+- the parallel-scheduler test now calibrates against the host's spawn cost
+  instead of a fixed wall-clock bound.
+
+Final Termux result on the verified tree: **620 passed, 0 failed, 3 skipped**
+(`rustc` absent; GCC modules backend absent because there is no GCC).
+
+TermLib framework work in the same relay (G8-D):
+
+- word-aware line wrapping (breaks after whitespace, hard-breaks only a word
+  wider than the editor);
+- code folding (`fold`, `unfold`, `toggle_fold`, `fold_containing`,
+  `folded_lines`, `clear_folds`) with gutter marker, wrap-aware rendering and
+  navigation that skips folded blocks;
+- bookmarks (`toggle_bookmark`, `bookmark_lines`, `goto_bookmark`,
+  `clear_bookmarks`);
+- Studio: F11 toggles folds, Ctrl-B toggles a bookmark, Ctrl-N /
+  Ctrl-Shift-N navigate them, and folds + bookmarks persist per file in the
+  project session (validated on load).
+
+Still open (unchanged): remote object cache (G8-LR), 30-project corpus (needs
+new authentic clones), Studio LSP hardening and the remaining Studio panels,
+real kitty/foot/tmux captures, the physical Termux device, benchmarks re-runs,
+and the final distribution.
+
+### CI after the P0 fixes (G8-Final)
+
+Run [50459188753](https://github.com/Leonisaurov/TermLib/actions/runs/50459188753)
+on the pushed P0 commits: **8 of 9 jobs green** - Lua 5.1, 5.2, 5.3, 5.4,
+5.5 and LuaJIT, ARM64 glibc under QEMU and the real Termux/Bionic ARM64 job.
+The only red job was Studio E2E: completion and diagnostics need a language
+server (clangd is now installed in that job) and the broken-build check raced
+the asynchronous build (the E2E stages now wait for the app's own output
+instead of fixed delays; the overall timeout is only a hang cap).
+
+A separate exit observation is documented in `docs/matrix.md`: after the
+blocking-search fix the process always restores the terminal and completes
+every traced step, but this sandboxed host occasionally keeps it from exiting
+for 90 s (state R, empty address space). CI's Studio job did exit cleanly; no
+cause is claimed.
+
+Corpus probe (stopped early to keep the host free): 9 new authentic projects
+tried, 2 build with the reference Xmake (`AmelieHeinrich/Termina`,
+`AmethystAPI/Better-Inventory`), 7 fail; results in
+`build/corpus/probe8/results.tsv` with per-project Xmake logs. Continuing the
+probe and running the luamake differential on the new buildable ones is the
+next corpus step.
+
+### G8-Final continued (same relay)
+
+- **G8-LR remote object cache: implemented** (`luamake/remote.lua`, wired in
+  `objcache.lua`, `build.lua`, `cli.lua`; docs in `luamake.md`). Directory and
+  HTTP (curl GET/PUT) transports, immutable envelopes keyed by the exact
+  identity, an index per approximate key, validated downloads (identity,
+  sizes, rolling hash, SHA-256) before anything enters the local cache,
+  counted non-fatal failures, offline/read-only/timeout/size-limit options
+  and transfer metrics. Tests: `tests/test_remote_cache.lua` (7, including a
+  real HTTP round trip against a local PUT server) plus a build integration
+  in `test_objcache` where a second cache root reuses objects through the
+  remote. No authentication: integrity, not authenticity.
+- **G8-D**: word-aware wrapping, code folding and bookmarks in the editor
+  (`docs/api.md`), persisted per file by Studio with F11 / Ctrl-B / Ctrl-N.
+- **G8-Q**: fuzz campaign 60 seeds x 800 operations: 0 failures; luamake
+  soak 60 s: every scenario passed, heap growth 30 KB.
+- **G8-Port/CI**: run 50459188753 was green on 8 of 9 jobs (all six Lua
+  families, ARM64 glibc, real Termux/Bionic ARM64); the Studio E2E job was
+  fixed afterwards (clangd installed, output-synchronized stages) and awaits
+  the next run.
+- **Corpus**: probe stopped early to keep the host free; of 9 new authentic
+  projects, 2 build with the reference Xmake (Termina, Better-Inventory).
+  Continuing the probe and the luamake differential for the new ones is the
+  next corpus step; `build/corpus/probe8/results.tsv` has the data.
+
+### Closing state of this relay
+
+- Suite on the tree and on a restored checkpoint, Lua 5.5.1: **635 passed,
+  0 failed, 0 skipped** (each of the other five families is CI's job).
+- Checkpoint `termlib-g8-final.tar.gz`: 334 files, SHA-256
+  `55b8748280fd84649d9a7443828c2d4aea283ca9255d437dc56f097f60b69397`,
+  restored into `~/Develop/.tmp/g8-final-verify` and executed there: 635
+  passed. Manifest and checksum tracked in `checkpoints/`.
+- HEAD at the time of writing: `59dc856` (pushed). CI runs are tracked by id
+  in `docs/matrix.md`; the Studio E2E job is the only one that was still red
+  before its fix.
+
+### CI runs of this relay
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| [50453103233](https://github.com/Leonisaurov/TermLib/actions/runs/50453103233) | `5e7f566` | first run: many failures, all diagnosed (see `matrix.md`) |
+| 50459188753 | `c55599e` | 8/9 green; Studio E2E red (missing language server, build race) |
+| 50463032859 | `59dc856` | 8/9 green; ARM64 glibc green again; Studio E2E red only on the completion dialog (lua-language-server was not installed yet) |
+| next | `232a9f6` | installs lua-language-server and clangd; watches the final tree |
+
+**Run 50464146581 at `232a9f6`: all nine jobs green** - the first fully green
+CI run (six Lua families, ARM64 glibc, Termux/Bionic ARM64, Studio E2E).
+
+**Run 50468690267 at `c3b53eb`: all ten jobs green**, including the real
+terminal job (tmux headless, kitty under its own Xvfb, foot through Weston on
+that Xvfb). The tracked checkpoint `termlib-g8-final.tar.gz`
+(`37cf91619abc3f37cf8944a93a8cefb2c3166ca7c20cc9f57b9482f07862381a`, 335
+files, 635 tests restored and executed) was taken at `c3b53eb`; this closing
+note is the only later commit, and git history is authoritative.

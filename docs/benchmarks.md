@@ -64,6 +64,40 @@ Most of the time is interpreter startup plus loading and hashing the project;
 the engine is a small fraction. Native C fixture builds run as part of
 `tests/test_native.lua`.
 
+## Generation 9 re-run (2026-12-20, same host class)
+
+`lua benchmarks/bench.lua`, Lua 5.4.9, Linux x86_64, single run:
+
+| Benchmark | µs/op |
+| --- | ---: |
+| `screen.new` 200x60 | 3098 |
+| render full paint 200x60 | 2896 |
+| render diff 5 cells | 1433 |
+| parser.feed (23 events) | 16.9 |
+| app headless frame | 5101 |
+| list draw 10k items | 3859 |
+| unicode.strwidth mixed | 460 |
+| unicode.clusters mixed | 382 |
+| reactive 1k signal updates | 2111 |
+| box layout 50 children | 550 |
+| scroll view draw | 939 |
+| render regional diff | 21 |
+
+Peak RSS: 17.9 MB. Every scenario is within the historical spread or
+faster; no scenario regressed by more than the documented ±20 % noise.
+
+luamake timings at the same tree:
+
+| Command | Time |
+| --- | ---: |
+| `lua bin/luamake -F build` | 74 ms |
+| `lua bin/luamake build` (up to date) | 62 ms |
+
+These match the G3-era numbers. During G9 the same commands measured 22.9 s
+and 12.4 s because file globbing listed the whole tree (including
+`build/`) for every `src/**.lua` pattern; walking only the pattern's literal
+prefix brought project loading from 5.2 s to 2.5 ms.
+
 ## Competitive benchmark: luamake vs Xmake (sv, Linux x86_64)
 
 `benchmarks/competitive.py` builds the same pinned external project with both

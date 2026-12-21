@@ -8,10 +8,11 @@ validation unless it says so.
 
 | Target | Status | Evidence |
 | --- | --- | --- |
-| Linux x86_64 (glibc) | verified | 328 tests on six interpreter families, 4 pty scenarios, native gcc/clang builds, packages, parallel builds |
-| Linux ARM64 (glibc) under QEMU | verified (emulation) | cross-built C/C++/static/shared/mixed project, ELF AArch64 checked, executed under `qemu-aarch64`; 328 tests with the ARM64 Lua 5.3.6 interpreter |
-| Android ARM64 (Bionic) | verified under QEMU | NDK-built statically linked Lua 5.4.9, 328 tests passed; Bionic libc, not the Termux app |
-| Termux (Android app, real device) | **verified** | Samsung SM-G781U, Android 13 (SDK 33), arm64-v8a, Termux 0.119.0-beta.3, Lua 5.4.9, Clang 21.1.8: 349 passed, 0 failed, 4 documented skips; 4 pty scenarios; prefix install/uninstall; Notes built and run outside the tree |
+| Linux x86_64 (glibc) | verified | six interpreter families in CI (run 50463032859) and locally; native gcc/clang builds, packages, parallel builds |
+| Linux ARM64 (glibc) under QEMU | verified in CI (emulation only) | run 50463032859: full suite in `arm64v8/ubuntu:22.04` under QEMU; QEMU never runs on the development host |
+| Android ARM64 (Bionic) | verified | Termux Docker userland (Bionic libc): 620 passed, 0 failed, 3 documented skips locally at `7cdd498`; the same userland runs the suite under QEMU in CI (run 50463032859) |
+| Termux (Android app, real device) | historical | Samsung SM-G781U, Android 13, Termux 0.119.0-beta.3, Lua 5.4.9: 349 passed, 4 documented skips; not revalidated in this relay (`adb devices` empty) |
+| Real terminal emulators | verified, isolated | `sh tests/terminals.sh`: tmux (headless), kitty (own Xvfb) and foot (Weston on that Xvfb) render Studio or run the app loop and exit cleanly on Ctrl-Q; also green in CI (run 50468690267) |
 | macOS / Windows / BSD | untested | POSIX backend expected to work on macOS/BSD; Windows is a plain-text fallback for TermLib and unsupported for luamake |
 
 ## ARM64 (Linux, glibc)
@@ -80,6 +81,36 @@ LUA=<wrapper> qemu-aarch64 src/lua tests/run.lua   # 328 passed, 0 failed
 This validates TermLib and luamake on Android's libc (Bionic), headers and
 ARM64 code generation. It does not validate the Termux app, the Android
 runtime sandbox, SELinux, permissions or a real device.
+
+### Termux userland in Docker - real Bionic, 2026-12-19
+
+A genuine Termux userland from `termux/termux-docker` runs the full suite
+against Bionic. It is executed natively as x86_64 on the development host
+(no emulation) and as aarch64 under QEMU in GitHub Actions, which is the only
+place QEMU is allowed:
+
+```sh
+docker run --rm -v "$PWD:/work" -w /work termux/termux-docker:x86_64 \
+  bash -c 'pkg install -y lua54 make clang sqlite git && lua5.4 tests/run.lua'
+# 620 passed, 0 failed, 3 skipped (rustc absent; GCC modules backend absent
+# because Termux's g++ is Clang)
+```
+
+This environment found and drove real portability fixes, all with
+regressions:
+
+- generated Lua launchers used `#!/bin/sh`, which does not exist on Android;
+  the shebang is now `/system/bin/sh` when `/bin/sh` is absent;
+- test wrappers had the same `/bin/sh` assumption (a `harness.shell_shebang`
+  helper);
+- SQLite 3.55 prints strings with control characters as `unistr('...')` in
+  `-quote` mode; the DB Explorer parser now decodes those escapes;
+- the GCC-modules test assumed a `gcm.cache` BMI even when the real backend
+  is Clang (Termux ships `g++` as a link to `clang++`), and the modules probe
+  now requires a real BMI round trip.
+
+The physical device was not available in this relay (`adb devices` empty), so
+the historical Termux-app evidence below is still the only device run.
 
 ### Termux - real device (historical evidence)
 
@@ -160,3 +191,22 @@ stress) and stores logs plus SHA-256 sums under `build/termux-evidence/`.
   bare-pid signalling (documented in [process.md](process.md)).
 - Permissions: no privileged operations are required; the pty tests need a
   normal tty allocation.
+
+## Real terminal emulators (isolated)
+
+`sh tests/terminals.sh` drives the real emulators, never the user's desktop:
+
+| Terminal | Method | What is asserted |
+| --- | --- | --- |
+| tmux | a detached session, text read with `capture-pane` | Studio renders, Ctrl-F opens the search, Ctrl-Q ends the session |
+| kitty | its own Xvfb display (`Xvfb -displayfd`, a free number), driven with `kitty @ get-text` / `send-text` | Studio renders, Ctrl-F opens the search, Ctrl-Q exits |
+| foot | Weston `x11-backend` on that same Xvfb (gives foot a real seat), app loop self-quitting | the TermLib app enters and leaves the terminal cleanly |
+
+Isolation rules (learned the hard way): the X display number is allocated
+with `-displayfd`, never hardcoded, so a client can never connect to the
+user's own X server; every process is killed by its recorded pid, never by
+`pkill -f` with a broad pattern; tmux sessions are named per process.
+
+foot exposes no text-capture protocol, so its check is a start-and-exit
+smoke of a real app loop rather than a rendering assertion; kitty and tmux
+capture the rendered text.
