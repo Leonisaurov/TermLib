@@ -59,3 +59,13 @@ rejects("bad alignment", string.packsize, "!3i4")
 rejects("short data", string.unpack, "i4", "ab")
 rejects("unfinished z", string.unpack, "z", "abc")
 show("I16 roundtrip", string.unpack("I16", string.pack("I16", -1)))
+
+-- Every integer size round-trips, including the sign extension beyond 8.
+for size = 1, 16 do
+  local s = string.pack("i" .. size, -3)
+  print("int", size, #s, string.unpack("i" .. size, s))
+end
+for size = 1, 16 do
+  local s = string.pack("I" .. size, 7)
+  print("uint", size, #s, string.unpack("I" .. size, s))
+end
