@@ -63,7 +63,9 @@ function M.write_manifest(root, outdir, app)
   local util = require("luamake.util")
   local modules = module_list(root, app, util)
   local path = outdir .. "/" .. app.name .. ".luanc.lua"
-  local dir = util.dirname(path)
+  -- Absolute: a relative outdir would make every manifest path a chain of
+  -- ".." against an absolute source tree.
+  local dir = util.absolute(util.dirname(path))
   local function rel(p) return util.relative(dir, util.absolute(root .. "/" .. p)) end
   local lines = {
     "return {",
