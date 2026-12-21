@@ -234,8 +234,19 @@ for _, r in ipairs(results) do
     else new_failures[#new_failures + 1] = r end
   end
 end
+local failing_here = {}
+for _, r in ipairs(results) do
+  if r.status ~= "OK" and r.status ~= "REDUCED" then
+    failing_here[r.file .. "|" .. tostring(r.level)] = true
+  end
+end
 for key in pairs(known) do
-  if not seen[key] then fixed[#fixed + 1] = key end
+  -- Only an entry with no failure left is FIXED/XPASS: a changed failure is
+  -- NEW, not a fix.
+  if not seen[key] then
+    local f, l = key:match("^(.-)|(.-)|")
+    if not failing_here[f .. "|" .. l] then fixed[#fixed + 1] = key end
+  end
 end
 table.sort(fixed)
 if opts.update_baseline then

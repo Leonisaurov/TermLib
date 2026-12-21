@@ -65,6 +65,10 @@ local function signature(r)
   if d:find("to%-be%-closed") then return "close" end
   if r.status == "CRASH" then return "crash" end
   if r.status == "TIMEOUT" then return "timeout" end
+  if r.status == "FAIL" then
+    local file, line = d:match("([%w_%-%.]+)%.lua:(%d+)")
+    if file then return "fail:" .. file .. ":" .. line end
+  end
   return r.status
 end
 

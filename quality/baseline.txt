@@ -6,10 +6,10 @@
 02_strings	1	STDOUT_DIFF
 02_strings	2	STDOUT_DIFF
 02_strings	gc50	STDOUT_DIFF
-04_meta	0	CRASH	signal 6
-04_meta	1	CRASH	signal 6
-04_meta	2	CRASH	signal 6
-04_meta	gc50	CRASH	signal 6
+04_meta	0	STDOUT_DIFF	line 24
+04_meta	1	STDOUT_DIFF	line 24
+04_meta	2	STDOUT_DIFF	line 24
+04_meta	gc50	STDOUT_DIFF	line 24
 06_coroutines	0	STDOUT_DIFF
 06_coroutines	1	STDOUT_DIFF
 06_coroutines	2	STDOUT_DIFF
@@ -18,14 +18,6 @@
 07_weak_finalizers	1	STDOUT_DIFF
 07_weak_finalizers	2	STDOUT_DIFF
 07_weak_finalizers	gc50	STDOUT_DIFF
-08_gc	0	STDOUT_DIFF
-08_gc	1	STDOUT_DIFF
-08_gc	2	STDOUT_DIFF
-08_gc	gc50	STDOUT_DIFF
-11_utf8	0	STDOUT_DIFF
-11_utf8	1	STDOUT_DIFF
-11_utf8	2	STDOUT_DIFF
-11_utf8	gc50	STDOUT_DIFF
 12_env_load	0	STDOUT_DIFF
 12_env_load	1	STDOUT_DIFF
 12_env_load	2	STDOUT_DIFF
@@ -38,10 +30,6 @@
 15_math	1	STDOUT_DIFF
 15_math	2	STDOUT_DIFF
 15_math	gc50	STDOUT_DIFF
-17_format	0	STDOUT_DIFF
-17_format	1	STDOUT_DIFF
-17_format	2	STDOUT_DIFF
-17_format	gc50	STDOUT_DIFF
 18_io	0	STDOUT_DIFF
 18_io	1	STDOUT_DIFF
 18_io	2	STDOUT_DIFF
@@ -50,10 +38,6 @@
 23_stdlib_inventory	1	STDOUT_DIFF
 23_stdlib_inventory	2	STDOUT_DIFF
 23_stdlib_inventory	gc50	STDOUT_DIFF
-24_close_multi	0	COMPILE_ERROR
-24_close_multi	1	COMPILE_ERROR
-24_close_multi	2	COMPILE_ERROR
-24_close_multi	gc50	COMPILE_ERROR
 25_official	0	STDOUT_DIFF
 25_official	1	STDOUT_DIFF
 25_official	2	STDOUT_DIFF

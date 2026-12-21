@@ -41,6 +41,24 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CONFIRMED |
 | QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED (environment condition recorded) |
 | QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONFIRMED |
+| QA-022 | medium | LuaNC `__eq` | at `1c1ec00`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CONFIRMED |
+| QA-023 | high | LuaNC runtime | at `1c1ec00`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
+
+## Status at LuaNC `1c1ec00` (run 50893984444, 2026-12-21)
+
+Executed classification of the repro cases at `-O0/-O1/-O2`:
+
+- **CORRECTED**: QA-001, QA-002, QA-005, QA-006, QA-008, QA-009, QA-010,
+  QA-011, QA-012, QA-014, QA-015, QA-016, QA-017, QA-018 (the runtime compiles
+  again and every campaign ran).
+- **PENDING**: QA-004 (ephemeron cycle), QA-007 (`io.lines` formats), QA-013
+  (`gsub` empty match).
+- **NONDETERMINISTIC**: QA-003.
+- **NEW**: QA-022 (`__eq`), QA-023 (`closure.lua` timeout).
+- **Product side** (integration `5158159`): QA-019, QA-020, QA-021.
+
+The sections below keep their original descriptions; this table supersedes
+their current status.
 
 ## QA-001 - `__pairs` stack buffer overflow (critical)
 
@@ -377,3 +395,32 @@ Component: Studio. Revision: product `5158159`, CI run 50888323359.
 - Could be LSP timing or a real regression after G11; the product's ten-run
   research job is the right place to separate them. Recorded, not excused.
 - Owner: main TermLib/Studio agent.
+
+## QA-022 - `__eq` is not tried on the first operand (medium)
+
+Component: LuaNC equality. Commit: LuaNC `1c1ec00` (run 50893984444).
+
+```lua
+local a = setmetatable({}, { __eq = function() return true end })
+local b = setmetatable({}, { __eq = function() return true end })
+print(a == b, a == a)
+```
+
+- Expected (PUC 5.4.9): `true	true`. For tables that are not primitively
+  equal, Lua tries `__eq` on the first operand and then on the second; the two
+  metatables need not be identical.
+- Observed: `false	true`.
+- Regression test: `quality/repro/cases/QA-022.lua`; first seen in
+  `04_meta` (line 24) once QA-001 stopped aborting the file.
+- Recommendation: look `__eq` up on the first operand, then the second.
+
+## QA-023 - official `closure.lua` exceeds 120 s natively (high)
+
+Component: LuaNC runtime/compiler. Commit: LuaNC `1c1ec00`, official suite.
+
+- Expected: the file finishes; PUC Lua passes it in seconds.
+- Observed: native run exceeded the 120 s timeout (`TIMEOUT`, not a wrong
+  result).
+- Impact: possible hang or pathological slowdown; blocks that official file.
+- Reproduce in CI: `lua5.4 quality/oracle/run_official.lua --files=closure`.
+- Owner: LuaNC agent.

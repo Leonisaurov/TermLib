@@ -43,3 +43,16 @@ A cell marked *not executed* is exactly that, never a pass.
   50 runs, so it stays nondeterministic until the cause is fixed.
 - QA-001's fix exists only in the integration branch; the standalone LuaNC
   branch still had the 2-slot buffer at G7.
+
+## Update: LuaNC `1c1ec00` (standard run 50893984444)
+
+- **Corrected** (repro cases pass at `-O0/-O1/-O2`): QA-001, QA-002, QA-005,
+  QA-006, QA-008, QA-009, QA-010 (diagnostic now has `:line:col:`), QA-011,
+  QA-012, QA-014, QA-015, QA-016, QA-017, QA-018 (runtime compiles).
+- **Pending**: QA-004, QA-007, QA-013.
+- **Nondeterministic**: QA-003.
+- **New**: QA-022 (`__eq` first operand), QA-023 (`closure.lua` > 120 s).
+- **Product side** at `5158159`: QA-019, QA-020, QA-021.
+- Baselines were promoted (fixed cases removed from the XFAIL list, so they
+  are now mandatory) and the official baseline was regenerated with cause
+  signatures from that run.

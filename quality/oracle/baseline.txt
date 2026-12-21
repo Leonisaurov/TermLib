@@ -4,18 +4,18 @@
 # else that is not PASS is NEW. Regenerate with --baseline-from=REPORT.json
 # after re-verifying, never to make a red run green.
 bitwise	COMPILE_ERROR	module:bit32
-calls	COMPILE_ERROR	module:debug
-closure	COMPILE_ERROR	module:debug
-constructs	COMPILE_ERROR	module:debug
-coroutine	COMPILE_ERROR	module:debug
-errors	COMPILE_ERROR	module:debug
-gc	COMPILE_ERROR	module:debug
-goto	COMPILE_ERROR	module:debug
-literals	COMPILE_ERROR	module:debug
-locals	COMPILE_ERROR	close
-math	FAIL	FAIL
-nextvar	COMPILE_ERROR	module:debug
-pm	FAIL	FAIL
-sort	FAIL	FAIL
-strings	FAIL	FAIL
-utf8	FAIL	FAIL
+calls	FAIL	fail:calls:21
+closure	TIMEOUT	timeout
+constructs	FAIL	fail:constructs:75
+coroutine	FAIL	fail:coroutine:50
+errors	FAIL	fail:errors:20
+gc	FAIL	fail:gc:31
+goto	FAIL	fail:goto:8
+literals	FAIL	fail:literals:9
+locals	FAIL	fail:locals:74
+math	FAIL	fail:math:288
+nextvar	FAIL	fail:nextvar:72
+pm	FAIL	fail:pm:184
+sort	FAIL	fail:sort:16
+strings	FAIL	fail:strings:15
+utf8	FAIL	fail:utf8:129
