@@ -18,12 +18,15 @@
 
 local M = {}
 
--- Lua 5.1 (and LuaJIT) have no load with a mode and an environment.
+-- Lua 5.1 (and LuaJIT) have no load with a mode and an environment. The
+-- capability test must be setfenv, not loadstring: Lua 5.2 still ships the
+-- deprecated loadstring but has no setfenv, so choosing by loadstring would
+-- silently run data chunks in the global environment.
 local function load_text(text, name, env)
   local chunk, err
-  if loadstring then
+  if setfenv then
     chunk, err = loadstring(text, name)
-    if chunk and setfenv then setfenv(chunk, env) end
+    if chunk then setfenv(chunk, env) end
   else
     chunk, err = load(text, name, "t", env)
   end

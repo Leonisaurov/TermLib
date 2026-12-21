@@ -66,8 +66,19 @@ lua5.4 compiler/tools/luanc.lua build try_<app>.luanc.lua
 | Monitor | `examples/dashboard.lua` | compiles |
 | Studio | `studio/main.lua` | compiles (output must not be named `studio`: it is a directory) |
 
-Compiled means the artifact was produced; these are interactive TUIs, so
-running them needs a terminal and is not automated here.
+Compiled means the artifact was produced.  Execution is checked in a real
+PTY by `compiler/tests/pty_apps.py` (start, render, quit key, clean exit,
+terminal restored); the same harness runs the reference app on PUC Lua:
+
+| Application | Compiled | Started in a PTY | Functional |
+| --- | --- | --- | --- |
+| Notes | yes | yes (native renders the same screen as the reference) | no: the native app does not react to the quit key after the first timed-out stdin read (`read(1)` returns nil, then the loop no longer processes input); under investigation |
+| Files, Monitor, DB Explorer, Log Viewer, Studio | yes | not yet | not yet |
+
+The Notes finding is real and reproducible:
+`NOTES_DIR=<dir> python3 compiler/tests/pty_apps.py --quit ctrl+q --expect Notes -- ./notes`
+renders the whole UI and then hangs, while the same harness with
+`lua5.4 apps/notes/main.lua` exits cleanly.
 
 Blockers that were found and what they needed:
 

@@ -114,6 +114,14 @@ what is verified today, not a promise.
   group/world-writable cache directory is refused, a cache path with
   spaces and quotes works, and a module built by a different runtime or a
   different ABI is refused with a clear error instead of being loaded.
+- `lua5.4 compiler/tests/run_luamake_contract_tests.lua` -> 3 passed, 0
+  failed: the 22-check LuaMake functional contract of the main repository
+  (vendored at G9-Final, only the CLI invocation adapted) passes both with
+  the reference LuaMake on PUC Lua and with the LuaMake compiled by LuaNC,
+  which runs with no Lua interpreter (failing shims) - xmake.lua with
+  includes and hooks, build, run, test, install/uninstall, packages,
+  transitive resolution and incremental builds.  The same checks pass in
+  both modes.
 - `lua5.4 compiler/tests/run_dist_tests.lua` -> 10 passed, 0 failed:
   the distribution tarball is built, extracted into a clean prefix outside
   the checkout, its checksums verify, and - with no Lua interpreter in
@@ -134,6 +142,10 @@ what is verified today, not a promise.
   matches the reference on stdout and exit code.
 - `compiler/examples/hello.lua` compiled and executed: prints
   `hello, LuaNC` like the interpreter.
+- GitHub Actions run 50685122363 (branch `feat/lua-native-compiler`,
+  `.github/workflows/luanc.yml`, G5 close at `34a754e`): all 13 jobs
+  passed, including the distribution and Native Dynamic jobs.  The G4
+  close below ran 12 jobs (the distribution job was added in G5).
 - GitHub Actions run 50608283215 (branch `feat/lua-native-compiler`,
   `.github/workflows/luanc.yml`, G4 close at `fb8214c`): all 12 jobs
   passed - unit tests on Lua 5.1.5/5.2.4/5.3.6/5.4.9/5.5.1/LuaJIT,

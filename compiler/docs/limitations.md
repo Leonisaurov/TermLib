@@ -46,8 +46,10 @@ evidence.
   stderr), `utf8` is complete, `io.popen` runs pipes (closing them waits for
   the child and reports exit/signal like the reference), and `require`
   exists for statically resolved modules (NC4). `load`/`loadfile`/`dofile`
-  exist but cannot execute code in strict mode (L-026). Still absent:
-  `package.path`-style search at run time and the `debug` library.
+  exist but cannot execute code in strict mode (L-026). Dynamic builds
+  also search `package.path` (from `LUA_PATH` or a default) when a module
+  is not compiled in, but `package.searchers` is not a customizable table
+  yet. The `debug` library has `getinfo` and `traceback` only.
 - **L-008** (resolved) Weak tables (keys, values and ephemerons) and
   `__gc` finalizers (order, resurrection, weak interaction, close of the
   state, errors swallowed) are implemented.  The GC is precise
@@ -58,8 +60,10 @@ evidence.
   variables are closed with the new one. The entry is kept for numbering
   continuity.
 - **L-010** Runtime error messages lack the reference's variable details
-  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`), and
-  there are no stack traces or `debug.traceback`.
+  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`).
+  `debug.traceback` and `debug.getinfo(level, "S"/"l")` exist (file and
+  line of every native frame); function and variable *names* are not
+  recovered yet.
 - **L-011** No debug information in executables: no source maps, line hooks
   or breakpoints.
 - **L-012** `#t` returns a valid border but can differ from the reference

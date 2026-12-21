@@ -12,7 +12,14 @@
 local M = { registry = {} }
 
 function M.new(name)
-  return { name = name, extensions = nil, on_build_file = nil, on_plan_file = nil, on_link = nil }
+  return {
+    name = name,
+    extensions = nil,
+    on_build_file = nil,
+    on_plan_file = nil,
+    on_link = nil,
+    on_load = nil,
+  }
 end
 
 function M.register(rule)
