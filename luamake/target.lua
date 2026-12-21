@@ -92,6 +92,12 @@ function Target:set_kind(kind)
   return self
 end
 
+--- Cosmetic grouping (IDE menus, install sections): recorded only.
+function Target:set_group(name)
+  self.group = name
+  return self
+end
+
 function Target:add_files(...) append_all(self.files, ...); return self end
 function Target:add_options(...)
   self.option_names = self.option_names or {}

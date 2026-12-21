@@ -57,6 +57,38 @@ if not fn then
   os.exit(1)
 end
 
+-- Apply the version-matching patches before the recipe runs, like Xmake.
+do
+  local semver = require("luamake.semver")
+  local sha256 = require("luamake.sha256")
+  local util = require("luamake.util")
+  for _, patch in ipairs(def.patches or {}) do
+    local applies = true
+    if patch.version and patch.version ~= "" then
+      local ok, matched = pcall(semver.satisfies, version, patch.version)
+      applies = ok and matched or false
+    end
+    if applies then
+      local file = patch.file
+      if not util.is_absolute(file) then file = def.scriptdir .. "/" .. file end
+      local data = util.read_file(file)
+      if not data then
+        io.stderr:write("patch not found: ", tostring(file), "\n")
+        os.exit(1)
+      end
+      if patch.sha256 and sha256.sha256(data) ~= patch.sha256 then
+        io.stderr:write("patch checksum mismatch: ", tostring(file), "\n")
+        os.exit(1)
+      end
+      local okpatch, code = os.execute("patch -p1 -i " .. util.shell_quote(file))
+      if not (okpatch == true or okpatch == 0) then
+        io.stderr:write("patch failed (", tostring(code), "): ", tostring(file), "\n")
+        os.exit(1)
+      end
+    end
+  end
+end
+
 local ok, err = pcall(fn, pkg)
 if not ok then
   io.stderr:write("on_install failed: ", tostring(err), "\n")

@@ -394,6 +394,8 @@ function Project:make_env(script_path)
     isdir = function(path) return util.is_dir(path) end,
     is_dir = function(path) return util.is_dir(path) end,
     curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
+    -- Directory of the script being evaluated (Xmake semantics).
+    scriptdir = function() return project._script_dir or project.rootdir end,
     default_njob = function()
       local count = tonumber(((util.exec_capture("nproc") or ""):match("%d+")))
       return count or 4
@@ -545,6 +547,11 @@ function Project:make_env(script_path)
   end
 
   env.set_project = function(name) project.name = name end
+  -- Target grouping is cosmetic (IDE/menu organisation): record it.
+  env.set_group = function(name)
+    if current then return current:set_group(name) end
+    project.group = name
+  end
   env.set_version = function(version, opt)
     project.version = version
     if type(opt) == "table" and opt.build then

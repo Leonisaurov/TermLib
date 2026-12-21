@@ -55,6 +55,7 @@ function M.new_definition(name)
     versions = {},
     deps = {},
     configs = {},
+    patches = {},
     exports = { includedirs = {}, linkdirs = {}, links = {}, defines = {},
       cflags = {}, cxxflags = {}, ldflags = {}, syslinks = {} },
     hooks = {},
@@ -77,6 +78,26 @@ function M.new_proxy(def)
   function proxy:add_versionfiles() end
   function proxy:add_configs(name, opt) def.configs[name] = opt or {} end
   function proxy:add_deps(...) append(def.deps, ...) end
+  -- add_patches([version], patchfile, sha256): the patch is applied to the
+  -- extracted source before on_install. Accepted in both Xmake forms.
+  function proxy:add_patches(...)
+    local args = { ... }
+    local sha256
+    if type(args[#args]) == "string" and args[#args]:match("^%x+$") and #args[#args] == 64 then
+      sha256 = table.remove(args)
+    end
+    local version, file
+    if #args >= 2 then
+      version, file = tostring(args[1]), args[2]
+    else
+      file = args[1]
+    end
+    def.patches[#def.patches + 1] = {
+      version = version,
+      file = tostring(file),
+      sha256 = sha256,
+    }
+  end
   function proxy:set_kind(kind, opt)
     def.kind = kind
     def.kind_options = opt or {}
@@ -281,6 +302,9 @@ function M.load(path)
     package_end = function() end,
   }, { __index = platform_helpers() }))
   env.os = os_helpers()
+  -- Xmake definitions resolve patch paths with os.scriptdir().
+  local scriptdir = util.dirname(path)
+  env.os.scriptdir = function() return scriptdir end
   env.io = io_helpers()
   env.path = {
     join = util.join, directory = util.dirname, filename = util.basename,
@@ -320,6 +344,7 @@ function M.load(path)
   if not ok then error("error loading package definition " .. path .. ": " .. tostring(err), 0) end
   if not def then error("package definition has no package() name: " .. path, 0) end
   def.path = path
+  def.scriptdir = util.dirname(path)
   return def
 end
 
