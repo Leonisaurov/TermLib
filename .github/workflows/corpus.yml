@@ -25,6 +25,9 @@ on:
       require_builds:
         description: Fail when fewer projects really build with Xmake (0 = off)
         default: "0"
+      xmake_repo_commit:
+        description: xmake-repo commit used by both sides (empty = current master)
+        default: "a37cfc787d87e0ae98e0d2bbd0fe5a9e9f0edc60"
 
 permissions:
   contents: read
@@ -44,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +70,8 @@ jobs:
           chmod +x build/xmake-ref/xmake
           build/xmake-ref/xmake --version
       - name: Package repository shared by both sides
+        env:
+          XMAKE_REPO_COMMIT: ${{ github.event.inputs.xmake_repo_commit || 'a37cfc787d87e0ae98e0d2bbd0fe5a9e9f0edc60' }}
         run: |
           mkdir -p build/xmake-home/.xmake/repositories
           git clone --depth 1 https://github.com/xmake-io/xmake-repo \
@@ -85,6 +90,16 @@ jobs:
           git -C "$repo" fetch -q --unshallow origin
           git -C "$repo" fetch -q origin master
           git -C "$repo" checkout -q -B master FETCH_HEAD
+          # Reproducibility: pin the repository commit. Xmake still pulls
+          # master itself, so origin is pointed at the checkout: the pull is a
+          # no-op instead of moving the tree.
+          if [ -n "${XMAKE_REPO_COMMIT:-}" ]; then
+            git -C "$repo" checkout -q "$XMAKE_REPO_COMMIT"
+            git -C "$repo" branch -f master "$XMAKE_REPO_COMMIT"
+            git -C "$repo" checkout -q master
+            git -C "$repo" remote set-url origin "$repo"
+            echo "xmake-repo pinned at $(git -C "$repo" rev-parse HEAD)"
+          fi
       - name: Differential run (shard ${{ matrix.shard }})
         env:
           SHARD: ${{ matrix.shard }}
