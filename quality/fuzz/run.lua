@@ -59,17 +59,35 @@ local function record(entry)
 end
 
 if opts.mode == "valid" then
-  -- Reduce a failing program while the exact failure class is preserved, and
-  -- optionally keep the result as a regression. Works for COMPILE_ERROR too.
-  local function reduce_and_save(source, seed, level, status, ref_rc, ref_out)
+  -- Identity of a failure: the coarse status alone is not enough, or the
+  -- reducer "preserves" a compile error by turning it into a syntax error.
+  local function diag_signature(text)
+    local line = (text or ""):match("luanc: [^\n]*") or text or ""
+    line = line:gsub("^luanc: ", "")
+    line = line:gsub("^@?[^%s]-%.lua:%d*:?%d*:? ", "")
+    local stage, msg = line:match("^(%a+): (.*)$")
+    return (stage or "?") .. ": " .. (msg or "?")
+  end
+  local function signature(status, detail)
+    if status == "COMPILE_ERROR" then return "COMPILE_ERROR|" .. diag_signature(detail) end
+    if status == "STDOUT_DIFF" then return status .. "|" .. ((detail or ""):match("ref=.*") or "") end
+    if status == "CRASH" then return status .. "|" .. ((detail or ""):match("signal %d+") or "") end
+    return status
+  end
+
+  -- Reduce a failing program while the exact failure identity is preserved,
+  -- and optionally keep the result as a regression. Works for COMPILE_ERROR.
+  local function reduce_and_save(source, seed, level, status, detail, ref_rc, ref_out)
     if not opts.reduce then return end
+    local want = signature(status, detail)
     local function predicate(candidate)
       local probe = work .. "/probe.lua"
       lab.writefile(probe, candidate)
-      local pexe = lab.compile(probe, { level = level, outdir = work .. "/reduce_build" })
-      if not pexe then return status == "COMPILE_ERROR" end
-      local prc, pout, perr = lab.run_exe(pexe)
-      return lab.classify(ref_rc, ref_out, prc, pout, perr) == status
+      local pexe, perr = lab.compile(probe, { level = level, outdir = work .. "/reduce_build" })
+      if not pexe then return signature("COMPILE_ERROR", perr) == want end
+      if status == "COMPILE_ERROR" then return false end
+      local prc, pout, pperr = lab.run_exe(pexe)
+      return signature(lab.classify(ref_rc, ref_out, prc, pout, pperr)) == want
     end
     local minimal, calls = reducer.reduce(source, predicate)
     local mfile = string.format("%s/min_%d_O%d.lua", work, seed, level)
@@ -101,12 +119,12 @@ if opts.mode == "valid" then
         local exe, err = lab.compile(file, { level = level, outdir = work .. "/build" })
         if not exe then
           record({ seed = seed, level = level, status = "COMPILE_ERROR", detail = err, file = file })
-          reduce_and_save(source, seed, level, "COMPILE_ERROR", ref_rc, ref_out)
+          reduce_and_save(source, seed, level, "COMPILE_ERROR", err, ref_rc, ref_out)
         else
           local rc, out, stderr = lab.run_exe(exe)
           local status, detail = lab.classify(ref_rc, ref_out, rc, out, stderr)
           record({ seed = seed, level = level, status = status, detail = detail, file = file, exe = exe })
-          if status ~= "OK" then reduce_and_save(source, seed, level, status, ref_rc, ref_out) end
+          if status ~= "OK" then reduce_and_save(source, seed, level, status, detail, ref_rc, ref_out) end
         end
       end
       if opts.gcstress > 0 and #opts.levels > 0 then

@@ -200,11 +200,9 @@ target("app")
   lab.writefile(ref .. "/src/main.c", '#include <stdio.h>\n#include "util.h"\nint main(void) { printf("v=%d\\n", util()); return 0; }\n')
   local xrc, xf_out, xf_err = lab.exec("xmake f -y", { cwd = ref, timeout = 300 })
   local xb, xb_out, xb_err = lab.exec("xmake -y", { cwd = ref, timeout = 300 })
-  -- The exact Xmake output layout is not a contract: locate the binary.
-  local _, found = lab.exec("find build -type f -name app 2>/dev/null | head -1", { cwd = ref })
-  found = (found or ""):gsub("%s+$", "")
-  local xrun_rc, xrun = nil, ""
-  if found ~= "" then xrun_rc, xrun = lab.exec(lab.shquote(found), { cwd = ref }) end
+  -- Ask Xmake to run its own target instead of guessing its output layout.
+  local xrun_rc, xrun_out = lab.exec("xmake run app", { cwd = ref, timeout = 120 })
+  local xv = (xrun_out or ""):match("v=(%d+)")
   -- luamake on the same sources
   local lp = work .. "/luamake-project"
   lab.mkdirp(lp .. "/src")
@@ -218,12 +216,13 @@ target("app")
   set_outputdir("build/bin")
 ]])
   local lrc = lab.exec(LUAMAKE .. " build", { cwd = lp, timeout = 300 })
-  local lrun_rc, lrun = lab.exec(lab.shquote(lp .. "/build/bin/app"), { cwd = lp })
+  local lrun_rc, lrun_out = lab.exec(lab.shquote(lp .. "/build/bin/app"), { cwd = lp })
+  local lv = (lrun_out or ""):match("v=(%d+)")
   check("xmake.differential",
-    xrc == 0 and xb == 0 and lrc == 0 and xrun_rc == 0 and lrun_rc == 0 and xrun == lrun,
-    string.format("xmake=%d/%d luamake=%d run=%s/%s xout=%q lout=%q err=%s", xrc, xb, lrc,
-      tostring(xrun_rc), tostring(lrun_rc), xrun, lrun,
-      (xf_out .. xf_err .. xb_out .. xb_err):gsub("%s+", " "):sub(1, 200)))
+    xrc == 0 and xb == 0 and lrc == 0 and xrun_rc == 0 and lrun_rc == 0 and xv ~= nil and xv == lv,
+    string.format("xmake=%d/%d/%d luamake=%d/%d xv=%s lv=%s err=%s", xrc, xb, xrun_rc, lrc,
+      lrun_rc, tostring(xv), tostring(lv),
+      (xf_out .. xf_err .. xb_out .. xb_err):gsub("%s+", " "):sub(1, 160)))
 else
   skip("xmake.differential", "xmake not installed (CI deep profile installs it)")
 end
