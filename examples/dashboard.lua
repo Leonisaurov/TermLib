@@ -35,6 +35,11 @@ local function meminfo()
 end
 
 local app = tui.app()
+-- The footer advertises Ctrl-Q: bind it (Ctrl-C is the App default).
+local commands = tui.commands.new()
+app:set_commands(commands)
+commands:register("quit", { description = "Quit", keys = { "ctrl+q" },
+  run = function() app:quit() end })
 
 local root = tui.box{ direction = "column", padding = 1, gap = 1 }
 local header = root:add(tui.box{ direction = "row", gap = 2, height = 1 })
@@ -67,7 +72,7 @@ local samples = table_box:add(tui.table{
 })
 
 local footer = root:add(tui.label{
-  text = "Ctrl-C quits · real data from /proc when available",
+  text = "Ctrl-Q quits · real data from /proc when available",
   style = "bright_black",
 })
 
