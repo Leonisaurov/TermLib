@@ -27,10 +27,11 @@ end
 local function fake_luanc(root)
   util.mkdir_p(root)
   local path = util.join(root, "luanc")
-  -- Termux/Android has no /bin/sh: use the shell that is really on PATH.
+  -- Termux/Android has no /bin/sh: use the shell that is really on PATH,
+  -- both for this fake compiler and for the executable it generates.
   local sh = util.trim(util.exec_capture("command -v sh 2>/dev/null") or "")
   if sh == "" then sh = "/bin/sh" end
-  write(root, "luanc", "#!" .. sh .. "\n" .. [[
+  local body = [[
 if [ "$1" = "--version" ]; then echo "luanc 9.9.9-test"; exit 0; fi
 if [ -n "$ARGV_FILE" ]; then
   : > "$ARGV_FILE"
@@ -41,14 +42,16 @@ if [ "$1" = "build" ]; then
   [ -n "$out" ] || { echo "fake luanc: no output in manifest" >&2; exit 1; }
   mkdir -p "$(dirname "$out")"
   {
-    echo '#!/bin/sh'
+    echo '#!@SH@'
     echo 'if [ -n "$ARGS_FILE" ]; then : > "$ARGS_FILE"; for a in "$@"; do printf "%s\\n" "$a" >> "$ARGS_FILE"; done; fi'
     echo 'exit 0'
   } > "$out"
   chmod +x "$out"
 fi
 exit 0
-]])
+]]
+  body = body:gsub("@SH@", sh)
+  write(root, "luanc", "#!" .. sh .. "\n" .. body)
   util.chmod_x(path)
   return path
 end
