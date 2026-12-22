@@ -290,7 +290,7 @@ jobs:
             lua compiler/tools/luanc.lua compile quality/.work/official/lua-5.4.9-tests/$f.lua \
               --root compiler/src --aot=dynamic -O1 -o /tmp/valgrind-$f || continue
             ( cd quality/.work/official/lua-5.4.9-tests && \
-              valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+              timeout 600 valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
                 --log-file=$GITHUB_WORKSPACE/build/quality/valgrind-$f.log /tmp/valgrind-$f ) || true
             cat build/quality/valgrind-$f.log
           done
