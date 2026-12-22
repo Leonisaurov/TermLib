@@ -112,7 +112,7 @@ struct lnc_closure {
   int nup;
   const char *source;   /* chunk that defined it ("@path"); NULL for C functions */
   int linedefined;      /* line where the function starts, 0 when unknown */
-  const char **upnames; /* upvalue names for debug.getupvalue; NULL: none */
+  const char *const *upnames; /* upvalue names for debug.getupvalue; NULL: none */
   int nparams;          /* declared parameters (debug.getinfo 'u') */
   int isvararg;
   lnc_upval *upvals[1];

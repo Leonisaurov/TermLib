@@ -339,6 +339,20 @@ do
   end
 end
 
+-- 5d. GC-stress regression: debug.getinfo builds a table of fresh strings --
+do
+  local exe, err = build("gcstress", "gcstress")
+  if not exe then
+    report("gcstress builds", false, err)
+  else
+    report("gcstress builds", true)
+    local code, out, err2 = run(exe, nil, nil, nil, 120)
+    local sanit = sanit_detail(err2)
+    report("getinfo under GC stress", code == "0" and out:find("gcstress ok", 1, true) ~= nil and not sanit,
+      sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(out):sub(-200) .. tostring(err2):sub(-200)))
+  end
+end
+
 -- 6. GC stress on the SDK example --------------------------------------
 do
   local exe = work .. "/hello_native"

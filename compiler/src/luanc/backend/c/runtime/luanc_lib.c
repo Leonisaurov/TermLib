@@ -2404,8 +2404,22 @@ static void debug_short_src(const char *source, char *buf, size_t cap) {
   buf[n] = '\0';
 }
 
-static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  lnc_value lv = lnc_arg(args, nargs, 1);
+/* debug.getinfo fills a table with fresh strings: the key and the value are
+ * both new objects held only in C locals, so a collection during the second
+ * allocation would free the first (the GC cannot see the C stack).  Root
+ * both around the set. */
+static void debug_setstr(lnc_state *S, lnc_value t, const char *key, const char *val) {
+  lnc_value k = lnc_newstr_c(S, key);
+  lnc_value v;
+  lnc_pushroot(S, k);
+  v = lnc_newstr_c(S, val);
+  lnc_pushroot(S, v);
+  lnc_setfield(S, t, k, v);
+  lnc_poproot(S);
+  lnc_poproot(S);
+}
+
+static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {  lnc_value lv = lnc_arg(args, nargs, 1);
   lnc_value wv = lnc_arg(args, nargs, 2);
   const char *what = wv.tag == LNC_TSTR ? ((lnc_str *)wv.u.gc)->data : "flnStu";
   lnc_closure *cl = NULL;   /* NULL: the C function getinfo itself (level 0) */
@@ -2431,10 +2445,9 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
     const char *source = cl && cl->source ? cl->source : "=[C]";
     char shortbuf[64];
     debug_short_src(source, shortbuf, sizeof shortbuf);
-    lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, source));
-    lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, shortbuf));
-    lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S,
-      !cl || cl->is_c ? "C" : is_main ? "main" : "Lua"));
+    debug_setstr(S, t, "source", source);
+    debug_setstr(S, t, "short_src", shortbuf);
+    debug_setstr(S, t, "what", !cl || cl->is_c ? "C" : is_main ? "main" : "Lua");
     lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"),
       lnc_intv(cl && !cl->is_c ? cl->linedefined : -1));
     lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
@@ -2458,7 +2471,7 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
     /* Names come from the bytecode's call site in the reference; the AOT
      * backend has no such table, so they are reported as unknown. */
     lnc_setfield(S, t, lnc_newstr_c(S, "name"), lnc_nilv());
-    lnc_setfield(S, t, lnc_newstr_c(S, "namewhat"), lnc_newstr_c(S, ""));
+    debug_setstr(S, t, "namewhat", "");
   }
   lnc_poproot(S);
   return lnc_ret1(out, outcap, t);

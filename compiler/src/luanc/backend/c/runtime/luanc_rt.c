@@ -1373,6 +1373,7 @@ void lnc_tailcall(lnc_state *S, lnc_value *base, int nargs) {
 int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   lnc_value *outbase = base;
   int outcap;
+  int rooted = 0;
   {
     /* Lua calls are C calls: detect C stack exhaustion before it crashes. */
     char *here_ = lnc_cstack_ptr();
@@ -1380,15 +1381,18 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (used_ < 0) used_ = -used_;
     if ((size_t)used_ > S->cstack_limit) lnc_runtime_error(S, "stack overflow");
   }
-  {
+  if (!lnc_in_stack(S, base)) {
     /* base may live in a plain C array (the generated main does this), which
-     * the GC does not scan.  Root the function and its arguments across the
-     * collection below: no frame exists yet to keep them alive. */
+     * the GC does not scan.  Root the function and its arguments for the
+     * whole call, not just the collection below: the running frame keeps the
+     * closure in C memory, so a collection during the call could free it
+     * (heap-use-after-free in debug.getinfo under GC stress).  On error the
+     * roots are dropped by the protected call that catches it (ntemp). */
     int i;
     for (i = 0; i <= nargs; i++) lnc_pushroot(S, base[i]);
-    lnc_checkgc(S);
-    for (i = 0; i <= nargs; i++) lnc_poproot(S);
+    rooted = nargs + 1;
   }
+  lnc_checkgc(S);
   if (nres >= 0) {
     outcap = nres;
   } else if (lnc_in_stack(S, outbase)) {
@@ -1441,6 +1445,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (nres >= 0) {
       int i;
       for (i = n; i < outcap; i++) outbase[i] = lnc_nilv();
+      if (rooted) S->ntemp -= rooted;
       return nres;
     }
     /* Publish the results just written: the caller frame must keep them
@@ -1453,6 +1458,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       if (fr != NULL && end > fr->base + fr->n) fr->n = end - fr->base;
       if (end > S->stacktop) S->stacktop = end;
     }
+    if (rooted) S->ntemp -= rooted;
     return n;
   }
 }
