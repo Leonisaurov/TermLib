@@ -82,3 +82,14 @@ local function vla(x, ...)
   return debug.getlocal(1, -1)
 end
 print(vla(1, "first", "second"))
+-- upvalue identity and join
+local a = 1
+local foo1 = function() return a end
+local foo2 = function() return a end
+print(debug.upvalueid(foo1, 1) == debug.upvalueid(foo2, 1))
+print(debug.upvalueid(foo1, 1) ~= nil, debug.upvalueid(foo1, 2))
+local b = 2
+local foo3 = function() return b end
+print(debug.upvalueid(foo1, 1) ~= debug.upvalueid(foo3, 1))
+debug.upvaluejoin(foo3, 1, foo1, 1)
+print(foo3(), b)

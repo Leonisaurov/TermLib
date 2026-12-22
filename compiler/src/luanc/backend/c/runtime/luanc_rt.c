@@ -227,6 +227,7 @@ static void lnc_propagate(lnc_state *S) {
       case LNC_GCUPVAL: {
         lnc_upval *u = (lnc_upval *)o;
         lnc_markvalue(S, u->v);
+        lnc_markvalue(S, u->id);
         break;
       }
       case LNC_GCTHREAD:
@@ -1057,6 +1058,7 @@ lnc_upval *lnc_newupval(lnc_state *S, lnc_value v) {
   lnc_checkgc(S);
   u = (lnc_upval *)lnc_gcnew(S, LNC_GCUPVAL, sizeof(lnc_upval));
   u->v = v;
+  u->id = lnc_nilv();
   return u;
 }
 

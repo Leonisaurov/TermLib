@@ -86,6 +86,7 @@ typedef int (*lnc_luafn)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
 struct lnc_upval {
   lnc_gcobj hdr;
   lnc_value v;
+  lnc_value id;   /* unique value for debug.upvalueid (created on demand) */
 };
 
 struct lnc_closure {

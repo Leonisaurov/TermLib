@@ -2569,7 +2569,7 @@ static int lib_debug_setlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   return lnc_ret1(out, outcap, lnc_newstr_c(S, debug_reg_name(fr->cl, (int)n)));
 }
 
-static int lib_debug_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+static int lib_debug_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value v = lnc_arg(args, nargs, 1);
   lnc_value mt = lnc_arg(args, nargs, 2);
   if (mt.tag != LNC_TNIL && mt.tag != LNC_TTABLE) {
