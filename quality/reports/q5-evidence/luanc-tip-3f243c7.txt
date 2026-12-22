@@ -5,3 +5,20 @@ FAIL 12_closures              exit 0/0
     ref: "true\9nil\
 "
     got: "true\
+
+# Job conclusions of run 50985039528 (gh run view --json jobs):
+Android Bionic ARM64 (NDK compile + QEMU execution)	success
+native differential (gcc)	failure
+native differential (clang)	failure
+unit (Lua 5.5.1)	success
+unit (Lua luajit-2.1)	success
+distribution (clean prefix)	success
+unit (Lua 5.3.6)	success
+unit (Lua 5.1.5)	success
+unit (Lua 5.4.9)	success
+macOS (clang)	failure
+ASan + UBSan differential	failure
+TermLib applications (PTY, native vs reference)	success
+cross aarch64 (QEMU user)	failure
+unit (Lua 5.2.4)	success
+benchmarks (on demand)	skipped
