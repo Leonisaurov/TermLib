@@ -311,6 +311,22 @@ jobs:
           [ -n "$args" ] || exit 0
           lua5.4 quality/scripts/official_matrix.lua $args --md="$CI_REPORTS/OFFICIAL_MATRIX.md"
 
+      - name: Official suite under ASan/UBSan (deep: name the crash site)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: |
+          # A crash under ASan names the overflow site instead of a bare
+          # stack-smash abort (QA-029). A few representative official files,
+          # strict mode, so the campaign stays short.
+          lua5.4 quality/oracle/run_official.lua --files=utf8,strings,pm,nextvar \
+            --mode=strict --level=1 \
+            --json="$CI_REPORTS/official-sanitized.json" --md="$CI_REPORTS/official-sanitized.md"
+
       - name: Fuzz, valid programs (deep, seeded, reduced and saved)
         if: steps.rev.outputs.profile == 'deep'
         continue-on-error: true
