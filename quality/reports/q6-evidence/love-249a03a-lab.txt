@@ -1,0 +1,16 @@
+# LOVE Native at Interop 249a03a - lab harness vs owner job
+
+## Lab: Quality Lab run 51005954417, job 157470115492 (ubuntu-22.04, LOVE 11.5 6eb8d54)
+window: 4194326
+[ok]   no game source text (marker: LOVE Native L1 fixture: a small but comp...)
+LOVE Native L1: window, rendering, input, update and clean exit verified
+[ok]   no game source text (marker: LOVE Native L2 fixture: a second, playab...)
+LOVE Native L2: graphics, audio, physics, input, resize and persistence verified
+L3 FAIL: native run 1 did not exit cleanly
+
+## Owner: luanc-interop run 50991667443, job 157444725124 (same commit)
+[ok]   no game source text (marker: LOVE Native L1 fixture: a small but comp...)
+LOVE Native L1: window, rendering, input, update and clean exit verified
+[ok]   no game source text (marker: LOVE Native L2 fixture: a second, playab...)
+LOVE Native L2: graphics, audio, physics, input, resize and persistence verified
+L3 FAIL: native run 2 did not exit cleanly

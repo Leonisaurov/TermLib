@@ -1,0 +1,44 @@
+# G13 acceptance campaign - Quality Lab run 51002739077 (product dede078, LuaNC 592640c)
+# Gate re-run locally from the downloaded reports:
+$ lua5.4 quality/scripts/gate.lua --reports=... --profile=standard --g11
+== acceptance gate (standard, g11)
+XPASS  corpus-standard.json: 4 XPASS (triage and promote)
+XPASS  repro-standard.json: 3 XPASS (triage and promote)
+BLOCK  official-standard.json: 4 NEW official-suite results
+BLOCK  campaign failed: g11-native-contract (exit 1)
+BLOCK  campaign failed: g11-studio-e2e (exit 1)
+REJECTED: 3 blocking failure(s)
+
+## Campaign statuses (record.sh)
+g11-native-contract: 1
+g11-native-distribution: 0
+g11-soak-luamake: 0
+g11-soak: 0
+g11-studio-e2e-1: 1
+g11-studio-e2e-2: 1
+g11-studio-e2e-3: 1
+g11-studio-e2e: 1
+g11-terminals: 0
+termlib-suite: 0
+
+## LuaMake contract: four modalities and the launcher probe (job log)
+contract conventional: PASS (22/22)
+contract native: PASS (22/22)
+contract native with the LuaNC backend: PASS (22/22)
+contract native, interpreters masked: PASS (22/22)
+launcher probe (no interpreter): FAIL (exit 99)
+
+## Studio E2E attempts (job log)
+^[[36;1m  echo "studio e2e attempt $attempt: exit $code"^[[0m
+FAIL completion dialog opened
+studio e2e attempt 1: exit 1
+FAIL completion dialog opened
+studio e2e attempt 2: exit 1
+FAIL completion dialog opened
+studio e2e attempt 3: exit 1
+
+## Official suite (strict, -O1): NEW entries
+| NEW | CRASH | runtime | `coroutine` | signal 11: Segmentation fault (core dumped)  |
+| NEW | FAIL | semantics | `locals` | exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/locals.lua:75: assertion failed! |
+| NEW | FAIL | semantics | `nextvar` | exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/nextvar.lua:456: assertion failed! |
+| NEW | FAIL | aot-contract | `utf8` | exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/utf8.lua:32: dynamic code loading is not available in strict AOT mode |

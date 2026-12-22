@@ -33,7 +33,7 @@ on:
       profile:
         description: "Profile to run"
         type: choice
-        options: [quick, standard, deep, g11, studio, love]
+        options: [quick, standard, deep, g11, studio, love, asan]
         default: deep
       luanc_ref:
         description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
@@ -50,6 +50,9 @@ on:
       fuzz_seed:
         description: "First fuzz seed (deep)"
         default: "1"
+      asan_files:
+        description: "Official files under ASan/UBSan (asan profile)"
+        default: "coroutine"
       official_all:
         description: "Run every file of the official suite (deep)"
         type: boolean
@@ -65,9 +68,9 @@ concurrency:
 jobs:
   quality:
     name: Quality lab
-    # The studio profile runs a single minimal job (see studio-e2e below), and
-    # the love profile runs only the LOVE Native job.
-    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love'
+    # The studio profile runs a single minimal job (see studio-e2e below), the
+    # love profile only the LOVE Native job, and asan only the sanitizer job.
+    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love' && github.event.inputs.profile != 'asan'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
