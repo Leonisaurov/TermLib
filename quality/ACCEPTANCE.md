@@ -12,7 +12,7 @@ every verdict below comes from this lab's own pinned campaign.
 
 | Component | Commit | Category |
 | --- | --- | --- |
-| Quality Lab | campaigns at `33568fe`, `16b5742`, `4320e3d`; triage and report on this branch (`725949b`..`7fa44fe`) | pinned candidate (this branch) |
+| Quality Lab | campaigns at `33568fe`, `16b5742`, `4320e3d`; triage and report on this branch (`725949b` onwards) | pinned candidate (this branch) |
 | TermLib / LuaMake (G13 successor) | `53d96714b2469cd5462ae7ac377f85936393f94e` | pinned candidate |
 | LuaNC (G8) | `ff212b4621ae4ce1ecae8354635e83d2c57fbc2a` | pinned candidate (`luanc` + `matrix` CI green) |
 | Interop | `8629874` in the standard/g11/deep campaigns; `9e300d8` in the interop campaign | pinned candidate (`9e300d8` is the first fully green `luanc-interop` checkpoint, run 50963497801) |
@@ -67,8 +67,8 @@ commit (`ff212b4`), not something the lab staged and observed.
   local `.work` directory reused across runs is not a snapshot guarantee; the
   CI runs are. The pinned trees carry no prebuilt LuaNC module: the only
   committed binary objects are two files of the `rust-c` example
-  (`git ls-tree -r ff212b4`), and every campaign program is built through
-  `luanc.lua` from the materialized sources.
+  (`q4-evidence/dynabi-tree.txt`, `git ls-tree -r`), and every campaign
+  program is built through `luanc.lua` from the materialized sources.
 - Within a run, a host and the modules it loads are built from the same pinned
   tree; the native distribution test is the front where an installed host and
   its installed modules meet, and its lifecycle is green at `53d9671`.

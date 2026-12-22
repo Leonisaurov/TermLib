@@ -1,0 +1,8 @@
+# Prebuilt binary objects committed in the pinned trees (Q4)
+# Command (from the repository root): git ls-tree -r <commit> --name-only | grep -E '\.(so|o|a|dll|dylib)$'
+# LuaNC ff212b4:
+examples/extensions/rust-c/build/bin/obj/app/src_fast_rs-0e477a.a
+examples/extensions/rust-c/build/bin/obj/app/src_main_c-1fd009.o
+# Product 53d9671:
+examples/extensions/rust-c/build/bin/obj/app/src_fast_rs-0e477a.a
+examples/extensions/rust-c/build/bin/obj/app/src_main_c-1fd009.o
