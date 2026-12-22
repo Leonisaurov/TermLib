@@ -116,6 +116,23 @@ CI; LuaMake only orchestrates it.
 | dynamic thread code | `main.lua:20: love.thread.newThread(source): run-time compilation is disabled in strict AOT` |
 | unsupported module | `love: module 'video' is not available in this build` |
 
+## What a build needs, and what the artifact needs
+
+Three different requirements, kept apart on purpose:
+
+- **Building the SDK** (bootstrap): a Lua host to run the build driver
+  (`lua5.4` or `lua`; the scripts use `$LUA` or the interpreter that runs
+  them), plus a C toolchain.
+- **Building an external project against the SDK**: the same Lua host and C
+  toolchain, the SDK prefix (`LUANC_INTEROP_DIR`, `LUANC_RUNTIME_DIR`), and
+  nothing from the repository - `tests/run_install_tests.lua` proves it by
+  building a copied project against an installed, then moved, prefix.
+- **Running the produced artifact**: nothing.  No Lua interpreter, no LuaJIT,
+  no bytecode: `love/audit_love_native.sh` checks the executable and the
+  engine library for VM symbols, bytecode signatures and embedded game
+  source.  A dynamic build (Native Dynamic) is the only one that needs the
+  compiler at run time, and only for the chunks it compiles.
+
 ## The tools that exist today
 
 - `tools/love_native_cli.lua init <dir> [--name N]` writes a complete
