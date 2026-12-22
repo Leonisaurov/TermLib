@@ -1397,7 +1397,13 @@ void lnc_setargs(lnc_state *S, int argc, char **argv) {
   }
   {
     const char *arg0 = getenv("LUANC_ARG0");
-    if (arg0 && *arg0) lnc_rawset(S, t, lnc_intv(0), lnc_newstr_c(S, arg0));
+    if (arg0 && *arg0) {
+      /* fresh string as the value: root it across the insertion */
+      lnc_value v = lnc_newstr_c(S, arg0);
+      lnc_pushroot(S, v);
+      lnc_rawset(S, t, lnc_intv(0), v);
+      lnc_poproot(S);
+    }
   }
   lnc_setglobal(S, "arg", t);
   lnc_poproot(S);

@@ -977,7 +977,14 @@ static int lib_tbl_pack(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   int i;
   lnc_pushroot(S, t);
   for (i = 1; i <= nargs; i++) lnc_rawset(S, t, lnc_intv(i), args[i - 1]);
-  lnc_rawset(S, t, lnc_newstr_c(S, "n"), lnc_intv(nargs));
+  {
+    /* the key is a fresh string: root it across the insertion, which may
+     * grow the table and run the GC */
+    lnc_value k = lnc_newstr_c(S, "n");
+    lnc_pushroot(S, k);
+    lnc_rawset(S, t, k, lnc_intv(nargs));
+    lnc_poproot(S);
+  }
   lnc_poproot(S);
   return lnc_ret1(out, outcap, t);
 }
@@ -3294,7 +3301,14 @@ void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn) {
 /* Registers a plain field; the audit tool recognizes this shape. */
 static void lnc_setlibfield(lnc_state *S, lnc_table *t, const char *name, lnc_value v) {
   lnc_pushroot(S, v);
-  lnc_rawset(S, lnc_tablev(t), lnc_newstr_c(S, name), v);
+  {
+    lnc_value k = lnc_newstr_c(S, name);
+    lnc_pushroot(S, v);
+    lnc_pushroot(S, k);
+    lnc_rawset(S, lnc_tablev(t), k, v);
+    lnc_poproot(S);
+    lnc_poproot(S);
+  }
   lnc_poproot(S);
 }
 
@@ -3852,7 +3866,14 @@ void lnc_openlibs(lnc_state *S) {
     lnc_setfunc(S, filelib, "flush", lib_file_flush);
     file_mt = lnc_newtable(S);
     lnc_pushroot(S, file_mt);
-    lnc_rawset(S, file_mt, lnc_newstr_c(S, "__index"), flv);
+    {
+      lnc_value k = lnc_newstr_c(S, "__index");
+      lnc_pushroot(S, flv);
+      lnc_pushroot(S, k);
+      lnc_rawset(S, file_mt, k, flv);
+      lnc_poproot(S);
+      lnc_poproot(S);
+    }
     {
       /* Each freshly allocated key/value must be rooted while the next
        * allocation runs: with LUANC_GCSTRESS a GC can happen inside
@@ -3972,10 +3993,38 @@ void lnc_openlibs(lnc_state *S) {
     {
       lnc_value searchers = lnc_newtable(S);
       lnc_pushroot(S, searchers);
-      lnc_rawset(S, searchers, lnc_intv(1), lnc_newcclosure(S, searcher_preload, 0));
-      lnc_rawset(S, searchers, lnc_intv(2), lnc_newcclosure(S, searcher_lua, 0));
-      lnc_rawset(S, searchers, lnc_intv(3), lnc_newcclosure(S, searcher_c, 0));
-      lnc_rawset(S, searchers, lnc_intv(4), lnc_newcclosure(S, searcher_croot, 0));
+      {
+        /* the closure is fresh: root it across the insertion, which
+         * may grow the table and run the GC */
+        lnc_value f = lnc_newcclosure(S, searcher_preload, 0);
+        lnc_pushroot(S, f);
+        lnc_rawset(S, searchers, lnc_intv(1), f);
+        lnc_poproot(S);
+      }
+      {
+        /* the closure is fresh: root it across the insertion, which
+         * may grow the table and run the GC */
+        lnc_value f = lnc_newcclosure(S, searcher_lua, 0);
+        lnc_pushroot(S, f);
+        lnc_rawset(S, searchers, lnc_intv(2), f);
+        lnc_poproot(S);
+      }
+      {
+        /* the closure is fresh: root it across the insertion, which
+         * may grow the table and run the GC */
+        lnc_value f = lnc_newcclosure(S, searcher_c, 0);
+        lnc_pushroot(S, f);
+        lnc_rawset(S, searchers, lnc_intv(3), f);
+        lnc_poproot(S);
+      }
+      {
+        /* the closure is fresh: root it across the insertion, which
+         * may grow the table and run the GC */
+        lnc_value f = lnc_newcclosure(S, searcher_croot, 0);
+        lnc_pushroot(S, f);
+        lnc_rawset(S, searchers, lnc_intv(4), f);
+        lnc_poproot(S);
+      }
       lnc_setlibfield(S, pkg, "searchers", searchers);
       lnc_poproot(S);
     }
