@@ -142,6 +142,11 @@ jobs:
           valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
             --log-file=/tmp/valgrind-coroutines.log /tmp/valgrind-coroutines
           cat /tmp/valgrind-coroutines.log
+          lua compiler/tools/luanc.lua compile compiler/tests/differential/21_coroutine_errors.lua \
+            --root compiler/src -o /tmp/valgrind-coroutine-errors
+          valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+            --log-file=/tmp/valgrind-coroutine-errors.log /tmp/valgrind-coroutine-errors
+          cat /tmp/valgrind-coroutine-errors.log
       - name: Quality Lab differential corpus (independent lab)
         # A diagnostic campaign still runs after an earlier failure.
         if: matrix.cc == 'gcc' && !cancelled()
@@ -216,6 +221,25 @@ jobs:
           lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic --timeout=300 \
             --files=strings,utf8,tpack,nextvar,pm,sort,calls,coroutine,constructs,goto,literals,math,errors,events,locals,closure,gc \
             --json=build/quality/official-probe.json --md=build/quality/official-probe.md
+      # QA-023: closure.lua is far slower natively than in the reference.
+      # The ladder runs prefixes of the file and prints the time of each, so
+      # the section where the cost explodes is located by measurement, not
+      # by guesswork.  Diagnostic only.
+      - name: Official closure.lua profile (line ladder, on demand)
+        if: matrix.cc == 'gcc' && !cancelled() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[profile]'))
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          sh quality/oracle/fetch_official.sh
+          lua quality/oracle/run_official.lua --profile --level=1 --mode=dynamic --files=closure \
+            --profile-timeout=15 \
+            --json=build/quality/official-profile.json --md=build/quality/official-profile.md
       - name: Quality reports
         if: always()
         uses: actions/upload-artifact@v4

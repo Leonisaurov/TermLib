@@ -37,13 +37,16 @@ for _, a in ipairs(arg or {}) do
   elseif a:match("^%-%-mode=") then opts.mode = a:sub(8)
   elseif a == "--keep" then opts.keep = true
   elseif a == "--probe" then opts.probe = true
+  elseif a == "--profile" then opts.profile = true
+  elseif a:match("^%-%-profile%-step=(%d+)") then opts.profile_step = tonumber(a:match("^%-%-profile%-step=(%d+)"))
+  elseif a:match("^%-%-profile%-timeout=(%d+)") then opts.profile_timeout = tonumber(a:match("^%-%-profile%-timeout=(%d+)"))
   elseif a:match("^%-%-timeout=(%d+)") then opts.timeout = tonumber(a:match("^%-%-timeout=(%d+)"))
   elseif a:match("^%-%-json=") then opts.json = a:sub(8)
   elseif a:match("^%-%-md=") then opts.md = a:sub(6)
   else error("unknown option " .. a) end
 end
-opts.json = opts.json or (lab.quality .. "/reports/official-latest.json")
-opts.md = opts.md or (lab.quality .. "/reports/official-latest.md")
+opts.json = opts.json or (lab.quality .. (opts.profile and "/reports/official-profile.json" or "/reports/official-latest.json"))
+opts.md = opts.md or (lab.quality .. (opts.profile and "/reports/official-profile.md" or "/reports/official-latest.md"))
 
 local suite = lab.quality .. "/.work/official/lua-5.4.9-tests"
 local probe = io.open(suite .. "/all.lua", "r")
@@ -123,6 +126,50 @@ local function detail_limit()
   return opts.probe and 4000 or 240
 end
 
+-- Diagnostic ladder for a slow file: runs prefixes of the file (cut only
+-- before a top-level line, so each prefix is a complete program) and prints
+-- the CPU time of each run.  The first prefix that hits the timeout marks the
+-- section where the cost explodes; nothing here is a pass/fail criterion.
+local function profile_file(path, name)
+  local f = io.open(path, "rb")
+  if not f then return end
+  local src = f:read("a")
+  f:close()
+  local lines = {}
+  for line in (src .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+  local total = #lines
+  local step = opts.profile_step or math.max(1, math.floor(total / 12))
+  local limit = opts.profile_timeout or 15
+  local dir = work .. "/profile"
+  lab.mkdirp(dir)
+  print(string.format("profile %s: %d lines, cut every ~%d, %ds per run, mode=%s",
+    name, total, step, limit, opts.mode))
+  local last = 0
+  for k = 1, total do
+    local nextline = lines[k + 1]
+    if (k == total or (nextline and nextline:match("^%S"))) and k - last >= step then
+      last = k
+      local srcpath = string.format("%s/%s-%04d.lua", dir, name, k)
+      lab.writefile(srcpath, table.concat(lines, "\n", 1, k) .. "\n")
+      local exe = lab.compile(srcpath, { level = opts.level, mode = opts.mode, outdir = dir })
+      if not exe then
+        print(string.format("  lines 1..%-4d COMPILE_SKIP", k))
+      else
+        -- os.clock includes the CPU time of waited-for children on POSIX,
+        -- and the compiled program is the only child in this window.
+        local t0 = os.clock()
+        local rc = lab.run_exe(exe, { cwd = suite, timeout = limit })
+        local dt = os.clock() - t0
+        print(string.format("  lines 1..%-4d %7.2fs  %s", k, dt, lab.exit_label(rc)))
+        if rc == 124 then
+          print(string.format("  first timeout at line %d: %s", k, (lines[k] or ""):sub(1, 100)))
+          break
+        end
+      end
+    end
+  end
+end
+
 local results = {}
 local function record(entry)
   results[#results + 1] = entry
@@ -139,6 +186,8 @@ for _, name in ipairs(files) do
     if ref_rc ~= 0 then
       record({ file = name, status = "SKIP",
         detail = "reference " .. lab.exit_label(ref_rc) .. ": " .. ref_err:gsub("%s+$", ""):sub(1, 160) })
+    elseif opts.profile then
+      profile_file(path, name)
     else
       local compile_path = path
       if opts.probe then
