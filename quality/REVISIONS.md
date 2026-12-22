@@ -17,6 +17,21 @@ that may have moved. `PINS` holds the same pins in short form.
 | LuaNC G5 | `34a754e` | LuaNC | previous checkpoint, kept for regression comparison |
 | G10 checkpoint | `c9b8338` | TermLib + LuaNC | historical integration record |
 
+## Q4.0 candidate pins (2026-12-22)
+
+Fixed in `quality/pins/*.pin` for the Q4 campaign. A green owner CI is a
+candidate signal, never an acceptance: only this lab's pinned run decides.
+
+| Component | Commit | Delta since Q3 | Owner CI observed at pin time |
+| --- | --- | --- | --- |
+| Integration G13 successor | `53d9671` | 5 commits after `f2c28b7` (`ab492ba` locate the C runtime from nested build dirs, `18b2ce5` Studio LuaNC backend selection, `d7f9de0`, `3b41940`, `53d9671` docs) | `matrix` push and `G10 integration` push green; the `luanc` pull-request run `50955447164` failed one job: *TermLib applications (PTY, native vs reference)*, Notes visual equivalence (reference-only text) |
+| LuaNC G8 | `ff212b4` | 6 commits after `b712999`, including `84fa711` (`ipairs` honors `__index`) and `ff212b4` (DYNABI 4 for the G8 state layout) | `luanc` push `50953759610` and `matrix` push `50953759651` green |
+| Interop | `8629874` | LOVE Ogg/Theora video decoded by the engine | still in progress at pin time (`matrix` running; `luanc-interop` run cancelled) - the SDK verdict waits for its green checkpoint |
+| Quality Lab | `3bee650` | Q3 closing checkpoint | this branch |
+
+The Q3 pinned candidate (`f2c28b7`, `b712999`, `83f0636`) remains the
+historical record of that round; no Q4 result overwrites its reports.
+
 ## Q3.0 reconciliation (2026-12-22)
 
 Observed with `git ls-remote` and each own continuity document

@@ -1,6 +1,9 @@
-# Q3 standard campaign pin (revalidation of the 27 findings).
-# Observed 2026-12-22 at Q3.0 reconciliation:
-#   Integration G13 f2c28b7, LuaNC b712999, Interop 83f0636 (I4 published).
-PRODUCT_REF=f2c28b7893939cefe6c31fc1ada6451ceb8f27b9
-LUANC_REF=b71299936825ccdf6e57601f5dda2f2bd5e732bc
-INTEROP_REF=83f0636f4592d6ad40848821be25056ec1e528bd
+# Q4 standard campaign pin (revalidation after Q3).
+# Observed 2026-12-22:
+#   Integration G13 successor 53d9671 (matrix green; the luanc PR run has a
+#   failing Notes visual-equivalence job), LuaNC ff212b4 (DYNABI 4, G8
+#   checkpoint; luanc + matrix CI green), Interop 8629874 (LOVE Ogg/Theora;
+#   its CI was still in progress when this pin was written).
+PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
+LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
+INTEROP_REF=8629874f026cf7f9b048c2094b3746f2706633ad

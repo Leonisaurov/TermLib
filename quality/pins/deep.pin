@@ -1,7 +1,7 @@
-# Q3 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
+# Q4 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
 # Same candidate as standard.pin; the official suite runs in both modes.
-PRODUCT_REF=f2c28b7893939cefe6c31fc1ada6451ceb8f27b9
-LUANC_REF=b71299936825ccdf6e57601f5dda2f2bd5e732bc
-INTEROP_REF=83f0636f4592d6ad40848821be25056ec1e528bd
+PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
+LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
+INTEROP_REF=8629874f026cf7f9b048c2094b3746f2706633ad
 # strict = AOT contract enforced; dynamic = Native Dynamic (run-time chunks).
 OFFICIAL_MODES="strict dynamic"
