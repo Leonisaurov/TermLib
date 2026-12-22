@@ -2392,6 +2392,21 @@ static void debug_short_src(const char *source, char *buf, size_t cap) {
   buf[n] = '\0';
 }
 
+/* debug.getinfo fills a table with fresh strings: the key and the value are
+ * both new objects, and the collector cannot see C locals, so a collection
+ * during the second allocation would free the first.  Root both around the
+ * table set. */
+static void debug_setstr(lnc_state *S, lnc_value t, const char *key, const char *val) {
+  lnc_value k = lnc_newstr_c(S, key);
+  lnc_value v;
+  lnc_pushroot(S, k);
+  v = lnc_newstr_c(S, val);
+  lnc_pushroot(S, v);
+  lnc_setfield(S, t, k, v);
+  lnc_poproot(S);
+  lnc_poproot(S);
+}
+
 static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value lv = lnc_arg(args, nargs, 1);
   lnc_value wv = lnc_arg(args, nargs, 2);
@@ -2403,9 +2418,9 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
   lnc_pushroot(S, t);
   if (level == 0) {
     if (strchr(what, 'S')) {
-      lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, "=[C]"));
-      lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, "[C]"));
-      lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S, "C"));
+      debug_setstr(S, t, "source", "=[C]");
+      debug_setstr(S, t, "short_src", "[C]");
+      debug_setstr(S, t, "what", "C");
       lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"), lnc_intv(-1));
       lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
     }
@@ -2423,10 +2438,10 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
     source = frame_source(fr);
     debug_short_src(source, shortbuf, sizeof shortbuf);
     if (strchr(what, 'S')) {
-      lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, source));
-      lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, shortbuf));
-      lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S,
-        source[0] == '=' ? "C" : (fr->cl && fr->cl->linedefined == 0) ? "main" : "Lua"));
+      debug_setstr(S, t, "source", source);
+      debug_setstr(S, t, "short_src", shortbuf);
+      debug_setstr(S, t, "what",
+        source[0] == '=' ? "C" : (fr->cl && fr->cl->linedefined == 0) ? "main" : "Lua");
       lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"),
         lnc_intv(fr->cl ? fr->cl->linedefined : -1));
       lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));

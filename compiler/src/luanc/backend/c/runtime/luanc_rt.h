@@ -335,6 +335,8 @@ struct lnc_state {
   double gc_pause_max;     /* longest single collection */
   int gc_stats;            /* counters enabled (LUANC_GCSTATS) */
   int gc_pause;            /* heap target as % of live bytes (LUANC_GCPAUSE) */
+  int gcstop;              /* > 0: the collector must not run (short C
+                            * sections that hold fresh values in C locals) */
   /* Loaded Native Dynamic modules (G4.3), a list owned by this state.
    * void* so the layout is identical whether or not the loader is
    * compiled in (a loaded module shares this header). */

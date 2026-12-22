@@ -535,7 +535,7 @@ void lnc_fullgc(lnc_state *S) {
 }
 
 void lnc_checkgc(lnc_state *S) {
-  if (!S->gc_enabled) return;
+  if (!S->gc_enabled || S->gcstop) return;
   if (S->gc_running) return;
   if (S->gc_stress > 0) {
     S->gc_stress_count++;
@@ -1039,7 +1039,7 @@ lnc_value lnc_rawget(lnc_state *S, lnc_value tv, lnc_value kv) {
   return lnc_table_rawget(t, kv);
 }
 
-void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
+static void lnc_rawset_body(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   lnc_table *t = lnc_as_table(tv);
   lnc_value k = lnc_normkey(kv);
   if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
@@ -1064,6 +1064,18 @@ void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
     return;
   }
   lnc_table_hashset(S, t, k, vv);
+}
+
+void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
+  /* The key and the value may be fresh objects held only in C locals, and
+   * growing the table allocates: a collection must not run and free them
+   * mid-operation.  Nothing here calls back into Lua, so a short pause of
+   * the collector is enough (and is restored even when the operation
+   * raises, by the protected-call error path). */
+  int stop = S->gcstop;
+  S->gcstop = stop + 1;
+  lnc_rawset_body(S, tv, kv, vv);
+  S->gcstop = stop;
 }
 
 int64_t lnc_rawlen(lnc_state *S, lnc_value tv) {
@@ -2395,6 +2407,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  int oldgcstop = S->gcstop;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
   }
@@ -2404,6 +2417,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
+    S->gcstop = oldgcstop;
     /* out may alias args (the C API does exactly that): shift the results up
      * by one, from the end, before writing the status in out[0]. */
     {
@@ -2421,6 +2435,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    S->gcstop = oldgcstop;
     lnc_unwind_tbc(S, oldtop, &err);
     S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
@@ -2436,6 +2451,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  int oldgcstop = S->gcstop;
   lnc_value handler = lnc_nilv();
   int nfuncargs = nargs - 1;
   if (nargs < 1) {
@@ -2456,6 +2472,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     n = lnc_call(S, args, nfuncargs, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
+    S->gcstop = oldgcstop;
     /* out may alias args (the C API does exactly that): shift the results up
      * by one, from the end, before writing the status in out[0]. */
     {
@@ -2473,6 +2490,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    S->gcstop = oldgcstop;
     lnc_unwind_tbc(S, oldtop, &err);
     S->error_value = err;
     if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
@@ -2514,6 +2532,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    S->gcstop = 0;
     lnc_unwind_tbc(S, oldtop, &err);
     {
       lnc_value msg = lnc_tostring(S, err);
