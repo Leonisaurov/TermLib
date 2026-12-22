@@ -110,3 +110,14 @@ print("p", string.format("%p", 4), string.format("%p", true), string.format("%p"
 print("p bad", (pcall(string.format, "%3.1p", {})))
 print("utf8 len bounds", (pcall(utf8.len, "abc", 0, 2)), (pcall(utf8.len, "abc", 1, 4)))
 print("utf8 cp bounds", (pcall(utf8.codepoint, "abc", 4)), (pcall(utf8.codepoint, "abc", 1, 4)))
+
+-- QA-031: an empty capture is the first thing written to the pattern buffer
+-- (memcpy with a null destination and zero length was undefined behaviour).
+print("pm empty capture", ("abc"):match("(b*)"), ("abc"):match("(x*)"), ("abc"):gsub("(x*)", "[%1]"))
+
+-- QA-032: the ipairs counter wraps at math.maxinteger (luaL_intop uses
+-- unsigned arithmetic; a signed increment is undefined behaviour).
+local itmax, smax = ipairs({ [math.maxinteger] = "x" })
+local mk, mv = itmax(smax, math.maxinteger - 1)
+print("ipairs max", mk, mv)
+print("ipairs wrap", itmax(smax, math.maxinteger))
