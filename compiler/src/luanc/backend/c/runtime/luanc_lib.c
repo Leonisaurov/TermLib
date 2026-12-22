@@ -2571,6 +2571,37 @@ static int lib_debug_setlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   return lnc_ret1(out, outcap, lnc_newstr_c(S, debug_reg_name(fr->cl, (int)n)));
 }
 
+static int lib_debug_upvalueid(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_closure *cl = debug_closure(S, lnc_arg(args, nargs, 1), "upvalueid");
+  int n = debug_upvalue_index(S, cl, args, nargs);
+  lnc_upval *u;
+  if (n < 0) return 0;
+  u = cl->upvals[n - 1];
+  /* A unique, comparable value per upvalue cell: the same cell (shared by
+   * two closures) returns the same table. */
+  if (u->id.tag == LNC_TNIL) {
+    lnc_value t = lnc_newtable(S);
+    lnc_pushroot(S, t);
+    u->id = t;
+    lnc_poproot(S);
+  }
+  return lnc_ret1(out, outcap, u->id);
+}
+
+static int lib_debug_upvaluejoin(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_closure *c1 = debug_closure(S, lnc_arg(args, nargs, 1), "upvaluejoin");
+  int n1 = (int)lnc_checkint(S, args, nargs, 2);
+  lnc_closure *c2 = debug_closure(S, lnc_arg(args, nargs, 3), "upvaluejoin");
+  int n2 = (int)lnc_checkint(S, args, nargs, 4);
+  (void)out; (void)outcap;
+  if (n1 < 1 || n1 > c1->nup)
+    lnc_runtime_error(S, "bad argument #2 to 'upvaluejoin' (invalid upvalue index)");
+  if (n2 < 1 || n2 > c2->nup)
+    lnc_runtime_error(S, "bad argument #4 to 'upvaluejoin' (invalid upvalue index)");
+  c1->upvals[n1 - 1] = c2->upvals[n2 - 1];
+  return 0;
+}
+
 static int lib_debug_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value v = lnc_arg(args, nargs, 1);
   lnc_value mt = lnc_arg(args, nargs, 2);
@@ -3555,6 +3586,8 @@ void lnc_openlibs(lnc_state *S) {
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setupvalue", lib_debug_setupvalue);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getlocal", lib_debug_getlocal);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setlocal", lib_debug_setlocal);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "upvalueid", lib_debug_upvalueid);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "upvaluejoin", lib_debug_upvaluejoin);
     lnc_setglobal(S, "debug", dblib);
     {
       lnc_value k = lnc_newstr_c(S, "debug");
