@@ -630,10 +630,19 @@ int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap) 
     lnc_error(S, lnc_newstr_c(S, "attempt to yield across a C-call boundary"));
   }
   lnc_xfer_set(co, vals, n);
-  lnc_thread_save(S);
-  co->status = LNC_COSUSPENDED;
-  co->resumer->status = LNC_CORUNNING;
-  lnc_ctx_switch(co, co->resumer);
+  {
+    /* In the reference the C function `yield` is on the stack while a
+     * thread is suspended here, so debug.getlocal/getinfo number levels
+     * from it.  A synthetic C frame represents it (no locals).  It lives
+     * on this C stack, which the suspension preserves. */
+    lnc_frame yfr;
+    lnc_pushframe(S, &yfr, S->stack, 0, NULL, 0);
+    lnc_thread_save(S);
+    co->status = LNC_COSUSPENDED;
+    co->resumer->status = LNC_CORUNNING;
+    lnc_ctx_switch(co, co->resumer);
+    S->frames = yfr.prev;  /* running again: drop the synthetic C frame */
+  }
   if (co->closing) {
     /* coroutine.close: unwind this thread on its own stack, then leave for
      * good.  The Lua code that called yield is never resumed. */
@@ -711,11 +720,22 @@ static int lib_co_yield(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 static int lib_co_wrap_call(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs,
                             lnc_value *out, int outcap) {
   lnc_thread *co = (lnc_thread *)cl->upvals[0]->v.u.gc;
-  int n = lnc_resume(S, co, args, nargs, out, outcap);
-  if (n < 0) {
-    lnc_error(S, outcap > 0 ? out[0] : lnc_nilv());
+  if (outcap <= 0) {
+    /* The call discards its results, but the error object still has to be
+     * raised: read it through a local window (a zero outcap used to lose
+     * it - QA-003). */
+    lnc_value err;
+    int n = lnc_resume(S, co, args, nargs, &err, 1);
+    if (n < 0) lnc_error(S, err);
+    return 0;
   }
-  return n;
+  {
+    int n = lnc_resume(S, co, args, nargs, out, outcap);
+    if (n < 0) {
+      lnc_error(S, out[0]);
+    }
+    return n;
+  }
 }
 
 static int lib_co_wrap(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {

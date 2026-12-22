@@ -66,6 +66,14 @@ for _ = 1, 30 do
   if ok or not rawequal(err, sentinel) then bump("nested") end
 end
 
+-- the error object is raised even when the call discards its results
+-- (statement position: no result slots, QA-003)
+for _ = 1, 30 do
+  local f = coroutine.wrap(function () error(sentinel, 0) end)
+  local ok, err = pcall(function () f() end)
+  if ok or not rawequal(err, sentinel) then bump("discarded") end
+end
+
 -- a dead coroutine with a pending <close>: close reports the close error
 for _ = 1, 30 do
   local co = coroutine.create(function ()

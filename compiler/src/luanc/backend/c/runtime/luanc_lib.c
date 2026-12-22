@@ -2360,6 +2360,22 @@ static lnc_frame *debug_frame(lnc_state *S, int64_t level) {
   return fr;
 }
 
+/* Frame `level` of thread `t` (NULL: the running thread).  For another
+ * thread the reference numbers from 0 at its topmost function; the running
+ * thread keeps the usual 1 = the function that called the C function. */
+static lnc_frame *debug_tframe(lnc_state *S, lnc_thread *t, int64_t level) {
+  lnc_frame *fr;
+  if (!t || t == S->current) {
+    if (level < 1) return NULL;  /* level 0 of the running thread is a C function */
+    return debug_frame(S, level);
+  }
+  if (level < 0) return NULL;
+  fr = t->st.frames;
+  while (fr && level > 0) { fr = fr->prev; level--; }
+  return fr;
+}
+
+
 /* The line of a "source:line" position, or -1. */
 static int where_line(const char *where) {
   const char *p, *last = NULL;
@@ -2400,23 +2416,38 @@ static void debug_setfield(lnc_state *S, lnc_value t, const char *key, lnc_value
 
 static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value lv = lnc_arg(args, nargs, 1);
-  lnc_value wv = lnc_arg(args, nargs, 2);
-  const char *what = wv.tag == LNC_TSTR ? ((lnc_str *)wv.u.gc)->data : "flnStu";
+  lnc_thread *th = NULL;
+  int argi = 1;
+  lnc_value wv;
+  const char *what;
   lnc_closure *cl = NULL;   /* NULL: the C function getinfo itself (level 0) */
   int currentline = -1;
   int is_main = 0;
   lnc_value t;
+  if (lv.tag == LNC_TTHREAD) { th = (lnc_thread *)lv.u.gc; argi = 2; }
+  wv = lnc_arg(args, nargs, argi + 1);
+  what = wv.tag == LNC_TSTR ? ((lnc_str *)wv.u.gc)->data : "flnStu";
   if (lv.tag == LNC_TFUNC) {
     cl = (lnc_closure *)lv.u.gc;
   } else {
-    int64_t level = lv.tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, 1);
+    int64_t level = lnc_arg(args, nargs, argi).tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, argi);
     if (level < 0) return lnc_ret1(out, outcap, lnc_nilv());
-    if (level > 0) {
-      lnc_frame *fr = debug_frame(S, level);
-      if (!fr) return lnc_ret1(out, outcap, lnc_nilv());
-      cl = fr->cl;
-      currentline = where_line(level == 1 ? S->where : fr->callwhere);
-      is_main = cl && cl->linedefined == 0;
+    if (level > 0 || th) {
+      lnc_frame *fr = debug_tframe(S, th, level);
+      if (!fr) {
+        /* level 0 of the running thread: the C function itself */
+        if (!(level == 0 && !th)) return lnc_ret1(out, outcap, lnc_nilv());
+      } else {
+        cl = fr->cl;
+        if (!cl) {
+          currentline = -1;  /* a C function has no current line */
+        } else if (th && th != S->current) {
+          currentline = where_line(level <= 1 ? th->st.where : fr->callwhere);
+        } else {
+          currentline = where_line(level == 1 ? S->where : fr->callwhere);
+        }
+        is_main = cl && cl->linedefined == 0;
+      }
     }
   }
   t = lnc_newtable(S);
@@ -2545,10 +2576,14 @@ static void debug_reg_set(lnc_frame *fr, int n, lnc_value v) {
 
 static int lib_debug_getlocal(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value lv = lnc_arg(args, nargs, 1);
-  int64_t n = lnc_checkint(S, args, nargs, 2);
+  lnc_thread *th = NULL;
+  int argi = 1;
+  int64_t n;
   lnc_frame *fr;
   lnc_closure *cl;
   const char *name;
+  if (lv.tag == LNC_TTHREAD) { th = (lnc_thread *)lv.u.gc; argi = 2; }
+  n = lnc_checkint(S, args, nargs, argi + 1);
   if (lv.tag == LNC_TFUNC) {
     /* A function: only the name of the n-th local is returned. */
     cl = (lnc_closure *)lv.u.gc;
@@ -2557,7 +2592,7 @@ static int lib_debug_getlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
     if (name[0] == '(') return 0;
     return lnc_ret1(out, outcap, lnc_newstr_c(S, name));
   }
-  fr = debug_frame(S, lnc_checkint(S, args, nargs, 1));
+  fr = debug_tframe(S, th, lnc_checkint(S, args, nargs, argi));
   if (!fr || !fr->cl) return 0;  /* a C function has no locals */
   cl = fr->cl;
   if (n > 0) {
@@ -2575,10 +2610,13 @@ static int lib_debug_getlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
 }
 
 static int lib_debug_setlocal(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  int64_t level = lnc_checkint(S, args, nargs, 1);
-  int64_t n = lnc_checkint(S, args, nargs, 2);
-  lnc_value v = lnc_arg(args, nargs, 3);
-  lnc_frame *fr = debug_frame(S, level);
+  lnc_value lv = lnc_arg(args, nargs, 1);
+  lnc_thread *th = lv.tag == LNC_TTHREAD ? (lnc_thread *)lv.u.gc : NULL;
+  int argi = th ? 2 : 1;
+  int64_t level = lnc_checkint(S, args, nargs, argi);
+  int64_t n = lnc_checkint(S, args, nargs, argi + 1);
+  lnc_value v = lnc_arg(args, nargs, argi + 2);
+  lnc_frame *fr = debug_tframe(S, th, level);
   if (!fr || !fr->cl || n < 1 || n > fr->n) return 0;
   debug_reg_set(fr, (int)n, v);
   return lnc_ret1(out, outcap, lnc_newstr_c(S, debug_reg_name(fr->cl, (int)n)));

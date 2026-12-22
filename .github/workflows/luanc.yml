@@ -142,7 +142,7 @@ jobs:
           valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
             --log-file=/tmp/valgrind-coroutines.log /tmp/valgrind-coroutines
           cat /tmp/valgrind-coroutines.log
-          lua compiler/tools/luanc.lua compile compiler/tests/differential/21_coroutine_errors.lua \
+          lua compiler/tools/luanc.lua compile compiler/tests/differential/37_coroutine_errors.lua \
             --root compiler/src -o /tmp/valgrind-coroutine-errors
           valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
             --log-file=/tmp/valgrind-coroutine-errors.log /tmp/valgrind-coroutine-errors

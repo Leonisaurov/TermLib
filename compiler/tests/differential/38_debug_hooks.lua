@@ -76,3 +76,17 @@ local co = coroutine.create(function ()
 end)
 local okc, saw = coroutine.resume(co)
 print("thread hook", okc, saw)
+
+-- debug.getinfo/getlocal/setlocal on a suspended thread.  At a plain yield
+-- the reference numbers level 0 from the C function yield and level 1 from
+-- the Lua function; the runtime materializes a synthetic C frame for it.
+local co2 = coroutine.create(function (a, b)
+  local x = a + b
+  coroutine.yield(x)
+  return x * 2
+end)
+coroutine.resume(co2, 3, 4)
+print("thread getinfo", debug.getinfo(co2, 0).what, debug.getinfo(co2, 1).what)
+print("thread local", debug.getlocal(co2, 1, 1), debug.getlocal(co2, 1, 2), debug.getlocal(co2, 1, 3))
+print("thread set", debug.setlocal(co2, 1, 3, 100))
+print("thread resume", coroutine.resume(co2))
