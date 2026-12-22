@@ -276,6 +276,10 @@ local function emit_function(fn, out, opts)
         origin[instr.dst + 1] = pick(instr.obj)
       elseif op == "NEWCELL" then
         origin[instr.dst] = instr.src and pick(instr.src) or nil
+      elseif op == "GETCELL" then
+        origin[instr.dst] = pick(instr.cell)
+      elseif op == "SETCELL" then
+        origin[instr.cell] = pick(instr.src)
       end
     end
     return map, callmap

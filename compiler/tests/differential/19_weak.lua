@@ -163,8 +163,20 @@ print("v cleared", v.x == nil)
 local wl = { [1] = {} }
 setmetatable(wl, { __mode = "kv" })
 local wn = 0
-while wl[1] and wn < 2000 do
+while wl[1] and wn < 100000 do
   local s = wn .. wn
   wn = wn + 1
 end
-print("weak loop", wl[1] == nil, wn < 2000)
+print("weak loop alloc", wl[1] == nil, wn < 100000)
+
+-- the same with explicit collections: separates "the collector never runs"
+-- from "a collection does not clear the entry"
+local wl2 = { [1] = {} }
+setmetatable(wl2, { __mode = "kv" })
+local wn2 = 0
+while wl2[1] and wn2 < 100000 do
+  wn2 = wn2 + 1
+  local s = wn2 .. wn2
+  if wn2 % 100 == 0 then collectgarbage() end
+end
+print("weak loop collect", wl2[1] == nil, wn2 < 100000)
