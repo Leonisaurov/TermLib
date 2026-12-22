@@ -226,7 +226,7 @@ local function emit_function(fn, out, opts)
     return c and c.kind == "str" and c.value or nil
   end
   local function block_varinfos(instrs)
-    local origin, method_reg, map, callmap = {}, {}, {}, {}
+    local origin, map, callmap = {}, {}, {}
     local function reg_origin(reg)
       local o = origin[reg]
       if o then return o.name, o.what end
@@ -234,9 +234,15 @@ local function emit_function(fn, out, opts)
       if sn and sn ~= "" then return sn, "local" end
       return nil
     end
+    -- the register a value ultimately came from (through moves)
+    local function reg_source(reg)
+      local o = origin[reg]
+      if o and o.src then return o.src end
+      return reg
+    end
     local function pick(reg)
       local name, what = reg_origin(reg)
-      return name and { name = name, what = what } or nil
+      return name and { name = name, what = what, src = reg_source(reg) } or nil
     end
     for idx, instr in ipairs(instrs) do
       local op = instr.op
@@ -255,14 +261,18 @@ local function emit_function(fn, out, opts)
         -- The reference reports nothing for upvalue calls, and a tail call
         -- loses the name (its frame replaces this one), so neither is named.
         local name, what = reg_origin(instr.base)
+        local o = origin[instr.base]
         if name and what ~= "upvalue" then
-          -- a method call is a field fetch followed by moving the receiver
-          -- into the first argument slot
-          if method_reg[instr.base] then what = "method" end
+          -- a method call fetches a field and passes the receiver as the
+          -- first argument (the move may be optimized away, so compare the
+          -- registers' ultimate sources)
+          if o and o.what == "field" and o.recv and reg_source(instr.base + 1) == o.recv then
+            what = "method"
+          end
           callmap[idx] = { name = name, what = what }
         end
       end
-      if instr.dst then origin[instr.dst] = nil; method_reg[instr.dst] = nil end
+      if instr.dst then origin[instr.dst] = nil end
       if op == "MOVE" then
         origin[instr.dst] = pick(instr.src)
       elseif op == "GETFIELD" then
@@ -270,11 +280,7 @@ local function emit_function(fn, out, opts)
         -- a field of _ENV is a global (the main chunk keeps _ENV in a
         -- register, nested functions in an upvalue; both trace to it)
         local what = reg_origin(instr.obj) == "_ENV" and "global" or "field"
-        origin[instr.dst] = k and { name = k, what = what } or nil
-        local nx = instrs[idx + 1]
-        if origin[instr.dst] and nx and nx.op == "MOVE" and nx.dst == instr.dst + 1 and nx.src == instr.obj then
-          method_reg[instr.dst] = true
-        end
+        origin[instr.dst] = k and { name = k, what = what, recv = reg_source(instr.obj) } or nil
       elseif op == "GETTABUP" then
         local k = const_str(instr.k)
         local uv = fn.upvalues and fn.upvalues[instr.index]
