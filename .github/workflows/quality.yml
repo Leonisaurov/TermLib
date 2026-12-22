@@ -33,7 +33,7 @@ on:
       profile:
         description: "Profile to run"
         type: choice
-        options: [quick, standard, deep, g11, studio]
+        options: [quick, standard, deep, g11, studio, love]
         default: deep
       luanc_ref:
         description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
@@ -65,8 +65,9 @@ concurrency:
 jobs:
   quality:
     name: Quality lab
-    # The studio profile runs a single minimal job (see studio-e2e below).
-    if: github.event.inputs.profile != 'studio'
+    # The studio profile runs a single minimal job (see studio-e2e below), and
+    # the love profile runs only the LOVE Native job.
+    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -558,7 +559,10 @@ jobs:
   # SDK/interop gate; the result is reported by itself.
   love-native:
     name: LOVE Native (authentic engine, L1 + L2 + package)
-    if: startsWith(github.ref_name, 'quality-interop-')
+    # The interop tag runs it with the interop campaign; the `love` dispatch
+    # profile runs it alone, against the interop_ref input, to compare this
+    # harness with the owner's job without repeating the whole campaign.
+    if: startsWith(github.ref_name, 'quality-interop-') || github.event.inputs.profile == 'love'
     continue-on-error: true
     runs-on: ubuntu-22.04
     timeout-minutes: 150
@@ -580,6 +584,10 @@ jobs:
             libgl1-mesa-dri openbox patchelf love
 
       - name: Pinned LOVE source, LuaNC patch set and the Interop tree
+        env:
+          # A dispatch can name the revision under test (the love profile);
+          # otherwise the interop pin decides.
+          INTEROP_INPUT: ${{ github.event.inputs.interop_ref }}
         run: |
           set -eu
           git init -q "$RUNNER_TEMP/love"
@@ -589,6 +597,7 @@ jobs:
           set -a
           . quality/pins/interop.pin
           set +a
+          INTEROP_REF=${INTEROP_INPUT:-$INTEROP_REF}
           sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
           # The patch comes from the object database: the archive of the
           # ubuntu-22.04 runner did not carry this file, and a published

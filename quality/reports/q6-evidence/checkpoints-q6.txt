@@ -23,3 +23,16 @@ headSha=57b5bb5 conclusion=success
 ## Interop 249a03a own runs
 50991667654	matrix	completed	failure
 50991667443	luanc-interop	completed	failure
+
+## G9 592640c matrix run 51000412526 (completed after the pin was written)
+conclusion=success
+ARM64 Linux glibc (QEMU)	success
+Studio end-to-end (real PTY)	success
+Lua 5.5	success
+ARM64 Android Bionic (Termux, QEMU)	success
+Lua 5.2	success
+Real terminals (tmux, kitty, foot)	success
+Lua 5.1	success
+Lua luajit	success
+Lua 5.4	success
+Lua 5.3	success
