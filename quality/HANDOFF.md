@@ -7,7 +7,9 @@ definitive acceptance of the conventional alpha candidate. **The Q5 report and
 verdicts are at the top of `ACCEPTANCE.md`**; the Q4 report below it is
 historical.
 
-Pins unchanged from Q4: product `53d9671`, LuaNC `ff212b4`, Interop `9e300d8`.
+Pins unchanged from Q4: product `53d9671`, LuaNC `ff212b4`, Interop `9e300d8`
+(the interop campaign's pin; the standard/g11/deep pin files still name
+`8629874`, recorded in their provenance - no interop test runs there).
 Neither agent tip is a checkpoint at Q5.0: LuaNC `3f243c7` has its own CI red
 (native differential, sanitizer `12_closures`, macOS, cross aarch64) and Interop
 `f618c79` too (QA-033 ASan heap-use-after-free; QA-034 `love_native_build.sh`

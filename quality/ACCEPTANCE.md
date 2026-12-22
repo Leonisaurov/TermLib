@@ -100,7 +100,7 @@ QA-033 (heap-use-after-free) observed in the Interop tree.
 | Component | Verdict | Reason |
 | --- | --- | --- |
 | TermLib conventional | **APROBAR** | TermLib suite and PTY audit (`hello`, `studio`) green in the Q5 standard run; real terminals and bounded soaks green in the Q4 g11 run at the same pin (50964079619), cited as such |
-| LuaMake conventional | **APROBAR** | four contract modalities 22/22 (Q4 g11 run) and the Xmake 3.1.3 differential green (Q4 deep run 50964558638), same pin; the Q5 standard run skips xmake (deep only) |
+| LuaMake conventional | **APROBAR** | four contract modalities 22/22 (Q4 g11 run 50967041295) and the Xmake 3.1.3 differential green (Q4 deep run 50964558638), same pin; the Q5 standard run skips xmake (deep only) |
 | Studio | **APROBAR CON CONDICIONES** | QA-021 is documented as a limitation (popup assertion context-dependent; functionality works), but the owner should confirm the timing and it must appear in the release notes |
 | **Overall conventional alpha** (TermLib + LuaMake + Studio) | **APROBAR CON CONDICIONES** | the only condition is QA-021's documentation and the Studio owner's confirmation; no blocking defect is known in the conventional scope |
 
