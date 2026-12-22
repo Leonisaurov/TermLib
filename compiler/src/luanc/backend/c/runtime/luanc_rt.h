@@ -655,6 +655,8 @@ void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn);
 
 void lnc_error(lnc_state *S, lnc_value err);
 void lnc_runtime_error(lnc_state *S, const char *fmt, ...);
+/* " (field 'x')" for the operand named by generated code, or "" */
+const char *lnc_varinfo(lnc_state *S);
 
 /* Helpers shared with the standard library --------------------------- */
 

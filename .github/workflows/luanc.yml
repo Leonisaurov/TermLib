@@ -308,8 +308,8 @@ jobs:
           LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
         run: |
           mkdir -p build/quality
-          lua quality/oracle/run_official.lua --profile --level=1 --mode=dynamic --files=closure \
-            --profile-timeout=10 \
+          lua quality/oracle/run_official.lua --profile --level=1 --mode=dynamic --files=closure,constructs,gc,locals \
+            --profile-timeout=8 \
             --json=build/quality/official-profile.json --md=build/quality/official-profile.md
       - name: Diagnostics reports
         if: always()
