@@ -2218,7 +2218,7 @@ static int lib_utf8_len(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     lnc_runtime_error(S, "bad argument #2 to 'len' (initial position out of bounds)");
   if (!(--posj < (int64_t)s->len))
     lnc_runtime_error(S, "bad argument #3 to 'len' (final position out of bounds)");
-  while (posi < posj) {
+  while (posi <= posj) {  /* the reference's loop includes the last byte */
     size_t start = (size_t)posi;
     uint32_t cp;
     size_t p = (size_t)posi;

@@ -1653,6 +1653,10 @@ void lnc_setlist(lnc_state *S, lnc_value t, int start, lnc_value *vals, int n) {
     /* goes through rawset to keep array/hash invariants */
     lnc_rawset(S, t, lnc_intv(start + i), vals[i]);
   }
+  /* The reference pops these values from its stack.  This runtime scans the
+   * whole static frame, so the slots must be cleared explicitly or a stale
+   * value stays reachable (an ephemeron key survives its own cycle). */
+  for (i = 0; i < n; i++) vals[i] = lnc_nilv();
 }
 
 /* ------------------------------------------------------------------ */
