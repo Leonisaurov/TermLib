@@ -380,6 +380,36 @@ local function emit_function(fn, out, opts)
   w("}")
 end
 
+-- Upvalue names, for debug.getupvalue: one static array per function that
+-- has upvalues, emitted before any definition that may create it.  In a
+-- multi-unit build a closure can target a function of another unit; the
+-- array is static, so the referencing unit emits its own copy.
+local function emit_upnames(w, fns)
+  local ids, seen = {}, {}
+  for _, fn in ipairs(fns) do
+    if fn.upvalues and #fn.upvalues > 0 then seen[fn.id] = true end
+    for _, block in ipairs(fn.blocks or {}) do
+      for _, instr in ipairs(block.instrs) do
+        if instr.op == "CLOSURE" and instr.fid then
+          local target = M._functions[instr.fid + 1]
+          if target and target.upvalues and #target.upvalues > 0 then
+            seen[instr.fid] = true
+          end
+        end
+      end
+    end
+  end
+  for id in pairs(seen) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local names = {}
+    for i, uv in ipairs(M._functions[id + 1].upvalues) do names[i] = cstring(uv.name or "") end
+    w(string.format("static const char *const lnc_upn%d[] = { %s };",
+      id, table.concat(names, ", ")))
+  end
+  w("")
+end
+
 function M.emit(lowered, opts)
   opts = opts or {}
   M._functions = lowered.functions
@@ -397,17 +427,7 @@ function M.emit(lowered, opts)
   for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
   w("")
   local has_pools = false
-  -- Upvalue names, for debug.getupvalue: one static array per function that
-  -- has upvalues (emitted before any definition that may create it).
-  for _, fn in ipairs(lowered.functions) do
-    if fn.upvalues and #fn.upvalues > 0 then
-      local names = {}
-      for i, uv in ipairs(fn.upvalues) do names[i] = cstring(uv.name or "") end
-      w(string.format("static const char *const lnc_upn%d[] = { %s };",
-        fn.id, table.concat(names, ", ")))
-    end
-  end
-  w("")
+  emit_upnames(w, lowered.functions)
   for _, fn in ipairs(lowered.functions) do
     if #fn.consts > 0 then has_pools = true end
   end
@@ -484,6 +504,7 @@ local function emit_unit(lowered, fns, index, units, opts)
   w("")
   for _, fn in ipairs(fns) do w(sig(fn) .. ";") end
   w("")
+  emit_upnames(w, fns)
   local has_pools = false
   for _, fn in ipairs(fns) do
     if #fn.consts > 0 then has_pools = true end
