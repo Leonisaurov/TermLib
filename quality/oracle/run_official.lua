@@ -41,7 +41,6 @@ for _, a in ipairs(arg or {}) do
   elseif a:match("^%-%-mode=") then opts.mode = a:sub(8)
   elseif a:match("^%-%-level=(%d)") then opts.level = tonumber(a:sub(9))
   elseif a == "--keep" then opts.keep = true
-  elseif a == "--probe" then opts.probe = true
   elseif a == "--update-baseline" then opts.update_baseline = true
   elseif a:match("^%-%-baseline=") then opts.baseline = a:sub(12)
   elseif a:match("^%-%-baseline%-from=") then opts.baseline_from = a:sub(17)
