@@ -4,8 +4,13 @@
 # Update with --update-baseline after re-verifying.
 # Q3 (run 50938705768 at b712999): 02_strings, 04_meta, 07_weak_finalizers,
 # 18_io and 25_official now pass at every level and were promoted to
-# mandatory; 06_coroutines passes except at -O0 (QA-003, nondeterministic).
+# mandatory. 06_coroutines is QA-003 (nondeterministic): all levels stay
+# listed until its 50x rate is zero (run 50941121718 failed O1/O2/gc50 again
+# after a green run).
 06_coroutines	0	STDOUT_DIFF
+06_coroutines	1	STDOUT_DIFF
+06_coroutines	2	STDOUT_DIFF
+06_coroutines	gc50	STDOUT_DIFF
 # 12_env_load: run-time `load` of a dynamic chunk, refused by the strict AOT
 # contract (the dynamic-mode corpus is the comparison).
 12_env_load	0	STDOUT_DIFF

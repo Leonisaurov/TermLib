@@ -48,6 +48,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED |
 | QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CORRECTED at `b712999` (corpus `04_meta` all levels, run 50938705768) |
 | QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CONFIRMED at `b712999` (corpus `14_tables` `ipairs.metamethod`, run 50938705768) |
+| QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CONFIRMED at `b712999` (official adapter, runs 50938705768 and 50941121718) |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -592,3 +593,22 @@ sha256 are in the run's `provenance.md`:
 - Official suite: `strings` progressed to line 201 (a strict-AOT `load`
   boundary) and `utf8` now aborts with signal 6. Both are triaged in the Q3
   official matrix; the crash is not a contract boundary.
+
+## QA-029 - official `utf8.lua` aborts with a stack smash (critical)
+
+Component: LuaNC runtime. Commit: LuaNC `b712999`. Official adapter, runs
+50938705768 and 50941121718 (pinned by `quality/pins/standard.pin`).
+
+- Command: `lua5.4 quality/oracle/run_official.lua --files=utf8` (or any
+  standard campaign; the file is in the default set).
+- Observed: `signal 6: *** stack smashing detected ***: terminated Aborted
+  (core dumped)` - a buffer overflow with a corrupted canary, not an
+  assertion. The historical baseline had `utf8 FAIL fail:utf8:13`.
+- Static context (not a root cause): `b712999` changes `lnc_setlist` to nil
+  `n` consumed values (`luanc_rt.c:1653`) and `utf8.len`'s loop bound
+  (`luanc_lib.c`). Both are write/loop-bound changes; the SETLIST write goes
+  through the caller's stack slots.
+- Impact: memory corruption in a valid Lua program. Blocks acceptance.
+- Owner: LuaNC agent. Recommendation: run the file under ASan/UBSan (the
+  luanc sanitizer job) to get the exact overflow site, and check the SETLIST
+  batch size against the allocated slots for the variable-count case.

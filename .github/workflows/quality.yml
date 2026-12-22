@@ -507,8 +507,12 @@ jobs:
           . quality/pins/interop.pin
           set +a
           sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
-          git -C "$RUNNER_TEMP/love" apply \
-            "quality/.work/interop/compiler/interop/love/patches/0001-luanc-native.patch"
+          # The patch comes from the object database: the archive of the
+          # ubuntu-22.04 runner did not carry this file, and a published
+          # commit is the source of truth either way.
+          git show "$INTEROP_REF:compiler/interop/love/patches/0001-luanc-native.patch" \
+            > "$RUNNER_TEMP/love.patch"
+          git -C "$RUNNER_TEMP/love" apply "$RUNNER_TEMP/love.patch"
           git -C "$RUNNER_TEMP/love" status --short
 
       - name: Build the engine, run L1 + L2 and the native audit
