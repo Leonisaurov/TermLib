@@ -35,7 +35,9 @@ Pinned candidate of this round: product `f2c28b7` (G13), LuaNC `b712999`
 
 TermLib conventional: APROBAR CON CONDICIONES. LuaMake conventional: APROBAR.
 LuaMake native contract and TermLib Native: RECHAZAR. LuaNC experimental:
-RECHAZAR. Interop SDK: APROBAR. LOVE Native: pending repeat.
+RECHAZAR. Interop SDK: APROBAR. LOVE Native: RECHAZAR como experimental (el
+laboratorio no pudo ejecutarlo en dos intentos; el CI del propietario es la
+única evidencia verde).
 
 ## Where this lives
 

@@ -201,7 +201,7 @@ LuaNC `b712999`, product `f2c28b7` (standard run 50938705768 and deep run
 | interop | 50943470766 | `017155c` | `f2c28b7` | `b712999` | `83f0636` | Interop SDK green; LOVE L1 failed |
 | g11 | 50945128586 | `017155c` | `f2c28b7` | `b712999` | `83f0636` | gate rejects: QA-020, QA-030, QA-021, QA-029 |
 | all (strict + dynamic) | 50945051368 | `017155c` | `f2c28b7` | `b712999` | `83f0636` | gate rejects: QA-029 (strict), dynamic NEWs triaged, QA-026 |
-| interop | quality-interop-5 | `017155c` | `f2c28b7` | `b712999` | `83f0636` | LOVE Native repeat |
+| interop | quality-interop-5 | `017155c` | `f2c28b7` | `b712999` | `83f0636` | LOVE Native repeat: same L1 window failure |
 
 Every gate rejection above is a product or suite result; the audits (native,
 security, LuaMake), PTY audit, fuzz (200 valid + 50 invalid, 0 failed),
@@ -241,7 +241,7 @@ pin; `LUANC_BIN` pinned so dynamic mode really compiles its chunks):
 | TermLib Native distribution | **RECHAZAR** | QA-030: a relocated prefix refuses its own modules |
 | LuaNC experimental | **RECHAZAR** | QA-029 (critical crash), QA-028, QA-025, QA-026, QA-023, QA-003; official suite far from complete (6-7 of 32 files fully pass) |
 | Interop SDK experimental | **APROBAR** (its own declared scope) | SDK suite 19/19, artifact audit, compiler suite 94/94; LÖVE Native is judged separately |
-| LOVE Native experimental | pending `quality-interop-5` | the first authentic-engine run opened a window but never reached the game's load; the SDK compiling is not a LÖVE validation |
+| LOVE Native experimental | **RECHAZAR como experimental** (lab could not execute it; the owner's CI is green) | two independent runs (`quality-interop-4`, `quality-interop-5`) built the authentic engine and opened its window, but the game never reached `love.load` (title never set; empty game output), so L1/L2 were never executed here. The SDK compiling is not a LÖVE validation; the owner's own CI is the only green record. Multithreading is documented as L3/L4 work and is not claimed. |
 
 **Overall for the first alpha (TermLib + LuaMake + Studio, conventional
 runtime): APROBAR CON CONDICIONES.** The conditions are QA-021's remaining
