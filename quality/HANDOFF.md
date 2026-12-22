@@ -1,5 +1,23 @@
 # Handoff
 
+## Q3 round (in progress)
+
+Mission: prepare and execute the reproducible acceptance of the future
+integrated alpha candidate, per component.
+
+- **Pins** (`quality/pins/<profile>.pin`): product `f2c28b7` (G13),
+  LuaNC `b712999` (exploratory: last green `luanc` CI is G7 `beba6cf`),
+  Interop `83f0636` (I4). Provenance records the pin file and its sha256.
+- **Reconciliation and the G13 CI failures investigated**: `REVISIONS.md`.
+- **Acceptance criteria per component**: `ACCEPTANCE.md`.
+- **Campaigns launched at `18b1655`**: `quality-all-4` (full official suite
+  in strict AOT and Native Dynamic + fuzz + benchmarks + QA-003 flake rate),
+  `quality-g11-4` (product campaign at the G13 tip), `quality-interop-2`
+  (SDK + LÖVE Native job), plus the standard run on the push.
+
+Results are triaged into `reports/FINDINGS.md` and the verdicts into
+`ACCEPTANCE.md`.
+
 ## Where this lives
 
 - Repository: `Leonisaurov/TermLib`, branch `feat/quality-lab`, worktree

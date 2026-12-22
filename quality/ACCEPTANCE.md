@@ -1,0 +1,106 @@
+# Acceptance matrix and publication report (Q3)
+
+Independent acceptance of the future integrated alpha candidate of TermLib,
+LuaMake, LuaNC and Interop. This report decides **per component**: a documented
+limitation of an experimental extension is not an automatic blocker of the
+others.
+
+## Pins of this campaign
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | `18b1655` | pinned candidate (this branch) |
+| TermLib / LuaMake (G13) | `f2c28b7893939cefe6c31fc1ada6451ceb8f27b9` | pinned candidate |
+| LuaNC | `b71299936825ccdf6e57601f5dda2f2bd5e732bc` | exploratory (no post-G7 green CI) |
+| Interop | `83f0636f4592d6ad40848821be25056ec1e528bd` | pinned candidate (I4) |
+| Historical baseline (Q2) | product `5019548`, LuaNC `84983ea`, Interop `8082131` | historical, never overwritten |
+
+The LuaNC pin is the tip at reconciliation, not a consolidated checkpoint: the
+last fully green `luanc` CI is G7 `beba6cf`. A result at the tip is
+**exploratory progress** until LuaNC publishes a green checkpoint; it is never
+reported as "test passed" because a later stage was reached.
+
+## Criteria per component
+
+Scale for every criterion: PASS (executed, expected result), FAIL (executed,
+wrong result), OPEN (a registered finding, with its QA id), NOT EXECUTED
+(never counted as a pass).
+
+### TermLib conventional (the library and the six applications)
+
+Scope that ships: `src/`, `apps/`, the TermLib suite and the applications on
+PUC Lua 5.4.
+
+- TermLib suite green on the pinned product tree.
+- PTY audit of the six applications: start screen, keys after expired reads,
+  resize, quit, exit code, termios, no surviving process.
+- Studio end-to-end (real PTY, pinned lua-language-server).
+- Real terminals (tmux, kitty, foot), bounded soaks.
+- No NEW corpus finding on the product tree with the reference interpreter.
+
+### LuaMake (conventional and native)
+
+- The TermLib suite includes the LuaMake tests (resolver included).
+- Four-modality contract against a native LuaMake: conventional, native,
+  masked interpreters, package app/modules.
+- Dependency resolution and lockfiles; incremental build; Xmake 3.1.3
+  differential.
+- Native distribution: install, upgrade with rollback, relocation, use with
+  every interpreter masked, uninstall.
+
+### LuaNC experimental (compiler and runtime)
+
+- Official Lua 5.4.9 suite, adapted, per mode (strict AOT and Native Dynamic),
+  with every file classified: complete pass, partial execution, known, new,
+  justified exclusion, timeout, strict-AOT incompatible.
+- Differential corpus at -O0/-O1/-O2 + GC stress: no NEW failure.
+- The 27 registered findings re-executed; a finding is corrected only when its
+  regression runs and shows the expected result.
+- Native artifact audit (AOT vs Native Dynamic), security audit.
+- No crash, sanitizer report or unexpected abort in any campaign.
+
+### TermLib Native (the native distribution and the native applications)
+
+- Native artifact is a toolchain: restore, relocate, use without an
+  interpreter, uninstall.
+- Six applications compiled by LuaNC pass their PTY scenarios.
+- Studio native and Studio E2E.
+
+### Interop SDK
+
+- SDK suite: LuaFileSystem (own suite), LPeg (own suite, up to its documented
+  register limit), LuaSocket, declarative bindings, C++ module, host embedding
+  with two independent states, native package format with corruption
+  detection.
+- Artifact audit: no Lua interpreter, no PUC/LuaJIT VM symbols, no bytecode,
+  AOT functions are machine code.
+- No regression in the compiler suite.
+
+### LOVE Native (experimental, opt-in)
+
+- Authentic LÖVE 11.5 engine built against the SDK from a pinned source.
+- L1: window, rendering, input, update, clean exit; L2: images, quads, fonts,
+  canvas, shader, camera, audio, physics, mouse, resize, persistence, with
+  conventional LÖVE as reference.
+- Native audit, AOT manifest determinism, portable package runs from its own
+  directory.
+- Multithreading: only when available and documented.
+- A limitation of this extension is classified as experimental, never as a
+  TermLib/LuaMake blocker.
+
+## Impact classes
+
+- **alpha-blocking**: breaks the declared core scope of a shipping component.
+- **new regression**: a corrected or passing case fails again at a pinned
+  candidate.
+- **documented limitation**: recorded by the product (L-xxx or a limitation
+  entry) and not a silent gap.
+- **experimental incompatibility**: only reachable through an opt-in
+  experimental extension.
+- **infrastructure**: the failure is in the CI environment or job wiring, not
+  in the product; proved by a passing independent execution of the same check.
+
+## Results
+
+Filled by the Q3 campaigns: `quality-standard-*`, `quality-all-4`,
+`quality-g11-4`, `quality-interop-2` (run ids in the evidence table below).

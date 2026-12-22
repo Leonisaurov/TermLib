@@ -1,4 +1,4 @@
-# Revision matrix (Q0)
+# Revision matrix
 
 Every audit statement refers to a commit in this table, never to a branch tip
 that may have moved. `PINS` holds the same pins in short form.
@@ -8,30 +8,79 @@ that may have moved. `PINS` holds the same pins in short form.
 | Revision | Commit | Tree | What it is |
 | --- | --- | --- | --- |
 | TermLib main (current) | `e56c1ec` | TermLib, LuaMake | current `origin/main` |
-| TermLib G9-Final | `2f56c16` | TermLib, LuaMake | base of `feat/quality-lab`; product code identical to `e56c1ec` (delta: docs + corpus manifest) |
+| TermLib G9-Final | `2f56c16` | TermLib, LuaMake | base of `feat/quality-lab` |
 | TermLib G11-Final | `5bb169d` | TermLib + LuaNC | G11 checkpoint inside the integration branch |
-| Integration G12 (current) | `96d8c38` | TermLib + LuaNC | `integration/g10-luanc`: G11 fixes + the G12 resolver |
-| LuaNC G7 (current) | `beba6cf` | LuaNC | tip of `feat/lua-native-compiler` when audited |
-| Interop SDK | `4921b3a` | LuaNC + SDK | tip of `feat/luanc-interop` (published, no checkpoint merged) |
+| Integration G13 (tip at Q3.0) | `f2c28b7` | TermLib + LuaNC + LuaMake | `integration/g10-luanc`, 2026-12-22 |
+| LuaNC G7 (last consolidated) | `beba6cf` | LuaNC | last fully green `luanc` CI on `feat/lua-native-compiler` |
+| LuaNC (tip at Q3.0) | `b712999` | LuaNC | `feat/lua-native-compiler`, exploratory |
+| Interop I4 | `83f0636` | LuaNC + SDK | `feat/luanc-interop`, I4 published (multi-state AOT registry) |
 | LuaNC G5 | `34a754e` | LuaNC | previous checkpoint, kept for regression comparison |
 | G10 checkpoint | `c9b8338` | TermLib + LuaNC | historical integration record |
 
-## Configurations
+## Q3.0 reconciliation (2026-12-22)
+
+Observed with `git ls-remote` and each own continuity document
+(`docs/G13_STATE.md`, `compiler/STATUS.md`, `compiler/interop/HANDOFF.md`):
+
+| Component | Tip observed | Consolidated? | Continuity document says |
+| --- | --- | --- | --- |
+| Quality Lab | `18b1655` | yes (this branch) | pinned campaigns; Q2 accepted the lab |
+| Integration G13 | `f2c28b7` | CI: not fully green (see below) | QA-019/020/021 re-checked at the tip; pins: product = tip, LuaNC = last consolidated checkpoint |
+| LuaNC | `b712999` | **no**: last green `luanc` CI is G7 `beba6cf` | ephemeron convergence still open (QA-004); official-suite conformance work in progress |
+| Interop I4 | `83f0636` | merged LuaNC `c57a815` + `fee385c`; its own CI is the interop workflow | LÖVE Native L1/L2, AOT manifest, packaging, SDK lifecycle |
+
+The Q2 historical baseline pins stay in their own reports: product `5019548`,
+LuaNC `84983ea`, Interop `8082131`. They are **not** overwritten by a Q3
+campaign.
+
+### G13 workflow failures at `f2c28b7` (investigated)
+
+Run `50929663329` (G10 integration):
+
+- *Native distribution restore and use*: product failure. After installing,
+  upgrading, rolling back and relocating the prefix, the C project phase fails
+  with `error: the native module was built with a different LuaNC runtime than
+  this host`. Both the module and the host come from the same package, so the
+  runtime identity check is refusing a relocated package: a relocatability
+  defect, not a flake. Re-checked independently by the g11 campaign
+  (`dist_native_check.sh`).
+- *Native LuaMake contract*: `fatal error: luanc_rt.h: No such file or
+  directory` while the job's native LuaNC CLI compiles a unit, then `launcher
+  probe (no interpreter): FAIL (exit 127)`. The job uses `leafo/gh-actions-lua`
+  (which sets `LUA`), the environment condition QA-020 already names. My g11
+  campaign runs the same contract with the host `lua5.4`: if it passes there,
+  the failure is environment-dependent CLI/runtime discovery, still a defect.
+
+Run `50929663333` (matrix):
+
+- *ARM64 Android Bionic (Termux, QEMU)*: the product suite reports `717
+  passed, 1 failed, 5 skipped`; the only failure is `love native contract /
+  checks a pinned engine commit in a git checkout`. The LOVE contract is an
+  experimental component and the job has no engine checkout: a test-scope
+  problem (it should skip without the engine), not a core failure. The other
+  red lines in that log are the suite's intentional negative tests.
+- Everything else in the matrix passes (Lua 5.1-5.5, LuaJIT, glibc QEMU, real
+  terminals, Studio E2E).
+
+## Configurations (Q3 pinned campaign)
+
+Every campaign's exact commits come from `quality/pins/<profile>.pin` and are
+repeated in its `provenance.md`. The table describes what each front runs.
 
 | Front | Revisions | Platform | Configuration |
 | --- | --- | --- | --- |
-| Differential corpus | LuaNC G5, G6, G7 | Linux x86-64 | `-O0`, `-O1`, `-O2`, `-O1` + `LUANC_GCSTRESS=50`; oracle PUC Lua 5.4.9 |
-| Inherited findings | LuaNC G6, G7 | same | `-O0/-O1/-O2` per case; QA-003 repeated 5..20x and 50x on the corpus binary |
-| Official suite | LuaNC G6, G7 | same | adapted `lua-5.4.9-tests`, `-O1`, default file set |
-| Native audit | LuaNC G6, G7 | same | gcc and clang; strict AOT and Native Dynamic |
-| Security audit | LuaNC G6, G7 + TermLib | same | dynamic cache, data/script loading, CLI secrets |
-| LuaMake audit | TermLib, LuaNC G6, G7 | same | gcc; xmake differential only in CI (xmake 3.1.3) |
-| PTY apps | TermLib | same | real PTY: idle CPU, input after timeouts, resize, termios, exit |
-| Fuzz | LuaNC G7 | same | seeded valid/invalid generators, reduction |
-| Benchmarks | LuaNC G7 | same | PUC 5.4.9 vs LuaNC `-O0/1/2` vs LuaJIT 2.1 |
-
-`50a1233` is the quality branch tip at the time: main `2f56c16` plus
-`quality/` only, so product code equals `2f56c16`/`e56c1ec`.
+| Differential corpus | pinned product + LuaNC | Linux x86-64 | `-O0`, `-O1`, `-O2`, `-O1` + `LUANC_GCSTRESS=50`; oracle PUC Lua 5.4.9 |
+| Inherited findings | same | same | `-O0/-O1/-O2` per case; QA-003 repeated 50x per level |
+| Official suite (strict AOT) | same | same | `lua-5.4.9-tests` adapted, `-O1`, `--aot=strict` |
+| Official suite (Native Dynamic) | same | same | `lua-5.4.9-tests` adapted, `-O1`, `--aot=dynamic` |
+| Native audit | same | same | gcc and clang; strict AOT and Native Dynamic |
+| Security audit | same + TermLib | same | dynamic cache, data/script loading, CLI secrets |
+| LuaMake audit | same | same | gcc; xmake differential only in CI (xmake 3.1.3) |
+| PTY apps | TermLib / LuaNC apps | same | real PTY: idle CPU, input after timeouts, resize, termios, exit |
+| Fuzz | pinned LuaNC | same | seeded valid/invalid generators, reduction |
+| Benchmarks | pinned LuaNC | same | PUC 5.4.9 vs LuaNC `-O0/1/2` vs LuaJIT 2.1 |
+| Product G11/G13 | pinned product | same | four LuaMake modalities, native distribution, six apps, Studio E2E, terminals, soaks |
+| Interop SDK | pinned Interop | same | SDK suite, artifact audit, no regressions; LÖVE Native in its own job |
 
 ## Platform notes
 
@@ -39,7 +88,7 @@ that may have moved. `PINS` holds the same pins in short form.
   5.4.9, LuaJIT 2.1.
 - ARM64/Bionic and Windows runs are CI-only (never QEMU on the host).
 - No `xmake` on the host: the Xmake differential runs in the deep CI profile.
-- Interop: `feat/luanc-interop` is published; the interop profile runs its
-  own gates from the materialized tree. No interop checkpoint is merged.
-- The LuaNC branch moves quickly (G5 `34a754e` -> G6 `82073ee` -> G7
-  `beba6cf` and later): each report records the commit it used.
+- Interop: the interop profile runs its own gates from the materialized tree;
+  no interop checkpoint is merged into the product.
+- The LuaNC branch moves quickly: each report records the commit it used, and
+  a branch name is never evidence.
