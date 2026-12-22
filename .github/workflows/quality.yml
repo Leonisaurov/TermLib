@@ -311,7 +311,7 @@ jobs:
           [ -n "$args" ] || exit 0
           lua5.4 quality/scripts/official_matrix.lua $args --md="$CI_REPORTS/OFFICIAL_MATRIX.md"
 
-      - name: Official suite under ASan/UBSan (deep: name the crash site)
+      - name: "Official suite under ASan/UBSan (deep: name the crash site)"
         if: steps.rev.outputs.profile == 'deep'
         continue-on-error: true
         timeout-minutes: 60
