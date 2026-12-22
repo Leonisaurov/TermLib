@@ -197,8 +197,8 @@ jobs:
         run: |
           mkdir -p build/quality
           sh quality/oracle/fetch_official.sh
-          lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic \
-            --files=strings,nextvar,pm,sort,calls,coroutine,constructs,goto,literals,math,errors,events,locals \
+          lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic --timeout=300 \
+            --files=strings,nextvar,pm,sort,calls,coroutine,constructs,goto,literals,math,errors,events,locals,closure,gc \
             --json=build/quality/official-probe.json --md=build/quality/official-probe.md
       - name: Quality reports
         if: always()

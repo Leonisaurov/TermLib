@@ -36,6 +36,8 @@ for _, a in ipairs(arg or {}) do
   elseif a:match("^%-%-level=(%d)") then opts.level = tonumber(a:sub(9))
   elseif a:match("^%-%-mode=") then opts.mode = a:sub(8)
   elseif a == "--keep" then opts.keep = true
+  elseif a == "--probe" then opts.probe = true
+  elseif a:match("^%-%-timeout=(%d+)") then opts.timeout = tonumber(a:match("^%-%-timeout=(%d+)"))
   elseif a:match("^%-%-json=") then opts.json = a:sub(8)
   elseif a:match("^%-%-md=") then opts.md = a:sub(6)
   else error("unknown option " .. a) end
@@ -132,7 +134,8 @@ for _, name in ipairs(files) do
   if not io.open(path, "r") then
     record({ file = name, status = "MISSING", detail = "no such file in the suite" })
   else
-    local ref_rc, ref_out, ref_err = lab.reference_run(path, { cwd = suite, timeout = 120 })
+    local ref_rc, ref_out, ref_err = lab.reference_run(path, { cwd = suite,
+      timeout = opts.timeout or 120 })
     if ref_rc ~= 0 then
       record({ file = name, status = "SKIP",
         detail = "reference " .. lab.exit_label(ref_rc) .. ": " .. ref_err:gsub("%s+$", ""):sub(1, 160) })
@@ -146,9 +149,11 @@ for _, name in ipairs(files) do
       if not exe then
         record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 300) })
       else
-        local rc, out, stderr = lab.run_exe(exe, { cwd = suite, timeout = 120 })
+        local rc, out, stderr = lab.run_exe(exe, { cwd = suite,
+          timeout = opts.timeout or 120 })
         if rc == 124 then
-          record({ file = name, status = "TIMEOUT", detail = "native run exceeded 120s" })
+          record({ file = name, status = "TIMEOUT",
+            detail = "native run exceeded " .. (opts.timeout or 120) .. "s" })
         elseif rc >= 128 then
           local extra = ""
           if opts.probe and stderr and stderr:match("%S") then
