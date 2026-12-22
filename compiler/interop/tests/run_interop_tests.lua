@@ -253,6 +253,21 @@ do
   end
 end
 
+-- 5b. Authentic LuaSocket: TCP loopback, binary payloads, timeouts,
+-- UDP and name resolution ------------------------------------------------
+do
+  local exe, err = build("luasocket", "luasocket_test")
+  if not exe then
+    report("luasocket builds", false, err)
+  else
+    report("luasocket builds", true)
+    local code, out, err2 = run(exe, nil, nil, nil, 120)
+    local sanit = T.sanitizer_report(err2)
+    report("luasocket tcp/udp/timeout", code == "0" and out:find("luasocket ok", 1, true) ~= nil and not sanit,
+      sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(err2):sub(-300)))
+  end
+end
+
 -- 6. GC stress on the SDK example --------------------------------------
 do
   local exe = work .. "/hello_native"
