@@ -139,3 +139,21 @@ no interop campaign runs while its tip is red). `592640c` is pinned because
 its **code** is the green `57b5bb5` plus documentation, not because of a green
 run of its own; the lab's pinned campaign is the independent authority. A green
 owner CI is a candidate signal, never an acceptance.
+
+## Q6 campaign record (2026-12-22)
+
+Every run's `provenance.md` repeats these values; the pin file is sourced by
+the workflow, never assumed.
+
+| Profile | Pin file (sha256) | Product | LuaNC | Interop | Run |
+| --- | --- | --- | --- | --- | --- |
+| deep | `deep.pin` (`ae3b14d22762`) | `dede078` | `592640c` | `9e300d8` | 51002685106 |
+| g11 | `g11.pin` (`6c0830f6ddff`) | `dede078` | `592640c` | `9e300d8` | 51002739077 |
+| love (focused) | `interop.pin` (`d498b8d0876d`), `interop_ref` input `249a03a` | - | - | `249a03a` | 51005954417 |
+| asan (focused) | `g11.pin` (`6c0830f6ddff`) | - | `592640c` | - | 51008222593 |
+
+The Q5 historical reports keep their own pins (`53d9671` / `ff212b4` /
+`9e300d8`); nothing in this round overwrites them. The full official reports
+of Q6 are `official-all-strict-592640c.json` and
+`official-all-dynamic-592640c.json`, summarised in `OFFICIAL_MATRIX.md`; the
+Q4 matrix is archived as `q4-evidence/OFFICIAL_MATRIX-ff212b4.md`.

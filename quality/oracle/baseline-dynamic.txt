@@ -5,6 +5,8 @@
 # never hidden behind the strict baseline. A CRASH is never listed (QA-029,
 # utf8, stays blocking). A TIMEOUT here can be the per-chunk compiler cost
 # rather than a hang: the owner decides, it is still a failing class.
+# Q6 (deep run 51002685106 at G9 592640c): dynamic:goto and dynamic:pm now
+# pass (XPASS) and are promoted to mandatory - a regression reopens them.
 dynamic:calls	FAIL	fail:calls:162
 dynamic:closure	TIMEOUT	timeout
 dynamic:constructs	TIMEOUT	timeout
@@ -13,12 +15,10 @@ dynamic:cstack	FAIL	fail:cstack:24
 dynamic:db	FAIL	fail:db:16
 dynamic:errors	FAIL	fail:exit 1: lua: [string "tostring()"]:1: assertion fa
 dynamic:gc	TIMEOUT	timeout
-dynamic:goto	FAIL	fail:goto:8
 dynamic:literals	FAIL	fail:literals:83
 dynamic:locals	FAIL	fail:locals:74
 dynamic:math	FAIL	fail:math:47
 dynamic:nextvar	FAIL	fail:nextvar:8
-dynamic:pm	FAIL	fail:pm:324
 dynamic:sort	FAIL	fail:sort:16
 dynamic:strings	FAIL	fail:strings:15
 dynamic:tpack	FAIL	fail:tpack:41

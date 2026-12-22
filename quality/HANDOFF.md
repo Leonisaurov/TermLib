@@ -1,5 +1,62 @@
 # Handoff
 
+## Q6 round (2026-12-22, UTC)
+
+Mission: evaluate the new consolidated candidates (G13 `dede078`, LuaNC G9
+`592640c`, Interop `249a03a`), confirm the pending findings and update the
+independent verdicts. **The Q6 report and verdicts are at the top of
+`ACCEPTANCE.md`**; Q5 below it is historical.
+
+Pins: product `dede078`, LuaNC `592640c`, Interop recorded as `9e300d8` (the tip
+`249a03a` is red, so no interop campaign ran). `592640c` is pinned by code
+identity (docs-only over the green `57b5bb5`): its own `luanc` run was
+cancelled, and `matrix` 51000412526 is green.
+
+### Campaigns (all in GitHub Actions)
+
+- **deep** 51002685106: official suite both modes, fuzz (800 valid + 200
+  invalid runs, 0 failed), benchmarks, six native apps, Xmake differential.
+  Gate rejected: 4 NEW in the official sample, 5 NEW full strict, 7 NEW full
+  dynamic, `luanc-pty-studio`.
+- **g11** 51002739077 at `dede078`: four contract modalities 22/22, native
+  distribution, terminals and soaks pass; launcher probe FAIL (QA-020), Studio
+  E2E 3/3 FAIL (QA-021).
+- **love** 51005954417 at Interop `249a03a`: L1/L2 pass, L3 fails (the owner
+  fails L3 too).
+- **asan** 51008222593 on official `coroutine`: no crash reproduced under ASan
+  (the known `:238` failure instead).
+
+### What the round established
+
+- **Corrected with executed evidence**: QA-029 (no utf8 crash), QA-025
+  (`dyn_06_references` passes). Dynamic `goto`/`pm` now pass (XPASS, promoted).
+- **Still present**: QA-031/032 (UBSan at G9), QA-026 (Studio PTY), QA-023
+  (closure timeout), QA-003 (50x green but the corpus flips: nondeterministic),
+  QA-020 (launcher) and QA-021 (Studio popup in the g11 job).
+- **New critical findings**: QA-035 (`coroutine.lua` segfault in both modes) and
+  QA-036 (`calls.lua` segfault in dynamic); the sites are not named yet.
+- **Interop**: QA-034 fixed statically at `249a03a`, QA-033 green in the owner's
+  ASan job; no green checkpoint, so nothing is re-executed by the lab.
+
+### Verdicts (short)
+
+TermLib conventional APROBAR; LuaMake conventional APROBAR; Studio APROBAR CON
+CONDICIONES (QA-021); native launcher RECHAZAR (QA-020); TermLib Native
+distribution APROBAR; LuaNC experimental RECHAZAR (crashes first); Interop SDK
+NO VERIFICADO this round; LOVE Native RECHAZAR as experimental. The ecosystem
+as a whole is RECHAZADO today.
+
+### Next moves
+
+1. LuaNC owner: reproduce and fix QA-035/036 (GC-stress or valgrind runs of the
+   two official files), QA-031/032, QA-026 and QA-023; then a green checkpoint
+   is revalidated and the official baselines re-triaged.
+2. Product owner: fix the launcher probe (QA-020); Studio owner: confirm
+   QA-021's timing.
+3. Interop owner: a green checkpoint reopens the interop campaign (SDK, LÖVE L1-L4,
+   threads and channels, LuaMake LOVE walkthrough) and the lab re-execution of
+   QA-033/034.
+
 ## Q5 round (2026-12-22, UTC)
 
 Mission: resolve the remaining uncertainties with focused tests and prepare the

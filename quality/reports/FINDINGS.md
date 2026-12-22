@@ -22,7 +22,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | --- | --- | --- | --- | --- |
 | QA-001 | critical | LuaNC runtime (`luanc_lib.c:165`) | `pairs` overflows a 2-slot stack buffer with a 3-result `__pairs` call: stack smashing, SIGABRT (`__pairs` itself is Lua 5.4 semantics, verified with PUC 5.4.9) | CONFIRMED |
 | QA-002 | medium | LuaNC `string.format` | `%q` quotes numbers/booleans/nil, so the result no longer round-trips as the same type | CONFIRMED |
-| QA-003 | high | LuaNC `coroutine.wrap` | an error raised inside a wrapped coroutine loses its error object (`false, nil` instead of `false, "wrapped"`); **non-deterministic across runs at the same level** | CONFIRMED |
+| QA-003 | high | LuaNC `coroutine.wrap` | an error raised inside a wrapped coroutine loses its error object (`false, nil` instead of `false, "wrapped"`); **non-deterministic across runs at the same level** | STILL OPEN at G9 `592640c`: the 50x repro run was green at every level (Q6 deep 51002685106) but the corpus `06_coroutines` failed at all levels in the same campaign and passed in the g11 run - nondeterministic, kept listed |
 | QA-004 | medium | LuaNC GC | ephemeron tables do not converge: a cycle key<->value through weak keys is never collected | CORRECTED at `b712999` (repro + corpus gc50, run 50938705768); a regression reopens it |
 | QA-005 | medium | LuaNC `collectgarbage` | `isrunning` returns `0` (truthy) instead of a boolean; mode switches return numbers instead of the previous mode name; an unknown option is silently accepted | CONFIRMED |
 | QA-006 | high | LuaNC standard library | documented "math/string/table/os/io" surface is incomplete: 24 functions missing (list below) | CONFIRMED |
@@ -39,21 +39,23 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-017 | medium | LuaNC register allocation | valid Lua rejected: "function or expression needs too many registers" (no `line:col`) | CONFIRMED |
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CORRECTED at `f2c28b7` (TermLib suite green, run 50938705768) |
-| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | PARTIAL at `53d9671` (run 50964079619): four contract modalities pass 22/22, including interpreters masked (`ab492ba` fixed the `luanc_rt.h` lookup); the launcher probe still invokes an interpreter (exit 99) |
-| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONTEXT-DEPENDENT at `53d9671`: 3/3 fail only `completion dialog opened` in the long g11 job, but 3/3 pass in a minimal job that mirrors the owner's matrix job (run 50987795827); completion inserts text. Documented limitation, regression kept |
+| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | PARTIAL at `53d9671` (run 50964079619): four contract modalities pass 22/22, including interpreters masked (`ab492ba` fixed the `luanc_rt.h` lookup); the launcher probe still invokes an interpreter (exit 99); unchanged at `dede078` (Q6 g11 run 51002739077: four modalities 22/22, probe FAIL exit 99) |
+| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONTEXT-DEPENDENT at `53d9671`: 3/3 fail only `completion dialog opened` in the long g11 job, but 3/3 pass in a minimal job that mirrors the owner's matrix job (run 50987795827); completion inserts text. Documented limitation, regression kept; repeated at `dede078` (Q6 g11 run 51002739077, 3/3 fail) |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
-| QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
+| QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED at G9 `592640c` (closure TIMEOUT in both modes, Q6 deep run 51002685106) |
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
-| QA-025 | high | LuaNC Native Dynamic | a chunk loaded without env mutated the loader's local `t` (PUC: global) | CONFIRMED |
-| QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED |
+| QA-025 | high | LuaNC Native Dynamic | a chunk loaded without env mutated the loader's local `t` (PUC: global) | CORRECTED at G9 `592640c` (`dyn_06_references` passes, Q6 deep run 51002685106); promoted to mandatory |
+| QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED at G9 `592640c` (Q6 deep run 51002685106: the other five apps pass, Studio fails); owner LuaNC |
 | QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CORRECTED at `b712999` (corpus `04_meta` all levels, run 50938705768) |
 | QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CORRECTED at `ff212b4` (`84fa711`; repro + corpus all levels, run 50964060392); a regression reopens it |
-| QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CONFIRMED at `b712999` (official adapter, runs 50938705768 and 50941121718) |
+| QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CORRECTED at G9 `592640c`: no crash in strict or dynamic (Q6 deep run 51002685106); strict stops at the AOT boundary (:32) and dynamic fails at :178 - separate conformance gaps, not the crash |
 | QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CORRECTED at `53d9671` (run 50964079619: restore, upgrade, rollback, relocate, use, uninstall green; `d7f9de0` showed the test had been deleting a live runtime file - the identity check was right); a regression reopens it |
-| QA-031 | low | LuaNC pattern library (`luanc_pattern.c:56`) | `buf_add` calls `memcpy` with a null destination (zero-length add on an empty buffer) | CONFIRMED at `ff212b4` (UBSan, deep run 50972873895, official `pm`) |
-| QA-032 | low | LuaNC base library (`luanc_lib.c:253`) | `ipairs` counter `i++` overflows at `math.maxinteger` (signed overflow UB; the reference increments unsigned) | CONFIRMED at `ff212b4` (UBSan, deep run 50972873895, official `nextvar`) |
+| QA-031 | low | LuaNC pattern library (`luanc_pattern.c:56`) | `buf_add` calls `memcpy` with a null destination (zero-length add on an empty buffer) | CONFIRMED at G9 `592640c` (UBSan, Q6 deep run 51002685106, official `pm`) |
+| QA-032 | low | LuaNC base library (`luanc_lib.c:253`) | `ipairs` counter `i++` overflows at `math.maxinteger` (signed overflow UB; the reference increments unsigned) | CONFIRMED at G9 `592640c` (UBSan, Q6 deep run 51002685106, official `nextvar`) |
 | QA-033 | high | LuaNC runtime (`luanc_rt.c`) | ASan heap-use-after-free in `lnc_hashvalue` from `lnc_table_find` under the lume suite at Interop `f618c79` | CORRECTED in the owner ASan job at Interop `249a03a` (`7c5a79e` roots C-array call values; run 50991667443 ASan+UBSan+GC stress green); lab re-execution pending a green interop checkpoint |
 | QA-034 | medium | Interop LOVE tooling | `love_native_build.sh` committed `100644` -> `Permission denied`, exit 126 | CORRECTED statically at Interop `249a03a` (`git ls-tree`: `100755`; `05a3ff6` also invokes it through bash); re-execute at the next green interop campaign |
+| QA-035 | critical | LuaNC runtime | official `coroutine.lua` segfaults (signal 11) at G9 | CONFIRMED at `592640c`: CRASH in strict and dynamic (Q6 deep run 51002685106) and in the G13 campaign (51002739077); ASan run 51008222593 does not reproduce it (known :238 failure instead); site not named |
+| QA-036 | critical | LuaNC runtime | official `calls.lua` segfaults (signal 11) in Native Dynamic at G9 | CONFIRMED at `592640c` (CRASH, dynamic only, Q6 deep run 51002685106); site not named |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -799,3 +801,29 @@ Component: Interop LOVE Native tooling. Revision: Interop `f618c79`.
   `249a03a` still fails, but at L3 (threads: "native run 2 did not exit
   cleanly"), no longer at the permission. Re-execute at the next green interop
   campaign. Evidence: `q6-evidence/interop-249a03a-static.txt`.
+
+## QA-035 - official coroutine.lua segfaults (critical)
+
+Component: LuaNC runtime. Observed at LuaNC G9 `592640c` (product `dede078`).
+
+- Observed: official `coroutine.lua` exits with **signal 11 (Segmentation
+  fault)** in strict AOT and in Native Dynamic (Q6 deep run 51002685106,
+  `official-all-strict.json` / `official-all-dynamic.json`), and in the G13
+  campaign (51002739077, strict). Three independent runs.
+- Not reproduced under ASan/UBSan: the focused run 51008222593 fails at the
+  KNOWN `coroutine.lua:238` (`attempt to index a nil value`) instead. ASan
+  changes the allocator and timing, so this is a masked crash, not a refuted
+  one; **the site is not named**.
+- Impact: a crash in the runtime on a pure-Lua official test; blocking.
+- Owner: LuaNC runtime agent. Next step: a GC-stress/valgrind run of the same
+  file (the crash is memory-related and intermittent).
+
+## QA-036 - official calls.lua segfaults in Native Dynamic (critical)
+
+Component: LuaNC runtime. Observed at LuaNC G9 `592640c` (product `dede078`).
+
+- Observed: official `calls.lua` exits with **signal 11** in Native Dynamic
+  (Q6 deep run 51002685106, `official-all-dynamic.json`); in strict mode the
+  same file is the KNOWN `calls.lua:80` failure. Site not named.
+- Impact: a crash in the run-time chunk path; blocking for Native Dynamic.
+- Owner: LuaNC runtime agent.

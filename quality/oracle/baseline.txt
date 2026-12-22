@@ -24,5 +24,8 @@ sort	FAIL	fail:sort:16
 # baseline file (baseline-dynamic.txt) and is the comparison.
 strings	FAIL	fail:strings:201
 tpack	FAIL	fail:tpack:41
-utf8	FAIL	fail:utf8:13
+# utf8: QA-029's stack smash is corrected at G9 (Q6 deep run 51002685106);
+# utf8.lua:32 loads a chunk built at run time, so strict now stops at the same
+# AOT contract boundary as strings (dynamic runs it and fails later, at :178).
+utf8	FAIL	fail:utf8:32
 verybig	FAIL	fail:exit 1: lua: dynamic code loading is not available

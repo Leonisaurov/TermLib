@@ -8,7 +8,6 @@
 # dyn_02_load_error: an error raised by a string chunk reports the file path
 #   as its chunk name instead of `[string "..."]`. A diagnostic difference
 #   (Lua does not contract message text), recorded - not a pass.
-# dyn_06_references: QA-025, a chunk loaded without env sees the loader's
-#   local instead of _ENV.
+# dyn_06_references was QA-025 (a chunk loaded without env saw the loader's
+#   local): it passes at G9 (Q6 deep run 51002685106), promoted to mandatory.
 dyn_02_load_error	dynamic	STDOUT_DIFF
-dyn_06_references	dynamic	STDOUT_DIFF

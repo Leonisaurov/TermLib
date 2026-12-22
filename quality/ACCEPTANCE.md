@@ -1,4 +1,165 @@
-# Acceptance matrix and publication report (Q5)
+# Acceptance matrix and publication report (Q6)
+
+Independent acceptance of the integrated alpha candidate of TermLib, LuaMake,
+LuaNC and Interop, decided **per component**. A green CI of another agent is a
+candidate signal, never an acceptance; only this lab's pinned campaigns decide.
+The Q5 report below is kept as the historical baseline.
+
+## Q6 pins
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | `6af2efc` (round start `0f5141e`) | pinned candidate (this branch) |
+| TermLib / LuaMake (G13) | `dede078` | consolidated checkpoint |
+| LuaNC (G9) | `592640c` | consolidated checkpoint (documentation over the green `57b5bb5`) |
+| Interop | `9e300d8` | last green checkpoint; the tip `249a03a` is red and not pinned |
+
+Checkpoint evidence (`q6-evidence/checkpoints-q6.txt`): G13 `dede078` has
+`matrix` 50988885895 and `G10 integration` 50988877856 green, and its `luanc`
+run 50988885936 only had *macOS (clang)* cancelled. G9 `592640c` has `matrix`
+51000412526 green; its `luanc` run 51000412515 was **cancelled**, and its code
+is `57b5bb5` (`luanc` 50996388576: 14 jobs success + 1 skipped) plus
+documentation. Interop `249a03a` has `luanc-interop` 50991667443 and `matrix`
+50991667654 red. The owner's I5 checkpoint `2b02087` is also red or cancelled,
+so no green Interop candidate exists.
+
+## Q6 campaigns
+
+| Campaign | Run | Gate |
+| --- | --- | --- |
+| deep: official suite in both modes, fuzz, benchmarks, PTY of the six apps | 51002685106 | **REJECTED**, 4 blocking |
+| g11: integrated G13 product | 51002739077 | **REJECTED**, 3 blocking |
+| LOVE focused at Interop `249a03a` | 51005954417 | L1/L2 pass, L3 fails |
+| ASan/UBSan focused on official `coroutine` | 51008222593 | no crash reproduced |
+
+Deep gate: `official-standard` 4 NEW, `official-all-strict` 5 NEW,
+`official-all-dynamic` 7 NEW, `luanc-pty-studio` failed; XPASS: repro QA-003
+(3), dynamic `goto`/`pm` (2).
+G11 gate: `official-standard` 4 NEW, `g11-native-contract` failed,
+`g11-studio-e2e` failed; XPASS: corpus `06_coroutines` (4), repro QA-003 (3).
+
+## Q6.1 LuaNC G9 revalidation
+
+| QA | State at G9 `592640c` | Evidence |
+| --- | --- | --- |
+| QA-029 `utf8.char` stack smash | **CORREGIDO** | no crash: strict stops at the AOT boundary (`utf8.lua:32`), dynamic fails at `utf8.lua:178`; the ASan run is clean; the buffer is sized in the source |
+| QA-025 `load` environment | **CORREGIDO** | `dyn_06_references` passes in the Native Dynamic corpus; promoted to mandatory |
+| QA-028 `ipairs`/`__index` | corrected at `ff212b4`, still passing | mandatory repro and corpus, no XPASS |
+| QA-031 `buf_add` null `memcpy` | **PRESENT** | UBSan `luanc_pattern.c:56`, official `pm` |
+| QA-032 `ipairs` counter overflow | **PRESENT** | UBSan `luanc_lib.c:257`, official `nextvar` |
+| QA-003 `wrap` error object | **OPEN** | the 50x repro run was green at every level, but the corpus `06_coroutines` failed at all four checks in the same campaign and passed in the g11 run: nondeterministic |
+| QA-023 `closure.lua` time | **OPEN** | `closure` TIMEOUT (>120 s) in both modes |
+| QA-026 native Studio PTY | **OPEN** | `FAIL studio (native): start text 'Studio' never rendered`; the other five apps pass |
+| QA-035 coroutine segfault (new) | **CONFIRMED** | signal 11 in strict, in dynamic and in the G13 campaign; ASan does not reproduce it (known `:238` instead) |
+| QA-036 calls segfault (new) | **CONFIRMED** | signal 11 in Native Dynamic |
+
+Owner-communicated fixes are not accepted until their regression executes: QA-029
+and QA-025 are accepted because the lab executed them; QA-031/032 are not fixed
+despite the G9 block listing.
+
+## Q6.2 Official conformance at G9
+
+| Round | Pin | strict | dynamic |
+| --- | --- | --- | --- |
+| Q3 | `b712999` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 9 known, 10 NEW |
+| Q4 | `ff212b4` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 18 known, 1 NEW |
+| Q5 | `ff212b4` | no full campaign (only the standard sample) | - |
+| **Q6** | `592640c` | **6 pass, 5 skip, 15 known, 5 NEW** | **9 pass, 5 skip, 10 known, 7 NEW, 2 XPASS** |
+
+Classification (`OFFICIAL_MATRIX.md`, raw `official-all-*-592640c.json`):
+
+- **Complete in both modes (6)**: `api`, `bwcoercion`, `code`, `gengc`,
+  `tracegc`, `vararg` - the same set as Q4.
+- **Pass in dynamic only (3)**: `bitwise` (AOT contract), `goto` and `pm`
+  (XPASS, promoted).
+- **Crashes (NEW)**: `coroutine` in both modes (QA-035) and `calls` in dynamic
+  (QA-036).
+- **Incompatible with the strict contract**: `constructs`, `math`, `verybig`
+  (KNOWN) and `utf8` (now at the same `load()` boundary instead of crashing).
+- **Timeout**: `closure` (both), `constructs` and `gc` (dynamic), all KNOWN.
+- **Moved deeper, still failing (NEW signature)**: `cstack` (`:24` -> `:108`),
+  `locals` (`:74` -> `:75`, the `_ENV` upvalue name), `nextvar` (`:8` -> `:456`,
+  `table.remove` on `[0]`), `errors` dynamic (`tostring` -> `tonumber`).
+- **Environment SKIP (5)**: `attrib`, `big`, `events`, `files`, `main` (the
+  oracle itself cannot run them here). **Excluded by design**: `heavy`.
+
+Real progress: dynamic full passes 7 -> 9 and the `utf8` stack smash is gone.
+The fall of the "known" count is not all progress: signatures that moved are NEW
+until triaged, and partial advances are not counted as passing files.
+
+## Q6.3 G13 acceptance at `dede078`
+
+Passing in the g11 campaign: the TermLib suite, **all four LuaMake contract
+modalities 22/22**, the native distribution (restore, relocate, use, uninstall),
+real terminals (tmux, kitty, foot), the bounded soaks, the product PTY audit
+(12/12) and the deep LuaMake audit with Xmake 3.1.3 (12/12). In the deep
+campaign the six native apps pass except Studio, and the Notes PTY scenario
+passes - the visual normalization of `3161b28` is verified; Notes creates,
+saves and reopens a note (user data preserved).
+
+Failing:
+
+- **QA-020 (launcher)**: the four modalities pass, but the launcher probe of a
+  binary target with no interpreter still invokes one (exit 99). The product
+  has not published a fix at `dede078`.
+- **QA-021 (Studio E2E)**: 3/3 attempts fail on `completion dialog opened` in
+  the g11 job, while the minimal job passed 3/3 at `53d9671`
+  (`q5-evidence/studio-minimal-50987795827.txt`). The completion inserts text
+  and every other check passes; the exact interfering factor is not
+  identified, and a UI race under load is not excluded. Documented limitation
+  with an open question for the Studio owner; the regression stays active.
+- The four NEW official entries of the g11 job belong to **LuaNC**, not to
+  TermLib: they run the official suite against the LuaNC pin.
+
+## Q6.4 Interop and LOVE Native
+
+No Interop campaign runs this round: the tip is red. Static/owner evidence
+(`q6-evidence/interop-249a03a-static.txt`):
+
+- **QA-034 CORREGIDO statically**: `love_native_build.sh` is `100755` at
+  `249a03a` and `05a3ff6` invokes it through bash. The LOVE job at that commit
+  now fails at L3, no longer at the permission.
+- **QA-033**: the owner's *ASan + UBSan + GC stress* job is green at `249a03a`
+  and `7c5a79e` roots the C-array call values across the call. Lab re-execution
+  waits for a green Interop checkpoint.
+
+LOVE Native, comparable conditions (`q6-evidence/love-249a03a-lab.txt`): at
+the same commit, runner image, LOVE 11.5 source and script, the lab run
+51005954417 passes **L1 and L2** and fails **L3** ("native run 1 did not exit
+cleanly"), while the owner passes L1/L2 and fails L3 ("run 2"). The old lab L1
+failure ("Untitled" window) belonged to the pre-`0b160ab`/`05a3ff6` build path
+and is resolved with evidence. L3 fails in both environments, so it is a real
+issue of this revision, not a harness artifact; the exact cause is not
+attributed. I5 is not consolidated and the SDK/LÖVE walkthrough is not verified.
+
+## Q6.5 Independent verdicts
+
+| # | Component | Verdict | Reason |
+| --- | --- | --- | --- |
+| 1 | TermLib conventional | **APROBAR** | suite, product PTY 12/12, real terminals and soaks green at `dede078` |
+| 2 | LuaMake conventional | **APROBAR** | four modalities 22/22 each and the Xmake 3.1.3 differential 12/12 |
+| 3 | Studio | **APROBAR CON CONDICIONES** | QA-021 documented (popup assertion context-dependent, functionality works); owner must confirm the timing and the release notes must record it |
+| 4 | LuaMake native launcher | **RECHAZAR** | QA-020: the probe without an interpreter invokes one (exit 99) |
+| 5 | TermLib Native distribution | **APROBAR** | native distribution restore/relocate/use/uninstall green at `dede078` |
+| 6 | LuaNC experimental | **RECHAZAR** | QA-035/036 crashes first, then QA-031/032, QA-023, QA-026, QA-003; 6 of 32 official files complete in strict, 9 in dynamic |
+| 7 | Interop SDK | **NO VERIFICADO en Q6** | no green Interop checkpoint; the Q4 approval at `9e300d8` remains historical, not revalidated |
+| 8 | LOVE Native | **RECHAZAR como experimental** | L3 fails in both the lab and the owner's job at `249a03a` |
+
+**Conventional alpha** (TermLib + LuaMake + Studio): **APROBAR CON CONDICIONES**
+(QA-021 documented and confirmed by the Studio owner). The native launcher,
+LuaNC, LOVE Native and Interop are outside that claim: they are experimental or
+unverified and are not presented as supported.
+
+**Ecosystem as a whole**: **RECHAZAR** today - LuaNC crashes on the official
+suite and the native launcher still invokes an interpreter.
+
+**Before publishing the conventional alpha**: record QA-021 in the release
+notes, keep its regression test, and have the Studio owner confirm whether the
+assertion's timing is fixed or accepted.
+
+---
+
+# Q5 report (historical)
 
 Independent acceptance of the future integrated alpha candidate of TermLib,
 LuaMake, LuaNC and Interop. This report decides **per component**: a documented
