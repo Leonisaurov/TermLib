@@ -11,7 +11,7 @@ set -euo pipefail
 LOVE_SRC=${1:?love source directory}
 WORK=${2:?work directory}
 MANIFEST=${3:-compiler/interop/examples/love_native/love.project.lua}
-LUA=${LUA:-lua5.4}
+LUA=${LUA:-$(command -v lua5.4 || command -v lua)}
 RT=compiler/src/luanc/backend/c/runtime
 mkdir -p "$WORK"
 

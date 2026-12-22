@@ -13,7 +13,7 @@ set -euo pipefail
 LOVE_SRC=${1:?love source directory}
 WORK=${2:?work directory}
 REPO=$(pwd)
-LUA=${LUA:-lua5.4}
+LUA=${LUA:-$(command -v lua5.4 || command -v lua)}
 mkdir -p "$WORK"
 
 # 1. AOT registry: the engine's embedded snippets and the game modules,
@@ -102,7 +102,7 @@ dump_failure() {
 
 # LÖVE 11.5 has a single OpenGL renderer: no renderer argument.
 set +e
-timeout 120 "$BIN" "$GAMEDIR" \
+timeout -k 15 120 "$BIN" "$GAMEDIR" \
   > "$WORK/game.out" 2> "$WORK/game.err" &
 GAME=$!
 set -e

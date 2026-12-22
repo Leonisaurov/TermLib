@@ -235,6 +235,22 @@ local function native_cli()
   return cli_path, cli_err
 end
 
+-- The runtime spawns LUANC_BIN itself (system()) when a chunk needs dynamic
+-- compilation.  Under an emulator the host cannot execute the guest binary
+-- directly, so the CLI becomes a wrapper that goes through the same runner
+-- as the tests.
+local cli_wrapper
+local function native_cli_bin()
+  local ecli, err = native_cli()
+  if not ecli or runner == "" then return ecli, err end
+  if not cli_wrapper then
+    cli_wrapper = work .. "/luanc-native-run"
+    T.writefile(cli_wrapper, "#!/bin/sh\nexec " .. runner .. T.shquote(ecli) .. ' "$@"\n')
+    assert(T.run("chmod +x " .. T.shquote(cli_wrapper)))
+  end
+  return cli_wrapper
+end
+
 -- 5. Authentic LPeg suite (dynamic mode: one assertion compiles a chunk) --
 do
   local ecli, clierr = native_cli()
@@ -245,16 +261,7 @@ do
   else
     report("lpeg builds", true)
     local runtime = here .. "/../../src/luanc/backend/c/runtime"
-    -- The built executable is spawned by the runtime itself (system()) when a
-    -- chunk needs dynamic compilation.  Under an emulator the host cannot
-    -- execute the guest binary directly, so LUANC_BIN becomes a wrapper that
-    -- goes through the same runner as the tests.
-    local compiler_bin = ecli
-    if runner ~= "" then
-      compiler_bin = work .. "/luanc-native-run"
-      T.writefile(compiler_bin, "#!/bin/sh\nexec " .. runner .. T.shquote(ecli) .. ' "$@"\n')
-      assert(T.run("chmod +x " .. T.shquote(compiler_bin)))
-    end
+    local compiler_bin = native_cli_bin()
     local lpeg_env = {
       LUANC_BIN = compiler_bin,
       LUANC_RUNTIME_DIR = runtime,
@@ -281,7 +288,15 @@ do
     report("luasocket builds", false, err)
   else
     report("luasocket builds", true)
-    local code, out, err2 = run(exe, nil, nil, nil, 120)
+    -- LuaSocket casts its send/recv functions to the generic pointer types
+    -- (a benign ABI cast in unmodified vendor code): clang's
+    -- -fsanitize=function flags it, so that one file is suppressed.  The
+    -- reason lives next to the vendor source (ubsan.supp).
+    local ubsan = os.getenv("UBSAN_OPTIONS") or ""
+    if not ubsan:find("suppressions=", 1, true) then
+      ubsan = (ubsan ~= "" and ubsan .. ":") .. "suppressions=" .. root .. "/vendor/luasocket/ubsan.supp"
+    end
+    local code, out, err2 = run(exe, nil, { UBSAN_OPTIONS = ubsan }, nil, 120)
     local sanit = sanit_detail(err2)
     report("luasocket tcp/udp/timeout", code == "0" and out:find("luasocket ok", 1, true) ~= nil and not sanit,
       sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(err2):sub(-300)))
@@ -305,7 +320,7 @@ do
 end
 do
   local exe, err = build("lume", "lume_test")
-  local ecli, clierr = native_cli()
+  local ecli, clierr = native_cli_bin()
   if not exe then
     report("lume builds", false, err)
   elseif not ecli then

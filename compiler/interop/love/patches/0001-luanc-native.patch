@@ -276,7 +276,7 @@ index 79bc4d0..9465fe0 100644
  		int pushedargs = (int) args.size();
  
 diff --git a/src/modules/thread/wrap_ThreadModule.cpp b/src/modules/thread/wrap_ThreadModule.cpp
-index 6994b0d..ff0ff49 100644
+index 6994b0d..bbdb985 100644
 --- a/src/modules/thread/wrap_ThreadModule.cpp
 +++ b/src/modules/thread/wrap_ThreadModule.cpp
 @@ -37,6 +37,12 @@ namespace thread
@@ -304,7 +304,7 @@ index 6994b0d..ff0ff49 100644
 +		if (slen < 1024 && !memchr(str, '\n', slen) && str[0] != '\0'
 +		    && lnc_aot_push_game(L, str))
 +		{
-+			love::filesystem::FileData *fd = new love::filesystem::FileData(std::string(str), "", 0);
++			love::filesystem::FileData *fd = new love::filesystem::FileData(0, std::string(str));
 +			lua_pop(L, 1); // the pushed function
 +			luax_pushtype(L, fd);
 +			fd->release();

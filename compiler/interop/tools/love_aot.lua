@@ -267,11 +267,20 @@ local SNIPPETS = {
 }
 
 local extras, registry, module_meta = {}, {}, {}
+local extra_by_chunk = {}
 local function add(regkey, source, chunkname, modname, relpath)
   -- Game modules keep their require name so boot's `require("main")`, a
   -- literal, resolves statically to the compiled module.
   modname = modname or ("aot_" .. tostring(#extras + 1))
-  extras[#extras + 1] = { name = modname, source = source, chunkname = chunkname }
+  -- A module reachable under two names is one unit: the second name becomes
+  -- a registry alias (same key, same compiled module), not a second copy.
+  local prev = extra_by_chunk[chunkname]
+  if not prev then
+    extras[#extras + 1] = { name = modname, source = source, chunkname = chunkname }
+    extra_by_chunk[chunkname] = modname
+  else
+    modname = prev
+  end
   registry[#registry + 1] = { key = regkey, mod = modname }
   module_meta[#module_meta + 1] = { key = regkey, path = relpath or chunkname,
     hash = hash64(source), bytes = #source }
@@ -407,12 +416,28 @@ for _, name in ipairs({
 }) do runtime_modules[name] = true end
 
 local optimize = manifest and manifest.optimize or 1
+-- A game module requires another one by name ("levels/sequence" or
+-- "levels.sequence"): resolve both against the game root, exactly as the
+-- filesystem would.
+local function read_game_module(name)
+  local rel = name:gsub("%.", "/")
+  -- The chunk name is the module's path relative to the game root, the same
+  -- one the manifest's game files use: that is what lets the driver see both
+  -- names as one module.
+  for _, cand in ipairs({ rel .. ".lua", rel .. "/init.lua" }) do
+    local src = readfile(join(game_root, cand))
+    if src then return src, "@" .. cand end
+  end
+  return nil
+end
+
 local result = driver.compile_project("return true", "@love_aot", {
   mode = "strict",
   manifest = true,
   optimize = optimize,
   extra_modules = extras,
   runtime_modules = runtime_modules,
+  read_module = read_game_module,
   backend = function(merged) return { stage = "ir", ir = merged } end,
 })
 
@@ -528,13 +553,19 @@ w("  }")
 w("  return 0;")
 w("}")
 w("")
-w("void lnc_aot_setup(lua_State *L) {")
+w("/* Called from main and from every love.thread state (LuaThread.cpp), both")
+w(" * inside liblove: export it like the push functions above. */")
+w("LNC_AOT_EXPORT void lnc_aot_setup(lua_State *L) {")
 w("  lnc_sdk_set_aot_open(L, lnc_aot_open);")
 for _, r in ipairs(registry) do
-  local reqname = r.key:match("^game:(.*)%.lua$")
-  if reqname then
-    reqname = reqname:gsub("/", ".")
-    w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", reqname, r.key))
+  local rel = r.key:match("^game:(.*)%.lua$")
+  if rel then
+    -- Games require both "levels.sequence" and "levels/sequence": the same
+    -- module is registered under both names (the registry key is one).
+    w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", rel:gsub("/", "."), r.key))
+    if rel:find("/", 1, true) then
+      w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", rel, r.key))
+    end
   end
 end
 -- Lua 5.1 conveniences for LÖVE games (COMPAT_51.md): aliases only, never

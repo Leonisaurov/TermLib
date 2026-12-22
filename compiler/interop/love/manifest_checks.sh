@@ -8,7 +8,7 @@ set -euo pipefail
 
 LOVE_SRC=${1:?love source directory}
 WORK=${2:?work directory}
-LUA=${LUA:-lua5.4}
+LUA=${LUA:-$(command -v lua5.4 || command -v lua)}
 TOOL=compiler/interop/tools/love_aot.lua
 GOOD=compiler/interop/examples/love_native/love.project.lua
 mkdir -p "$WORK"

@@ -13,6 +13,9 @@ local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local root = here .. "/.."                      -- compiler/interop
 package.path = here .. "/../../tests/?.lua;" .. package.path
 local T = require("support")
+-- The build driver is a Lua program: it runs under the interpreter that is
+-- running this test, never under a hard-coded name (CI may install "lua").
+local LUA = os.getenv("LUA") or (arg and arg[-1]) or "lua"
 -- Absolute: the external project is built after a cd, so relative paths to
 -- the repository would not resolve.
 local repo
@@ -57,8 +60,9 @@ report("the example is copied outside the repository", ok)
 
 local function build_against(p)
   local cmd = string.format(
-    "LUANC_RUNTIME_DIR=%s LUANC_INTEROP_DIR=%s lua5.4 %s build luanc.project.lua",
-    T.shquote(p .. "/runtime"), T.shquote(p), T.shquote(repo .. "/compiler/tools/luanc.lua"))
+    "LUANC_RUNTIME_DIR=%s LUANC_INTEROP_DIR=%s %s %s build luanc.project.lua",
+    T.shquote(p .. "/runtime"), T.shquote(p), T.shquote(LUA),
+    T.shquote(repo .. "/compiler/tools/luanc.lua"))
   return T.run("cd " .. T.shquote(ext) .. " && " .. cmd)
 end
 

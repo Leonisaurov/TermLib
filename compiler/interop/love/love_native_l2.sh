@@ -17,7 +17,7 @@ LOVE_SRC=${2:?love source directory}
 BUILD=${3:?cmake build directory}
 WORK=${4:?work directory}
 REPO=$(pwd)
-LUA=${LUA:-lua5.4}
+LUA=${LUA:-$(command -v lua5.4 || command -v lua)}
 GAME=compiler/interop/examples/love_native2
 mkdir -p "$WORK"
 export DISPLAY=${DISPLAY:-:99}

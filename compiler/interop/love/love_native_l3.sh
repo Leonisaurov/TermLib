@@ -13,7 +13,7 @@ LOVE_SRC=${2:?love source directory}
 BUILD=${3:?cmake build directory}
 WORK=${4:?work directory}
 REPO=$(pwd)
-LUA=${LUA:-lua5.4}
+LUA=${LUA:-$(command -v lua5.4 || command -v lua)}
 GAME=compiler/interop/examples/love_native3
 mkdir -p "$WORK"
 export DISPLAY=${DISPLAY:-:99}
@@ -65,7 +65,7 @@ check_log() {
 # 3. Native run: one process, two boots (restart), no source on disk.
 HOMEN="$WORK/home-l3"
 rm -rf "$HOMEN"; mkdir -p "$HOMEN"
-HOME="$HOMEN" timeout 180 "$BIN" "$GAMEDIR" > "$WORK/l3.out" 2> "$WORK/l3.err" \
+HOME="$HOMEN" timeout -k 15 180 "$BIN" "$GAMEDIR" > "$WORK/l3.out" 2> "$WORK/l3.err" \
   || { cat "$WORK/l3.out" "$WORK/l3.err" >&2; fail "the native L3 game did not exit cleanly"; }
 LOGPATH=$(find "$HOMEN" -name run.log | head -1)
 [ -n "$LOGPATH" ] || { cat "$WORK/l3.out" "$WORK/l3.err" >&2; fail "no run.log from the native run"; }
@@ -81,7 +81,7 @@ if command -v love > /dev/null 2>&1; then
   cp "$GAME"/main.lua "$GAME"/worker.lua "$GAME"/failing.lua "$REFDIR/"
   HOMER="$WORK/home-l3-ref"
   rm -rf "$HOMER"; mkdir -p "$HOMER"
-  HOME="$HOMER" timeout 180 love "$REFDIR" > "$WORK/l3ref.out" 2> "$WORK/l3ref.err" \
+  HOME="$HOMER" timeout -k 15 180 love "$REFDIR" > "$WORK/l3ref.out" 2> "$WORK/l3ref.err" \
     || { cat "$WORK/l3ref.out" "$WORK/l3ref.err" >&2; fail "the reference L3 game did not exit cleanly"; }
   REFLOG=$(find "$HOMER" -name run.log | head -1)
   [ -n "$REFLOG" ] || fail "no run.log from the reference run"
