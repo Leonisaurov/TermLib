@@ -107,3 +107,17 @@ repeated in its `provenance.md`. The table describes what each front runs.
   no interop checkpoint is merged into the product.
 - The LuaNC branch moves quickly: each report records the commit it used, and
   a branch name is never evidence.
+
+## Q5.0 reconciliation (2026-12-22)
+
+Observed after Q4 (`git fetch`, each workflow's own runs):
+
+| Component | Tip | Candidate? | Evidence |
+| --- | --- | --- | --- |
+| Quality Lab | `0dd50cd` | yes (this branch) | Q4 report and verdicts |
+| Integration G13 | `53d9671` | yes, unchanged | product `matrix` and `G10 integration` green |
+| LuaNC | `3f243c7` | **no** | its `luanc` run is red: native differential gcc/clang, macOS, ASan/UBSan (`12_closures` line 20: `true\tnil` vs `true`), cross aarch64. `ff212b4` stays the last green checkpoint |
+| Interop | `f618c79` | **no** | its `luanc-interop` run is red (QA-033 ASan heap-use-after-free in the table hash path under lume; QA-034 `love_native_build.sh` committed without the executable bit, exit 126); `matrix` red on Bionic. `9e300d8` stays the last green checkpoint |
+
+No pin changed in Q5.0: a revision whose own CI is red is not a checkpoint,
+and a green CI is still only a candidate signal.

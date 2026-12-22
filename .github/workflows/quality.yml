@@ -33,7 +33,7 @@ on:
       profile:
         description: "Profile to run"
         type: choice
-        options: [quick, standard, deep, g11]
+        options: [quick, standard, deep, g11, studio]
         default: deep
       luanc_ref:
         description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
@@ -65,6 +65,8 @@ concurrency:
 jobs:
   quality:
     name: Quality lab
+    # The studio profile runs a single minimal job (see studio-e2e below).
+    if: github.event.inputs.profile != 'studio'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -500,6 +502,54 @@ jobs:
             quality/.work/logs/
             quality/.work/regressions/
           if-no-files-found: warn
+
+  # Focused Studio comparison (workflow_dispatch profile=studio): mirrors the
+  # owner's matrix job - gh-actions-lua 5.4, the same pinned language server,
+  # clangd, a real git checkout of the pinned product commit - without the g11
+  # job's preceding steps. It separates "the popup assertion depends on the
+  # surrounding job" from "it fails in any lab job". Not part of the gate.
+  studio-e2e:
+    name: Studio end-to-end (minimal job)
+    if: github.event.inputs.profile == 'studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4"
+      - name: Tools (python3, git, clangd) and the pinned language server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 gcc git clangd
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/luals/bin/lua-language-server" --version
+      - name: Product checkout at the pinned commit
+        run: |
+          set -eu
+          . quality/pins/g11.pin
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          rm -rf quality/.work/product-git
+          git clone --quiet --shared . quality/.work/product-git
+          git -C quality/.work/product-git checkout --quiet "$PRODUCT_REF"
+          echo "PRODUCT_ROOT=$PWD/quality/.work/product-git" >> "$GITHUB_ENV"
+      - name: Studio E2E, three attempts (real PTY)
+        run: |
+          set -eu
+          rc=0
+          for attempt in 1 2 3; do
+            if ( cd "$PRODUCT_ROOT" && python3 tests/studio_e2e.py ); then code=0; else code=1; fi
+            echo "studio e2e attempt $attempt: exit $code"
+            [ "$code" = 0 ] || rc=1
+          done
+          exit $rc
 
   # Experimental component (Interop's LOVE Native). Its own job on the runner
   # image LOVE's Linux CI uses, with the authentic engine built from a pinned
