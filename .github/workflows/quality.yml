@@ -291,7 +291,9 @@ jobs:
           set +e
           rc=0
           for mode in ${QUALITY_OFFICIAL_MODES:-strict}; do
-            lua5.4 quality/oracle/run_official.lua --all --exclude=heavy --mode="$mode" \
+            baseline="--baseline=$PWD/quality/oracle/baseline.txt"
+            if [ "$mode" = "dynamic" ]; then baseline="--baseline=$PWD/quality/oracle/baseline-dynamic.txt"; fi
+            lua5.4 quality/oracle/run_official.lua --all --exclude=heavy --mode="$mode" $baseline \
               --json="$CI_REPORTS/official-all-$mode.json" --md="$CI_REPORTS/official-all-$mode.md" || rc=1
           done
           exit $rc

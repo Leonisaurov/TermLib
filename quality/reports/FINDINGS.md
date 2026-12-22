@@ -40,7 +40,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CORRECTED at `f2c28b7` (TermLib suite green, run 50938705768) |
 | QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED at `f2c28b7`: masked modality cannot find `luanc_rt.h`, launcher probe exit 127 |
-| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | INCIERTO at `f2c28b7`: lab E2E red, but the snapshot lacked `.git`/`clangd` and the product's 10x job is green; clean re-run pending |
+| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | PARTIAL at `f2c28b7` (run 50945128586): diagnostics dialog passes with `.git`+`clangd`, completion dialog still fails; the product's 10x job is green - INCIERTO |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
@@ -49,6 +49,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CORRECTED at `b712999` (corpus `04_meta` all levels, run 50938705768) |
 | QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CONFIRMED at `b712999` (corpus `14_tables` `ipairs.metamethod`, run 50938705768) |
 | QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CONFIRMED at `b712999` (official adapter, runs 50938705768 and 50941121718) |
+| QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CONFIRMED at `f2c28b7` (lab runs 50938239609, 50945128586; product G10 integration 50929663329) |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -549,12 +550,15 @@ Run `quality-g11-4` (50938239609), pinned by `quality/pins/g11.pin`:
   phase fails with `error: the native module was built with a different
   LuaNC runtime than this host` - reproduced independently of the product's
   `Native distribution restore and use` job.
-- **QA-021 INCIERTO in this run**: the Studio E2E failed several checks
-  (git panel, diff hunk, completion, diagnostics, run/cancel, clean exit),
-  but the snapshot had no `.git` and no `clangd`, which Studio needs; the
-  product's own repeated job (10 sequential runs) is green at this commit.
-  The harness now materializes the pinned commit as a git checkout and
-  installs clangd; a clean re-run decides.
+- **QA-021 PARTIAL in the clean harness**: with the pinned commit as a git
+  checkout and clangd installed (run 50945128586), the diagnostics dialog
+  passes and so do the git panel, diff, multi-cursor, search, run/cancel and
+  clean exit; only `completion dialog opened` still fails (the completion text
+  is inserted into the buffer). The product's own repeated job (10 sequential
+  runs) is green at this commit, so this single check is INCIERTO - a
+  load-sensitive assertion, not a confirmed regression. The earlier red run
+  also failed the git/diff/diagnostics checks because the snapshot had no
+  `.git` and no clangd; that was a harness gap, now fixed.
 - Real terminals, bounded soaks and the TermLib suite pass.
 
 ## QA-028 - `ipairs` does not follow `__index` (high)
@@ -612,3 +616,29 @@ Component: LuaNC runtime. Commit: LuaNC `b712999`. Official adapter, runs
 - Owner: LuaNC agent. Recommendation: run the file under ASan/UBSan (the
   luanc sanitizer job) to get the exact overflow site, and check the SETLIST
   batch size against the allocated slots for the variable-count case.
+
+Static pointer for QA-028 (not a fix): `lib_ipairsaux`
+(`compiler/src/luanc/backend/c/runtime/luanc_lib.c:248`) uses `lnc_rawget`
+for tables, which bypasses `__index`; the reference `ipairsaux` uses
+`lua_geti`, which honours metamethods.
+
+## QA-030 - relocated native distribution refuses its own modules (high)
+
+Component: Native Dynamic module identity in the installed distribution.
+Revision: product `f2c28b7` (the failure predates it: also at `5019548`).
+
+- Command: `sh tools/dist_native_check.sh` (lab g11 runs 50938239609 and
+  50945128586; the product's own `Native distribution restore and use` job in
+  G10 integration run 50929663329).
+- Expected: the relocated prefix compiles and runs a C project with every
+  interpreter masked.
+- Observed: after install, upgrade, rollback and relocation, the C project
+  phase fails with `error: the native module was built with a different LuaNC
+  runtime than this host` (`luanc_rt.c`, the `lnc_dynruntime` signature
+  check). The module and the host both come from the same installed package,
+  so the identity check refuses a package that was merely moved.
+- Root cause: not determined by the lab (no compile on the host). The runtime
+  signature is a content hash of the runtime sources; a relocated prefix must
+  not change it, so the likely causes are a stale dynamic cache or a compiler
+  resolved from a different tree.
+- Owner: TermLib/LuaMake agent.

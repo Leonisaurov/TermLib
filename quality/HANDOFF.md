@@ -1,22 +1,41 @@
 # Handoff
 
-## Q3 round (in progress)
+## Q3 round (2026-12-22)
 
-Mission: prepare and execute the reproducible acceptance of the future
-integrated alpha candidate, per component.
+Mission: reproducible acceptance of the future integrated alpha candidate, per
+component. **The report and verdicts are in `ACCEPTANCE.md`**; the official
+matrix is `reports/OFFICIAL_MATRIX.md`; the pins are `pins/<profile>.pin`.
 
-- **Pins** (`quality/pins/<profile>.pin`): product `f2c28b7` (G13),
-  LuaNC `b712999` (exploratory: last green `luanc` CI is G7 `beba6cf`),
-  Interop `83f0636` (I4). Provenance records the pin file and its sha256.
-- **Reconciliation and the G13 CI failures investigated**: `REVISIONS.md`.
-- **Acceptance criteria per component**: `ACCEPTANCE.md`.
-- **Campaigns launched at `18b1655`**: `quality-all-4` (full official suite
-  in strict AOT and Native Dynamic + fuzz + benchmarks + QA-003 flake rate),
-  `quality-g11-4` (product campaign at the G13 tip), `quality-interop-2`
-  (SDK + LÖVE Native job), plus the standard run on the push.
+Pinned candidate of this round: product `f2c28b7` (G13), LuaNC `b712999`
+(exploratory: no post-G7 green `luanc` CI), Interop `83f0636` (I4).
 
-Results are triaged into `reports/FINDINGS.md` and the verdicts into
-`ACCEPTANCE.md`.
+### What the round established
+
+- **Corrected with an executed regression**: QA-004, QA-007, QA-022, QA-027
+  (LuaNC `b712999`) and QA-019 (product `f2c28b7`). Promoted to mandatory
+  (removed from the XFAIL baselines).
+- **New findings**: QA-028 (`ipairs` ignores `__index`), **QA-029** (critical:
+  official `utf8.lua` aborts with a stack smash at `b712999`), QA-030
+  (relocated native distribution refuses its own modules at `f2c28b7`).
+- **Re-confirmed at the pins**: QA-020 (masked contract: missing
+  `luanc_rt.h`, launcher probe 127), QA-023, QA-025, QA-026, QA-003
+  (intermittent: 150/150 in one campaign, failures in another).
+- **QA-021 partial**: with the pinned commit as a git checkout and clangd,
+  only `completion dialog opened` still fails; diagnostics and everything
+  else pass; the product's own 10x job is green, so it is INCIERTO.
+- **Official suite at the pin** (strict / dynamic): 6 / 7 complete, 5 / 5
+  SKIP, 19 / 9 known, 1 / 10 new (strict new: the utf8 crash; dynamic new
+  triaged into `oracle/baseline-dynamic.txt`). Strict has 3 files at the AOT
+  contract boundary, 1 timeout; dynamic has 3 timeouts.
+- **Interop SDK**: 19/19 suite, artifact audit, 94/94 compiler suite - green.
+- **LOVE Native**: the authentic engine builds and opens a window, but L1
+  never reached the game's load; `quality-interop-5` repeats it.
+
+### Verdicts (short)
+
+TermLib conventional: APROBAR CON CONDICIONES. LuaMake conventional: APROBAR.
+LuaMake native contract and TermLib Native: RECHAZAR. LuaNC experimental:
+RECHAZAR. Interop SDK: APROBAR. LOVE Native: pending repeat.
 
 ## Where this lives
 
@@ -60,9 +79,10 @@ Results are triaged into `reports/FINDINGS.md` and the verdicts into
 | g11 (twice) | 50888323359, 50894133684 | product `5158159` | gate REJECTS: QA-019, QA-020, QA-021 |
 | all | 50908284891 | LuaNC `b88f697` | full official suite ran (32 files: 6 pass, 5 skip, 16 known, 4 newly reachable, `heavy` EXCLUDED); fuzz 200/0 valid and 50/0 invalid; benchmarks valid; Studio PTY failed (QA-026) |
 
-## Findings
+## Findings (Q2 status, historical)
 
-`reports/FINDINGS.md`: 27 entries. At LuaNC `e0860e2` (executed):
+`reports/FINDINGS.md`: the registry, now 30 entries. Q3 status at the pin is in
+`ACCEPTANCE.md`; the Q2 snapshot at LuaNC `e0860e2` was:
 
 - Corrected: QA-001, 002, 005, 006, 008, 009, 010, 011, 012, 014, 015, 016,
   017, 018 (at `e0860e2`), plus QA-013 and QA-024 at a later tip
@@ -74,7 +94,7 @@ Results are triaged into `reports/FINDINGS.md` and the verdicts into
 - Product side: QA-019 (G12 resolver), QA-020 (masked contract modality),
   QA-021 (Studio dialogs).
 
-## Recommendation (Q2.7)
+## Recommendation (Q2.7, historical - superseded by the Q3 verdicts)
 
 - **REJECT the integrated candidate `5019548`** (and any successor with the
   same failures) until QA-020 and QA-021 are resolved. QA-019 was fixed.
@@ -89,21 +109,23 @@ Results are triaged into `reports/FINDINGS.md` and the verdicts into
 
 ## Not verified
 
-- G8: not published at the time of this handoff; the matrix covers the latest
-  observed LuaNC revision (`OFFICIAL_MATRIX.md`).
-- LÖVE-Native L1: audited only by the Interop agent's own CI, not re-run here.
-- Cross-platform (ARM64, Bionic, Windows): product `matrix.yml` only.
-- Visual parity of the apps; `heavy.lua` (resource-limit file, excluded).
+- LOVE Native L1/L2 in the lab: the authentic engine builds and a window
+  opens, but the game never reached `love.load`; the Interop owner's CI is the
+  only green record and `quality-interop-5` repeats the attempt.
+- Cross-platform (ARM64, Bionic, Windows, macOS): the product's `matrix.yml`
+  and the Interop workflow only; the lab runs Linux x86-64.
+- Visual parity of the applications; `heavy.lua` (resource-limit file,
+  excluded on purpose, exit 143 in an earlier attempt).
 
 ## How to resume
 
 ```sh
 gh run list --workflow quality.yml
-git tag quality-g11-3 && git push origin quality-g11-3    # G11/G12 campaign
-git tag quality-all-4 && git push origin quality-all-4    # full official suite
-git tag quality-interop-2 && git push origin quality-interop-2
-# after this workflow exists on main:
-gh workflow run quality.yml -f profile=deep -f fuzz_count=500 -f official_all=true
+# a new round: update the pins, commit, then tag the campaign at that commit
+#   quality/pins/<profile>.pin  ->  PRODUCT_REF / LUANC_REF / INTEROP_REF
+git tag quality-g11-6 && git push origin quality-g11-6     # product campaign
+git tag quality-all-6 && git push origin quality-all-6     # full official, both modes
+git tag quality-interop-6 && git push origin quality-interop-6  # SDK + LOVE job
 ```
 
 Locally (no builds): read `reports/`, edit, syntax-check with
