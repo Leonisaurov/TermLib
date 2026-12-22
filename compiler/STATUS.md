@@ -210,17 +210,28 @@ what is verified today, not a promise.
 
 ## Performance
 
-Honest current numbers in `benchmarks/README.md` (median of repeated runs,
-environment-dependent): at -O1 the native executable is roughly 0.91x
-(fib), 0.72x (loop), 1.63x (table), 0.93x (string), 1.14x (closures),
-1.69x (concat), 1.34x (gc), 0.54x (coroutines), 0.83x (parse), 0.61x
-(compile) and 1.05x (files) of PUC Lua 5.4, and below LuaJIT. -O2 runs
-the CSE pass and is measurably faster on the same corpus (total 1720 ms
-vs 1912 ms at -O1 in the same run); no result is promised before it is
-measured. The `compile` workload - the compiler compiling a generated
-chunk - is profiled stage by stage by `benchmarks/profile.lua`; the
-remaining gap is dominated by table traffic, allocations and GC pauses,
-measured with `LUANC_GCSTATS=1` (see `benchmarks/README.md`).
+Measured in CI (run 50946865094, commit 9d0ae2c, 4-CPU runner, gcc 15,
+median of 3 runs; artifacts `benchmark-report` and the two stage
+profiles). At -O1, native time relative to PUC 5.4 (below 1 = faster):
+fib 1.37x, loop 2.04x, table 0.97x, string 1.06x, closures 1.03x,
+concat 0.78x, gc 0.76x, coroutines 1.96x, parse 1.15x, compile 1.59x,
+files 0.97x. Total: 1.26x PUC and 2.0x LuaJIT. -O0 is 2-4x slower than
+PUC and is not a delivery configuration. Compiling to machine code does
+not by itself beat LuaJIT; the corpus says otherwise and is reported as
+measured.
+
+Per-stage profile of the compiler workload (`benchmarks/profile.lua`, 8
+iterations, 17328 instructions), interpreted vs native in ms: parse
+74.3/132.0, resolve 10.9/21.1, lower 38.8/60.0, verify 50.8/87.7, fold
+23.2/43.2, types 136.8/204.9, dce 103.5/190.7, total 438.4/739.7.  The
+natively compiled compiler is slower than PUC on this workload: the
+generated code executes dynamic operations through runtime helpers,
+while PUC's bytecode VM is highly tuned for exactly this mix.  The
+bottlenecks to attack, in order, are types, dce and parse.
+
+The benchmarks job runs on demand: `workflow_dispatch` (once this
+workflow is on the default branch) or a push whose message contains
+`[bench]`.
 
 ## Alpha candidate
 
