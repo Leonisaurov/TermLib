@@ -131,7 +131,7 @@ workflow's own runs):
 | --- | --- | --- | --- |
 | Quality Lab | `0f5141e` | yes (this branch) | own CI green at `0f5141e` (matrix 50989815632, Quality lab 50989815502); Q5 report |
 | Integration G13 | `dede078` | yes | matrix 50988885895 and G10 integration 50988877856 green; its `luanc` run 50988885936 has *macOS (clang)* cancelled - not a code failure, recorded as is |
-| LuaNC G9 | `592640c` | yes, by code identity | docs-only (3 files, +57 lines) over `57b5bb5`, whose `luanc` run 50996388576 is green (14 jobs success + 1 skipped) and `matrix` 50996388833 green; the `592640c` `luanc` run 51000412515 was **cancelled**, and `matrix` 51000412526 was in progress at pin time |
+| LuaNC G9 | `592640c` | yes, by code identity | docs-only (3 files, +57 lines) over `57b5bb5`, whose `luanc` run 50996388576 is green (the G9 status document reports 14 jobs success + 1 skipped) and `matrix` 50996388833 green; the `592640c` `luanc` run 51000412515 was **cancelled**, and `matrix` 51000412526 was in progress at pin time |
 | Interop | `249a03a` | **no** | `luanc-interop` 50991667443 and `matrix` 50991667654 red; `9e300d8` stays the last green checkpoint |
 
 The Q6 pins are `dede078` / `592640c` / `9e300d8` (Interop is recorded only:

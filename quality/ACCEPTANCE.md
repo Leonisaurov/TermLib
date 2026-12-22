@@ -9,7 +9,7 @@ The Q5 report below is kept as the historical baseline.
 
 | Component | Commit | Category |
 | --- | --- | --- |
-| Quality Lab | `6af2efc` (round start `0f5141e`) | pinned candidate (this branch) |
+| Quality Lab | campaigns at `1db0c91` (deep, g11), `1de6e8b` (love), `6af2efc` (asan); round start `0f5141e`, report `2ec7487` | this branch |
 | TermLib / LuaMake (G13) | `dede078` | consolidated checkpoint |
 | LuaNC (G9) | `592640c` | consolidated checkpoint (documentation over the green `57b5bb5`) |
 | Interop | `9e300d8` | last green checkpoint; the tip `249a03a` is red and not pinned |
@@ -18,7 +18,7 @@ Checkpoint evidence (`q6-evidence/checkpoints-q6.txt`): G13 `dede078` has
 `matrix` 50988885895 and `G10 integration` 50988877856 green, and its `luanc`
 run 50988885936 only had *macOS (clang)* cancelled. G9 `592640c` has `matrix`
 51000412526 green; its `luanc` run 51000412515 was **cancelled**, and its code
-is `57b5bb5` (`luanc` 50996388576: 14 jobs success + 1 skipped) plus
+is `57b5bb5` (`luanc` 50996388576 green; the G9 status document reports 14 jobs success + 1 skipped) plus
 documentation. Interop `249a03a` has `luanc-interop` 50991667443 and `matrix`
 50991667654 red. The owner's I5 checkpoint `2b02087` is also red or cancelled,
 so no green Interop candidate exists.
@@ -42,7 +42,7 @@ G11 gate: `official-standard` 4 NEW, `g11-native-contract` failed,
 
 | QA | State at G9 `592640c` | Evidence |
 | --- | --- | --- |
-| QA-029 `utf8.char` stack smash | **CORREGIDO** | no crash: strict stops at the AOT boundary (`utf8.lua:32`), dynamic fails at `utf8.lua:178`; the ASan run is clean; the buffer is sized in the source |
+| QA-029 `utf8.char` stack smash | **CORREGIDO** | no crash: strict stops at the AOT boundary (`utf8.lua:32`), dynamic fails at `utf8.lua:178`; under ASan/UBSan (deep 51002685106, `official-sanitized`) `utf8` reports no sanitizer error, only the AOT boundary at `:32`; the buffer is sized in the source |
 | QA-025 `load` environment | **CORREGIDO** | `dyn_06_references` passes in the Native Dynamic corpus; promoted to mandatory |
 | QA-028 `ipairs`/`__index` | corrected at `ff212b4`, still passing | mandatory repro and corpus, no XPASS |
 | QA-031 `buf_add` null `memcpy` | **PRESENT** | UBSan `luanc_pattern.c:56`, official `pm` |
@@ -50,7 +50,7 @@ G11 gate: `official-standard` 4 NEW, `g11-native-contract` failed,
 | QA-003 `wrap` error object | **OPEN** | the 50x repro run was green at every level, but the corpus `06_coroutines` failed at all four checks in the same campaign and passed in the g11 run: nondeterministic |
 | QA-023 `closure.lua` time | **OPEN** | `closure` TIMEOUT (>120 s) in both modes |
 | QA-026 native Studio PTY | **OPEN** | `FAIL studio (native): start text 'Studio' never rendered`; the other five apps pass |
-| QA-035 coroutine segfault (new) | **CONFIRMED** | signal 11 in strict, in dynamic and in the G13 campaign; ASan does not reproduce it (known `:238` instead) |
+| QA-035 coroutine segfault (new) | **CONFIRMED** | signal 11 in strict, in dynamic and in the g11 campaign (official sample against LuaNC `592640c`); ASan does not reproduce it (known `:238` instead) |
 | QA-036 calls segfault (new) | **CONFIRMED** | signal 11 in Native Dynamic |
 
 Owner-communicated fixes are not accepted until their regression executes: QA-029
@@ -83,7 +83,7 @@ Classification (`OFFICIAL_MATRIX.md`, raw `official-all-*-592640c.json`):
 - **Environment SKIP (5)**: `attrib`, `big`, `events`, `files`, `main` (the
   oracle itself cannot run them here). **Excluded by design**: `heavy`.
 
-Real progress: dynamic full passes 7 -> 9 and the `utf8` stack smash is gone.
+Real progress: in dynamic, 7 files passed in Q4 and 9 pass now - 2 of them XPASS (`goto`, `pm`), that is 7 already passing plus 2 KNOWN files now passing and promoted; the `utf8` stack smash is gone.
 The fall of the "known" count is not all progress: signatures that moved are NEW
 until triaged, and partial advances are not counted as passing files.
 
@@ -94,8 +94,11 @@ modalities 22/22**, the native distribution (restore, relocate, use, uninstall),
 real terminals (tmux, kitty, foot), the bounded soaks, the product PTY audit
 (12/12) and the deep LuaMake audit with Xmake 3.1.3 (12/12). In the deep
 campaign the six native apps pass except Studio, and the Notes PTY scenario
-passes - the visual normalization of `3161b28` is verified; Notes creates,
-saves and reopens a note (user data preserved).
+passes (the LuaNC pin's `pty_apps.py`: the app runs, quits and restores
+termios; it creates and reopens notes, so user data is preserved). The
+**visual normalization of `3161b28` is NO VERIFICADO** by this lab: the fix
+lives in the G13 tree and the only step that runs `pty_apps.py` uses the LuaNC
+pin `592640c`, which does not contain it.
 
 Failing:
 
@@ -113,10 +116,10 @@ Failing:
 
 ## Q6.4 Interop and LOVE Native
 
-No Interop campaign runs this round: the tip is red. Static/owner evidence
+No Interop SDK campaign runs this round: the tip is red (the focused LOVE run is not a campaign and runs no SDK tests). Static/owner evidence
 (`q6-evidence/interop-249a03a-static.txt`):
 
-- **QA-034 CORREGIDO statically**: `love_native_build.sh` is `100755` at
+- **QA-034 fixed in the source (not re-executed)**: `love_native_build.sh` is `100755` at
   `249a03a` and `05a3ff6` invokes it through bash. The LOVE job at that commit
   now fails at L3, no longer at the permission.
 - **QA-033**: the owner's *ASan + UBSan + GC stress* job is green at `249a03a`
@@ -130,8 +133,8 @@ cleanly"), while the owner passes L1/L2 and fails L3 ("run 2"). The old lab L1
 failure ("Untitled" window, at `9e300d8`) no longer reproduces at `249a03a`;
 that is consistent with the post-`9e300d8` LOVE build-path fixes (`0b160ab`,
 `05a3ff6`), but the cause is not isolated. L3 fails in both environments, so it
-is a real issue of this revision, not a harness artifact; the exact cause is not
-attributed. I5 is not consolidated and the SDK/LÖVE walkthrough is not verified.
+is not specific to the lab's setup; whether the cause is the engine or the L3
+driver script is not determined, and no exact cause is attributed. I5 is not consolidated and the SDK/LÖVE walkthrough is not verified.
 
 ## Q6.5 Independent verdicts
 
