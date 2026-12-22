@@ -2488,7 +2488,7 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
       lnc_frame *fr = debug_tframe(S, th, level);
       if (!fr) {
         /* level 0 of the running thread: the C function itself */
-        if (level ~= 0) return lnc_ret1(out, outcap, lnc_nilv());
+        if (level != 0) return lnc_ret1(out, outcap, lnc_nilv());
       } else {
         cl = fr->cl;
         fname = fr->name;
