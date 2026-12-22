@@ -36,11 +36,18 @@ what is verified today, not a promise.
   same audit matched the reference for read(0), multiple formats, partial
   reads, fractional counts, numeral prefixes, pipes, io.lines and read
   errors (nil, message, errno).
-- Standard library subset: base, string (including the full pattern
-  library: find/match/gmatch/gsub), table, math, os
-  (clock/time/date/getenv/exit/remove/rename/tmpname/difftime/execute),
-  io with file handles (open/close/read/write/lines/seek/flush/input/
-  output/type and the standard streams), utf8.
+- Standard library: base, string (patterns and
+  pack/packsize/unpack), table (move, the reference sort), math (complete,
+  including the trigonometric functions and modf/ult), os
+  (clock/time/date with *t/getenv/exit/remove/rename/tmpname/difftime/
+  execute/setlocale), io with file handles (open/close/read/write/lines/
+  seek/flush/input/output/type/tmpfile/popen and the standard streams),
+  utf8, coroutine, debug.getinfo/traceback and warn.  Every library is an
+  entry of package.loaded (require("math") works); package.path, cpath,
+  searchpath and config exist.  package.loadlib (Interop) and a
+  customizable package.searchers are the documented gaps (L-007, L-020).
+  docs/CONFORMANCE.md tracks the conformance with Lua 5.4 finding by
+  finding.
 - Weak tables (`__mode` keys/values) and ephemerons in the GC;
   `__gc` finalizers (reverse order, resurrection, weak interaction, state
   close, errors swallowed); `LUANC_GCSTRESS=N` for root-stress testing.
@@ -258,15 +265,16 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
 
 ## Next concrete action
 
-1. Continue G5: the LuaMake validation corpus (test targets, package
-   resolution, lockfiles, demo repository, cancellation), diagnostics
-   (G5.7), performance (G5.6, types/dce dominate the profile), and
-   Android/Bionic execution in CI (G5.8, needs the main agent's Termux
-   infrastructure).  See HANDOFF.md for the ordered list.
-2. Continue the `compile` benchmark work: measure one stage at a time
-   (per-stage profile in `benchmarks/README.md`); allocations are
-   dominated by tables, closures and upvalue cells.
-3. Runtime tail: `debug`/stack traces, recursion depth (L-033), `%a/%p`,
-   NaN, Windows validation.
-4. NC4 tail: distribution of libraries, C modules (D-015), general
-   userdata.
+1. Conformance: `docs/CONFORMANCE.md` tracks every verified difference.
+   All 17 Quality Lab findings pass their reproductions; the tracked
+   remaining items are QA-003 stability (historically nondeterministic),
+   `package.searchers` and `package.loadlib` (Interop), and the
+   official-suite differences listed by the diagnostic run.
+2. Benchmark campaign (G8.5): the on-demand job needs `luanc.yml` on the
+   default branch (or a `[bench]` marker) before `workflow_dispatch`
+   works.  Profile types, dce, parse, GC, calls, strings and coroutines
+   there, never on the development host.
+3. Runtime tail: the full `debug` library and stack traces (L-011),
+   recursion depth (L-033), Windows validation.
+4. Interop: userdata and C modules (D-015) through the SDK contract in
+   `docs/EXTENSIONS.md`.

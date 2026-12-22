@@ -251,11 +251,8 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   lnc_value n;
   if (lnc_arg(args, nargs, 2).tag != LNC_TNIL) i = lnc_checkint(S, args, nargs, 2);
   i++;
-  if (t.tag == LNC_TTABLE) {
-    n = lnc_rawget(S, t, lnc_intv(i));
-  } else {
-    n = lnc_gettable(S, t, lnc_intv(i));
-  }
+  /* lua_geti: a table's __index is honored too, not a raw access. */
+  n = lnc_gettable(S, t, lnc_intv(i));
   if (n.tag == LNC_TNIL) {
     /* the reference returns one nil at the end (the loop stops on it);
      * the index is only returned together with a value */
@@ -2218,7 +2215,7 @@ static int lib_utf8_len(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     lnc_runtime_error(S, "bad argument #2 to 'len' (initial position out of bounds)");
   if (!(--posj < (int64_t)s->len))
     lnc_runtime_error(S, "bad argument #3 to 'len' (final position out of bounds)");
-  while (posi < posj) {
+  while (posi <= posj) {  /* the reference's loop includes the last byte */
     size_t start = (size_t)posi;
     uint32_t cp;
     size_t p = (size_t)posi;
