@@ -103,3 +103,10 @@ print("fmt pad", string.format("%-5c|", 97), string.format("%.0s", "alo"), strin
 print("next count", select("#", next({})))
 local aux = ipairs({})
 print("ipairs count", select("#", aux({}, 0)), select("#", aux({ 1 }, 0)))
+
+-- %p and the utf8 position checks
+print("p", string.format("%p", 4), string.format("%p", true), string.format("%p", nil),
+  string.format("%p", {}) ~= "(null)")
+print("p bad", (pcall(string.format, "%3.1p", {})))
+print("utf8 len bounds", (pcall(utf8.len, "abc", 0, 2)), (pcall(utf8.len, "abc", 1, 4)))
+print("utf8 cp bounds", (pcall(utf8.codepoint, "abc", 4)), (pcall(utf8.codepoint, "abc", 1, 4)))

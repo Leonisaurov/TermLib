@@ -698,6 +698,25 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         spec2[slen + 2] = '\0';
         if (issigned) APPEND_FORMAT(spec2, (long long)v);
         else APPEND_FORMAT(spec2, (unsigned long long)v);
+      } else if (fmt->data[i] == 'p') {
+        lnc_value v = lnc_arg(args, nargs, argi);
+        const void *ptr;
+        slen = i - specstart + 1;
+        if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
+        memcpy(spec, fmt->data + specstart, slen);
+        spec[slen] = '\0';
+        format_check(S, spec, "-", 0);
+        switch (v.tag) {
+          case LNC_TNIL: case LNC_TBOOL: case LNC_TINT: case LNC_TNUM: ptr = NULL; break;
+          default: ptr = (const void *)v.u.gc; break;
+        }
+        if (ptr == NULL) {
+          /* the reference formats nulls as the string "(null)" */
+          spec[slen - 1] = 's';
+          APPEND_FORMAT(spec, "(null)");
+        } else {
+          APPEND_FORMAT(spec, ptr);
+        }
       } else if (fmt->data[i] == 'c') {
         int64_t v = lnc_checkint(S, args, nargs, argi);
         slen = i - specstart + 1;
@@ -2192,15 +2211,20 @@ static int lib_utf8_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 static int lib_utf8_len(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_str *s = lnc_checkstr(S, args, nargs, 1);
   int64_t n = 0;
-  size_t posi = utf8_posrelat(utf8_argpos(S, args, nargs, 2, 1), s->len);
-  size_t posj = utf8_posrelat(utf8_argpos(S, args, nargs, 3, -1), s->len);
+  int64_t posi = (int64_t)utf8_posrelat(utf8_argpos(S, args, nargs, 2, 1), s->len);
+  int64_t posj = (int64_t)utf8_posrelat(utf8_argpos(S, args, nargs, 3, -1), s->len);
   int lax = lnc_truthy(lnc_arg(args, nargs, 4));
-  if (posi > 0) posi--; /* 1-based to 0-based */
-  if (posj > s->len) posj = s->len;
+  if (!(1 <= posi && --posi <= (int64_t)s->len))
+    lnc_runtime_error(S, "bad argument #2 to 'len' (initial position out of bounds)");
+  if (!(--posj < (int64_t)s->len))
+    lnc_runtime_error(S, "bad argument #3 to 'len' (final position out of bounds)");
   while (posi < posj) {
-    size_t start = posi;
+    size_t start = (size_t)posi;
     uint32_t cp;
-    if (!utf8_decode(s->data, s->len, &posi, &cp, lax)) {
+    size_t p = (size_t)posi;
+    int ok = utf8_decode(s->data, s->len, &p, &cp, lax);
+    posi = (int64_t)p;
+    if (!ok) {
       if (outcap >= 1) out[0] = lnc_nilv();
       if (outcap >= 2) out[1] = lnc_intv((int64_t)start + 1);
       return outcap >= 2 ? 2 : 1;
@@ -2216,8 +2240,11 @@ static int lib_utf8_codepoint(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   size_t posj = utf8_posrelat(utf8_argpos(S, args, nargs, 3, (int64_t)posi), s->len);
   int lax = lnc_truthy(lnc_arg(args, nargs, 4));
   int n = 0;
+  if (!(posi >= 1))
+    lnc_runtime_error(S, "bad argument #2 to 'codepoint' (out of bounds)");
+  if (!(posj <= s->len))
+    lnc_runtime_error(S, "bad argument #3 to 'codepoint' (out of bounds)");
   if (posi > 0) posi--;
-  if (posj > s->len) posj = s->len;
   while (posi < posj && n < outcap) {
     uint32_t cp;
     if (!utf8_decode(s->data, s->len, &posi, &cp, lax)) {

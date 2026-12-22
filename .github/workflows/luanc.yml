@@ -162,6 +162,8 @@ jobs:
           HOST_LUA: lua
           CC: gcc
           LUANC_ROOT: ${{ github.workspace }}
+          # dynamic load() compiles at run time by invoking this command
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
         run: |
           mkdir -p build/quality
           sh quality/oracle/fetch_official.sh
