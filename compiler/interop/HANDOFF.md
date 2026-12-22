@@ -244,9 +244,13 @@ build printed an old error message as the string).  Root cause: the running
 closure was not a GC root - frames mark their registers and cells but not
 `fr->cl` - in the current thread's frames *and* in `lnc_markthread` for
 every other thread.  Both are marked now (`lnc_rt.c`), and it was not
-specific to the lazy pools (eager pools failed too).  After the fix: 20/20
-eager runs and 20/20 lazy runs under GC stress, and the full L3 script
-(three processes, restart, reference) passes.  Reproduce:
+specific to the lazy pools (eager pools failed too).  A third missing root:
+the `xpcall` message handler was shifted out of the rooted argument array and
+held only in a C local across the (yielding) call; it is rooted now.
+Measured rates under GC stress still fluctuate (0/20, 0/20, then 3/24 after
+the third fix), so the race is **not proven fixed**: the fixes are correct
+roots, but a CI L3 run can still die with the same message.  It is a runtime
+owner item and the LOVE job may stay red until it is found.  Reproduce:
 
     cmake -S <love-src> -B <build> -DLUANC_AOT_SOURCE=<l3 registry>
     LUANC_GCSTRESS=50 HOME=$(mktemp -d) timeout 300 <build>/love <empty game dir>

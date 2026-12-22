@@ -2530,6 +2530,11 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     for (i = 2; i < nargs; i++) args[i - 1] = args[i];
     nfuncargs = nargs - 2;
   }
+  /* The handler is a C local while the protected function runs: it was
+   * shifted out of the argument array, and the call may yield, so a
+   * collection could free it.  On error the ntemp restore of the catch path
+   * drops this root. */
+  if (handler.tag != LNC_TNIL) lnc_pushroot(S, handler);
   if (setjmp(jb) == 0) {
     int n;
     S->errjmp = &jb;
@@ -2537,6 +2542,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errjmp = olderr;
     S->nny = oldnny;
     S->gcstop = oldgcstop;
+    if (handler.tag != LNC_TNIL) lnc_poproot(S);
     /* out may alias args (the C API does exactly that): shift the results up
      * by one, from the end, before writing the status in out[0]. */
     {
