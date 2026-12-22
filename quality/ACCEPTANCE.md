@@ -65,10 +65,11 @@ commit (`ff212b4`), not something the lab staged and observed.
   of a published commit) and every CI run starts on a fresh runner workspace.
   `setup.sh` does not clear a reused directory (`mkdir -p` + extract), so a
   local `.work` directory reused across runs is not a snapshot guarantee; the
-  CI runs are. The pinned trees carry no prebuilt LuaNC module: the only
-  committed binary objects are two files of the `rust-c` example
-  (`q4-evidence/dynabi-tree.txt`, `git ls-tree -r`), and every campaign
-  program is built through `luanc.lua` from the materialized sources.
+  CI runs are. No committed shared object exists in the pinned trees, and the
+  only ELF files are three fixtures of the examples/tests
+  (`q4-evidence/dynabi-tree.txt`: the rust-c example's `.o` and `app`, and
+  `compiler/tests/manifests/app/manifest_app`); every campaign program is
+  built through `luanc.lua` from the materialized sources.
 - Within a run, a host and the modules it loads are built from the same pinned
   tree; the native distribution test is the front where an installed host and
   its installed modules meet, and its lifecycle is green at `53d9671`.
