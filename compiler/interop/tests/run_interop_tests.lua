@@ -199,8 +199,11 @@ do
   end
 end
 
--- 5. Authentic LPeg suite (dynamic mode: one assertion compiles a chunk) --
-do
+-- The native CLI: needed by the suites that compile chunks at run time
+-- (Native Dynamic).  Built once and shared by those tests.
+local cli_path, cli_err
+local function native_cli()
+  if cli_path or cli_err then return cli_path, cli_err end
   local backend = require("luanc.backend.c")
   local srcroot = here .. "/../../src"
   local function read_luanc_module(name)
@@ -218,8 +221,15 @@ do
     emit = "exe", output = ecli, optimize = 1, read_module = read_luanc_module,
     backend = function(lowered, o) return backend.compile(lowered, o) end,
   })
+  if okcli then cli_path = ecli else cli_err = tostring(clierr) end
+  return cli_path, cli_err
+end
+
+-- 5. Authentic LPeg suite (dynamic mode: one assertion compiles a chunk) --
+do
+  local ecli, clierr = native_cli()
   local exe, err = nil, clierr
-  if okcli then exe, err = build("lpeg", "lpeg_test") end
+  if ecli then exe, err = build("lpeg", "lpeg_test") end
   if not exe then
     report("lpeg builds", false, err)
   else
@@ -265,6 +275,41 @@ do
     local sanit = T.sanitizer_report(err2)
     report("luasocket tcp/udp/timeout", code == "0" and out:find("luasocket ok", 1, true) ~= nil and not sanit,
       sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(err2):sub(-300)))
+  end
+end
+
+-- 5c. Authentic pure-Lua libraries: serpent (serialization) and lume,
+-- whose own 262-case suite runs unmodified.  lume's suite calls load (its
+-- dostring test), so it runs in dynamic mode with the native CLI.
+do
+  local exe, err = build("serpent", "serpent_test")
+  if not exe then
+    report("serpent builds", false, err)
+  else
+    report("serpent builds", true)
+    local code, out, err2 = run(exe, nil, nil, nil, 120)
+    local sanit = T.sanitizer_report(err2)
+    report("serpent suite", code == "0" and out:find("serpent ok", 1, true) ~= nil and not sanit,
+      sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(out):sub(-300) .. tostring(err2):sub(-300)))
+  end
+end
+do
+  local exe, err = build("lume", "lume_test")
+  local ecli, clierr = native_cli()
+  if not exe then
+    report("lume builds", false, err)
+  elseif not ecli then
+    report("lume suite", false, "the native CLI did not build: " .. tostring(clierr))
+  else
+    report("lume builds", true)
+    local runtime = here .. "/../../src/luanc/backend/c/runtime"
+    local code, out, err2 = run(exe, nil, {
+      LUANC_BIN = ecli, LUANC_RUNTIME_DIR = runtime,
+      LUANC_DYNCACHE = work .. "/dyncache-lume",
+    }, nil, 180)
+    local sanit = T.sanitizer_report(err2)
+    report("lume suite", code == "0" and out:find("0 Failed", 1, true) ~= nil and not sanit,
+      sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(out):sub(-200) .. tostring(err2):sub(-200)))
   end
 end
 

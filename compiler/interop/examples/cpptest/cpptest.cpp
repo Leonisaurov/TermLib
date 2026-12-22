@@ -54,11 +54,30 @@ int cpp_alive(lua_State *L) {
   return 1;
 }
 
+// A Lua callback invoked from C++ inside a protected call: an error in the
+// callback comes back as a value, never as a longjmp across the C++ frame.
+int cpp_safe_apply(lua_State *L) {
+  int status;
+  luaL_checktype(L, 1, LUA_TFUNCTION);
+  lua_pushvalue(L, 1);
+  lua_pushinteger(L, 21);
+  status = lua_pcall(L, 1, 1, 0);
+  if (status != LUA_OK) {
+    lua_pushboolean(L, 0);
+    lua_insert(L, -2);
+    return 2;
+  }
+  lua_pushboolean(L, 1);
+  lua_insert(L, -2);
+  return 2;
+}
+
 const luaL_Reg api[] = {
   { "throw", cpp_throw },
   { "ping", cpp_ping },
   { "tracker", cpp_tracker },
   { "alive", cpp_alive },
+  { "safe_apply", cpp_safe_apply },
   { NULL, NULL }
 };
 
