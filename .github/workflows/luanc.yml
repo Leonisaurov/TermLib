@@ -130,7 +130,7 @@ jobs:
         # Uninitialised memory is invisible to ASan; QA-003 (wrap losing the
         # error object now and then) looks exactly like that.  Marker-driven
         # so the cost stays out of every push.
-        if: matrix.cc == 'gcc' && contains(github.event.head_commit.message, '[valgrind]')
+        if: matrix.cc == 'gcc' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[valgrind]'))
         continue-on-error: true
         env:
           LUA: lua
@@ -202,7 +202,7 @@ jobs:
       # files, compiled from an instrumented copy (assert/pcall/load wrappers
       # that only write to stderr).  Triggered by a [probe] marker.
       - name: Official suite probe (diagnostic detail)
-        if: matrix.cc == 'gcc' && !cancelled() && contains(github.event.head_commit.message, '[probe]')
+        if: matrix.cc == 'gcc' && !cancelled() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]'))
         continue-on-error: true
         env:
           LUA: lua
