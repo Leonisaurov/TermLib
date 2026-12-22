@@ -12,7 +12,7 @@ every verdict below comes from this lab's own pinned campaign.
 
 | Component | Commit | Category |
 | --- | --- | --- |
-| Quality Lab | campaigns at `33568fe`, `16b5742`, `4320e3d`; triage to `426c782` | pinned candidate (this branch) |
+| Quality Lab | campaigns at `33568fe`, `16b5742`, `4320e3d`; triage and report on this branch (`725949b`..`7fa44fe`) | pinned candidate (this branch) |
 | TermLib / LuaMake (G13 successor) | `53d96714b2469cd5462ae7ac377f85936393f94e` | pinned candidate |
 | LuaNC (G8) | `ff212b4621ae4ce1ecae8354635e83d2c57fbc2a` | pinned candidate (`luanc` + `matrix` CI green) |
 | Interop | `8629874` in the standard/g11/deep campaigns; `9e300d8` in the interop campaign | pinned candidate (`9e300d8` is the first fully green `luanc-interop` checkpoint, run 50963497801) |
@@ -97,14 +97,15 @@ commit (`ff212b4`), not something the lab staged and observed.
 - **LOVE Native**: the owner's checkpoint at `9e300d8` is green including the
   LOVE job, but this lab cannot execute L1: two runs with pinned log excerpts
   (`50946146676` at `83f0636`, `50970724891` at `9e300d8`; a third,
-  `50943470766`, is recorded in the Q3 handoff) build the authentic engine,
+  `50943470766`, is recorded in the Q3 report) build the authentic engine,
   open a window titled `Untitled` (800x600) and never run the game's
   `main.lua`, so the search for a `LOVE Native` window times out
-  (`quality/reports/q4-evidence/love-l1-*.txt`). The AOT registry matches the
-  owner's (module keys, hashes and sources compared from the logs), and the
-  engine commit, patch, dependencies, script and materialized tree are the
-  same. The cause is **not attributed**: a harness/environment difference and
-  a load-dependent race in the product are both possible, and the lab cannot
+  (`quality/reports/q4-evidence/love-l1-*.txt`). The logged AOT registry lines
+  of the fixture block match the owner's (same module keys, hashes and source
+  sizes in the first block; the full registry is not compared), and both
+  workflows use the same engine commit, patch, dependency list and script. The
+  cause is **not attributed**: a harness/environment difference and a
+  load-dependent race in the product are both possible, and the lab cannot
   confirm L1/L2 independently. Owner runs: green at `b8cbc2f`, then at
   `cbb669a` the game ran and failed on input timing (`moves=2`).
 
@@ -112,9 +113,9 @@ commit (`ff212b4`), not something the lab staged and observed.
 
 | Component | Verdict | Reason |
 | --- | --- | --- |
-| TermLib conventional (library, apps) | **APROBAR CON CONDICIONES** | TermLib suite, PTY audit (`hello`, `studio`), real terminals and soaks green; the six applications' PTY runs in the lab are the native LuaNC builds (QA-026). Condition: QA-021 completion-popup assertion is INCIERTO |
-| Studio | **APROBAR CON CONDICIONES** | the E2E is red only on the completion-popup header in 3/3 attempts, while completion inserts text and every other check passes (`q4-evidence/studio-e2e-50967041295.txt`); the native Studio PTY is QA-026, under LuaNC |
-| LuaMake conventional | **APROBAR** | the four contract modalities report 22/22 (`q4-evidence/native-contract-50967041295.txt`) and the Xmake 3.1.3 differential is green; the contract step's only red is the launcher probe (QA-020, judged separately) |
+| TermLib conventional (library, apps) | **APROBAR CON CONDICIONES** | TermLib suite, PTY audit (`hello`, `studio`), real terminals and soaks green; the six applications' PTY runs in the lab are the native LuaNC builds (only Studio fails, QA-026). Condition: QA-021 completion-popup assertion is INCIERTO |
+| Studio | **APROBAR CON CONDICIONES** | the E2E is red only on the completion-popup header in 3/3 attempts (51 PASS lines, one FAIL each: `q4-evidence/studio-e2e-50967041295.txt`); the native Studio PTY is QA-026, under LuaNC |
+| LuaMake conventional | **APROBAR** | the four contract modalities report 22/22 (`q4-evidence/native-contract-50967041295.txt`) and the Xmake differential (v3.1.3, pinned in `quality.yml`) is green; the contract step's only red is the launcher probe (QA-020, judged separately) |
 | LuaMake native launcher | **RECHAZAR** | QA-020 partial: a binary target's launcher invokes an interpreter when none is available |
 | TermLib Native distribution | **APROBAR** | QA-030 corrected: install, upgrade, rollback, relocation, use without an interpreter, uninstall |
 | LuaNC experimental | **RECHAZAR** | QA-029 (critical crash in both modes), QA-025, QA-026, QA-023, QA-003, QA-031/032 (UB, low); only 6-7 of 32 official files fully pass |
