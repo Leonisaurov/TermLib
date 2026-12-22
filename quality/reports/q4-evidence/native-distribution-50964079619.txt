@@ -1,0 +1,26 @@
+# Native distribution - Quality Lab run 50964079619 (product 53d9671, LuaNC ff212b4)
+# Extracted from the GitHub Actions job log; compiler warnings omitted.
+== building the native distribution
+installed 52 files under /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix
+installed 52 files under /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix
+== upgrade, rollback and user files
+installed 52 files under /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix
+== relocated prefix: /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved
+== C project
+✓ linked hello -> build/bin/hello
+== Lua project through luanc-run
+✓ built app (binary)
+== package management
+→ installing mypkg 1.0.0
+✓ installed mypkg 1.0.0
+✓ built pkgapp (binary)
+== applications (interaction, clean exit, termios restored)
+  notes: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  dbexplorer: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  logviewer: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  files: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  monitor: marker=True interacted=True exit=0 termios_restored=True idle_cpu=1%
+  studio: marker=True interacted=True exit=0 termios_restored=True idle_cpu=4%
+== explicit AOT compilation
+== uninstall
+removed 52 files from /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved

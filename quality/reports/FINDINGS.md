@@ -714,9 +714,10 @@ sha256.
   the native-vs-reference PTY job on Notes visual equivalence; the lab's
   `luanc-pty-notes` passed, so that one did not reproduce.
 - **QA-003 still intermittent**: the 50x-per-level campaign passed again
-  (150/150), but the standard corpus saw `06_coroutines` fail at three of four
-  levels in one run and pass in another. One green campaign is not a zero
-  rate; it stays baselined.
+  (3 levels x 50 repeats, all OK: `reports/repro-qa003-50964558638.json`), but
+  the standard corpus saw `06_coroutines` fail at three of four levels in one
+  run and pass in another. One green campaign is not a zero rate; it stays
+  baselined.
 - **QA-025 open**: the Native Dynamic corpus still fails `dyn_06_references`
   (`reassign false false`; a chunk loaded without env sees the loader's
   local). `dyn_02_load_error` is a chunk-name diagnostic difference, now in

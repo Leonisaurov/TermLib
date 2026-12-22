@@ -12,16 +12,17 @@ every verdict below comes from this lab's own pinned campaign.
 
 | Component | Commit | Category |
 | --- | --- | --- |
-| Quality Lab | `725949b` (round start `3bee650`) | pinned candidate (this branch) |
+| Quality Lab | campaigns at `33568fe`, `16b5742`, `4320e3d`; triage to `426c782` | pinned candidate (this branch) |
 | TermLib / LuaMake (G13 successor) | `53d96714b2469cd5462ae7ac377f85936393f94e` | pinned candidate |
 | LuaNC (G8) | `ff212b4621ae4ce1ecae8354635e83d2c57fbc2a` | pinned candidate (`luanc` + `matrix` CI green) |
-| Interop | `9e300d8f235bf69b44361da041a958d80f0a1d7e` | pinned candidate (first fully green `luanc-interop` checkpoint, run 50963497801) |
+| Interop | `8629874` in the standard/g11/deep campaigns; `9e300d8` in the interop campaign | pinned candidate (`9e300d8` is the first fully green `luanc-interop` checkpoint, run 50963497801) |
 | Historical baseline (Q3) | product `f2c28b7`, LuaNC `b712999`, Interop `83f0636` | historical, never overwritten |
 | Historical baseline (Q2) | product `5019548`, LuaNC `84983ea`, Interop `8082131` | historical, never overwritten |
 
 The mission named Interop `8629874`; its `luanc-interop` workflow was cancelled by
-later pushes (its matrix was green), so the campaign used `9e300d8`, two commits
-later (a test and a docs commit), whose run is green in every job.
+later pushes (its matrix was green), so the interop campaign used `9e300d8`, two
+commits later (a test and a docs commit), whose run is green in every job. The
+other campaigns of the round ran with `8629874`, as their provenance records.
 
 At the G13 successor the product's `matrix` and `G10 integration` runs are green,
 but its `luanc` pull-request run 50955447164 failed one job: *TermLib applications
@@ -49,27 +50,38 @@ lab's `luanc-pty-notes` passed at the same pin, so that failure did not reproduc
 | QA-021 Studio completion dialog | **INCIERTO** | 3/3 synchronized lab attempts fail only the popup header assertion while completion inserts text; the product matrix and 10x jobs are green at the same commit |
 | QA-029 official `utf8` | **CONFIRMED open** (critical), site named | stack smash, signal 6, in strict and Native Dynamic; UBSan run 50972873895: `lib_utf8_char` writes past `char buf[8]` (`luanc_lib.c:2200`) |
 | QA-025 loaded chunk env | **CONFIRMED open** | Native Dynamic corpus `dyn_06_references`: `reassign false false` |
-| QA-003 `coroutine.wrap` | **intermittent** | 50x campaign 150/150 green again, while another standard run failed `06_coroutines` at three levels: rate not zero, stays baselined |
+| QA-003 `coroutine.wrap` | **intermittent** | 3 levels x 50 repeats all OK in the deep campaign (`reports/repro-qa003-50964558638.json`), while another standard run failed `06_coroutines` at three levels: rate not zero, stays baselined |
 | QA-023 `closure` timeout | **CONFIRMED open** | TIMEOUT in both modes (120 s) |
 | QA-026 native Studio PTY | **CONFIRMED open** | `luanc-pty-studio` exit 1; notes, files, monitor, dbexplorer, logviewer pass |
 
 ## Q4.3 runtime compatibility (DYNABI 4)
 
 `ff212b4` bumps the Native Dynamic ABI to `luanc-dynamic-4` (a `lnc_state` layout
-change). A module built for ABI 3 is refused by a 4 host by design; that is the
-identity check working.
+change). The commit states the intent: a module built before the change is
+refused by the runtime signature check. That is a design statement from the
+commit (`ff212b4`), not something the lab staged and observed.
 
 - Every campaign materializes **source snapshots** (`setup.sh` = `git archive`
-  of a published commit) into a fresh directory and rebuilds from source; no
-  prebuilt module is reused, so one process never mixes modules from different
-  revisions. The only place where two runtimes meet is the native distribution
-  test, where host and modules come from the same install - and that lifecycle
-  is green at `53d9671`.
+  of a published commit) and every CI run starts on a fresh runner workspace.
+  `setup.sh` does not clear a reused directory (`mkdir -p` + extract), so a
+  local `.work` directory reused across runs is not a snapshot guarantee; the
+  CI runs are. The pinned trees carry no prebuilt LuaNC module: the only
+  committed binary objects are two files of the `rust-c` example
+  (`git ls-tree -r ff212b4`), and every campaign program is built through
+  `luanc.lua` from the materialized sources.
+- Within a run, a host and the modules it loads are built from the same pinned
+  tree; the native distribution test is the front where an installed host and
+  its installed modules meet, and its lifecycle is green at `53d9671`.
 - Differential corpus at `ff212b4`: strict 0 NEW (the QA-028 area promoted
-  after passing); Native Dynamic 2 results, both triaged (`dyn_06_references` =
-  QA-025; `dyn_02_load_error` = chunk-name diagnostic difference, recorded in
-  `quality/baseline-dynamic.txt`).
-- Official matrix both modes: unchanged in shape, `utf8` crashes in both.
+  after passing); Native Dynamic 2 NEW in the run, triaged afterwards into
+  `quality/baseline-dynamic.txt` (commit `725949b`): `dyn_06_references` =
+  QA-025 and `dyn_02_load_error` = chunk-name diagnostic difference. The run
+  report itself lists them as NEW; the reclassification is later.
+- Official matrix both modes: the strict mode is identical to Q3 (6 pass,
+  5 skip, 19 known, 1 NEW); the dynamic mode has the same complete-pass count
+  (7) and its NEW count fell from 10 to 1 because the Q3 dynamic NEWs were
+  triaged into `oracle/baseline-dynamic.txt` - the remaining NEW is `utf8`
+  (QA-029) in both modes.
 - Sanitizers: the product's own ASan/UBSan jobs are green at `ff212b4` (owner
   CI), and the lab's sanitized official run (50972873895) executed
   `utf8`, `strings`, `pm` and `nextvar`: UBSan reports the QA-029 overflow in
@@ -83,25 +95,26 @@ identity check working.
 - **Interop SDK**: approved for its own declared scope at `9e300d8` - the SDK
   suite, artifact audit and regression suite exit 0 in run 50970724891.
 - **LOVE Native**: the owner's checkpoint at `9e300d8` is green including the
-  LOVE job, but this lab cannot execute L1 at any recent revision: three runs
-  (83f0636 twice, 9e300d8 once) build the authentic engine, open its window as
-  `"Untitled"` (800x600) and never run the game's `main.lua`; the window search
-  for `LOVE Native` therefore times out. The AOT registry is byte-identical to
-  the owner's (same module keys, hashes and sources), the engine commit, patch,
-  dependencies and script are the same, and `setup.sh` materializes the full
-  tree, so the difference is in the lab's execution environment, not in the
-  product - but it is not attributed to a single cause, and the lab cannot
-  confirm L1/L2 independently. Earlier owner runs show the product side: green
-  at `b8cbc2f`, then at `cbb669a` the game ran and failed on input timing
-  (`moves=2`).
+  LOVE job, but this lab cannot execute L1: two runs with pinned log excerpts
+  (`50946146676` at `83f0636`, `50970724891` at `9e300d8`; a third,
+  `50943470766`, is recorded in the Q3 handoff) build the authentic engine,
+  open a window titled `Untitled` (800x600) and never run the game's
+  `main.lua`, so the search for a `LOVE Native` window times out
+  (`quality/reports/q4-evidence/love-l1-*.txt`). The AOT registry matches the
+  owner's (module keys, hashes and sources compared from the logs), and the
+  engine commit, patch, dependencies, script and materialized tree are the
+  same. The cause is **not attributed**: a harness/environment difference and
+  a load-dependent race in the product are both possible, and the lab cannot
+  confirm L1/L2 independently. Owner runs: green at `b8cbc2f`, then at
+  `cbb669a` the game ran and failed on input timing (`moves=2`).
 
 ## Q4 verdicts
 
 | Component | Verdict | Reason |
 | --- | --- | --- |
-| TermLib conventional (library, six apps) | **APROBAR CON CONDICIONES** | TermLib suite, PTY audit, real terminals and soaks green; condition: QA-021 completion-popup assertion is INCIERTO |
-| Studio | **APROBAR CON CONDICIONES** | conventional E2E passes everything except the completion popup header (QA-021); the native Studio PTY is QA-026, under LuaNC |
-| LuaMake conventional | **APROBAR** | conventional and native contract modalities pass; Xmake 3.1.3 differential green |
+| TermLib conventional (library, apps) | **APROBAR CON CONDICIONES** | TermLib suite, PTY audit (`hello`, `studio`), real terminals and soaks green; the six applications' PTY runs in the lab are the native LuaNC builds (QA-026). Condition: QA-021 completion-popup assertion is INCIERTO |
+| Studio | **APROBAR CON CONDICIONES** | the E2E is red only on the completion-popup header in 3/3 attempts, while completion inserts text and every other check passes (`q4-evidence/studio-e2e-50967041295.txt`); the native Studio PTY is QA-026, under LuaNC |
+| LuaMake conventional | **APROBAR** | the four contract modalities report 22/22 (`q4-evidence/native-contract-50967041295.txt`) and the Xmake 3.1.3 differential is green; the contract step's only red is the launcher probe (QA-020, judged separately) |
 | LuaMake native launcher | **RECHAZAR** | QA-020 partial: a binary target's launcher invokes an interpreter when none is available |
 | TermLib Native distribution | **APROBAR** | QA-030 corrected: install, upgrade, rollback, relocation, use without an interpreter, uninstall |
 | LuaNC experimental | **RECHAZAR** | QA-029 (critical crash in both modes), QA-025, QA-026, QA-023, QA-003, QA-031/032 (UB, low); only 6-7 of 32 official files fully pass |

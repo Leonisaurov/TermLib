@@ -1,6 +1,6 @@
 # Handoff
 
-## Q4 round (2026-12-22)
+## Q4 round (2026-12-22, UTC)
 
 Mission: revalidate the latest consolidated checkpoints and decide whether a
 first alpha candidate exists. **The Q4 report and verdicts are at the top of
@@ -8,7 +8,8 @@ first alpha candidate exists. **The Q4 report and verdicts are at the top of
 
 Pins: product `53d9671` (G13 successor), LuaNC `ff212b4` (G8 checkpoint,
 DYNABI 4), Interop `9e300d8` (first fully green `luanc-interop` checkpoint; the
-mission named `8629874`, whose interop run was cancelled).
+mission named `8629874`, whose interop run was cancelled - the standard, g11 and
+deep campaigns of the round ran with `8629874`, as their provenance records).
 
 ### What the round established
 

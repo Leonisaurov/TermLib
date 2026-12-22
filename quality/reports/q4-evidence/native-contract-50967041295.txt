@@ -1,0 +1,9 @@
+# LuaMake native contract - Quality Lab run 50967041295 (product 53d9671)
+# Extracted from the GitHub Actions job log.
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:19.4279444Z contract conventional: PASS (22/22)
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:22.3170871Z contract native: PASS (22/22)
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:24.9080206Z contract native with the LuaNC backend: PASS (22/22)
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:27.1542818Z contract native, interpreters masked: PASS (22/22)
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:27.4749419Z launcher probe (no interpreter): FAIL (exit 99)
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:27.4749823Z   out: 
+Quality lab	G11 LuaMake contract, four modalities against a native LuaMake	2026-12-22T04:12:27.4750316Z   err: a Lua interpreter was invoked: /home/runner/work/TermLib/TermLib/quality/.work/product/build/native/no-lua/lua5.4
