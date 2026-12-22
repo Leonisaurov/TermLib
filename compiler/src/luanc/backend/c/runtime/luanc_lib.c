@@ -256,8 +256,13 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   } else {
     n = lnc_gettable(S, t, lnc_intv(i));
   }
+  if (n.tag == LNC_TNIL) {
+    /* the reference returns one nil at the end (the loop stops on it);
+     * the index is only returned together with a value */
+    if (outcap >= 1) out[0] = lnc_nilv();
+    return outcap >= 1 ? 1 : 0;
+  }
   if (outcap >= 1) out[0] = lnc_intv(i);
-  if (n.tag == LNC_TNIL) return outcap >= 1 ? 1 : 0;  /* the index, no value */
   if (outcap >= 2) out[1] = n;
   return outcap < 2 ? outcap : 2;
 }
