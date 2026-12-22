@@ -1,0 +1,5 @@
+# Q3 interop campaign pin (SDK, LuaFileSystem, LPeg, LuaSocket, LOVE Native).
+# Interop tip at Q3.0: I4 published (multi-state AOT registry).
+PRODUCT_REF=f2c28b7893939cefe6c31fc1ada6451ceb8f27b9
+LUANC_REF=b71299936825ccdf6e57601f5dda2f2bd5e732bc
+INTEROP_REF=83f0636f4592d6ad40848821be25056ec1e528bd

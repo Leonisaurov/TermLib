@@ -122,6 +122,28 @@ jobs:
           echo "QUALITY_PROFILE=$profile" >> "$GITHUB_ENV"
           echo "QUALITY_OFFICIAL_ALL=$official_all" >> "$GITHUB_ENV"
 
+          # Pinned campaign revisions: quality/pins/<profile>.pin, committed
+          # with the tag, fixes the exact commits. Without it the run follows
+          # the tips and is exploratory until triaged.
+          pinfile="quality/pins/${profile}.pin"
+          if [ -f "$pinfile" ]; then
+            set -a
+            . "$pinfile"
+            set +a
+            PRODUCT_INPUT=${PRODUCT_REF:-$PRODUCT_INPUT}
+            LUANC_INPUT=${LUANC_REF:-$LUANC_INPUT}
+            INTEROP_INPUT=${INTEROP_REF:-$INTEROP_INPUT}
+            echo "pin_file=$pinfile" >> "$GITHUB_OUTPUT"
+            echo "QUALITY_PIN_FILE=$pinfile" >> "$GITHUB_ENV"
+            echo "QUALITY_PIN_HASH=$(sha256sum "$pinfile" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          fi
+          official_dynamic=false
+          case " ${OFFICIAL_MODES:-} " in *" dynamic "*) official_dynamic=true ;; esac
+          if [ -n "${OFFICIAL_MODES:-}" ]; then
+            echo "QUALITY_OFFICIAL_MODES=$OFFICIAL_MODES" >> "$GITHUB_ENV"
+          fi
+          echo "official_dynamic=$official_dynamic" >> "$GITHUB_OUTPUT"
+
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
 
           # Fresh report directory: a campaign never mixes with committed ones.
@@ -190,6 +212,13 @@ jobs:
           lua5.4 quality/repro/run.lua --levels=0,1,2 --baseline=quality/repro/baseline.txt \
             --json="$CI_REPORTS/repro-standard.json" --md="$CI_REPORTS/repro-standard.md"
 
+      - name: "QA-003 flake rate (deep: 50 runs per level)"
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/repro/run.lua --only=QA-003 --repeat=50 --levels=0,1,2 \
+            --json="$CI_REPORTS/repro-qa003.json" --md="$CI_REPORTS/repro-qa003.md"
+
       - name: Differential corpus, Native Dynamic (deep)
         if: steps.rev.outputs.profile == 'deep'
         continue-on-error: true
@@ -250,13 +279,30 @@ jobs:
           lua5.4 quality/oracle/run_official.lua \
             --json="$CI_REPORTS/official-standard.json" --md="$CI_REPORTS/official-standard.md"
 
-      - name: Official suite, every file (deep/all)
+      - name: Official suite, every file (deep/all, every pinned mode)
         if: steps.rev.outputs.profile == 'deep' && steps.rev.outputs.official_all == 'true'
         continue-on-error: true
-        timeout-minutes: 120
+        timeout-minutes: 240
         run: |
-          lua5.4 quality/oracle/run_official.lua --all --exclude=heavy \
-            --json="$CI_REPORTS/official-all.json" --md="$CI_REPORTS/official-all.md"
+          set +e
+          rc=0
+          for mode in ${QUALITY_OFFICIAL_MODES:-strict}; do
+            lua5.4 quality/oracle/run_official.lua --all --exclude=heavy --mode="$mode" \
+              --json="$CI_REPORTS/official-all-$mode.json" --md="$CI_REPORTS/official-all-$mode.md" || rc=1
+          done
+          exit $rc
+
+      - name: Official matrix (strict AOT and Native Dynamic side by side)
+        if: steps.rev.outputs.profile == 'deep' && steps.rev.outputs.official_all == 'true'
+        continue-on-error: true
+        run: |
+          args=""
+          for mode in ${QUALITY_OFFICIAL_MODES:-strict}; do
+            f="$CI_REPORTS/official-all-$mode.json"
+            [ -f "$f" ] && args="$args $f"
+          done
+          [ -n "$args" ] || exit 0
+          lua5.4 quality/scripts/official_matrix.lua $args --md="$CI_REPORTS/OFFICIAL_MATRIX.md"
 
       - name: Fuzz, valid programs (deep, seeded, reduced and saved)
         if: steps.rev.outputs.profile == 'deep'
@@ -371,6 +417,7 @@ jobs:
         run: |
           extra=""
           if [ "${{ steps.rev.outputs.official_all }}" = "true" ]; then extra="--official-all"; fi
+          if [ "${{ steps.rev.outputs.official_dynamic }}" = "true" ]; then extra="$extra --official-dynamic"; fi
           g11=""
           if [ "${{ steps.rev.outputs.profile }}" = "g11" ]; then g11="--g11"; fi
           interop=""
@@ -408,3 +455,111 @@ jobs:
             quality/.work/logs/
             quality/.work/regressions/
           if-no-files-found: warn
+
+  # Experimental component (Interop's LOVE Native). Its own job on the runner
+  # image LOVE's Linux CI uses, with the authentic engine built from a pinned
+  # source: the SDK compiling is not a LÖVE validation. continue-on-error keeps
+  # a documented limitation of this experimental extension from blocking the
+  # SDK/interop gate; the result is reported by itself.
+  love-native:
+    name: LOVE Native (authentic engine, L1 + L2 + package)
+    if: startsWith(github.ref_name, 'quality-interop-')
+    continue-on-error: true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    env:
+      LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+      LUA: lua5.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: LOVE 11.5 build dependencies and a virtual X server
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev xvfb x11-utils xdotool imagemagick mesa-utils \
+            libgl1-mesa-dri openbox patchelf
+
+      - name: Pinned LOVE source, LuaNC patch set and the Interop tree
+        run: |
+          set -eu
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/interop.pin
+          set +a
+          sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
+          git -C "$RUNNER_TEMP/love" apply \
+            "quality/.work/interop/compiler/interop/love/patches/0001-luanc-native.patch"
+          git -C "$RUNNER_TEMP/love" status --short
+
+      - name: Build the engine, run L1 + L2 and the native audit
+        working-directory: quality/.work/interop
+        run: compiler/interop/love/ci_love_native.sh "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+
+      - name: Portable package and its own-directory run
+        working-directory: quality/.work/interop
+        run: |
+          set -eu
+          BIN=$(find "$RUNNER_TEMP/love-build/build" -type f -name love -perm -u+x | head -1)
+          [ -n "$BIN" ] || { echo "no love executable to package" >&2; exit 1; }
+          compiler/interop/love/package_love_native.sh portable "$BIN" \
+            "$RUNNER_TEMP/love-build/gamedata" "$RUNNER_TEMP/love-package"
+          # A distribution must not point back at the build tree.
+          if readelf -d "$RUNNER_TEMP/love-package/love" | grep -q "$RUNNER_TEMP"; then
+            echo "the package keeps a build-tree RUNPATH" >&2
+            exit 1
+          fi
+          # It runs from its own directory with a fresh HOME.
+          export HOME="$RUNNER_TEMP/package-home"
+          mkdir -p "$HOME"
+          export DISPLAY=:98 LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_VIDEODRIVER=x11
+          Xvfb :98 -screen 0 800x600x24 > "$RUNNER_TEMP/package-xvfb.log" 2>&1 &
+          XVFB=$!
+          openbox > "$RUNNER_TEMP/package-openbox.log" 2>&1 &
+          OPENBOX=$!
+          trap 'kill $XVFB $OPENBOX 2>/dev/null || true' EXIT
+          sleep 2
+          cd "$RUNNER_TEMP/love-package"
+          ./run.sh > "$RUNNER_TEMP/package.out" 2>&1 &
+          GAME=$!
+          WID=""
+          deadline=$((SECONDS + 90))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            WID=$(xdotool search --name "LOVE Native" 2>/dev/null | head -1) || WID=""
+            [ -n "$WID" ] && break
+            kill -0 "$GAME" 2>/dev/null || break
+            sleep 1
+          done
+          [ -n "$WID" ] || { echo "the packaged game never opened a window" >&2; cat "$RUNNER_TEMP/package.out" >&2; exit 1; }
+          xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus --sync "$WID"
+          sleep 2
+          xdotool key Escape
+          set +e
+          wait "$GAME"
+          rc=$?
+          set -e
+          echo "packaged game exit: $rc"
+          cat "$RUNNER_TEMP/package.out"
+          [ "$rc" -eq 0 ] || { echo "the packaged game did not exit cleanly" >&2; exit 1; }
+
+      - name: Artifacts (captures, logs, package)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-build/*.log
+            ${{ runner.temp }}/love-build/*.out
+            ${{ runner.temp }}/love-build/*.err
+            ${{ runner.temp }}/love-build/*.png
+            ${{ runner.temp }}/love-build/l2/
+            ${{ runner.temp }}/package.out
+            ${{ runner.temp }}/package-xvfb.log

@@ -1,0 +1,6 @@
+# Q3 standard campaign pin (revalidation of the 27 findings).
+# Observed 2026-12-22 at Q3.0 reconciliation:
+#   Integration G13 f2c28b7, LuaNC b712999, Interop 83f0636 (I4 published).
+PRODUCT_REF=f2c28b7893939cefe6c31fc1ada6451ceb8f27b9
+LUANC_REF=b71299936825ccdf6e57601f5dda2f2bd5e732bc
+INTEROP_REF=83f0636f4592d6ad40848821be25056ec1e528bd

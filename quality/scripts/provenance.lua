@@ -61,6 +61,11 @@ local info = {
     fuzz_count = env("FUZZ_COUNT"),
     official_all = env("QUALITY_OFFICIAL_ALL"),
   },
+  campaign = {
+    pin_file = env("QUALITY_PIN_FILE") or "none (exploratory: follows the branch tips)",
+    pin_hash = env("QUALITY_PIN_HASH"),
+    official_modes = env("QUALITY_OFFICIAL_MODES") or "strict",
+  },
 }
 
 lab.writefile(opts.json, json.encode(info) .. "\n")
@@ -80,6 +85,9 @@ local rows = {
   { "Levels / GC stress", info.configuration.levels .. " / " .. info.configuration.gcstress },
   { "Fuzz seed / count", (info.configuration.fuzz_seed or "-") .. " / " .. (info.configuration.fuzz_count or "-") },
   { "Official full run", info.configuration.official_all or "no" },
+  { "Official modes", info.campaign.official_modes },
+  { "Campaign pin", info.campaign.pin_file ..
+      (info.campaign.pin_hash and (" (sha256 " .. info.campaign.pin_hash:sub(1, 12) .. ")") or "") },
 }
 for _, row in ipairs(rows) do
   md[#md + 1] = string.format("| %s | %s |", row[1], tostring(row[2]):gsub("|", "\\|"))

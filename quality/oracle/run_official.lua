@@ -7,7 +7,7 @@
 --   3. PASS only when the native run exits 0 with the oracle's stdout.
 --
 -- usage: lua5.4 quality/oracle/run_official.lua [--all] [--files=a,b,c]
---          [--json=PATH] [--md=PATH] [--level=N] [--keep]
+--          [--json=PATH] [--md=PATH] [--level=N] [--mode=strict|dynamic] [--keep]
 --          [--baseline=PATH] [--update-baseline] [--shard=N/M]
 -- Requires quality/oracle/fetch_official.sh to have run first.
 --
@@ -32,10 +32,11 @@ local DEFAULT_FILES = {
 -- (C API/internal builds, the C debug library, string.pack, multi-GB or
 -- C-stack stress, or debug hooks - all documented gaps or host limits).
 
-local opts = { level = 1, files = nil, keep = false, update_baseline = false }
+local opts = { level = 1, files = nil, keep = false, update_baseline = false, mode = "strict" }
 for _, a in ipairs(arg or {}) do
   if a == "--all" then opts.files = "ALL"
   elseif a:match("^%-%-files=") then opts.files = a:sub(9)
+  elseif a:match("^%-%-mode=") then opts.mode = a:sub(8)
   elseif a:match("^%-%-level=(%d)") then opts.level = tonumber(a:sub(9))
   elseif a == "--keep" then opts.keep = true
   elseif a == "--update-baseline" then opts.update_baseline = true
@@ -182,7 +183,7 @@ for _, name in ipairs(files) do
       record({ file = name, status = "SKIP",
         detail = "reference " .. lab.exit_label(ref_rc) .. ": " .. ref_err:gsub("%s+$", ""):sub(1, 160) })
     else
-      local exe, err = lab.compile(path, { level = opts.level, outdir = work .. "/build" })
+      local exe, err = lab.compile(path, { level = opts.level, outdir = work .. "/build", mode = opts.mode })
       if not exe then
         record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 2000) })
       else
@@ -279,6 +280,7 @@ end
 lab.writefile(opts.json, json.encode({
   pin = lab.pins(),
   suite = { version = "lua-5.4.9-tests", sha256 = "7d971845f545ffc09fbb3128a86b2c6524161c70d0fdf0154a16e8c00c343fca" },
+  mode = opts.mode,
   level = opts.level, shard = opts.shard, shards = opts.shards,
   summary = summary, results = results,
 }) .. "\n")
@@ -287,8 +289,8 @@ local counts = {}
 for cat, n in pairs(summary.by_category) do counts[#counts + 1] = string.format("%s=%d", cat, n) end
 table.sort(counts)
 local md = { "# Official Lua 5.4.9 suite adapted to LuaNC", "",
-  string.format("- Pins: product `%s`, LuaNC `%s`; oracle `lua5.4`; level -O%d",
-    lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7), opts.level),
+  string.format("- Pins: product `%s`, LuaNC `%s`; oracle `lua5.4`; level -O%d; mode %s",
+    lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7), opts.level, opts.mode),
   "- Suite: `lua-5.4.9-tests` (MIT, fetched, hash-verified, never edited)" ..
     (opts.shard and string.format("; shard %d/%d", opts.shard, opts.shards) or ""),
   string.format("- Result: **%d files, %d pass, %d skip, %d known, %d NEW, %d XPASS**",

@@ -22,6 +22,7 @@ for _, a in ipairs(arg or {}) do
   elseif a == "--g11" then opts.g11 = true
   elseif a == "--interop" then opts.interop = true
   elseif a == "--official-all" then opts.official_all = true
+  elseif a == "--official-dynamic" then opts.official_dynamic = true
   else error("unknown option " .. a) end
 end
 if not opts.reports then error("--reports=DIR is required") end
@@ -119,7 +120,10 @@ if opts.profile == "deep" then
   expect("fuzz-valid.json", fuzz("fuzz-valid.json"))
   expect("fuzz-invalid.json", fuzz("fuzz-invalid.json"))
   if opts.official_all then
-    expect("official-all.json", check_zero("new", "NEW official-suite results (full)"))
+    expect("official-all-strict.json", check_zero("new", "NEW official-suite results (full, strict AOT)"))
+    if opts.official_dynamic then
+      expect("official-all-dynamic.json", check_zero("new", "NEW official-suite results (full, Native Dynamic)"))
+    end
   end
   -- Native Dynamic corpus: exploratory while it has no baseline, but a
   -- crash or a sanitizer report always blocks.
