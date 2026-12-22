@@ -7,32 +7,49 @@ It is not a claim about the whole compiler: it measures the SDK boundary.
 
 `benchmarks/` is a native module (`bench.c`) plus a Lua driver
 (`main.lua`).  For each case the driver collects garbage, runs 1,000,000
-iterations and prints `os.clock()` time per operation.  Build and run:
+iterations, repeats that five times and prints the median with the
+min..max spread (a single run on a shared machine is not a result).
+Build and run:
 
 ```sh
 lua5.4 compiler/tools/luanc.lua build compiler/interop/benchmarks/luanc.project.lua
 ./bench
 ```
 
-Environment: this development machine (x86-64 Linux, `-O1`), gcc, one run.
-Numbers vary with the machine, the optimizer and the background load; the
-comparison between rows of the same run is what is meaningful.
+Environment: this development machine (x86-64 Linux, `-O1`), gcc, five
+repetitions.  Numbers vary with the machine, the optimizer and the
+background load; the comparison between rows of the same run is what is
+meaningful.
 
 ## Results
 
-| Case | ns/op | ops/s |
-| --- | ---: | ---: |
-| Lua no-op function | 12.4 | 80.8 M |
-| C no-op function | 26.4 | 37.9 M |
-| Lua `add` | 18.0 | 55.4 M |
-| C `add` (two `luaL_checkinteger`) | 50.5 | 19.8 M |
-| C `lua_newuserdatauv` (16 bytes) | 54.5 | 18.4 M |
-| C `luaL_ref` + `lua_rawgeti` + `luaL_unref` | 167.8 | 5.96 M |
+| Case | Median ns/op | Min..max | ops/s |
+| --- | ---: | ---: | ---: |
+| Lua no-op function | 12.0 | 11.9..12.2 | 83.2 M |
+| C no-op function | 25.4 | 25.2..25.5 | 39.3 M |
+| Lua `add` | 18.8 | 18.7..18.8 | 53.2 M |
+| C `add` (two `luaL_checkinteger`) | 50.0 | 48.8..50.4 | 20.0 M |
+| Lua method (`t.field`) | 27.4 | 26.7..27.6 | 36.5 M |
+| C `lua_newuserdatauv` (16 bytes) | 47.5 | 47.2..47.7 | 21.1 M |
+| C `luaL_ref` + `lua_rawgeti` + `luaL_unref` | 165.9 | 164.4..171.3 | 6.03 M |
+| C function with a string argument | 37.4 | 37.3..37.6 | 26.8 M |
+| Lua table insert (`t[i] = i`) | 7.1 | 7.0..10.9 | 141.5 M |
+| Lua `pcall` | 32.0 | 31.3..32.2 | 31.2 M |
+| Lua coroutine create + resume | 7480.9 | 7330.5..7681.3 | 0.134 M |
+| Lua closure create + call | 26.2 | 26.0..26.6 | 38.2 M |
+| Lua `string.format("%d")` | 142.1 | 139.9..151.7 | 7.04 M |
 
-Re-measured in I3 on the merged LuaNC runtime (the earlier I1 numbers were
-12.1 / 25.6 / 18.8 / 49.8 / 46.7 / 154.0): the C-boundary costs moved a
-little, the Lua costs stayed the same, and the qualitative reading below
-did not change.
+Measured in I4 on the merged LuaNC runtime with five repetitions.  The
+spread is narrow (under 2% except for the table insert, whose first
+repetition pays for growing the table), so the medians are stable enough
+to compare rows; they are still one machine.
+
+The coroutine row is the one real cost of the stackful design: each
+coroutine gets its own C stack, so create+resume is two orders of
+magnitude more expensive than a function call.  A game creating a
+coroutine per event (not per frame) is fine; one creating thousands per
+frame would not be.  This is a measured property of the design (D-013),
+not a regression.
 
 ## Reading
 

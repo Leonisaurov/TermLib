@@ -27,11 +27,19 @@ static int b_refroundtrip(lua_State *L) {
   return 0;
 }
 
+static int b_strlen(lua_State *L) {
+  size_t n = 0;
+  luaL_checklstring(L, 1, &n);
+  lua_pushinteger(L, (lua_Integer)n);
+  return 1;
+}
+
 static const luaL_Reg api[] = {
   { "noop", b_noop },
   { "add", b_add },
   { "newud", b_newud },
   { "refroundtrip", b_refroundtrip },
+  { "strlen", b_strlen },
   { NULL, NULL }
 };
 
