@@ -156,3 +156,15 @@ local v = { x = {} }
 setmetatable(v, { __mode = "v" })
 collectgarbage()
 print("v cleared", v.x == nil)
+
+-- closure.lua's pattern: a 'kv' entry whose value is only reachable from the
+-- weak table must disappear at some collection (bounded here so a bug shows
+-- as a printed false instead of a hang)
+local wl = { [1] = {} }
+setmetatable(wl, { __mode = "kv" })
+local wn = 0
+while wl[1] and wn < 2000 do
+  local s = wn .. wn
+  wn = wn + 1
+end
+print("weak loop", wl[1] == nil, wn < 2000)
