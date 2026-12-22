@@ -62,16 +62,21 @@ check_log() {
   echo "$label: checksum=$(field "$log" checksum) named=$(field "$log" named) error=$(field "$log" error_message) threaderror_callback=$cb"
 }
 
-# 3. Native run: one process, two boots (restart), no source on disk.
-HOMEN="$WORK/home-l3"
-rm -rf "$HOMEN"; mkdir -p "$HOMEN"
-HOME="$HOMEN" timeout -k 15 180 "$BIN" "$GAMEDIR" > "$WORK/l3.out" 2> "$WORK/l3.err" \
-  || { cat "$WORK/l3.out" "$WORK/l3.err" >&2; fail "the native L3 game did not exit cleanly"; }
-LOGPATH=$(find "$HOMEN" -name run.log | head -1)
-[ -n "$LOGPATH" ] || { cat "$WORK/l3.out" "$WORK/l3.err" >&2; fail "no run.log from the native run"; }
-cp "$LOGPATH" "$WORK/l3.log"
-cat "$WORK/l3.log"
-check_log "$WORK/l3.log" "native"
+# 3. Native runs: three consecutive processes, each one with two boots
+# (restart), no source on disk.  Every run starts from an empty HOME, so each
+# one is a first boot followed by its restart: repeated workloads over
+# repeatedly created and closed thread states.
+for i in 1 2 3; do
+  HOMEN="$WORK/home-l3-$i"
+  rm -rf "$HOMEN"; mkdir -p "$HOMEN"
+  HOME="$HOMEN" timeout -k 15 180 "$BIN" "$GAMEDIR" > "$WORK/l3-$i.out" 2> "$WORK/l3-$i.err" \
+    || { cat "$WORK/l3-$i.out" "$WORK/l3-$i.err" >&2; fail "native run $i did not exit cleanly"; }
+  LOGPATH=$(find "$HOMEN" -name run.log | head -1)
+  [ -n "$LOGPATH" ] || { cat "$WORK/l3-$i.out" "$WORK/l3-$i.err" >&2; fail "no run.log from native run $i"; }
+  cp "$LOGPATH" "$WORK/l3-$i.log"
+  cat "$WORK/l3-$i.log"
+  check_log "$WORK/l3-$i.log" "native run $i"
+done
 
 # 4. Reference: the same sources under conventional LOVE (where the worker
 # body is read from worker.lua).
