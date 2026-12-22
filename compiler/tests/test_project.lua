@@ -59,3 +59,29 @@ H.test("project: a local require is not the global one", function()
   ]], {})
   H.eq(#res.ir.modules, 0)
 end)
+
+H.test("project: one file under two require names is one module", function()
+  local src = "return 1"
+  local res = driver.compile_project('require("a.b"); require("a/b")', "@main.lua", {
+    emit = "ir",
+    read_module = function(name)
+      if name == "a.b" or name == "a/b" then return src, "@a/b.lua" end
+      return nil
+    end,
+  })
+  H.eq(#res.ir.modules, 1)
+  H.eq(res.ir.modules[1].name, "a.b")
+end)
+
+H.test("project: one chunk name with different source is ambiguous", function()
+  H.fails(function()
+    driver.compile_project('require("a.b"); require("a.c")', "@main.lua", {
+      emit = "ir",
+      read_module = function(name)
+        if name == "a.b" then return "return 1", "@a/x.lua" end
+        if name == "a.c" then return "return 2", "@a/x.lua" end
+        return nil
+      end,
+    })
+  end, "share the chunk name")
+end)
