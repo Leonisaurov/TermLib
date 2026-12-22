@@ -390,7 +390,9 @@ jobs:
   # spread).  Same runner, same commit, median of several runs, LuaJIT and
   # PUC Lua measured side by side.
   benchmarks:
-    if: github.event_name == 'workflow_dispatch'
+    # On demand: workflow_dispatch (needs this file on the default branch) or
+    # a push whose message carries the [bench] marker.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench]')
     name: benchmarks (on demand)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -405,10 +407,23 @@ jobs:
         env:
           LUA: lua
         run: lua compiler/benchmarks/run.lua --runs=3 --levels=0,1 > benchmark-report.md
+      - name: Per-stage profile (interpreted vs native)
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          lua compiler/benchmarks/profile.lua > stage-profile-interpreted.txt
+          lua compiler/tools/luanc.lua compile compiler/benchmarks/profile.lua \
+            --root compiler/src -o /tmp/luanc-profile
+          /tmp/luanc-profile > stage-profile-native.txt
+          cat stage-profile-interpreted.txt stage-profile-native.txt
       - uses: actions/upload-artifact@v4
         with:
           name: benchmark-report
-          path: benchmark-report.md
+          path: |
+            benchmark-report.md
+            stage-profile-interpreted.txt
+            stage-profile-native.txt
           if-no-files-found: error
 
   # A second real operating system: executes the corpus on macOS (Mach-O,
