@@ -160,6 +160,10 @@ typedef struct lnc_threadstate {
   lnc_value hook;
   int inhook;          /* running the hook itself: no re-entry */
   int hooktail;        /* the next Lua entry is a tail call: no call event */
+  /* Name of the variable behind the operand of the instruction being
+   * executed ("field 'huge'"), set by generated code and appended to type
+   * errors; NULL when unknown.  A static C string, never a GC object. */
+  const char *varinfo;
 } lnc_threadstate;
 
 enum {
@@ -311,6 +315,8 @@ struct lnc_state {
   lnc_value hook;
   int inhook;
   int hooktail;
+  const char *varinfo;
+  char varinfobuf[80];
   lnc_thread *current;     /* thread whose state is loaded above */
   lnc_thread *mainthread;
   /* Objects whose metatable has __gc and whose finalizer has not run

@@ -196,6 +196,7 @@ void lnc_thread_save(lnc_state *S) {
   st->hook = S->hook;
   st->inhook = S->inhook;
   st->hooktail = S->hooktail;
+  st->varinfo = S->varinfo;
 }
 
 void lnc_thread_load(lnc_state *S, lnc_thread *t) {
@@ -227,6 +228,7 @@ void lnc_thread_load(lnc_state *S, lnc_thread *t) {
   S->hook = st->hook;
   S->inhook = st->inhook;
   S->hooktail = st->hooktail;
+  S->varinfo = st->varinfo;
 }
 
 void lnc_inctny(lnc_state *S) { S->nny++; }

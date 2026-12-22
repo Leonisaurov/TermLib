@@ -209,16 +209,80 @@ local function emit_function(fn, out, opts)
     if instr.line and instr.line ~= lastline then
       lastline = instr.line
       w(string.format("  S->where = %s;", cstring(fn.source:gsub("^@", "") .. ":" .. instr.line)))
+      -- A name tracked for the previous instruction must not leak into an
+      -- error raised by this one.
+      w("  S->varinfo = NULL;")
       -- Line and count hooks fire when the current source line changes.
       w(string.format("  if (S->hookmask) lnc_hook_line(S, %d);", instr.line))
     end
   end
 
+  -- Names of the values in each register, for the variable detail of type
+  -- errors ("(field 'x')", L-010).  A linear approximation of the
+  -- reference's getobjname, tracked within a basic block and reset at
+  -- every block boundary.
+  local function const_str(k)
+    local c = fn.consts and fn.consts[k]
+    return c and c.kind == "str" and c.value or nil
+  end
+  local function block_varinfos(instrs)
+    local origin, map = {}, {}
+    local function reg_origin(reg)
+      local o = origin[reg]
+      if o then return o.name, o.what end
+      local sn = fn.slotnames and fn.slotnames[reg]
+      if sn and sn ~= "" then return sn, "local" end
+      return nil
+    end
+    local function pick(reg)
+      local name, what = reg_origin(reg)
+      return name and { name = name, what = what } or nil
+    end
+    for idx, instr in ipairs(instrs) do
+      local op = instr.op
+      if ir.may_fail(op) then
+        local regs = {}
+        for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
+          if instr[key] then regs[#regs + 1] = instr[key] end
+        end
+        for _, reg in ipairs(regs) do
+          local name, what = reg_origin(reg)
+          if name then map[idx] = what .. " '" .. name .. "'"; break end
+        end
+      end
+      if instr.dst then origin[instr.dst] = nil end
+      if op == "MOVE" then
+        origin[instr.dst] = pick(instr.src)
+      elseif op == "GETFIELD" then
+        local k = const_str(instr.k)
+        origin[instr.dst] = k and { name = k, what = "field" } or nil
+      elseif op == "GETTABUP" then
+        local k = const_str(instr.k)
+        local uv = fn.upvalues and fn.upvalues[instr.index]
+        origin[instr.dst] = k and { name = k, what = uv and uv.name == "_ENV" and "global" or "field" } or nil
+      elseif op == "GETUPVAL" then
+        local uv = fn.upvalues and fn.upvalues[instr.index]
+        origin[instr.dst] = uv and uv.name and { name = uv.name, what = "upvalue" } or nil
+      elseif op == "SELF" then
+        local k = const_str(instr.k)
+        origin[instr.dst] = k and { name = k, what = "method" } or nil
+        origin[instr.dst + 1] = pick(instr.obj)
+      elseif op == "NEWCELL" then
+        origin[instr.dst] = instr.src and pick(instr.src) or nil
+      end
+    end
+    return map
+  end
+
   for _, block in ipairs(fn.blocks) do
     w(string.format("L%d: ;", block.id))
-    for _, instr in ipairs(block.instrs) do
+    local varinfos = block_varinfos(block.instrs)
+    for idx, instr in ipairs(block.instrs) do
       local op = instr.op
       setwhere(instr)
+      if varinfos[idx] then
+        w(string.format("  S->varinfo = %s;", cstring(varinfos[idx])))
+      end
       if op == "MOVE" then
         w(string.format("  r[%d] = r[%d];", instr.dst, instr.src))
       elseif op == "LOADK" then

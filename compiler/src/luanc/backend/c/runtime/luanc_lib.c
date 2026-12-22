@@ -178,6 +178,7 @@ static int lib_tostring(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value v = lnc_arg(args, nargs, 1);
   lnc_value base = lnc_arg(args, nargs, 2);
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'tonumber' (value expected)");
   if (base.tag == LNC_TNIL) {
     lnc_value n;
     if (lnc_tonumber(v, &n)) return lnc_ret1(out, outcap, n);

@@ -1271,7 +1271,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (f.tag != LNC_TFUNC) {
       lnc_value mm = lnc_metamethod(S, f, "__call");
       if (mm.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to call a %s value", lnc_typename(f));
+        lnc_runtime_error(S, "attempt to call a %s value%s", lnc_typename(f), lnc_varinfo(S));
       }
       if (lnc_in_stack(S, base)) {
         /* Reserve the extra argument slot for the __call shift. */
@@ -1336,6 +1336,13 @@ void lnc_error(lnc_state *S, lnc_value err) {
     else fprintf(stderr, "lua: (error object is a %s value)\n", lnc_typename(err));
   }
   exit(EXIT_FAILURE);
+}
+
+/* " (field 'x')" for the operand named by generated code, or "" */
+const char *lnc_varinfo(lnc_state *S) {
+  if (!S->varinfo) return "";
+  snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%s)", S->varinfo);
+  return S->varinfobuf;
 }
 
 void lnc_runtime_error(lnc_state *S, const char *fmt, ...) {
@@ -1625,7 +1632,7 @@ lnc_value lnc_gettable(lnc_state *S, lnc_value tv, lnc_value kv) {
     } else {
       lnc_value h = lnc_metamethod(S, t, "__index");
       if (h.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to index a %s value", lnc_typename(t));
+        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
       }
       if (h.tag == LNC_TTABLE) { t = h; continue; }
       return lnc_call2(S, h, t, kv);
@@ -1659,7 +1666,7 @@ void lnc_settable(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
     } else {
       lnc_value h = lnc_metamethod(S, t, "__newindex");
       if (h.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to index a %s value", lnc_typename(t));
+        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
       }
       if (h.tag == LNC_TTABLE) { t = h; continue; }
       lnc_call3(S, h, t, kv, vv);
@@ -1817,15 +1824,15 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         /* A number without an exact integer value is its own error, as in
          * the reference (luaG_tointerror). */
         if (lnc_isnum(a) && !lnc_toint(a, &tmp))
-          lnc_runtime_error(S, "number has no integer representation");
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
         if (op != LNC_A_BNOT && lnc_isnum(b) && !lnc_toint(b, &tmp))
-          lnc_runtime_error(S, "number has no integer representation");
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
         if (lnc_isnum(a)) bad = b;
-        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value", lnc_typename(bad));
+        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
       } else {
         lnc_value tmp;
         if (lnc_tonumforarith(a, &tmp)) bad = b;
-        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value", lnc_typename(bad));
+        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
       }
     }
     /* Unary operators call the metamethod with the operand twice,
