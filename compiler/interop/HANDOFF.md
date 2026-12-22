@@ -171,7 +171,10 @@ and clang, macOS, cross aarch64 under QEMU, Windows and Android compile-only,
 ASan + UBSan + GC stress, and LOVE Native with L1, L2, L3, the corpus and
 video).  It is the first green LÖVE Native run of the I4 work.  `b1b0233`
 adds the key-delivery and audit fixes the local rerun needed; its run is the
-next one to read.
+next one to read.  A full local pass of `ci_love_native.sh` after those fixes
+is green end to end: L1 (3 key moves, paddle moved, poison rejected, audit
+passed), L2 (verified, reference agrees), L3 (verified, reference agrees)
+and video (native tell=13.12 nonblank, reference tell=12.80).
 
 ## I4.4 - external corpus and video
 
