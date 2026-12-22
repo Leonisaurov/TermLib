@@ -69,6 +69,41 @@ Each finding is re-checked instead of assumed:
   repeated Studio E2E is green in the current branch; the lab's PTY run at a
   pinned candidate decides.
 
+## CI failures at `f2c28b7` (fixed at `3b41940`)
+
+Three failures were named by the owner, and all three were reproduced from the
+run logs before changing anything:
+
+- **`luanc_rt.h` not found** (`ab492ba`). The contract's launcher probe builds a
+  Lua target through the native LuaMake without `LUANC_RUNTIME_DIR`, and
+  `find_runtime_dir` only looked one level above the executable
+  (`build/native` -> `build/src/...`). It now tries the checkout layout
+  (`<root>/src`, `<root>/compiler/src` for TermLib) and the installed layout
+  (`<prefix>/share/luanc/runtime`) at the executable's directory and each of its
+  parents, and still only accepts a directory that really contains the header.
+  Local evidence: the four contract modalities are 22/22 and the launcher probe
+  passes with every interpreter masked.
+- **Runtime identity after upgrade and relocation** (QA-030, `d7f9de0`). The
+  cause is in `tools/dist_native_check.sh`, not in the identity check: the
+  script chose `find share -type f | head -1` as the orphan that the "new
+  version" no longer ships, which could be a C runtime source. The upgraded
+  prefix then really carried an incomplete runtime and the host correctly
+  refused its modules. The orphan is now the Lua installer script. Local
+  evidence: a prefix assembled from the native build compiles and runs a C
+  project with every interpreter masked; removing a runtime source reproduces
+  the exact error; removing `dist.lua` does not. The stale-cache corner (a
+  module cached while the runtime under the same binary changed) needs the same
+  binary with different runtime content, which a transactional install never
+  produces.
+- **`libcrypto` for Git on Bionic** (`3b41940`). `git` (and `ssh-keygen` in the
+  openssh post-install) link against `libcrypto.so.4`, which the installed
+  package set never provided; the one failing test was the LÖVE git checkout.
+  `openssl` is now installed explicitly. The Termux image also auto-picks a
+  mirror at startup, and one returned `429 Too Many Requests`, so the official
+  mirror is pinned before `pkg update`. Both are CI-environment fixes verified
+  by the Bionic job itself.
+
+
 ## G13.3 - Quality Lab as the acceptance gate
 
 Pins for the next independent campaign: lab `3d7d9bc` (or its successor),
@@ -90,6 +125,22 @@ and AOT registry belong to the Interop tree, which is experimental and not
 integrated here - they never pretend to build. `docs/love-native.md` states
 the owner of each concern; 10 tests in `tests/test_love.lua`. The runtime is
 not imported without coordination with its owner.
+
+## G13.6 - Studio
+
+- **LuaNC backend is an explicit choice** (commit `18b2ce5`): `studio/backend.lua`
+  normalizes the saved choice (`lua` or `luanc`, never inferred from the
+  environment), finds the compiler (`$LUANC`, else `bin/luanc` next to the
+  LuaMake tree) and builds the flags (`--lua-backend=luanc --luanc=<path>`).
+  The palette command `luanc-backend` toggles it, the choice is saved with the
+  session, and a missing compiler is an explicit message, never a silent
+  fallback. `docs/studio.md` documents it. Tests: `tests/test_studio.lua`
+  (normalization, flags, refusal without a compiler, settings round-trip),
+  20/20.
+- **E2E hardening** (QA-021, commit `f2c28b7`): the completion accept and the
+  diagnostics step await the real markers (bounded at 15 s) instead of fixed
+  delays, and a timed-out await is reported with its stage name. The full E2E
+  passes locally: 18 checks, exit 0.
 
 ## G13.7 - Distribution and upgrade
 
