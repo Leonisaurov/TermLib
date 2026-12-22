@@ -50,6 +50,8 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CORRECTED at `ff212b4` (`84fa711`; repro + corpus all levels, run 50964060392); a regression reopens it |
 | QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CONFIRMED at `b712999` (official adapter, runs 50938705768 and 50941121718) |
 | QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CORRECTED at `53d9671` (run 50964079619: restore, upgrade, rollback, relocate, use, uninstall green; `d7f9de0` showed the test had been deleting a live runtime file - the identity check was right); a regression reopens it |
+| QA-031 | low | LuaNC pattern library (`luanc_pattern.c:56`) | `buf_add` calls `memcpy` with a null destination (zero-length add on an empty buffer) | CONFIRMED at `ff212b4` (UBSan, deep run 50972873895, official `pm`) |
+| QA-032 | low | LuaNC base library (`luanc_lib.c:253`) | `ipairs` counter `i++` overflows at `math.maxinteger` (signed overflow UB; the reference increments unsigned) | CONFIRMED at `ff212b4` (UBSan, deep run 50972873895, official `nextvar`) |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -639,6 +641,15 @@ Component: LuaNC runtime. Commit: LuaNC `b712999`. Official adapter, runs
 - Owner: LuaNC agent. Recommendation: run the file under ASan/UBSan (the
   luanc sanitizer job) to get the exact overflow site, and check the SETLIST
   batch size against the allocated slots for the variable-count case.
+- **Q4: the overflow site is named** (deep run 50972873895, sanitized official
+  campaign at `ff212b4`): UBSan reports
+  `luanc_lib.c:2200:22: runtime error: index 8 out of bounds for type 'char [8]'`
+  in `lib_utf8_char`. The function writes up to four bytes per argument into a
+  fixed `char buf[8]` without checking the remaining capacity, so any call
+  whose arguments encode to more than eight bytes (the official `utf8.lua`
+  does) overflows the stack buffer - the stack smash is this write.
+  Reproduce: `LUANC_CFLAGS="-fsanitize=address,undefined" lua5.4
+  quality/oracle/run_official.lua --files=utf8`.
 
 Static pointer for QA-028 (not a fix): `lib_ipairsaux`
 (`compiler/src/luanc/backend/c/runtime/luanc_lib.c:248`) uses `lnc_rawget`
@@ -710,3 +721,30 @@ sha256.
   (`reassign false false`; a chunk loaded without env sees the loader's
   local). `dyn_02_load_error` is a chunk-name diagnostic difference, now in
   `quality/baseline-dynamic.txt` with its reason.
+
+## QA-031 - `buf_add` passes a null destination to `memcpy` (low)
+
+Component: LuaNC pattern library (`luanc_pattern.c:56`). Commit: LuaNC
+`ff212b4`, found by the sanitized official campaign (deep run 50972873895,
+UBSan `pm`).
+
+- Observed: `runtime error: null pointer passed as argument 1, which is
+  declared to never be null` in `buf_add`: `buf_grow` leaves `b->data` NULL
+  when the capacity needed is zero, and `memcpy(NULL, s, 0)` is undefined
+  behaviour even with a zero length.
+- Impact: no crash observed; undefined behaviour in a valid program. The
+  reference avoids it by writing only when `n > 0`.
+- Owner: LuaNC agent. Fix: return early when `n == 0` (or never call
+  `memcpy` with a null destination).
+
+## QA-032 - `ipairs` counter overflows at `math.maxinteger` (low)
+
+Component: LuaNC base library (`luanc_lib.c:253`, `lib_ipairsaux`). Commit:
+LuaNC `ff212b4`, found by the sanitized official campaign (deep run
+50972873895, UBSan `nextvar`).
+
+- Observed: `runtime error: signed integer overflow: 9223372036854775807 + 1
+  cannot be represented in type 'long int'` on `i++`.
+- Impact: undefined behaviour with a table indexed at `math.maxinteger`; the
+  reference uses unsigned arithmetic for this increment.
+- Owner: LuaNC agent. Fix: increment as unsigned (like `luaL_intop`).

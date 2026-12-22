@@ -1,5 +1,42 @@
 # Handoff
 
+## Q4 round (2026-12-22)
+
+Mission: revalidate the latest consolidated checkpoints and decide whether a
+first alpha candidate exists. **The Q4 report and verdicts are at the top of
+`ACCEPTANCE.md`**; the pins are `pins/<profile>.pin`.
+
+Pins: product `53d9671` (G13 successor), LuaNC `ff212b4` (G8 checkpoint,
+DYNABI 4), Interop `9e300d8` (first fully green `luanc-interop` checkpoint; the
+mission named `8629874`, whose interop run was cancelled).
+
+### What the round established
+
+- **Corrected with an executed regression**: QA-028 (`84fa711`, promoted to
+  mandatory) and QA-030 (the distribution test was deleting a live runtime
+  file; the identity check was right).
+- **QA-020 partial**: the four contract modalities pass 22/22 with interpreters
+  masked (`ab492ba`); the launcher probe of a binary target still invokes an
+  interpreter.
+- **QA-021 INCIERTO**: three synchronized attempts fail only the completion
+  popup header assertion, while the completion inserts text and the product's
+  matrix and 10x jobs are green at the same commit.
+- **Still open**: QA-029 (critical `utf8` stack smash in both official modes),
+  QA-025, QA-026 (native Studio PTY), QA-023 (`closure` timeout), QA-003
+  (intermittent: 50x green again, another run red).
+- **Official suite** (strict / dynamic): 6 / 7 of 32 files complete, 5 / 5
+  SKIP, 19 / 18 known, 1 / 1 NEW (`utf8` in both).
+- **Interop SDK**: green at `9e300d8`; **LOVE Native**: the lab cannot execute
+  L1 (the game never starts; window stays "Untitled") even where the owner's
+  job is green - a harness-side difference, not attributed.
+
+### Verdicts (short)
+
+Conventional alpha (TermLib + LuaMake + Studio): APROBAR CON CONDICIONES
+(QA-021). LuaMake native launcher: RECHAZAR (QA-020). Native distribution:
+APROBAR. LuaNC experimental: RECHAZAR (QA-029 first). Interop SDK: APROBAR.
+LOVE Native: no aprobado como experimental.
+
 ## Q3 round (2026-12-22)
 
 Mission: reproducible acceptance of the future integrated alpha candidate, per

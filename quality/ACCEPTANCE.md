@@ -1,9 +1,117 @@
-# Acceptance matrix and publication report (Q3)
+# Acceptance matrix and publication report (Q4)
 
 Independent acceptance of the future integrated alpha candidate of TermLib,
 LuaMake, LuaNC and Interop. This report decides **per component**: a documented
 limitation of an experimental extension is not an automatic blocker of the
 others.
+
+A green CI of another agent is a **candidate signal, never an acceptance**:
+every verdict below comes from this lab's own pinned campaign.
+
+## Q4 pins
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | `725949b` (round start `3bee650`) | pinned candidate (this branch) |
+| TermLib / LuaMake (G13 successor) | `53d96714b2469cd5462ae7ac377f85936393f94e` | pinned candidate |
+| LuaNC (G8) | `ff212b4621ae4ce1ecae8354635e83d2c57fbc2a` | pinned candidate (`luanc` + `matrix` CI green) |
+| Interop | `9e300d8f235bf69b44361da041a958d80f0a1d7e` | pinned candidate (first fully green `luanc-interop` checkpoint, run 50963497801) |
+| Historical baseline (Q3) | product `f2c28b7`, LuaNC `b712999`, Interop `83f0636` | historical, never overwritten |
+| Historical baseline (Q2) | product `5019548`, LuaNC `84983ea`, Interop `8082131` | historical, never overwritten |
+
+The mission named Interop `8629874`; its `luanc-interop` workflow was cancelled by
+later pushes (its matrix was green), so the campaign used `9e300d8`, two commits
+later (a test and a docs commit), whose run is green in every job.
+
+At the G13 successor the product's `matrix` and `G10 integration` runs are green,
+but its `luanc` pull-request run 50955447164 failed one job: *TermLib applications
+(PTY, native vs reference)*, Notes visual equivalence (reference-only text). The
+lab's `luanc-pty-notes` passed at the same pin, so that failure did not reproduce.
+
+## Q4 evidence (every run pins its commits in its provenance)
+
+| Campaign | Run | Lab | TermLib | LuaNC | Interop | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| standard | 50964060392 | `33568fe` | `53d9671` | `ff212b4` | `8629874` | gate rejects: QA-029 official `utf8`; QA-028 XPASS triaged and promoted |
+| g11 | 50964079619 | `33568fe` | `53d9671` | `ff212b4` | `8629874` | native distribution green; contract 22/22 x4; launcher probe fails; Studio E2E fails; official `utf8` |
+| g11 repeated Studio | 50967041295 | `16b5742` | `53d9671` | `ff212b4` | `8629874` | Studio 3/3 attempts fail only the completion popup header; distribution green; launcher probe fails |
+| deep/all (strict + dynamic) | 50964558638 | `33568fe` | `53d9671` | `ff212b4` | `8629874` | strict 6 pass/5 skip/19 known/1 NEW; dynamic 7/5/18/1; QA-003 150/150; Studio PTY fails, five apps pass; fuzz, benchmarks and audits green |
+| interop | 50970724891 | `b6d21a6` | `53d9671` | `ff212b4` | `9e300d8` | Interop SDK suite, artifact audit and regressions exit 0; LOVE Native job fails at L1 |
+| deep with sanitizers | 50972873895 | `4320e3d` | `53d9671` | `ff212b4` | `8629874` | UBSan names the QA-029 overflow (`lib_utf8_char`, `char buf[8]`), plus QA-031 (`pm`) and QA-032 (`nextvar`) |
+
+## Q4.1 priority findings
+
+| Finding | Q4 status | Evidence |
+| --- | --- | --- |
+| QA-028 `ipairs`/`__index` | **CORRECTED** (`84fa711`) | repro O0/O1/O2 and `14_tables` all levels; promoted to mandatory |
+| QA-030 relocated distribution | **CORRECTED** | distribution lifecycle green; `d7f9de0`: the test had deleted a live runtime file, the identity check was right |
+| QA-020 native contract | **PARTIAL** | four modalities 22/22 with interpreters masked (`ab492ba`); the launcher probe still invokes an interpreter (exit 99) |
+| QA-021 Studio completion dialog | **INCIERTO** | 3/3 synchronized lab attempts fail only the popup header assertion while completion inserts text; the product matrix and 10x jobs are green at the same commit |
+| QA-029 official `utf8` | **CONFIRMED open** (critical), site named | stack smash, signal 6, in strict and Native Dynamic; UBSan run 50972873895: `lib_utf8_char` writes past `char buf[8]` (`luanc_lib.c:2200`) |
+| QA-025 loaded chunk env | **CONFIRMED open** | Native Dynamic corpus `dyn_06_references`: `reassign false false` |
+| QA-003 `coroutine.wrap` | **intermittent** | 50x campaign 150/150 green again, while another standard run failed `06_coroutines` at three levels: rate not zero, stays baselined |
+| QA-023 `closure` timeout | **CONFIRMED open** | TIMEOUT in both modes (120 s) |
+| QA-026 native Studio PTY | **CONFIRMED open** | `luanc-pty-studio` exit 1; notes, files, monitor, dbexplorer, logviewer pass |
+
+## Q4.3 runtime compatibility (DYNABI 4)
+
+`ff212b4` bumps the Native Dynamic ABI to `luanc-dynamic-4` (a `lnc_state` layout
+change). A module built for ABI 3 is refused by a 4 host by design; that is the
+identity check working.
+
+- Every campaign materializes **source snapshots** (`setup.sh` = `git archive`
+  of a published commit) into a fresh directory and rebuilds from source; no
+  prebuilt module is reused, so one process never mixes modules from different
+  revisions. The only place where two runtimes meet is the native distribution
+  test, where host and modules come from the same install - and that lifecycle
+  is green at `53d9671`.
+- Differential corpus at `ff212b4`: strict 0 NEW (the QA-028 area promoted
+  after passing); Native Dynamic 2 results, both triaged (`dyn_06_references` =
+  QA-025; `dyn_02_load_error` = chunk-name diagnostic difference, recorded in
+  `quality/baseline-dynamic.txt`).
+- Official matrix both modes: unchanged in shape, `utf8` crashes in both.
+- Sanitizers: the product's own ASan/UBSan jobs are green at `ff212b4` (owner
+  CI), and the lab's sanitized official run (50972873895) executed
+  `utf8`, `strings`, `pm` and `nextvar`: UBSan reports the QA-029 overflow in
+  `lib_utf8_char`, a null-destination `memcpy` in `buf_add` (QA-031, `pm`) and
+  the `ipairs` counter overflow (QA-032, `nextvar`); `strings` stops at its
+  known missing-stdlib line. UBSan halts at the first error, so ASan did not
+  get to add a second report at those sites.
+
+## Q4.4 Interop and LOVE Native
+
+- **Interop SDK**: approved for its own declared scope at `9e300d8` - the SDK
+  suite, artifact audit and regression suite exit 0 in run 50970724891.
+- **LOVE Native**: the owner's checkpoint at `9e300d8` is green including the
+  LOVE job, but this lab cannot execute L1 at any recent revision: three runs
+  (83f0636 twice, 9e300d8 once) build the authentic engine, open its window as
+  `"Untitled"` (800x600) and never run the game's `main.lua`; the window search
+  for `LOVE Native` therefore times out. The AOT registry is byte-identical to
+  the owner's (same module keys, hashes and sources), the engine commit, patch,
+  dependencies and script are the same, and `setup.sh` materializes the full
+  tree, so the difference is in the lab's execution environment, not in the
+  product - but it is not attributed to a single cause, and the lab cannot
+  confirm L1/L2 independently. Earlier owner runs show the product side: green
+  at `b8cbc2f`, then at `cbb669a` the game ran and failed on input timing
+  (`moves=2`).
+
+## Q4 verdicts
+
+| Component | Verdict | Reason |
+| --- | --- | --- |
+| TermLib conventional (library, six apps) | **APROBAR CON CONDICIONES** | TermLib suite, PTY audit, real terminals and soaks green; condition: QA-021 completion-popup assertion is INCIERTO |
+| Studio | **APROBAR CON CONDICIONES** | conventional E2E passes everything except the completion popup header (QA-021); the native Studio PTY is QA-026, under LuaNC |
+| LuaMake conventional | **APROBAR** | conventional and native contract modalities pass; Xmake 3.1.3 differential green |
+| LuaMake native launcher | **RECHAZAR** | QA-020 partial: a binary target's launcher invokes an interpreter when none is available |
+| TermLib Native distribution | **APROBAR** | QA-030 corrected: install, upgrade, rollback, relocation, use without an interpreter, uninstall |
+| LuaNC experimental | **RECHAZAR** | QA-029 (critical crash in both modes), QA-025, QA-026, QA-023, QA-003, QA-031/032 (UB, low); only 6-7 of 32 official files fully pass |
+| Interop SDK experimental | **APROBAR** (its own declared scope) | suite, artifact audit and regressions green at the green checkpoint |
+| LOVE Native experimental | **NO APROBADO como experimental** | the lab could not execute L1 (harness-side, deterministic); the owner's green checkpoint is not independently confirmed |
+| **Overall first alpha** (TermLib + LuaMake + Studio, conventional runtime) | **APROBAR CON CONDICIONES** | condition: QA-021 must be resolved or accepted as a known Studio limitation; the native and experimental extensions (LuaNC, native distribution apps, Interop, LOVE) stay out of the alpha claim |
+
+---
+
+# Q3 report (historical baseline)
 
 ## Pins of this campaign
 
