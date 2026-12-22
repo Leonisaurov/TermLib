@@ -226,7 +226,7 @@ local function emit_function(fn, out, opts)
     return c and c.kind == "str" and c.value or nil
   end
   local function block_varinfos(instrs)
-    local origin, map, callmap = {}, {}, {}
+    local origin, method_reg, map, callmap = {}, {}, {}, {}
     local function reg_origin(reg)
       local o = origin[reg]
       if o then return o.name, o.what end
@@ -255,14 +255,23 @@ local function emit_function(fn, out, opts)
         -- The reference reports nothing for upvalue calls, and a tail call
         -- loses the name (its frame replaces this one), so neither is named.
         local name, what = reg_origin(instr.base)
-        if name and what ~= "upvalue" then callmap[idx] = { name = name, what = what } end
+        if name and what ~= "upvalue" then
+          -- a method call is a field fetch followed by moving the receiver
+          -- into the first argument slot
+          if method_reg[instr.base] then what = "method" end
+          callmap[idx] = { name = name, what = what }
+        end
       end
-      if instr.dst then origin[instr.dst] = nil end
+      if instr.dst then origin[instr.dst] = nil; method_reg[instr.dst] = nil end
       if op == "MOVE" then
         origin[instr.dst] = pick(instr.src)
       elseif op == "GETFIELD" then
         local k = const_str(instr.k)
         origin[instr.dst] = k and { name = k, what = "field" } or nil
+        local nx = instrs[idx + 1]
+        if origin[instr.dst] and nx and nx.op == "MOVE" and nx.dst == instr.dst + 1 and nx.src == instr.obj then
+          method_reg[instr.dst] = true
+        end
       elseif op == "GETTABUP" then
         local k = const_str(instr.k)
         local uv = fn.upvalues and fn.upvalues[instr.index]
