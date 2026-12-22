@@ -52,6 +52,8 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CORRECTED at `53d9671` (run 50964079619: restore, upgrade, rollback, relocate, use, uninstall green; `d7f9de0` showed the test had been deleting a live runtime file - the identity check was right); a regression reopens it |
 | QA-031 | low | LuaNC pattern library (`luanc_pattern.c:56`) | `buf_add` calls `memcpy` with a null destination (zero-length add on an empty buffer) | CONFIRMED at `ff212b4` (UBSan, deep run 50972873895, official `pm`) |
 | QA-032 | low | LuaNC base library (`luanc_lib.c:253`) | `ipairs` counter `i++` overflows at `math.maxinteger` (signed overflow UB; the reference increments unsigned) | CONFIRMED at `ff212b4` (UBSan, deep run 50972873895, official `nextvar`) |
+| QA-033 | high | LuaNC runtime (`luanc_rt.c`) | ASan heap-use-after-free in `lnc_hashvalue` from `lnc_table_find` under the lume suite at Interop `f618c79` | CORRECTED in the owner ASan job at Interop `249a03a` (`7c5a79e` roots C-array call values; run 50991667443 ASan+UBSan+GC stress green); lab re-execution pending a green interop checkpoint |
+| QA-034 | medium | Interop LOVE tooling | `love_native_build.sh` committed `100644` -> `Permission denied`, exit 126 | CORRECTED statically at Interop `249a03a` (`git ls-tree`: `100755`; `05a3ff6` also invokes it through bash); re-execute at the next green interop campaign |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -774,6 +776,12 @@ Component: LuaNC runtime (`luanc_rt.c`). Observed at Interop `f618c79`
 - Owner: LuaNC runtime agent. The same runtime code is in LuaNC `3f243c7`
   (the Interop branch merged `fc7481b`, an ancestor of it); not re-executed
   there by this lab.
+- Q6.0 at Interop `249a03a`: the *ASan + UBSan + GC stress* job is green
+  (run 50991667443) and `7c5a79e` keeps the C-array call values rooted across
+  the whole call in `lnc_call`, which is the use-after-free class reported
+  here. Status: CORREGIDO in the owner's ASan job; the lab has not
+  re-executed it (no interop campaign runs while the tip is red). Evidence:
+  `q6-evidence/interop-249a03a-static.txt`.
 
 ## QA-034 - the LOVE build script is committed without the executable bit (medium, packaging)
 
@@ -786,3 +794,8 @@ Component: Interop LOVE Native tooling. Revision: Interop `f618c79`.
   introduced by `5049515`.
 - Impact: the LOVE job cannot start; a consumer of the tree hits the same.
 - Owner: Interop agent. Fix: commit the mode change (`chmod +x`).
+- Q6.0 at Interop `249a03a`: CORREGIDO statically - `git ls-tree` shows
+  `100755` and `05a3ff6` also invokes the script through bash. The LOVE job at
+  `249a03a` still fails, but at L3 (threads: "native run 2 did not exit
+  cleanly"), no longer at the permission. Re-execute at the next green interop
+  campaign. Evidence: `q6-evidence/interop-249a03a-static.txt`.
