@@ -48,7 +48,7 @@ cp -r "$HERE/examples/." "$PREFIX/examples/"
 cp -r "$HERE/love" "$PREFIX/love"
 for f in README.md DESIGN.md CAPI_MATRIX.md DISTRIBUTION.md PACKAGING.md \
          LOVE_NATIVE.md LUAMAKE_LOVE.md PORTABILITY.md LICENSES.md \
-         COMPAT_51.md BENCHMARKS.md; do
+         COMPAT_51.md BENCHMARKS.md FFI_STRATEGY.md; do
   [ -f "$HERE/$f" ] && cp "$HERE/$f" "$PREFIX/doc/"
 done
 

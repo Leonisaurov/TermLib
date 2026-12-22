@@ -250,9 +250,12 @@ function M.registry(plan, opts)
   opts = opts or {}
   local out = opts.registry or util.join(plan.build_dir, "love_aot.c")
   util.mkdir_p(util.dirname(out))
+  -- Generate next to the target and replace it only when the bytes change:
+  -- an unchanged registry must not trigger a recompile (incremental build).
+  local tmp = out .. ".tmp"
   local cmd = {
     M.lua_host(), sdk_tool(plan, "tools/love_aot.lua"),
-    "--love", plan.engine, "--out", out,
+    "--love", plan.engine, "--out", tmp,
   }
   if plan.manifest then
     cmd[#cmd + 1] = "--manifest"
@@ -273,6 +276,11 @@ function M.registry(plan, opts)
   if not util.exec(env .. table.concat(cmd, " ")) then
     fail("love: the AOT registry could not be generated from %s", plan.game.dir)
   end
+  local generated = util.read_file(tmp) or ""
+  if generated ~= (util.read_file(out) or "") then
+    util.write_file(out, generated)
+  end
+  os.remove(tmp)
   return out
 end
 

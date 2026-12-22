@@ -112,6 +112,7 @@ return {
 | `LUAMAKE_LOVE.md` | proposed LuaMake contract for LÖVE native projects |
 | `RUNTIME_GC_REPORT.md` | GC defects reproduced with GCSTRESS=1 + ASan |
 | `BENCHMARKS.md` | SDK microbenchmarks and methodology |
+| `FFI_STRATEGY.md` | LuaJIT FFI projects: the options and the recommendation |
 | `LICENSES.md` | licenses and provenance of every component |
 | `HANDOFF.md` | state of the branch, evidence and next actions |
 

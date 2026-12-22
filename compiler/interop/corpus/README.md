@@ -22,6 +22,7 @@ In CI the LÖVE Native job clones the pinned project and runs the same script.
 | piXelicidio/locas-ants | 33833d6 | MIT | yes (39 modules, 25 game) | yes: window, 28k-colour frame, clean exit |
 | noooway/love2d_arkanoid_tutorial (3-17_Packaging) | a45067a | MIT | yes (44 modules, 30 game) | boots to LÖVE's error screen: the game targets LÖVE 0.9 (`newSource` with one argument), and fails the same way under conventional LÖVE 11.5 |
 | lilybeevee/bab-be-u | bc707d9 | (see the project) | no: requires LuaJIT's `ffi` (`lib/discordRPC.lua`), a LuaJIT extension LuaNC does not provide |
+| a327ex/SNKRX | 6b93a64 | MIT | no: requires LuaJIT's `ffi` (`engine/external/clipper.lua`), a LuaJIT extension LuaNC does not provide; it runs under conventional LOVE, which ships LuaJIT |
 
 "Compiles" means the AOT registry generator and the LuaNC compiler accept
 every module; "runs" means the engine executes it with no run-time
