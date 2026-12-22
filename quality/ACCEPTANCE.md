@@ -99,6 +99,25 @@ PUC Lua 5.4.
 - A limitation of this extension is classified as experimental, never as a
   TermLib/LuaMake blocker.
 
+### Official-suite categories (Q3.3)
+
+Each file is classified per mode from its own report (`run_official.lua`), and
+the two modes are merged by `official_matrix.lua`:
+
+- **complete pass**: `PASS` in the mode.
+- **partial execution**: the program ran and stopped at a failing line
+  (recorded with its line).
+- **known failure**: `KNOWN` with an unchanged cause signature (`fail:pm:193`,
+  `module:bit32`, `timeout`, ...).
+- **new failure**: `NEW` - unlisted or a changed signature.
+- **justified exclusion**: `EXCLUDED` (`heavy`, resource-limit file, run on
+  demand) or `SKIP` (the oracle itself cannot run the file on this host -
+  environment, never a LuaNC result).
+- **timeout**: `TIMEOUT`.
+- **strict-AOT incompatible**: strict mode fails at the dynamic-loading
+  contract boundary (category `aot-contract`), or strict fails while dynamic
+  passes. Not a pass in either case.
+
 ## Impact classes
 
 - **alpha-blocking**: breaks the declared core scope of a shipping component.

@@ -39,8 +39,8 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-017 | medium | LuaNC register allocation | valid Lua rejected: "function or expression needs too many registers" (no `line:col`) | CONFIRMED |
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CORRECTED at `f2c28b7` (TermLib suite green, run 50938705768) |
-| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED (environment condition recorded) |
-| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONFIRMED |
+| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED at `f2c28b7`: masked modality cannot find `luanc_rt.h`, launcher probe exit 127 |
+| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | INCIERTO at `f2c28b7`: lab E2E red, but the snapshot lacked `.git`/`clangd` and the product's 10x job is green; clean re-run pending |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
@@ -532,6 +532,29 @@ Run `quality-g11-3` (50921154187) at product `5019548` / LuaNC `84983ea`:
   integrated-LuaNC corpus all pass.
 
 So the integrated candidate is blocked by QA-020 and QA-021 only.
+
+## Q3 re-check at the G13 tip (product `f2c28b7`, LuaNC `b712999`)
+
+Run `quality-g11-4` (50938239609), pinned by `quality/pins/g11.pin`:
+
+- **QA-019 CORRECTED**: the TermLib suite passes at `f2c28b7`.
+- **QA-020 re-confirmed, now with two symptoms**: in the masked-interpreter
+  modality the native CLI fails to find its runtime headers
+  (`/tmp/luanc-.../unit0.c:2:10: fatal error: luanc_rt.h: No such file or
+  directory`) and the launcher probe fails with exit 127. The same two lines
+  appear in the product's own `Native LuaMake contract` job, so this is not a
+  lab artifact.
+- **Native distribution re-confirmed**: after relocation, the C project
+  phase fails with `error: the native module was built with a different
+  LuaNC runtime than this host` - reproduced independently of the product's
+  `Native distribution restore and use` job.
+- **QA-021 INCIERTO in this run**: the Studio E2E failed several checks
+  (git panel, diff hunk, completion, diagnostics, run/cancel, clean exit),
+  but the snapshot had no `.git` and no `clangd`, which Studio needs; the
+  product's own repeated job (10 sequential runs) is green at this commit.
+  The harness now materializes the pinned commit as a git checkout and
+  installs clangd; a clean re-run decides.
+- Real terminals, bounded soaks and the TermLib suite pass.
 
 ## QA-028 - `ipairs` does not follow `__index` (high)
 

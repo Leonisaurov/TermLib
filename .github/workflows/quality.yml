@@ -378,6 +378,18 @@ jobs:
           mkdir -p "$HOME/.local/luals"
           tar -xzf luals.tar.gz -C "$HOME/.local/luals"
           echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          # Studio's C/C++ LSP is clangd, and its git panel needs a repository:
+          # the pinned commit is materialized as a git checkout (read-only
+          # archive snapshots have no .git).
+          sudo apt-get install -y clangd
+          if [ -f "$PRODUCT_ROOT/.quality-ref" ]; then
+            commit=$(cat "$PRODUCT_ROOT/.quality-ref")
+            rm -rf quality/.work/product-git
+            git clone --quiet --shared . quality/.work/product-git
+            git -C quality/.work/product-git checkout --quiet "$commit"
+            PRODUCT_ROOT="$PWD/quality/.work/product-git"
+            export PRODUCT_ROOT
+          fi
           quality/scripts/record.sh g11-studio-e2e quality/scripts/run-product.sh python3 tests/studio_e2e.py
 
       - name: G11 real terminals (tmux, kitty, foot)
