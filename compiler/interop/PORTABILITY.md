@@ -7,7 +7,7 @@ page).  Heavy or foreign platforms run only in CI; see
 | Platform | SDK compiled | Module compiled | Executed | Validated | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | Linux x86-64 (gcc 14, clang) | yes | yes (LuaFileSystem, LPeg, examples) | yes | yes | local: interop runner 17/17, lfs suite `Ok!`, LPeg suite, ASan+UBSan (17/17 with `detect_leaks=1`), GC stress 1/50/500 |
-| Linux ARM64 (GNU) | CI | CI | CI (QEMU user) | emulated only | `cross-aarch64` job (green): the LPeg suite now runs; not hardware |
+| Linux ARM64 (GNU) | CI | CI | CI (QEMU user) | emulated only | `cross-aarch64` job: the whole interop suite runs under QEMU (functional execution of the SDK, not hardware); the authentic LOVE engine on ARM64 is not built yet |
 | Android / Bionic ARM64 | CI (NDK) | CI (lfs.c) | no | no | `android` job: compile only; an ARM64 GNU/Linux run is not Android |
 | macOS (arm64, clang) | CI | CI | CI | CI only | `macos` job (green): 17/17 on arm64 |
 | Windows x86-64 (MinGW) | CI | no | no | no | `windows` job: SDK objects compile; the runtime's Windows path is not audited |

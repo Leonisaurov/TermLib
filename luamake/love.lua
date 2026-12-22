@@ -321,7 +321,8 @@ end
 function M.library_path(build_dir)
   local dirs, seen = {}, {}
   for _, file in ipairs(util.list_files(build_dir)) do
-    if file:match("%.so$") or file:match("%.so%.") then
+    -- The packaged copies come from a previous package run, not the build.
+    if not file:match("/package/") and (file:match("%.so$") or file:match("%.so%.")) then
       local dir = util.dirname(file)
       if not seen[dir] then seen[dir] = true; dirs[#dirs + 1] = dir end
     end

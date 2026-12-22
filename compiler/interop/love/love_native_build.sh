@@ -46,6 +46,9 @@ cmake -S "$LOVE_SRC" -B "$BUILD" \
   -DLUANC_AOT_SOURCE="$REGISTRY"
 cmake --build "$BUILD" -j"$JOBS"
 
-BIN=$(find "$BUILD" -type f -name love -perm -u+x | head -1)
+# A previous package (package_love_native.sh writes into the build tree by
+# default) also contains an executable named love: it is a copy, not the
+# build's output.
+BIN=$(find "$BUILD" -type f -name love -perm -u+x -not -path "*/package/*" | head -1)
 [ -n "$BIN" ] || { echo "love: the build produced no 'love' executable in $BUILD" >&2; exit 1; }
 echo "executable: $BIN"

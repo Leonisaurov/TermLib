@@ -216,7 +216,23 @@ engine/SDK diagnostics, module graph, plan) now executes:
 Verified locally from an installed SDK moved to another directory, with a
 game project outside the repository: init, check, build (registry + engine
 relink), run (window renders, Escape exits 0) and package (run.sh, engine
-library, bundled dependencies).  The CI LOVE job exercises the same
+library, bundled dependencies).
+
+Incremental behaviour, measured on that project (build log inspected):
+- second build with no changes: the AOT registry is not rewritten and
+  nothing recompiles;
+- one Lua module changed: the registry is regenerated and recompiled;
+- a declared asset changed (and adding the declaration): recompiled, because
+  the asset hash is part of the registry identity;
+- the SDK reinstalled at a new location: recompiled against it (the prefix
+  is relocatable);
+- a project path with spaces: build and package both succeed;
+- the packaged game, copied outside the tree, runs (`run.sh`, exit 0).
+
+The incremental run found two real bugs, fixed: `love_native_build.sh` picked
+a previous package's copy of `love` from the build tree as its output (the
+package directory is now excluded), and `love.library_path` could put the
+packaged libraries before the build's own.  The CI LOVE job exercises the same
 `love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
 
 ### CI state (I5)
@@ -271,10 +287,16 @@ create+join: **684 -> 349 us/op** (median of five alternating runs each;
 
 The LuaMake side is separable from the runtime work: `5049515` (the LOVE
 interface: luamake/love.lua, luamake/love_task.lua, the tasks/cli/project
-hooks, tests/test_love.lua, tests/run.lua, docs/love-native.md) and the
-LuaMake parts of `05a3ff6` (test portability on Bionic).  Neither touches
-compiler runtime sources; the runtime merges (`5e90588`, `8698a62`) are
-separate commits and are not needed to integrate the LuaMake interface.
+hooks, tests/test_love.lua, tests/run.lua, docs/love-native.md), the
+LuaMake parts of `05a3ff6` (test portability on Bionic - the integration
+branch needs it for its Bionic job to go green) and the `luamake/love.lua`
+no-op registry write of `8ea06f1`.  The aggregate diff for review:
+
+    git diff 11d9287..feat/luanc-interop -- luamake/ tests/ docs/love-native.md
+
+None of it touches compiler runtime sources; the runtime merges
+(`5e90588`, `8698a62`, `7c5a79e`) are separate commits and are not needed
+to integrate the LuaMake interface.
 
 ## I4.4 - external corpus and video
 
