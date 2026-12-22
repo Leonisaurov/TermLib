@@ -2688,7 +2688,7 @@ static int lib_debug_sethook(lnc_state *S, lnc_value *args, int nargs, lnc_value
     const char *ms;
     if (h.tag != LNC_TFUNC)
       lnc_runtime_error(S, "bad argument #1 to 'sethook' (function expected, got %s)", lnc_typename(h));
-    if (m.tag == LNC_TNUMBER) m = lnc_tostring(S, m);  /* luaL_checkstring coerces */
+    if (m.tag == LNC_TNUM || m.tag == LNC_TINT) m = lnc_tostring(S, m);  /* luaL_checkstring coerces */
     if (m.tag != LNC_TNIL && m.tag != LNC_TSTR)
       lnc_runtime_error(S, "bad argument #2 to 'sethook' (string expected, got %s)", lnc_typename(m));
     /* The reference ignores characters it does not know. */
