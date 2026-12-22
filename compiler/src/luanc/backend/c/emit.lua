@@ -50,11 +50,25 @@ local function find_runtime_dir()
   local candidates = {}
   local self = arg and arg[0]
   if self then
-    local dir = executable_path(self):match("^(.*)[/\\][^/\\]*$") or "."
-    candidates[#candidates + 1] = dir .. "/../src/luanc/backend/c/runtime"
-    candidates[#candidates + 1] = dir .. "/../share/luanc/runtime"
+    -- The executable may sit several levels below the tree that owns the
+    -- sources (a checkout's build/native/luanc, an installed prefix's
+    -- bin/luanc), so every layout is tried at the executable's directory
+    -- and at each of its parents:
+    --   checkout: <root>/src/luanc/backend/c/runtime
+    --             (TermLib keeps the compiler under <root>/compiler/src)
+    --   prefix:   <prefix>/share/luanc/runtime
+    local base = executable_path(self):match("^(.*)[/\\][^/\\]*$") or "."
+    for _ = 1, 6 do
+      candidates[#candidates + 1] = base .. "/src/luanc/backend/c/runtime"
+      candidates[#candidates + 1] = base .. "/compiler/src/luanc/backend/c/runtime"
+      candidates[#candidates + 1] = base .. "/share/luanc/runtime"
+      local parent = base:match("^(.*)[/\\][^/\\]*$")
+      if not parent or parent == base or parent == "" then break end
+      base = parent
+    end
   end
   candidates[#candidates + 1] = "src/luanc/backend/c/runtime"
+  candidates[#candidates + 1] = "compiler/src/luanc/backend/c/runtime"
   for _, cand in ipairs(candidates) do
     local f = io.open(cand .. "/luanc_rt.h", "rb")
     if f then f:close(); return cand end
