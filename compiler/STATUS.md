@@ -4,6 +4,16 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
 what is verified today, not a promise.
 
+**G9 block verified** by CI run 50996388576 (14 jobs success + 1 skipped
+by design, HEAD 57b5bb5): the fixes listed in `docs/CONFORMANCE.md` under
+"G9 block" (utf8.char, load environments, gmatch init, tostring arity,
+goto/labels, const upvalues, debug library, package.searchers, lexer and
+arithmetic messages, chunk-name rendering, xpcall handler errors, GC
+use-after-frees, separate-compilation name arrays, the faster types pass).
+Still open: QA-003 (intermittent coroutine error object), `closure.lua`
+exceeding 300 s natively, debug hooks, and the official-suite differences
+caused by the documented diagnostic format.
+
 ## What works today
 
 - Full Lua 5.4 syntax: lexer + parser + AST (all grammar constructs).

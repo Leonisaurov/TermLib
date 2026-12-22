@@ -2,6 +2,25 @@
 
 Read this first if you continue the work in a new session.
 
+## G9 continuation (last verified run 50996388576, green)
+
+- The G9 block is listed in `docs/CONFORMANCE.md`; the open items are
+  QA-003 (intermittent `coroutine.wrap` error object; a 200-round stress
+  regression lives in `20_coroutines.lua`), `closure.lua` exceeding 300 s
+  natively (profile it - G9.7), debug hooks and debug on suspended
+  threads, and the official-suite files that still fail on the documented
+  diagnostic format of run-time chunk errors.
+- CI triggers: `workflow_dispatch` runs the probe (`run_official.lua
+  --probe` on an instrumented copy, stderr only), the valgrind corpus and
+  the benchmark campaign. A push whose message contains `[probe]`,
+  `[valgrind]` or `[bench]` runs the same steps. A push sent while a run
+  of the same concurrency group is being cancelled can be dropped: use
+  workflow_dispatch. A run that fails with zero jobs means the workflow
+  file was rejected (duplicate keys) - check with a strict YAML load.
+- Benchmarks: the last real campaign before the G9 `types` optimization
+  is run 50946865094 (1.26x PUC total, 2.0x LuaJIT at -O1); re-run to
+  measure the optimization.
+
 ## Where things are
 
 - Repository worktree: `../TermLib-luanc` (sibling of the main TermLib

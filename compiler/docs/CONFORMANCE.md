@@ -17,6 +17,34 @@ Compatibility is **not** declared complete while any verified difference
 remains.  The exact commits of a campaign are always recorded in its
 report (`quality/`), never assumed from a branch name.
 
+## G9 block (verified run 50996388576, 14 jobs success + 1 skipped)
+
+| Front | Result |
+| --- | --- |
+| QA-029 `utf8.char` stack smash | CORREGIDO: one pass validates and sizes (4 bytes per argument), regression `16_io_utf8` |
+| QA-025 `load` environment | CORREGIDO: free names of an inlined chunk become `_ENV.name` with chunk-local scopes; the function declares its own `_ENV` |
+| QA-028 `ipairs`/`__index` | CORREGIDO (84fa711) with a differential regression |
+| QA-003 `wrap` error object | OPEN, intermittent: 200-round stress regression added; not declared fixed without a zero rate |
+| QA-023 `closure.lua` | OPEN: exceeds 300 s natively (probe run 50972189513); a performance lead for G9.7 |
+| QA-026 Studio PTY start text | harness timing; the PTY job is green in 50996388576 |
+| `debug` library | getinfo (function argument, level 0, `u`/`t`/`n`), traceback, get/setmetatable (per type, numbers share), get/setupvalue, get/setlocal, upvalueid/upvaluejoin; no hooks, no varargs in getlocal, no `name`/`namewhat` |
+| `package.searchers` | configurable table walked by `require` (preload, Lua path in dynamic builds, C searchers report candidates); `package.loadlib` stays with Interop |
+| `goto`/labels | repeated labels across scopes, level drop when leaving a block, label before `until` |
+| `<const>`/`<close>` upvalues | assignment rejected through the upvalue chain |
+| Lexer messages | token text (`near '...'`) for every official literals.lua case |
+| Arithmetic messages | `attempt to divide by zero`; `number has no integer representation` |
+| Chunk names in diagnostics | rendered like `luaO_chunkid` |
+| `xpcall` handler errors | `error in error handling` |
+| GC robustness | use-after-frees fixed in `debug.getinfo` under maximum stress; SETLIST/ephemeron fixes from G8 |
+| `types` pass | successors precomputed once, O(1) worklist, no per-instruction closure |
+| Separate compilation | name arrays have external linkage per unit |
+| `pairs`/`ipairs` arity | missing argument raises `value expected` |
+
+Still open: QA-003 (intermittent), `closure.lua` time, the official-suite
+files whose remaining failures are documented format differences of
+run-time chunk error messages (`:line:col: stage:` vs the reference's
+`:line:`), hooks and debug-on-suspended-thread.
+
 ## Last campaign (CI run 50936296155, pin b712999)
 
 | Front | Result |
