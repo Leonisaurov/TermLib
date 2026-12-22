@@ -95,7 +95,8 @@ real terminals (tmux, kitty, foot), the bounded soaks, the product PTY audit
 (12/12) and the deep LuaMake audit with Xmake 3.1.3 (12/12). In the deep
 campaign the six native apps pass except Studio, and the Notes PTY scenario
 passes (the LuaNC pin's `pty_apps.py`: the app runs, quits and restores
-termios; it creates and reopens notes, so user data is preserved). The
+termios; the notes scenario creates and saves notes and reopens one,
+`pty_apps.py:187-227` and `:350-356`, so user data is preserved). The
 **visual normalization of `3161b28` is NO VERIFICADO** by this lab: the fix
 lives in the G13 tree and the only step that runs `pty_apps.py` uses the LuaNC
 pin `592640c`, which does not contain it.
