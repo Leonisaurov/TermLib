@@ -85,3 +85,17 @@ bytecode is present.
 | I4.6 | SDK in the LuaNC distribution: headers, libraries, generators, ABI versioning | installable prefix + `VERSION` (SDK/ABI), install/relocate tests 8/8 |
 | I4.7 | Game portability: Linux x86-64/ARM64, Windows, macOS, Android | Linux x86-64 verified; the rest compile-only (SIMD-less builds green) |
 | I4.8 | Performance: separated loads, repetitions, dispersion | SDK bench (13 cases, median+spread) and LÖVE thread/channel/coroutine bench documented in `BENCHMARKS.md` |
+
+## I5 - Platform for third parties (current mission)
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| I5.0 | Consolidation and convergence | merged LuaNC `fc7481b` (DYNABI 4); merge findings fixed (upvalue names per unit, one metatable for all numbers); stale docs refreshed |
+| I5.1 | Real LuaMake integration | implemented: `init --template love-native`, `build`/`run`/`package` (also through `set_framework("love")`), installed and relocated SDK, incremental behaviour verified; CI confirmation pending |
+| I5.2 | Existing LÖVE projects | corpus extended and classified (`corpus/README.md`); locas-ants re-runs green after the lazy pools |
+| I5.3 | Interop and ecosystem | FFI strategy documented (`FFI_STRATEGY.md`); LuaSec, real KFunction continuations, shared native modules and LuaRocks remain |
+| I5.4 | AOT state performance | lazy constant pools (D-016): thread create+join 684 -> 349 us/op median; multistate 2/2 |
+| I5.5 | Multimedia and devices | repeated video playback and a streamed-audio clock verified; gamepads need a device; A/V sync needs an output |
+| I5.6 | Native game portability | Linux x86-64 portable distribution verified; Windows, macOS, ARM64 and the Android APK are next (CI-only) |
+| I5.7 | Distribution | portable package: executable, engine library, assets, licenses, `run.sh`; runs outside the development tree |
+| I5.8 | Independent validation | campaign requested from Quality Lab on a pinned checkpoint (`QUALITY_CAMPAIGN_REQUEST.md`) |
