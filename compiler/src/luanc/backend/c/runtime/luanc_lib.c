@@ -1468,6 +1468,8 @@ static size_t pack_totalsize(lnc_packheader *h, const char *fmt, lnc_value *args
         size_t len = lnc_checkstr(S, args, nargs, arg)->len;
         if (!(size >= (int)sizeof(size_t) || len < ((size_t)1 << (size * LNC_NB))))
           lnc_runtime_error(S, "bad argument #%d to 'pack' (string length does not fit in given size)", arg);
+        if (len > (size_t)INT_MAX - totalsize)
+          lnc_runtime_error(S, "bad argument #1 to 'pack' (format result too large)");
         totalsize += len;
         break;
       }
@@ -1475,6 +1477,8 @@ static size_t pack_totalsize(lnc_packheader *h, const char *fmt, lnc_value *args
         lnc_str *s = lnc_checkstr(S, args, nargs, arg);
         if (strlen(s->data) != s->len)
           lnc_runtime_error(S, "bad argument #%d to 'pack' (string contains zeros)", arg);
+        if (s->len + 1 > (size_t)INT_MAX - totalsize)
+          lnc_runtime_error(S, "bad argument #1 to 'pack' (format result too large)");
         totalsize += s->len + 1;
         break;
       }
@@ -1482,7 +1486,9 @@ static size_t pack_totalsize(lnc_packheader *h, const char *fmt, lnc_value *args
         arg--;  /* these options take no argument */
         break;
     }
-    if (totalsize > SIZE_MAX - (size_t)ntoalign - (size_t)size)
+    /* MAXSIZE in the reference is INT_MAX, not SIZE_MAX: a result that does
+     * not fit a Lua string is rejected even on a 64-bit host. */
+    if ((size_t)ntoalign + (size_t)size > (size_t)INT_MAX - totalsize)
       lnc_runtime_error(S, "bad argument #1 to 'pack' (format result too large)");
     totalsize += (size_t)ntoalign + (size_t)size;
   }
@@ -1580,7 +1586,7 @@ static int lib_str_packsize(lnc_state *S, lnc_value *args, int nargs, lnc_value 
     if (opt == LNC_KSTRING || opt == LNC_KZSTR)
       lnc_runtime_error(S, "bad argument #1 to 'packsize' (variable-length format)");
     size += ntoalign;  /* total space used by option */
-    if (totalsize > SIZE_MAX - (size_t)size)
+    if ((size_t)size > (size_t)INT_MAX - totalsize)
       lnc_runtime_error(S, "bad argument #1 to 'packsize' (format result too large)");
     totalsize += (size_t)size;
   }
