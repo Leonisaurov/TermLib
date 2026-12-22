@@ -39,7 +39,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-017 | medium | LuaNC register allocation | valid Lua rejected: "function or expression needs too many registers" (no `line:col`) | CONFIRMED |
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CORRECTED at `f2c28b7` (TermLib suite green, run 50938705768) |
-| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED at `f2c28b7`: masked modality cannot find `luanc_rt.h`, launcher probe exit 127 |
+| QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | PARTIAL at `53d9671` (run 50964079619): four contract modalities pass 22/22, including interpreters masked (`ab492ba` fixed the `luanc_rt.h` lookup); the launcher probe still invokes an interpreter (exit 99) |
 | QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | PARTIAL at `f2c28b7` (run 50945128586): diagnostics dialog passes with `.git`+`clangd`, completion dialog still fails; the product's 10x job is green - INCIERTO |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
@@ -49,7 +49,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CORRECTED at `b712999` (corpus `04_meta` all levels, run 50938705768) |
 | QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CORRECTED at `ff212b4` (`84fa711`; repro + corpus all levels, run 50964060392); a regression reopens it |
 | QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CONFIRMED at `b712999` (official adapter, runs 50938705768 and 50941121718) |
-| QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CONFIRMED at `f2c28b7` (lab runs 50938239609, 50945128586; product G10 integration 50929663329) |
+| QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CORRECTED at `53d9671` (run 50964079619: restore, upgrade, rollback, relocate, use, uninstall green; `d7f9de0` showed the test had been deleting a live runtime file - the identity check was right); a regression reopens it |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -390,6 +390,14 @@ Component: package application launcher. Revision: product `5158159`, CI run
   bare interpreter name here; the claim "no interpreter after bootstrap" is
   not proven for this artifact.
 - Owner: main TermLib/LuaMake agent.
+- **Q4 update at `53d9671`** (g11 run 50964079619): the four contract
+  modalities now pass 22/22, including `native, interpreters masked`:
+  `ab492ba` fixed the C runtime lookup from nested build directories
+  (`find_runtime_dir`), so the `luanc_rt.h` symptom is gone. The launcher probe
+  still fails: a binary target built by the native LuaMake, run as
+  `./build/bin/hello` with only interpreter shims on PATH, invokes
+  `.../no-lua/lua5.4` (exit 99). The remaining defect is the launcher's
+  interpreter dependency for binary targets, not header discovery.
 
 ## QA-021 - Studio E2E dialogs do not open (medium)
 
@@ -646,3 +654,12 @@ Revision: product `f2c28b7` (the failure predates it: also at `5019548`).
   not change it, so the likely causes are a stale dynamic cache or a compiler
   resolved from a different tree.
 - Owner: TermLib/LuaMake agent.
+- **CORRECTED at `53d9671`** (g11 run 50964079619): `G11 native distribution:
+  restore, relocate, use, uninstall` exits 0 (install, upgrade, rollback,
+  relocation, use without an interpreter, uninstall). `d7f9de0` explains the
+  earlier failure: the distribution test deleted the first file `find share`
+  returned as "the file the new version no longer ships", which could be a C
+  runtime source - the upgraded prefix then rightly refused its modules. The
+  runtime identity check was working; the test was corrupting the install. The
+  orphan is now the Lua installer script. Promoted to mandatory: a regression
+  reopens it.
