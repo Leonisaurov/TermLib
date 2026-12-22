@@ -126,3 +126,17 @@ print("thread getinfo", debug.getinfo(co2, 0).what, debug.getinfo(co2, 1).what)
 print("thread local", debug.getlocal(co2, 1, 1), debug.getlocal(co2, 1, 2), debug.getlocal(co2, 1, 3))
 print("thread set", debug.setlocal(co2, 1, 3, 100))
 print("thread resume", coroutine.resume(co2))
+
+-- debug.getinfo 'n': the name used at the call site (local, field, method,
+-- global; nothing for an upvalue call or a tail call, like the reference)
+local function named() local r = debug.getinfo(1, "n"); return r.name, r.namewhat end
+print("name local", named())
+local nt = { m = named }
+print("name field", nt.m())
+print("name method", nt:m())
+_G.named_global = named
+print("name global", named_global())
+local nup = named
+local function outer() return nup() end
+print("name upvalue", outer())
+print("name tail", (function() return named() end)())

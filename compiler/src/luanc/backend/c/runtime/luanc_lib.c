@@ -2460,6 +2460,8 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
   lnc_closure *cl = NULL;   /* NULL: the C function getinfo itself (level 0) */
   int currentline = -1;
   int is_main = 0;
+  const char *fname = NULL;  /* how the inspected function was called */
+  const char *fwhat = "";
   lnc_value t;
   if (lv.tag == LNC_TTHREAD) { th = (lnc_thread *)lv.u.gc; argi = 2; }
   wv = lnc_arg(args, nargs, argi + 1);
@@ -2476,6 +2478,8 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
         if (!(level == 0 && !th)) return lnc_ret1(out, outcap, lnc_nilv());
       } else {
         cl = fr->cl;
+        fname = fr->name;
+        fwhat = fr->namewhat ? fr->namewhat : "";
         if (!cl) {
           currentline = -1;  /* a C function has no current line */
         } else if (th && th != S->current) {
@@ -2515,10 +2519,11 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
     debug_setfield(S, t, "func", lnc_closurev(cl));
   }
   if (strchr(what, 'n')) {
-    /* Names come from the bytecode's call site in the reference; the AOT
-     * backend has no such table, so they are reported as unknown. */
-    debug_setfield(S, t, "name", lnc_nilv());
-    debug_setfield(S, t, "namewhat", lnc_newstr_c(S, ""));
+    /* Codegen recovers the name used at the call site from the register's
+     * origin (local, upvalue, field, method, global) and stores it in the
+     * callee's frame. */
+    debug_setfield(S, t, "name", fname ? lnc_newstr_c(S, fname) : lnc_nilv());
+    debug_setfield(S, t, "namewhat", lnc_newstr_c(S, fwhat));
   }
   lnc_poproot(S);
   return lnc_ret1(out, outcap, t);

@@ -123,6 +123,10 @@ struct lnc_frame {
   int tbc_base;        /* first entry in S->tbc belonging to this frame */
   const char *callwhere; /* source position of the call that created it */
   lnc_closure *cl;     /* the function running in this frame */
+  /* How the function was called ("f", "field"): recovered by codegen from
+   * the call site's register and reported by debug.getinfo 'n'. */
+  const char *name;
+  const char *namewhat;
   lnc_frame *prev;
 };
 
@@ -317,6 +321,9 @@ struct lnc_state {
   int hooktail;
   const char *varinfo;
   char varinfobuf[80];
+  /* pending call-site name for the next frame (see lnc_pushframe) */
+  const char *callname;
+  const char *callwhat;
   lnc_thread *current;     /* thread whose state is loaded above */
   lnc_thread *mainthread;
   /* Objects whose metatable has __gc and whose finalizer has not run

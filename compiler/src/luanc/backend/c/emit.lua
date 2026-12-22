@@ -226,7 +226,7 @@ local function emit_function(fn, out, opts)
     return c and c.kind == "str" and c.value or nil
   end
   local function block_varinfos(instrs)
-    local origin, map = {}, {}
+    local origin, map, callmap = {}, {}, {}
     local function reg_origin(reg)
       local o = origin[reg]
       if o then return o.name, o.what end
@@ -250,6 +250,13 @@ local function emit_function(fn, out, opts)
           if name then map[idx] = what .. " '" .. name .. "'"; break end
         end
       end
+      if op == "CALL" then
+        -- How the callee will be named by debug.getinfo(1, "n") in its frame.
+        -- The reference reports nothing for upvalue calls, and a tail call
+        -- loses the name (its frame replaces this one), so neither is named.
+        local name, what = reg_origin(instr.base)
+        if name and what ~= "upvalue" then callmap[idx] = { name = name, what = what } end
+      end
       if instr.dst then origin[instr.dst] = nil end
       if op == "MOVE" then
         origin[instr.dst] = pick(instr.src)
@@ -271,12 +278,12 @@ local function emit_function(fn, out, opts)
         origin[instr.dst] = instr.src and pick(instr.src) or nil
       end
     end
-    return map
+    return map, callmap
   end
 
   for _, block in ipairs(fn.blocks) do
     w(string.format("L%d: ;", block.id))
-    local varinfos = block_varinfos(block.instrs)
+    local varinfos, callnames = block_varinfos(block.instrs)
     for idx, instr in ipairs(block.instrs) do
       local op = instr.op
       setwhere(instr)
@@ -383,6 +390,8 @@ local function emit_function(fn, out, opts)
         w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (!lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
       elseif op == "CALL" then
+        local cn = callnames[idx]
+        if cn then w(string.format("  S->callname = %s; S->callwhat = %s;", cstring(cn.name), cstring(cn.what))) end
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
           or string.format("top - %d - 1", instr.base)
         w(string.format("  { int n_ = lnc_call(S, &r[%d], %s, %d); (void)n_;", instr.base, nargs, instr.nres))

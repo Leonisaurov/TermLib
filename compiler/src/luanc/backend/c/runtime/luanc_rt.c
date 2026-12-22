@@ -1172,6 +1172,10 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->tbc_base = S->ntbc;
   fr->callwhere = S->where;
   fr->cl = NULL;
+  fr->name = S->callname;
+  fr->namewhat = S->callwhat;
+  S->callname = NULL;
+  S->callwhat = NULL;
   fr->prev = S->frames;
   S->frames = fr;
 }
@@ -1296,7 +1300,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       continue;
     }
     cl = (lnc_closure *)f.u.gc;
-    if (cl->is_c) S->hooktail = 0;  /* a C tail target announces no Lua call */
+    if (cl->is_c) { S->hooktail = 0; S->callname = NULL; S->callwhat = NULL; }
     if (cl->is_c == 1) {
       n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
     } else if (cl->is_c == 2) {
@@ -2324,6 +2328,8 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
      * must stay inside it). */
     S->inhook = oldinhook;
     S->hooktail = oldhooktail;
+    S->callname = NULL;
+    S->callwhat = NULL;
     if (have) {
       /* The C function that owns the protected call is still on the C
        * stack: expose it while the to-be-closed handlers run, so
@@ -2429,6 +2435,8 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
      * must stay inside it). */
     S->inhook = oldinhook;
     S->hooktail = oldhooktail;
+    S->callname = NULL;
+    S->callwhat = NULL;
     {
       lnc_frame cfr;
       int have = oldframes != NULL;
