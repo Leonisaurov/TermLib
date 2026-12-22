@@ -95,8 +95,13 @@ static int64_t lnc_checkint(lnc_state *S, lnc_value *args, int nargs, int i) {
         if ((double)r == d) return r;
       }
     }
+    lnc_runtime_error(S, "bad argument #%d (number has no integer representation)", i);
   }
-  lnc_runtime_error(S, "bad argument #%d (number has no integer representation)", i);
+  /* luaL_checkinteger on a non-number: name the expected type (and tell a
+   * missing argument from an explicit nil, as the reference does). */
+  if (v.tag == LNC_TNIL)
+    lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, i > nargs ? "no value" : "nil");
+  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_typename(v));
   return 0;
 }
 
@@ -2469,13 +2474,21 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
   if (lv.tag == LNC_TFUNC) {
     cl = (lnc_closure *)lv.u.gc;
   } else {
-    int64_t level = lnc_arg(args, nargs, argi).tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, argi);
+    int64_t level;
+    if (lnc_arg(args, nargs, argi).tag == LNC_TNIL) {
+      /* the level defaults to 1 only when no thread was given */
+      if (th) lnc_runtime_error(S, "bad argument #%d to 'getinfo' (number expected, got %s)",
+        argi, argi > nargs ? "no value" : "nil");
+      level = 1;
+    } else {
+      level = lnc_checkint(S, args, nargs, argi);
+    }
     if (level < 0) return lnc_ret1(out, outcap, lnc_nilv());
     if (level > 0 || th) {
       lnc_frame *fr = debug_tframe(S, th, level);
       if (!fr) {
         /* level 0 of the running thread: the C function itself */
-        if (!(level == 0 && !th)) return lnc_ret1(out, outcap, lnc_nilv());
+        if (level ~= 0) return lnc_ret1(out, outcap, lnc_nilv());
       } else {
         cl = fr->cl;
         fname = fr->name;
@@ -2634,8 +2647,17 @@ static int lib_debug_getlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
     if (name[0] == '(') return 0;
     return lnc_ret1(out, outcap, lnc_newstr_c(S, name));
   }
-  fr = debug_tframe(S, th, lnc_checkint(S, args, nargs, argi));
-  if (!fr || !fr->cl) return 0;  /* a C function has no locals */
+  {
+    int64_t level = lnc_checkint(S, args, nargs, argi);
+    fr = debug_tframe(S, th, level);
+    if (!fr) {
+      /* level 0 of the running thread: this C function (the reference
+       * reports a C temporary, whose value is arbitrary) */
+      if (level == 0 && !th) return lnc_ret1(out, outcap, lnc_nilv());
+      lnc_runtime_error(S, "bad argument #%d to 'getlocal' (level out of range)", argi);
+    }
+  }
+  if (!fr->cl) return lnc_ret1(out, outcap, lnc_nilv());  /* a C function has no locals */
   cl = fr->cl;
   if (n > 0) {
     if (n > fr->n) return 0;
@@ -2659,7 +2681,12 @@ static int lib_debug_setlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   int64_t n = lnc_checkint(S, args, nargs, argi + 1);
   lnc_value v = lnc_arg(args, nargs, argi + 2);
   lnc_frame *fr = debug_tframe(S, th, level);
-  if (!fr || !fr->cl || n < 1 || n > fr->n) return 0;
+  if (!fr) {
+    if (level == 0 && !th) return lnc_ret1(out, outcap, lnc_newstr_c(S, "(C temporary)"));
+    lnc_runtime_error(S, "bad argument #%d to 'setlocal' (level out of range)", argi);
+  }
+  if (!fr->cl) return lnc_ret1(out, outcap, lnc_newstr_c(S, "(C temporary)"));
+  if (n < 1 || n > fr->n) return 0;
   debug_reg_set(fr, (int)n, v);
   return lnc_ret1(out, outcap, lnc_newstr_c(S, debug_reg_name(fr->cl, (int)n)));
 }
@@ -2724,8 +2751,9 @@ static int lib_debug_sethook(lnc_state *S, lnc_value *args, int nargs, lnc_value
     if (h.tag != LNC_TFUNC)
       lnc_runtime_error(S, "bad argument #1 to 'sethook' (function expected, got %s)", lnc_typename(h));
     if (m.tag == LNC_TNUM || m.tag == LNC_TINT) m = lnc_tostring(S, m);  /* luaL_checkstring coerces */
-    if (m.tag != LNC_TNIL && m.tag != LNC_TSTR)
-      lnc_runtime_error(S, "bad argument #2 to 'sethook' (string expected, got %s)", lnc_typename(m));
+    if (m.tag != LNC_TSTR)
+      lnc_runtime_error(S, "bad argument #2 to 'sethook' (string expected, got %s)",
+        m.tag == LNC_TNIL ? (nrest < 2 ? "no value" : "nil") : lnc_typename(m));
     /* The reference ignores characters it does not know. */
     for (ms = m.tag == LNC_TSTR ? lnc_strdata(m) : ""; *ms; ms++) {
       if (*ms == 'c') mask |= LNC_HOOKCALL;
@@ -2734,8 +2762,7 @@ static int lib_debug_sethook(lnc_state *S, lnc_value *args, int nargs, lnc_value
     }
     if (c.tag != LNC_TNIL) {
       count = (int)lnc_checkint(S, rest, nrest, 3);
-      if (count > 0) mask |= LNC_HOOKCOUNT;
-      else count = 0;
+      if (count > 0) mask |= LNC_HOOKCOUNT;  /* gethook still reports it */
     }
     /* An empty mask turns hooks off, hook function included (lua_sethook). */
     if (mask == 0) { h = lnc_nilv(); count = 0; }

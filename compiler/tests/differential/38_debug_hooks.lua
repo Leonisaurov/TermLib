@@ -140,3 +140,34 @@ local nup = named
 local function outer() return nup() end
 print("name upvalue", outer())
 print("name tail", (function() return named() end)())
+
+-- sethook requires a mask string when a hook is given, and a non-positive
+-- count is reported by gethook but enables no count events
+local function hk() end
+print("mask required", (pcall(debug.sethook, hk)))
+debug.sethook(hk, "l", -1)
+local gh, gm, gc = debug.gethook()
+print("negative count", gh == hk, gm, gc)
+debug.sethook()
+
+-- an out-of-range level is an error; the C level of a suspended thread has
+-- no locals, and setlocal on it reports the reference's temporary name
+local co3 = coroutine.create(function () coroutine.yield() end)
+coroutine.resume(co3)
+print("level range", (pcall(debug.getlocal, co3, 9, 1)))
+print("c level", debug.getlocal(co3, 0, 1))
+print("c set", debug.setlocal(co3, 0, 1, 5))
+
+-- level 0 of the running thread is this C function
+local si = debug.getinfo(0)
+print("self info", si.what, si.currentline)
+
+-- the resumer is suspended inside the C function resume: seen from the
+-- coroutine, level 0 of the main thread is C and level 1 is the main chunk
+local mainth = coroutine.running()
+local co4 = coroutine.create(function ()
+  local a = debug.getinfo(mainth, 0)
+  local b = debug.getinfo(mainth, 1)
+  coroutine.yield(a and a.what, b and b.what)
+end)
+print("resumer levels", coroutine.resume(co4))

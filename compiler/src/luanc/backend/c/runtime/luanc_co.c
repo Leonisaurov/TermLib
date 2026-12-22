@@ -547,6 +547,10 @@ static void lnc_co_entry(void) {
     S->errjmp = NULL;
     S->frames = NULL;
     S->stacktop = 0;
+    /* a hook that raised leaves the guard set; the thread is dead but
+     * coroutine.close re-enters it to unwind <close> values */
+    S->inhook = 0;
+    S->hooktail = 0;
     lnc_xfer_set(co, &err, 1);
     co->failed = 1;
   }
@@ -579,6 +583,7 @@ static void lnc_co_entry(void) {
 
 int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_thread *cur = S->current;
+  lnc_frame rfr;  /* the C function resume on the resumer's stack */
   int i;
 
   if (co->status == LNC_CODEAD) {
@@ -593,6 +598,9 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
    * live on its stack and must cross into the thread's heap buffer before
    * any switch (and any allocation) can invalidate that reasoning. */
   if (co->started) lnc_xfer_set(co, args, nargs);
+  /* While `co` runs, the resumer is suspended inside the C function
+   * resume: the reference's debug.getinfo/getlocal number levels from it. */
+  lnc_pushframe(S, &rfr, S->stack, 0, NULL, 0);
   lnc_thread_save(S);
   lnc_thread_load(S, co);
   co->resumer = cur;
@@ -614,6 +622,7 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
   if (!co->started) lnc_boot = co;
   lnc_ctx_switch(cur, co);
   lnc_thread_load(S, cur);
+  S->frames = rfr.prev;  /* running again: drop the synthetic C frame */
   if (co->failed) {
     if (outcap > 0) out[0] = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
     return -1;
