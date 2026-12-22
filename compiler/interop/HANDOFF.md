@@ -176,6 +176,58 @@ is green end to end: L1 (3 key moves, paddle moved, poison rejected, audit
 passed), L2 (verified, reference agrees), L3 (verified, reference agrees)
 and video (native tell=13.12 nonblank, reference tell=12.80).
 
+## I5.0 - consolidation (verified)
+
+- Converged with the compiler owner's `fc7481b` (DYNABI 4 for the G8 state
+  layout, debug.getinfo/upvalue/metatable probes, a C frame during error
+  unwinding, utf8.char/load/gmatch fixes).  DYNABI stays
+  `luanc-dynamic-4` in both the emitted code and the runtime.
+- Merge resolutions kept both sides: the interop userdata metatable and the
+  per-type metatables (with one slot for all numbers), the gcstop restore
+  and the __close C frame, the owner's getinfo rework (the now redundant
+  debug_setstr helper is gone), has_pools plus upvalue-name tables.
+- Two findings from running the I4 suites against the merged tree, fixed
+  with their regression proof: `emit_upnames` is emitted per unit (a
+  multi-unit closure referenced an undeclared array; multistate 2/2), and
+  the numeric metatable is shared by integers and floats (the owner's new
+  07_meta probe; differential 33/33).
+- After the merge: compiler 98/98, differential 33/33, multistate 2/2,
+  dynamic 5/5.
+
+## I5.1 - LuaMake integration (implemented, verified locally)
+
+The LOVE front-end from the integration branch (discovery, manifest,
+engine/SDK diagnostics, module graph, plan) now executes:
+
+- `luamake init --template love-native [dir] [--name N]` writes xmake.lua
+  (`set_framework("love")` + `love_project{}`), the versioned manifest,
+  conf.lua, a playable main.lua and a README.
+- `luamake build|run|package` in a LOVE project (or `luamake love
+  check|build|run|package`) compile the AOT registry with
+  `<sdk>/tools/love_aot.lua`, link the authentic engine through
+  `love/love_native_build.sh` (the same script ci_love_native.sh uses),
+  run the game from an asset-only directory and assemble the portable
+  package.
+- A relocated, installed SDK prefix works: install_sdk.sh installs the
+  compiler library the tools drive (share/luanc/src), the runtime and the
+  SDK CMakeLists.txt; love_aot.lua finds the compiler in both layouts; the
+  engine patch resolves the runtime include from <sdk>/runtime.
+
+Verified locally from an installed SDK moved to another directory, with a
+game project outside the repository: init, check, build (registry + engine
+relink), run (window renders, Escape exits 0) and package (run.sh, engine
+library, bundled dependencies).  The CI LOVE job exercises the same
+`love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
+
+### LuaMake commits for the main agent
+
+The LuaMake side is separable from the runtime work: `5049515` (the LOVE
+interface: luamake/love.lua, luamake/love_task.lua, the tasks/cli/project
+hooks, tests/test_love.lua, tests/run.lua, docs/love-native.md) and the
+LuaMake parts of `05a3ff6` (test portability on Bionic).  Neither touches
+compiler runtime sources; the runtime merges (`5e90588`, `8698a62`) are
+separate commits and are not needed to integrate the LuaMake interface.
+
 ## I4.4 - external corpus and video
 
 Video (L4): `examples/love_video` decodes a generated Ogg/Theora stream with
