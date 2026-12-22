@@ -251,11 +251,8 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   lnc_value n;
   if (lnc_arg(args, nargs, 2).tag != LNC_TNIL) i = lnc_checkint(S, args, nargs, 2);
   i++;
-  if (t.tag == LNC_TTABLE) {
-    n = lnc_rawget(S, t, lnc_intv(i));
-  } else {
-    n = lnc_gettable(S, t, lnc_intv(i));
-  }
+  /* lua_geti: a table's __index is honored too, not a raw access. */
+  n = lnc_gettable(S, t, lnc_intv(i));
   if (n.tag == LNC_TNIL) {
     /* the reference returns one nil at the end (the loop stops on it);
      * the index is only returned together with a value */
