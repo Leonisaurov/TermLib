@@ -104,9 +104,10 @@ jobs:
     # QEMU in CI - never on the development host. The checkout is copied into
     # the container's writable home because the Termux entrypoint runs as its
     # own user, then the full suite runs on the Termux Lua 5.4. The image
-    # auto-picks a mirror at startup (one returned 429 Too Many Requests), so
-    # the official mirror is pinned; openssl is installed explicitly because
-    # git and ssh-keygen link against libcrypto.
+    # `pkg` re-picks a random mirror on every invocation (one returned 429 Too
+    # Many Requests), so TERMUX_PKG_NO_MIRROR_SELECT keeps the pinned official
+    # mirror; openssl is installed explicitly because git and ssh-keygen link
+    # against libcrypto.
     name: ARM64 Android Bionic (Termux, QEMU)
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -120,5 +121,6 @@ jobs:
             bash -c 'cp -a /work "$HOME/project" && cd "$HOME/project" \
               && printf "deb https://packages.termux.dev/apt/termux-main stable main\n" > "$PREFIX/etc/apt/sources.list" \
               && rm -f "$PREFIX"/etc/apt/sources.list.d/* \
+              && export TERMUX_PKG_NO_MIRROR_SELECT=1 \
               && pkg update -y && pkg install -y lua54 make clang sqlite git openssl \
               && lua5.4 tests/run.lua'
