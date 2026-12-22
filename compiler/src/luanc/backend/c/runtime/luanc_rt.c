@@ -624,6 +624,11 @@ lnc_state *lnc_newstate(void) {
   return S;
 }
 
+#ifdef LNC_DYNAMIC
+/* Defined with lnc_load_dynamic below; the shutdown path frees its nodes. */
+static void lnc_dynmods_free(void *head);
+#endif
+
 void lnc_closestate(lnc_state *S) {
   lnc_gcobj *o;
   /* Closing the state runs every pending finalizer, reachable or not, in
@@ -682,6 +687,13 @@ void lnc_closestate(lnc_state *S) {
   free(S->stack);
   free(S->finobj);
   free(S->strt);
+#ifdef LNC_DYNAMIC
+  /* The dlopen handles stay loaded (their code may be referenced by closures
+   * until the process ends), but the per-state bookkeeping is this state's
+   * memory and goes with it. */
+  lnc_dynmods_free(S->dynmods);
+  S->dynmods = NULL;
+#endif
   if (S->gc_stats) {
     static const char *tnames[] = { "?", "str", "table", "closure", "upval", "file", "thread" };
     int ti;
@@ -2435,13 +2447,24 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  lnc_value handler = lnc_nilv();
+  int nfuncargs = nargs - 1;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
+  }
+  /* args is [function, handler, arguments...]: the handler protects the
+   * call, it is not an argument of it (lua_pcall with an error function and
+   * the Lua-level xpcall both reach here with that layout). */
+  if (nargs >= 2) {
+    int i;
+    handler = args[1];
+    for (i = 2; i < nargs; i++) args[i - 1] = args[i];
+    nfuncargs = nargs - 2;
   }
   if (setjmp(jb) == 0) {
     int n;
     S->errjmp = &jb;
-    n = lnc_call(S, args, nargs - 1, -1);
+    n = lnc_call(S, args, nfuncargs, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
     /* out may alias args (the C API does exactly that): shift the results up
@@ -2455,7 +2478,6 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
     int n = 0;
-    lnc_value handler = args[1];
     lnc_value err = S->error_value;
     S->frames = oldframes;
     S->stacktop = oldtop;
@@ -2534,12 +2556,22 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 
 /* One loaded shared module per cache key; the handle stays open for the
  * life of the process (its code may be referenced by live closures). */
-typedef struct lnc_dynmod {
+struct lnc_dynmod {
   struct lnc_dynmod *next;
   uint64_t key;
   void *handle;
   int inited;
-} lnc_dynmod;
+};
+typedef struct lnc_dynmod lnc_dynmod;
+
+static void lnc_dynmods_free(void *head) {
+  lnc_dynmod *mod = (lnc_dynmod *)head;
+  while (mod) {
+    lnc_dynmod *next = mod->next;
+    free(mod);
+    mod = next;
+  }
+}
 
 static uint64_t lnc_hash64(const void *data, size_t len, uint64_t h) {
   const unsigned char *p = (const unsigned char *)data;
