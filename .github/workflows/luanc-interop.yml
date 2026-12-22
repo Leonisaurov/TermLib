@@ -39,6 +39,10 @@ jobs:
         env:
           CC: ${{ matrix.cc }}
         run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: SDK installation, relocation and an external project
+        env:
+          CC: ${{ matrix.cc }}
+        run: lua compiler/interop/tests/run_install_tests.lua
       - name: Interop artifact audit (no interpreter, no bytecode)
         if: matrix.cc == 'gcc'
         run: lua compiler/interop/tools/interop_audit.lua

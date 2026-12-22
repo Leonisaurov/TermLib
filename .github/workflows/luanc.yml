@@ -57,6 +57,11 @@ jobs:
           LUA: lua
           CC: ${{ matrix.cc }}
         run: lua compiler/tests/run_project_tests.lua
+      - name: One AOT registry, many independent states (ASan + GC stress)
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_multistate.lua
       - name: Native Dynamic loading (compile Lua at run time)
         if: matrix.cc == 'gcc'
         env:

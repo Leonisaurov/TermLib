@@ -109,7 +109,10 @@ function M.build_units(units, opts)
   local interop = opts.interop
   local interop_dir
   if interop then
-    interop_dir = runtime:gsub("/src/luanc/backend/c/runtime$", "/interop")
+    -- An installation sets LUANC_INTEROP_DIR; in a checkout the SDK sits
+    -- next to the compiler (compiler/interop).
+    interop_dir = os.getenv("LUANC_INTEROP_DIR")
+      or runtime:gsub("/src/luanc/backend/c/runtime$", "/interop")
     cflags = cflags .. " -DLNC_INTEROP=1 -I" .. shquote(interop_dir .. "/include")
     for _, inc in ipairs(interop.include or {}) do
       cflags = cflags .. " -I" .. shquote(inc)
