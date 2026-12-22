@@ -89,7 +89,7 @@ there is one runtime, not two.
   carries measured evidence (font width, quad viewport, shader uniform,
   canvas pixels) instead of flags.
 
-## I4.2 - engine threads (candidate, CI pending)
+## I4.2 - engine threads (verified)
 
 `love.thread` reaches a point where a thread state runs compiled modules:
 
