@@ -127,9 +127,10 @@ LOVE Native, comparable conditions (`q6-evidence/love-249a03a-lab.txt`): at
 the same commit, runner image, LOVE 11.5 source and script, the lab run
 51005954417 passes **L1 and L2** and fails **L3** ("native run 1 did not exit
 cleanly"), while the owner passes L1/L2 and fails L3 ("run 2"). The old lab L1
-failure ("Untitled" window) belonged to the pre-`0b160ab`/`05a3ff6` build path
-and is resolved with evidence. L3 fails in both environments, so it is a real
-issue of this revision, not a harness artifact; the exact cause is not
+failure ("Untitled" window, at `9e300d8`) no longer reproduces at `249a03a`;
+that is consistent with the post-`9e300d8` LOVE build-path fixes (`0b160ab`,
+`05a3ff6`), but the cause is not isolated. L3 fails in both environments, so it
+is a real issue of this revision, not a harness artifact; the exact cause is not
 attributed. I5 is not consolidated and the SDK/LÖVE walkthrough is not verified.
 
 ## Q6.5 Independent verdicts

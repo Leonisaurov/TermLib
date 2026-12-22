@@ -22,7 +22,8 @@ cancelled, and `matrix` 51000412526 is green.
   distribution, terminals and soaks pass; launcher probe FAIL (QA-020), Studio
   E2E 3/3 FAIL (QA-021).
 - **love** 51005954417 at Interop `249a03a`: L1/L2 pass, L3 fails (the owner
-  fails L3 too).
+  fails L3 too). The old L1 "Untitled" failure no longer reproduces; the cause
+  is not isolated (consistent with the LOVE build-path fixes).
 - **asan** 51008222593 on official `coroutine`: no crash reproduced under ASan
   (the known `:238` failure instead).
 
