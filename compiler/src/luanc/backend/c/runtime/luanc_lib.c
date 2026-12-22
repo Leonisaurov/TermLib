@@ -46,9 +46,14 @@ static lnc_table *lnc_checktable(lnc_state *S, lnc_value *args, int nargs, int i
   return t;
 }
 
-/* luaL_len: the '#' of a value honoring __len, which must yield an integer. */
-static int64_t lnc_len_check(lnc_state *S, lnc_value v) {
-  lnc_value r = lnc_len(S, v);
+/* luaL_len: the '#' of a value honoring __len, which must yield an integer.
+ * Like aux_getn, a value that is not a table is accepted only when it has a
+ * __len metamethod; otherwise the reference reports "table expected". */
+static int64_t lnc_len_check(lnc_state *S, lnc_value v, int i) {
+  lnc_value r;
+  if (v.tag != LNC_TTABLE && lnc_metamethod(S, v, "__len").tag == LNC_TNIL)
+    lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_typename(v));
+  r = lnc_len(S, v);
   lnc_value n;
   if (lnc_tonumber(r, &n)) {
     if (n.tag == LNC_TINT) return n.u.i;
@@ -856,7 +861,7 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
 
 static int lib_tbl_insert(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
-  int64_t len = lnc_len_check(S, t);
+  int64_t len = lnc_len_check(S, t, 1);
   int64_t pos;
   lnc_value v;
   int64_t i;
@@ -872,7 +877,7 @@ static int lib_tbl_insert(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
 
 static int lib_tbl_remove(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
-  int64_t len = lnc_len_check(S, t);
+  int64_t len = lnc_len_check(S, t, 1);
   int64_t pos = (nargs >= 2) ? lnc_checkint(S, args, nargs, 2) : len;
   lnc_value v;
   int64_t i;
@@ -930,7 +935,7 @@ static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   const char *sep = "";
   size_t seplen = 0;
   int64_t i = (nargs >= 3 && lnc_arg(args, nargs, 3).tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 3) : 1;
-  int64_t j = (nargs >= 4 && lnc_arg(args, nargs, 4).tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 4) : lnc_len_check(S, t);
+  int64_t j = (nargs >= 4 && lnc_arg(args, nargs, 4).tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 4) : lnc_len_check(S, t, 1);
   size_t cap = 64, len = 0;
   char *buf;
   int64_t k;
@@ -966,12 +971,16 @@ static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
 static int lib_tbl_unpack(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
   int64_t i = (nargs >= 2 && lnc_arg(args, nargs, 2).tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 2) : 1;
-  int64_t j = (nargs >= 3 && lnc_arg(args, nargs, 3).tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 3) : lnc_len_check(S, t);
+  int64_t j = (nargs >= 3 && lnc_arg(args, nargs, 3).tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 3) : lnc_len_check(S, t, 1);
   uint64_t n;
   int k = 0;
   if (i > j) return 0;  /* empty range */
   n = (uint64_t)j - (uint64_t)i;  /* number of elements minus 1 (no overflow) */
-  if (n >= (uint64_t)INT_MAX) lnc_runtime_error(S, "too many results to unpack");
+  /* The reference also fails when the results cannot fit the stack
+   * (lua_checkstack), which is what makes unpack(t, 1, maxinteger) an
+   * error rather than a short read. */
+  if (n >= (uint64_t)INT_MAX || n + 1 > (uint64_t)(S->stacksize - S->stacktop))
+    lnc_runtime_error(S, "too many results to unpack");
   for (; i <= j && k < outcap; i++, k++) out[k] = lnc_gettable(S, t, lnc_intv(i));
   return k;
 }
@@ -1083,7 +1092,7 @@ static int lib_tbl_sort(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   (void)out; (void)outcap;
   if (t.tag != LNC_TTABLE)
     lnc_runtime_error(S, "bad argument #1 to 'sort' (table expected, got %s)", lnc_typename(t));
-  n = lnc_len_check(S, t);
+  n = lnc_len_check(S, t, 1);
   if (cmpfun.tag != LNC_TNIL && cmpfun.tag != LNC_TFUNC)
     lnc_runtime_error(S, "bad argument #2 to 'sort' (function expected, got %s)", lnc_typename(cmpfun));
   if (n > 1) {
