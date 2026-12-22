@@ -482,7 +482,7 @@ jobs:
             lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
             libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
             libmpg123-dev xvfb x11-utils xdotool imagemagick mesa-utils \
-            libgl1-mesa-dri openbox patchelf
+            libgl1-mesa-dri openbox patchelf love
 
       - name: Pinned LOVE source, LuaNC patch set and the Interop tree
         run: |

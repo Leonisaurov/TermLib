@@ -1,5 +1,15 @@
 # Audited pins
 
+## Q3: pinned campaigns
+
+The authoritative pins of a campaign are `quality/pins/<profile>.pin` (see
+`quality/pins/README.md`): the workflow sources them and the provenance record
+names the file and its sha256. At Q3.0: product `f2c28b7` (G13), LuaNC
+`b712999` (exploratory), Interop `83f0636` (I4). A branch name is never
+evidence: every report records the commits it used.
+
+## Historical pins (Q0-Q2, kept as the record of those reports)
+
 Quality-lab worktree: `../TermLib-quality` (branch `feat/quality-lab`, based on
 TermLib main `2f56c16`). Snapshots are materialized read-only from the object
 database with `quality/scripts/setup.sh REF DIR`; another agent's working tree

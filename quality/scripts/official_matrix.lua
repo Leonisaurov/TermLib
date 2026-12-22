@@ -27,6 +27,11 @@ for _, source in ipairs(sources) do
   local report = assert(json.decode(f:read("a")), "not JSON: " .. source)
   f:close()
   report.mode = report.mode or "strict"
+  -- A label per report: the mode, disambiguated if the same mode repeats.
+  local label, n, used = report.mode, 2, {}
+  for _, other in ipairs(reports) do used[other.label or other.mode] = true end
+  while used[label] do label = report.mode .. "-" .. n; n = n + 1 end
+  report.label = label
   reports[#reports + 1] = report
 end
 
@@ -38,12 +43,12 @@ out[#out + 1] = string.format("- Product `%s`, LuaNC `%s`, level -O%s",
 out[#out + 1] = "- Suite `lua-5.4.9-tests` (MIT, hash-verified, never edited); oracle: PUC Lua 5.4"
 out[#out + 1] = "- Modes: " .. table.concat((function()
   local t = {}
-  for _, r in ipairs(reports) do t[#t + 1] = r.mode end
+  for _, r in ipairs(reports) do t[#t + 1] = r.label end
   return t
 end)(), ", ")
 for _, r in ipairs(reports) do
   out[#out + 1] = string.format("  - `%s`: **%d files: %d pass, %d skip, %d known, %d NEW, %d XPASS**",
-    r.mode, r.summary.total or 0, r.summary.pass or 0, r.summary.skip or 0,
+    r.label, r.summary.total or 0, r.summary.pass or 0, r.summary.skip or 0,
     r.summary.known or 0, r.summary.new or 0, r.summary.xpass or 0)
 end
 out[#out + 1] = ""
@@ -54,7 +59,7 @@ if #reports > 1 then
   for _, r in ipairs(reports) do
     for _, res in ipairs(r.results or {}) do
       if not by_file[res.file] then by_file[res.file] = {}; order[#order + 1] = res.file end
-      by_file[res.file][r.mode] = res
+      by_file[res.file][r.label] = res
     end
   end
   table.sort(order)
@@ -66,7 +71,7 @@ if #reports > 1 then
   local function is_skip(x) return x and (x.status == "SKIP" or x.status == "EXCLUDED") end
   for _, file in ipairs(order) do
     local m = by_file[file]
-    local strict, dynamic = m.strict or m[reports[1].mode], m.dynamic
+    local strict, dynamic = m.strict or m[reports[1].label], m.dynamic
     local any_timeout, any_skip, any_excluded = false, false, false
     for _, x in pairs(m) do
       if x.status == "TIMEOUT" then any_timeout = true end
@@ -90,14 +95,14 @@ if #reports > 1 then
     if #files > 0 then
       out[#out + 1] = "| File | " .. (function()
         local t = {}
-        for _, r in ipairs(reports) do t[#t + 1] = r.mode end
+        for _, r in ipairs(reports) do t[#t + 1] = r.label end
         return table.concat(t, " | ")
       end)() .. " |"
       out[#out + 1] = "| --- |" .. string.rep(" --- |", #reports)
       for _, file in ipairs(files) do
         local cells = {}
         for _, r in ipairs(reports) do
-          local x = by_file[file][r.mode]
+          local x = by_file[file][r.label]
           cells[#cells + 1] = x and (x.status .. (x.verdict and x.verdict ~= x.status and (" (" .. x.verdict .. ")") or "")) or "not run"
         end
         out[#out + 1] = "| `" .. file .. "` | " .. table.concat(cells, " | ") .. " |"
@@ -118,7 +123,7 @@ end
 
 -- Per-mode detail by the report's own category.
 for _, report in ipairs(reports) do
-  out[#out + 1] = "# Detail: " .. report.mode .. " mode"
+  out[#out + 1] = "# Detail: " .. report.label .. " mode"
   out[#out + 1] = ""
   local by_category = {}
   for _, r in ipairs(report.results or {}) do

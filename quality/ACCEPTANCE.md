@@ -104,3 +104,21 @@ PUC Lua 5.4.
 
 Filled by the Q3 campaigns: `quality-standard-*`, `quality-all-4`,
 `quality-g11-4`, `quality-interop-2` (run ids in the evidence table below).
+
+### Q3.1 revalidation plan of the 27 findings
+
+| Finding | Severity | Revalidation channel | Owner |
+| --- | --- | --- | --- |
+| QA-001..017, QA-022, QA-024 | mixed | `repro-standard.json` (19 minimal cases, every level) + differential corpus | LuaNC agent |
+| QA-003 | high | `repro-qa003.json` (50 runs per level; flake rate, never averaged) | LuaNC agent |
+| QA-018 | critical | every campaign compiles the runtime |
+| QA-019 | high | TermLib suite on the g11 product tree | TermLib/LuaMake agent |
+| QA-020 | high | `g11-native-contract` (four modalities, masked interpreters) | TermLib/LuaMake agent |
+| QA-021 | medium | `g11-studio-e2e` (real PTY, lua-language-server 3.19.4) | TermLib/Studio agent |
+| QA-023 | high | official `closure.lua` in `official-standard`/`official-all-*` | LuaNC agent |
+| QA-025 | high | `corpus-dynamic.json` (Native Dynamic corpus) | LuaNC agent |
+| QA-026 | medium | `luanc-pty-studio` (deep PTY suite) | LuaNC agent |
+| QA-027 | medium | corpus `04_meta` (`le.fallback`) | LuaNC agent |
+
+A finding is CORRECTED only when its regression executes and shows the
+expected result; an absent case or an unexecuted campaign is never a fix.
