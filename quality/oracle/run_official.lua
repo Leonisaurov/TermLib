@@ -11,7 +11,9 @@
 --          [--baseline=PATH] [--update-baseline] [--shard=N/M]
 -- Requires quality/oracle/fetch_official.sh to have run first.
 --
--- Baseline: one "file<TAB>status" per known result. A failure listed there
+-- Baseline: one "file<TAB>status" per known result (an optional signature
+-- third field, and an optional "mode:" prefix on the file for a result that
+-- only happens in that mode, e.g. "dynamic:bitwise"). A failure listed there
 -- is KNOWN, a listed file that now passes is XPASS (reported, never silently
 -- dropped), and anything else that is not PASS is NEW and fails the run.
 -- SKIP (the oracle itself cannot run the file here) is never a product result.
@@ -85,7 +87,12 @@ if opts.baseline_from then
   local report = json.decode(data)
   if not report then error("not JSON: " .. opts.baseline_from) end
   -- Merge: entries of files not present in this report are kept, so a
-  -- standard-set report never erases the full-set baseline.
+  -- standard-set report never erases the full-set baseline. A mode-prefixed
+  -- entry ("dynamic:bitwise") only matches a result of that mode.
+  local report_mode = report.mode or "strict"
+  local function key_of(file)
+    return report_mode == "strict" and file or (report_mode .. ":" .. file)
+  end
   local entries = {}
   local seen = {}
   for line in (lab.readfile(opts.baseline) or ""):gmatch("[^\n]+") do
@@ -97,16 +104,16 @@ if opts.baseline_from then
   end
   for _, e in ipairs(entries) do
     for _, r in ipairs(report.results or {}) do
-      if r.file == e.file and r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
+      if key_of(r.file) == e.file and r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
         e.status, e.sig = r.status, signature(r)
       end
     end
   end
   for _, r in ipairs(report.results or {}) do
     local listed = false
-    for _, e in ipairs(entries) do if e.file == r.file then listed = true end end
+    for _, e in ipairs(entries) do if e.file == key_of(r.file) then listed = true end end
     if not listed and r.status ~= "PASS" and r.status ~= "SKIP" and r.status ~= "EXCLUDED" then
-      entries[#entries + 1] = { file = r.file, status = r.status, sig = signature(r) }
+      entries[#entries + 1] = { file = key_of(r.file), status = r.status, sig = signature(r) }
     end
   end
   local lines = {}
@@ -245,6 +252,10 @@ for line in (lab.readfile(opts.baseline) or ""):gmatch("[^\n]+") do
     if f then baseline[f] = { status = s, sig = g } end
   end
 end
+-- A result is looked up by "mode:file" first, then by plain file.
+local function baseline_of(mode, file)
+  return baseline[mode .. ":" .. file] or baseline[file]
+end
 local summary = { total = #results, pass = 0, skip = 0, known = 0, new = 0, xpass = 0,
   by_status = {}, by_category = {} }
 for _, r in ipairs(results) do
@@ -252,14 +263,14 @@ for _, r in ipairs(results) do
   summary.by_category[r.category] = (summary.by_category[r.category] or 0) + 1
   if r.status == "PASS" then
     summary.pass = summary.pass + 1
-    if baseline[r.file] then r.verdict = "XPASS"; summary.xpass = summary.xpass + 1
+    if baseline_of(opts.mode, r.file) then r.verdict = "XPASS"; summary.xpass = summary.xpass + 1
     else r.verdict = "PASS" end
   elseif r.status == "SKIP" or r.status == "EXCLUDED" then
     r.verdict = r.status
     if r.status == "SKIP" then summary.skip = summary.skip + 1
     else summary.excluded = (summary.excluded or 0) + 1 end
   else
-    local b = baseline[r.file]
+    local b = baseline_of(opts.mode, r.file)
     local sig = signature(r)
     if b and b.status == r.status and (not b.sig or sig:find(b.sig, 1, true)) then
       r.verdict = "KNOWN"; summary.known = summary.known + 1
@@ -272,7 +283,8 @@ end
 if opts.update_baseline then
   for _, r in ipairs(results) do
     if r.status ~= "PASS" and r.status ~= "SKIP" then
-      baseline[r.file] = { status = r.status, sig = signature(r) }
+      local key = opts.mode == "strict" and r.file or (opts.mode .. ":" .. r.file)
+      baseline[key] = { status = r.status, sig = signature(r) }
     end
   end
   local entries = {}

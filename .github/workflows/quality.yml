@@ -283,6 +283,10 @@ jobs:
         if: steps.rev.outputs.profile == 'deep' && steps.rev.outputs.official_all == 'true'
         continue-on-error: true
         timeout-minutes: 240
+        env:
+          # The run-time chunk loader executes the compiler: point it at the
+          # pinned LuaNC CLI so dynamic mode is measured, not a PATH miss.
+          LUANC_BIN: lua5.4 ${{ github.workspace }}/quality/.work/luanc/compiler/tools/luanc.lua
         run: |
           set +e
           rc=0

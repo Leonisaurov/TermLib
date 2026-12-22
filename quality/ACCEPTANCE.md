@@ -118,6 +118,22 @@ the two modes are merged by `official_matrix.lua`:
   contract boundary (category `aot-contract`), or strict fails while dynamic
   passes. Not a pass in either case.
 
+## Known limitations that are not automatic blockers
+
+Documented by the component itself; they are classified as *documented
+limitation* or *experimental incompatibility*, not as alpha-blocking defects of
+the shipping product. They still appear in the component's own verdict.
+
+- **LuaNC**: `package.loadlib` needs the Interop SDK (L-007/L-020);
+  `package.searchers` is not customizable (L-020); the debug library is
+  `getinfo`/`traceback` only (L-011); strict AOT refuses run-time chunks by
+  contract; dynamic C loading is Linux-only.
+- **Interop / LOVE Native**: `love.thread` APIs are L3/L4 work (thread states
+  can run compiled code, the thread APIs are not implemented);
+  continuations run to completion without resumption; run-time compilation is
+  rejected in strict mode.
+- **TermLib**: none declared. Any failure here is a blocker candidate.
+
 ## Impact classes
 
 - **alpha-blocking**: breaks the declared core scope of a shipping component.
