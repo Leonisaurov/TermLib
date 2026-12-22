@@ -1,7 +1,8 @@
 # Q4 interop campaign pin (SDK, LuaFileSystem, LPeg, LuaSocket, LOVE Native).
-# Interop candidate 8629874 (LOVE Ogg/Theora video). Its owner CI was still in
-# progress when this pin was written: the SDK verdict waits for its green
-# checkpoint, so a red run here is exploratory, not an acceptance.
+# Checkpoint 9e300d8: the first fully green luanc-interop run after the Q4
+# candidate 8629874 (its interop workflow was cancelled by later pushes; its
+# matrix was green). Run 50963497801 at 9e300d8 is green in every job,
+# including LOVE Native. Two commits after 8629874: a test and a docs commit.
 PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
 LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
-INTEROP_REF=8629874f026cf7f9b048c2094b3746f2706633ad
+INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e
