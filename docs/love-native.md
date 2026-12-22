@@ -75,3 +75,14 @@ statically visible part (an unresolved or uncompiled require).
 graph (engine modules, uncompiled and missing requires, `love.filesystem.load`
 edges), the plan and the `set_framework`/`love_project` DSL. Nothing there
 builds an engine or opens a window.
+
+## Coordination state (G13)
+
+The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
+registry and the LÖVE runtime; its branch (for example `cbb669a`) is active
+and is not merged into the integration branch. The integration point is
+already named by the plan (`<sdk>/tools/love_aot.lua`), so the opt-in
+integration is: a consolidated, green Interop checkpoint -> merge its
+`compiler/interop` tree -> make `build`/`run`/`package` invoke the AOT tool ->
+verify against a real LÖVE game. Until then this branch imports none of the
+Interop runtime, and the conventional alpha does not depend on LÖVE at all.

@@ -16,7 +16,7 @@ fix framework-level problems.
 - **Menus** in the top bar (mouse or hotkeys).
 - **Search** in the current file (F5), selecting the first match.
 - **Global command palette** (Ctrl-P): save, build, run, stop, search,
-  diagnostics, theme, project, help, quit.
+  diagnostics, theme, project, help, quit, and the LuaNC backend toggle.
 - **Diagnostics** (F9): `file:line: message` entries parsed from build output;
   selecting one opens the file at that line.
 - **Themes** (F6): default, solarized, mono - applied live.
@@ -25,6 +25,11 @@ fix framework-level problems.
 - **Non-blocking builds** (F3/F4, cancel with F8): luamake runs through the
   shared process engine; the output panel updates progressively while the UI
   keeps responding.
+- **LuaNC backend** (opt-in, palette `luanc-backend`): builds and runs then go
+  through LuaNC (`--lua-backend=luanc --luanc=<compiler>`); the choice is saved
+  with the session and toggles back to the plain Lua interpreter. The compiler
+  is `$LUANC` or `bin/luanc` next to the LuaMake tree, and a missing one is
+  reported, never silently skipped.
 - **Git integration** (read-only, through the real `git` CLI): status panel
   with branch and per-file codes (Ctrl-U), diff of the current file with hunk
   navigation (Ctrl-D), file history and commit diffs (Ctrl-H). Tab titles show
