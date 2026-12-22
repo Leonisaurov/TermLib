@@ -22,6 +22,13 @@ there is one runtime, not two.
   branch is the runtime of record; nothing from them is duplicated here.
 - Verified after the merge: compiler 94/94, differential 30/30, interop
   17/17 (the runtime keeps the `LNC_INTEROP` hooks and the merged GC work).
+- A second merge took `fee385c` (utf8 positions, `%p`, the official-suite
+  dynamic load, ephemeron tracing).  It is clean, but the differential suite
+  now reports `16_io_utf8`, `19_weak` and `31_eph` as different from PUC:
+  **they fail identically on `origin/feat/lua-native-compiler` itself**
+  (checked on an extracted copy of that tree), so they are the runtime
+  owner's open GC work (ephemeron convergence), not a regression of this
+  branch.  Compiler tests 94/94, multistate 2/2.
 
 ## I3 state
 
