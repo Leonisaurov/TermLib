@@ -1,16 +1,22 @@
 # LÖVE Native (experimental phase)
 
-Status: L1 and L2 work.  The authentic LÖVE 11.5 engine is built against the
-SDK, the engine snippets and the games are AOT-compiled from a versioned
-project manifest (`love.project.lua` -> `tools/love_aot.lua`), and the
-graphical runs are automated under Xvfb with software OpenGL.  L1 proves a
+Status: L1, L2, engine threads (the L3 fixture) and video work.  The
+authentic LÖVE 11.5 engine is built against the SDK, the engine snippets and
+the games are AOT-compiled (from a versioned project manifest, or from a game
+directory for the corpus), and the graphical runs are automated under Xvfb
+with software OpenGL.  L1 proves a
 window, delta-time updates, keyboard input, a collision, framebuffer and X11
 captures and a clean exit.  L2 (`examples/love_native2`) adds images, quads,
 fonts, a canvas, a shader, a camera transform, audio effects and music,
 `love.physics` with contacts, mouse input, a window resize and a persisted
 high score, and the same game runs under conventional LÖVE as the
-reference.  CI (`love-native` job) runs both; `HANDOFF.md` records the last
-result.  Heavy builds and graphical tests belong to GitHub Actions.
+reference.  L3 (`examples/love_native3`) runs four engine thread states over
+channels, reports a thread error and restarts the game; three consecutive
+processes are checked and conventional LÖVE agrees on every value.  The
+corpus (`corpus/README.md`) runs unmodified external games, and
+`examples/love_video` decodes an Ogg/Theora stream and reads the drawn
+pixels back.  CI (`love-native` job) runs them; `HANDOFF.md` records the
+last result.  Heavy builds and graphical tests belong to GitHub Actions.
 
 ## 1. Objective
 
@@ -141,8 +147,8 @@ love executable (authentic C++ engine)
 | **L0** | Host embedding | `luaL_newstate`/`openlibs`/`close` + a native module run outside generated code (done: `tests/host_test.c`) |
 | **L1** | Minimal window game | authentic `liblove` + `love` link against the SDK; native boot; `examples/love_native/main.lua` opens a window, draws, processes keys, updates; screenshot test in CI |
 | **L2** | Images, fonts, audio, filesystem | image/sound/audio/font/filesystem modules; PNG/WAV assets served by PhysFS; no Lua source at run time (done: `examples/love_native2`, verified in CI) |
-| **L3** | Physics, shaders, video | box2d, the GLSL pipeline, theora playback |
-| **L4** | Threads and full ecosystem | per-coroutine API state, `love.thread` OS threads, luasocket/enet/https; LÖVE's own test suite subset |
+| **L3** | Physics, shaders, video | box2d and the GLSL pipeline run in L2; theora playback done (`examples/love_video`, `love/love_native_video.sh`: decoded pixels read back from a canvas, conventional LÖVE agrees) |
+| **L4** | Threads and full ecosystem | `love.thread` OS threads done (`examples/love_native3`); LuaSocket in the SDK; enet/https and per-coroutine API state remain |
 
 The first game is deliberately minimal and original (a bouncing ball with
 FPS text and Escape to quit).  Each later phase adds one engine capability

@@ -199,3 +199,8 @@ if [ -n "${CORPUS_DIR:-}" ]; then
   compiler/interop/love/love_native_corpus.sh \
     "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/corpus" "$CORPUS_DIR" "${CORPUS_NAME:-corpus}"
 fi
+
+# 11. Video: an Ogg/Theora stream decoded by the engine's video worker,
+# drawn into a canvas and read back, then the same source under
+# conventional LOVE (LOVE_NATIVE.md, L4).
+compiler/interop/love/love_native_video.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/video"

@@ -276,18 +276,23 @@ Shared files touched (all guarded/inert without an `interop` manifest):
 
 ## Next actions (ordered)
 
-1. Read the CI result of the L2 job (graphics, audio, physics, packaging and
-   the conventional-LÖVE reference) and record its numbers in
-   `BENCHMARKS.md` only when they come from a real run.
-2. `lua_KFunction` continuations with real resumption; per-thread API states
-   are rooted and freed with the state, but continuations still run to
-   completion.
-3. Grow the matrix with more authentic modules (LuaSocket, a small game
-   library) and record each in `CAPI_MATRIX.md`.
-4. Shared native modules with ABI + runtime signature checks.
-5. LÖVE Native L3/L4: threads, networking, video, and the full continuation
-   semantics (`LOVE_NATIVE.md`).
-6. Ship the SDK in the compiler distribution (`tools/dist.lua`) once the
+1. Read the CI result of the run on the I4 runtime fixes and keep it green;
+   only then record new LÖVE numbers in `BENCHMARKS.md`.
+2. LÖVE Native L4: video (Ogg/Theora), streaming audio and gamepads - the
+   video fixture exists (`examples/love_video`, `love/love_native_video.sh`);
+   streaming audio and gamepads need a fixture each.
+3. LuaSec (or another communications library) in the ecosystem, recorded in
+   `CAPI_MATRIX.md`.
+4. The traceback handler ordering (the runtime runs the message handler after
+   unwinding): the owner's call, since it is the error-machinery design.
+5. Per-unit lazy AOT pool initialization: a thread state currently pays for
+   every constant pool of the executable (measured: 1674 us per thread state
+   against 188 us under LuaJIT).
+6. More corpus projects (the pinned list in `corpus/README.md`), especially
+   one that exercises sockets or threads.
+7. `lua_KFunction` continuations with real resumption.
+8. Shared native modules with ABI + runtime signature checks.
+9. Ship the SDK in the compiler distribution (`tools/dist.lua`) once the
    runtime owner accepts the contract.
 
 ## Known limitations found by authentic modules

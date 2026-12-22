@@ -264,3 +264,11 @@ jobs:
             ${{ runner.temp }}/love-build/l2/*.png
             ${{ runner.temp }}/love-build/l2/*.out
             ${{ runner.temp }}/love-build/l2/*.err
+            ${{ runner.temp }}/love-build/l3/*.log
+            ${{ runner.temp }}/love-build/l3/*.out
+            ${{ runner.temp }}/love-build/l3/*.err
+            ${{ runner.temp }}/love-build/corpus/game.out
+            ${{ runner.temp }}/love-build/corpus/game.err
+            ${{ runner.temp }}/love-build/corpus/shot.png
+            ${{ runner.temp }}/love-build/video/out
+            ${{ runner.temp }}/love-build/video/err
