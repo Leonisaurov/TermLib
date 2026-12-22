@@ -189,7 +189,9 @@ chart for the 60 s campaign is generated from the CSV samples with
   presented as such).
 - No clipboard or configurable keybindings yet.
 - `tests/studio_e2e.py` drives the real PTY flow; LSP definition navigation is
-  exercised manually, not by that script yet.
+  exercised manually, not by that script yet. The command palette is not
+  driven by the E2E either, so the LuaNC backend toggle
+  (`luanc-backend`) is covered by `tests/test_studio.lua` only.
 
 ## Portability
 
