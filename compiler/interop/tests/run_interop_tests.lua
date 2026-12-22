@@ -294,7 +294,8 @@ do
     -- reason lives next to the vendor source (ubsan.supp).
     local ubsan = os.getenv("UBSAN_OPTIONS") or ""
     if not ubsan:find("suppressions=", 1, true) then
-      ubsan = (ubsan ~= "" and ubsan .. ":") .. "suppressions=" .. root .. "/vendor/luasocket/ubsan.supp"
+      if ubsan ~= "" and ubsan:sub(-1) ~= ":" then ubsan = ubsan .. ":" end
+      ubsan = ubsan .. "suppressions=" .. root .. "/vendor/luasocket/ubsan.supp"
     end
     local code, out, err2 = run(exe, nil, { UBSAN_OPTIONS = ubsan }, nil, 120)
     local sanit = sanit_detail(err2)
