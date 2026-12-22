@@ -224,6 +224,7 @@ jobs:
         continue-on-error: true
         run: |
           lua5.4 quality/harness/run_corpus.lua --only-dynamic --dynamic --levels=1 \
+            --baseline=quality/baseline-dynamic.txt \
             --json="$CI_REPORTS/corpus-dynamic.json" --md="$CI_REPORTS/corpus-dynamic.md"
 
       - name: Native artifact audit (AOT vs Native Dynamic)

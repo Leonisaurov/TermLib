@@ -40,7 +40,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CORRECTED at `f2c28b7` (TermLib suite green, run 50938705768) |
 | QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | PARTIAL at `53d9671` (run 50964079619): four contract modalities pass 22/22, including interpreters masked (`ab492ba` fixed the `luanc_rt.h` lookup); the launcher probe still invokes an interpreter (exit 99) |
-| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | PARTIAL at `f2c28b7` (run 50945128586): diagnostics dialog passes with `.git`+`clangd`, completion dialog still fails; the product's 10x job is green - INCIERTO |
+| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | PARTIAL at `53d9671`: diagnostics and everything else pass; 3/3 attempts fail only `completion dialog opened` while completion inserts text. The product's matrix and 10x jobs are green at the same commit - INCIERTO (environment/load-sensitive assertion) |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
@@ -410,6 +410,17 @@ Component: Studio. Revision: product `5158159`, CI run 50888323359.
 - Could be LSP timing or a real regression after G11; the product's ten-run
   research job is the right place to separate them. Recorded, not excused.
 - Owner: main TermLib/Studio agent.
+- **Q4 update at `53d9671`** (g11 runs 50964079619 and 50967041295): three
+  synchronized attempts in the second run all fail on the same assertion -
+  `stage completion: 'Completion (' never appeared in 15.0s`, then
+  `FAIL completion dialog opened`, while `completion inserted text into the
+  buffer` passes and every other check (git panel, diff, diagnostics dialog,
+  run/cancel, clean exit) passes. The product's `Studio end-to-end` matrix job
+  and its ten-run research job are green at the same commit with the same
+  pinned lua-language-server 3.19.4 and clangd. So the assertion is
+  environment/load-sensitive (the popup's header text is what never matches,
+  even though accepting the completion inserts text), not a Studio functional
+  regression: INCIERTO, open question for the Studio owner.
 
 ## QA-022 - `__eq` is not tried on the first operand (medium)
 
@@ -663,3 +674,39 @@ Revision: product `f2c28b7` (the failure predates it: also at `5019548`).
   runtime identity check was working; the test was corrupting the install. The
   orphan is now the Lua installer script. Promoted to mandatory: a regression
   reopens it.
+
+## Q4 campaign update (pins: product `53d9671`, LuaNC `ff212b4`, Interop `9e300d8`)
+
+Executed 2026-12-22 in runs 50964060392 (standard), 50964079619 and
+50967041295 (g11, the second with three Studio attempts) and 50964558638
+(deep/all, both official modes); each provenance records its pin file and
+sha256.
+
+- **QA-028 CORRECTED at `ff212b4`** (`84fa711`): repro passes at O0/O1/O2 and
+  `14_tables` at all four levels. Promoted to mandatory.
+- **QA-030 CORRECTED at `53d9671`**: the whole native distribution lifecycle
+  is green; the earlier failure was the distribution test deleting a live
+  runtime file (`d7f9de0`).
+- **QA-020 PARTIAL at `53d9671`**: four contract modalities pass 22/22 with
+  interpreters masked (`ab492ba`), the launcher probe still invokes an
+  interpreter (exit 99).
+- **QA-021 INCIERTO at `53d9671`**: 3/3 lab attempts fail only
+  `completion dialog opened` (the popup header text), while completion inserts
+  text and every other check passes; the product's matrix and 10x jobs are
+  green at the same commit with the same pinned lua-language-server and clangd.
+- **QA-029 CONFIRMED again at `ff212b4`**: official `utf8.lua` crashes with
+  the stack smash in both modes (strict and Native Dynamic). None of the six
+  new LuaNC commits touches `lnc_setlist` or `utf8.len`.
+- **QA-023 CONFIRMED**: `closure.lua` still times out in both modes (120 s).
+- **QA-026 CONFIRMED**: native Studio PTY still fails; the other five
+  applications pass. The product's own `luanc` PR run at `53d9671` also failed
+  the native-vs-reference PTY job on Notes visual equivalence; the lab's
+  `luanc-pty-notes` passed, so that one did not reproduce.
+- **QA-003 still intermittent**: the 50x-per-level campaign passed again
+  (150/150), but the standard corpus saw `06_coroutines` fail at three of four
+  levels in one run and pass in another. One green campaign is not a zero
+  rate; it stays baselined.
+- **QA-025 open**: the Native Dynamic corpus still fails `dyn_06_references`
+  (`reassign false false`; a chunk loaded without env sees the loader's
+  local). `dyn_02_load_error` is a chunk-name diagnostic difference, now in
+  `quality/baseline-dynamic.txt` with its reason.

@@ -1,0 +1,14 @@
+# Known differential failures in Native Dynamic mode.
+# The strict baseline (baseline.txt) lists AOT results at numeric levels; this
+# file is passed by the dynamic corpus step, whose results have level
+# "dynamic". Keeping them apart avoids reporting every dynamic pass as a
+# "fixed" strict entry and every strict pass as a fixed dynamic one.
+# Format: file<TAB>level<TAB>status[<TAB>signature]. Explicit entries only.
+#
+# dyn_02_load_error: an error raised by a string chunk reports the file path
+#   as its chunk name instead of `[string "..."]`. A diagnostic difference
+#   (Lua does not contract message text), recorded - not a pass.
+# dyn_06_references: QA-025, a chunk loaded without env sees the loader's
+#   local instead of _ENV.
+dyn_02_load_error	dynamic	STDOUT_DIFF
+dyn_06_references	dynamic	STDOUT_DIFF
