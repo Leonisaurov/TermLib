@@ -92,8 +92,9 @@ return {
   until process exit, and continuations run to completion; L4 still owns the
   full thread/continuation semantics.
 - No `lua_load`/`lua_dump` by AOT contract.
-- LÖVE Native L1 is proven locally end to end (authentic LÖVE 11.5 + AOT
-  game under Xvfb); the graphical CI run is pending the runner queue.
+- LÖVE Native L1, L2, L3 (engine threads) and Theora video are proven
+  locally and in CI (authentic LÖVE 11.5 + AOT game under Xvfb); the last
+  green run is recorded in `HANDOFF.md`.
 
 ## Documents
 

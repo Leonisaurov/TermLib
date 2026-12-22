@@ -59,7 +59,7 @@ Full research and design: `LOVE_NATIVE.md`.
 | **L0** | Host embedding: create/close a state from C, open libraries, load a native module | `tests/host_test.c` (done) |
 | **L1** | Minimal window game with the authentic engine: window, graphics, input, update loop | done: `examples/love_native` runs under Xvfb/llvmpipe in CI (input driven with xdotool, screenshot and log checked, no interpreter in the binary) |
 | **L2** | Images, fonts, audio, filesystem | done: `examples/love_native2` with images, quads, fonts, canvas, shader, camera, audio, physics, mouse, resize and persistence, plus the same game under conventional LÖVE as reference |
-| **L3** | Physics, shaders, video, threads | in progress: physics, shader, canvas, audio streaming and `love.thread` targeted; `love.video` (Ogg/Theora) next |
+| **L3** | Physics, shaders, video, threads | done: physics and shaders in L2; `love.thread` (`examples/love_native3`, three consecutive processes + restart, conventional LÖVE agrees); Theora video decoded and read back (`examples/love_video`, native and reference) |
 | **L4** | Full ecosystem and portability | per-coroutine API state, socket/enet/https modules, Windows/macOS/Android game execution |
 
 L1 and L2 are complete and green in CI; the AOT registry is per state, so

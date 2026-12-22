@@ -50,11 +50,14 @@ validates it.
 6. **Plan** - the target graph, in dependency order: `love_engine` ->
    `love_aot` -> `love_game` -> `love_assets` -> `love_package`.
 
-`check` only validates. `build`, `run` and `package` validate first and then
-report that they need the Interop tree's native engine and AOT registry,
-which are experimental and not integrated here: they never pretend to have
-built something. The plan names the AOT tool (`<sdk>/tools/love_aot.lua`) so
-the integration point is explicit.
+`check` only validates.  `build` compiles the AOT registry with
+`<sdk>/tools/love_aot.lua` and links the authentic engine through
+`<sdk>/love/love_native_build.sh`; `run` executes the game from an
+asset-only directory (no Lua source); `package` assembles the portable
+distribution (executable, engine library, assets, licenses).  The same
+subcommands are reached by `luamake build|run|package` in a project whose
+`xmake.lua` calls `set_framework("love")`.  `luamake init --template
+love-native [dir]` writes a starter project.
 
 ## Contract boundaries
 
@@ -79,10 +82,10 @@ builds an engine or opens a window.
 ## Coordination state (G13)
 
 The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
-registry and the LÖVE runtime; its branch (for example `cbb669a`) is active
-and is not merged into the integration branch. The integration point is
-already named by the plan (`<sdk>/tools/love_aot.lua`), so the opt-in
-integration is: a consolidated, green Interop checkpoint -> merge its
-`compiler/interop` tree -> make `build`/`run`/`package` invoke the AOT tool ->
-verify against a real LÖVE game. Until then this branch imports none of the
-Interop runtime, and the conventional alpha does not depend on LÖVE at all.
+registry and the LÖVE runtime; this branch now carries its front-end and
+the native tools it calls.  The opt-in integration was: a consolidated,
+green Interop checkpoint -> merge its `compiler/interop` tree -> make
+`build`/`run`/`package` invoke the AOT tool -> verify against a real LÖVE
+game.  That is done here (verified from an installed, relocated SDK with a
+game project outside the repository), and the conventional alpha still does
+not depend on LÖVE at all.

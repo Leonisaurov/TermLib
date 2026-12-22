@@ -1,8 +1,11 @@
-# LuaMake contract for LOVE Native projects (I2.10, updated in I3.5)
+# LuaMake contract for LOVE Native projects (I2.10, updated in I5)
 
-Status: the contract is published; the LuaMake-side rules are not
-implemented in this branch (LuaMake is owned by the main agent).  What is
-implemented and verified here is everything the rules would call:
+Status: implemented.  The LuaMake side (discovery, manifest, module graph,
+plan, `init`/`build`/`run`/`package` orchestration) lives in
+`luamake/love.lua` and `luamake/love_task.lua`, and the native tools it
+calls are in this tree (`tools/love_aot.lua`, `love/love_native_build.sh`,
+`love/package_love_native.sh`).  LÖVE stays explicit and experimental:
+nothing changes for a project that does not call `set_framework("love")`.
 
 | Piece | Where |
 | --- | --- |
@@ -150,10 +153,24 @@ Three different requirements, kept apart on purpose:
   distribution (`PACKAGING.md`).
 - `tools/install_sdk.sh <prefix>` installs a relocatable SDK prefix whose
   `VERSION` file declares the SDK and ABI versions; a project builds against
-  it with `LUANC_RUNTIME_DIR`/`LUANC_INTEROP_DIR`.
+  it with `LUANC_RUNTIME_DIR`/`LUANC_INTEROP_DIR`.  The prefix carries the
+  compiler library the tools drive (`share/luanc/src`), the runtime and the
+  SDK's `CMakeLists.txt`, so an installed and moved prefix builds a game.
+- `love/love_native_build.sh <love-src> <build> <registry.c> <sdk> [jobs]`
+  links the authentic engine against the SDK; the CI test and
+  `luamake love build` share it.
 
-The `luamake init/build/run/package` surface is LuaMake's side of the
-contract; the commands above are what those rules would call.
+The `luamake init/build/run/package` surface is implemented by LuaMake
+(`luamake/love.lua`, `luamake/love_task.lua`) and calls the tools above:
+
+```sh
+luamake init --template love-native my-game   # xmake.lua, manifest, starter
+cd my-game
+luamake build      # AOT registry + authentic engine
+luamake run        # asset-only game directory, no Lua source
+luamake package    # portable distribution
+luamake love check # validate without building
+```
 
 ## Work split
 
@@ -175,3 +192,11 @@ The integration is done when, on a clean machine:
 3. `luamake love package` produces a portable archive;
 4. the same project still runs under conventional `love`, unchanged;
 5. a deliberately uncompiled module fails with the diagnostic above.
+
+Verified locally with an installed SDK moved to another directory and a
+game project outside the repository: 1-4 (the starter renders, Escape exits
+0, the package has `run.sh`, the engine library and its bundled
+dependencies).  5 is the strict-AOT check of the CI run ("strict AOT:
+love.filesystem.load of an uncompiled module rejected"), plus
+`love_native_corpus.sh`'s run-time-compilation audit.  The engine build in
+CI is the same `love_native_build.sh`.
