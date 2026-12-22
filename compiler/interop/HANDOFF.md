@@ -219,6 +219,54 @@ relink), run (window renders, Escape exits 0) and package (run.sh, engine
 library, bundled dependencies).  The CI LOVE job exercises the same
 `love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
 
+### CI state (I5)
+
+Run **50974525321** on `f618c79` had six green jobs and two failures, both
+fixed with a cause:
+- *LOVE Native*: `love_native_build.sh: Permission denied` (exit 126).  Git
+  recorded the file as 100644 although the working tree had it executable;
+  it is now 100755, and `ci_love_native.sh` invokes it as `bash <script>`
+  like LuaMake does, so a checkout without the executable bit still works.
+- *ASan + UBSan + GC stress*: lume hit a heap-use-after-free.  Two general
+  memory bugs, both reproduced locally under clang ASan + `LUANC_GCSTRESS=50`
+  and fixed:
+  - `debug.getinfo` passed two fresh strings (key and value) to one set; a
+    collection during the second allocation freed the first.  `debug_setstr`
+    roots both around the set.
+  - `lnc_call` rooted its arguments only around the entry collection: a
+    closure held in a plain C array (the generated `main`'s base) could be
+    freed during the call, and `debug.getinfo` then read a dead frame.  The
+    arguments are now rooted for the whole call when the base is not on the
+    runtime stack (the protected-call paths drop the roots on error).
+  Evidence: lume 262/262 under ASan + UBSan with GC stress, and the new
+  `examples/gcstress` regression (20000 getinfo rounds with string churn).
+- *ARM64 Android Bionic (Termux, QEMU)*, run 50974525345: two LuaMake LOVE
+  tests assumed host tools.  The git-pin test now skips without git, and the
+  stub executable is the host's real `true` binary (Android has no /bin/sh;
+  its libc uses /system/bin/sh).
+
+### I5.4 - lazy AOT pools (verified, benchmarked)
+
+A function creates its constant pool on first use instead of a state
+initializing every pool of the program when it opens the registry (D-016).
+Pools stay per state, rooted at creation and freed at close; Native Dynamic
+keeps eager process-wide pools (bound to its host state by design).  Thread
+create+join: **684 -> 349 us/op** (median of five alternating runs each;
+`BENCHMARKS.md`).  Verified: compiler 98/98, differential 33/33, multistate
+2/2 (independent states, close and restart), dynamic 5/5.
+
+### I5.5 - multimedia
+
+- Video (L4): the fixture now rewinds and plays again, and the runner checks
+  that `tell` restarts (`replay=true`, before 0.20 -> after 0.01) in both the
+  native and the conventional run; the script also derives LD_LIBRARY_PATH
+  from the build tree when run alone.
+- Streaming audio: L2 logs `music_tell` and the check requires it to advance
+  (1.52 s), in the native and the reference run.
+- Gamepads: no virtual device exists in CI (no /dev/uinput, SDL virtual
+  joysticks need application code), so they remain a physical-device item;
+  this is stated, not hidden.
+
 ### LuaMake commits for the main agent
 
 The LuaMake side is separable from the runtime work: `5049515` (the LOVE
