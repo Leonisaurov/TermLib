@@ -29,6 +29,11 @@ cmp "$WORK/love_aot.c" "$WORK/love_aot.again.c" \
   || { echo "the AOT registry is not deterministic" >&2; exit 1; }
 echo "AOT registry: deterministic for the same manifest and engine"
 
+# 1c. The starter template is a valid project: init writes it and check
+# proves its registry deterministic against the pinned engine.
+"$LUA" compiler/interop/tools/love_native_cli.lua init "$WORK/starter" --name starter
+"$LUA" compiler/interop/tools/love_native_cli.lua check "$WORK/starter/love.project.lua" --love "$LOVE_SRC"
+
 # 1a. Manifest diagnostics: a bad manifest must be rejected with the reason.
 compiler/interop/love/manifest_checks.sh "$LOVE_SRC" "$WORK/manifest-checks"
 

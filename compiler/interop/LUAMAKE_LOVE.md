@@ -116,6 +116,24 @@ CI; LuaMake only orchestrates it.
 | dynamic thread code | `main.lua:20: love.thread.newThread(source): run-time compilation is disabled in strict AOT` |
 | unsupported module | `love: module 'video' is not available in this build` |
 
+## The tools that exist today
+
+- `tools/love_native_cli.lua init <dir> [--name N]` writes a complete
+  project: `love.project.lua`, a playable starter game, a thread body and a
+  README.
+- `tools/love_native_cli.lua check <manifest> --love <love-src>` validates the
+  manifest and proves the registry is byte-identical across two generations.
+- `tools/love_native_cli.lua registry <manifest> --love <love-src> --out f.c`
+  generates the AOT registry the engine is built with.
+- `love/package_love_native.sh system|portable ...` assembles the
+  distribution (`PACKAGING.md`).
+- `tools/install_sdk.sh <prefix>` installs a relocatable SDK prefix whose
+  `VERSION` file declares the SDK and ABI versions; a project builds against
+  it with `LUANC_RUNTIME_DIR`/`LUANC_INTEROP_DIR`.
+
+The `luamake init/build/run/package` surface is LuaMake's side of the
+contract; the commands above are what those rules would call.
+
 ## Work split
 
 - LuaNC Interop owns: the SDK, the patched LÖVE build, the AOT registry
