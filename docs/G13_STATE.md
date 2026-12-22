@@ -104,15 +104,43 @@ run logs before changing anything:
   by the Bionic job itself.
 
 
+## G13.2 - LuaNC convergence
+
+- **Consolidated revision: LuaNC G8 `ff212b4`** (DYNABI 4 for the G8 state
+  layout), confirmed green by its own `luanc` run 50953759610 and its `matrix`
+  run 50953759651. Later tips are G9 work and are not chased.
+- Merged into the integration branch as `c0d83a9`. One conflict,
+  `tests/studio_e2e.py`: the LuaNC branch's wait-stage mechanism and 90 s cap
+  are kept together with this branch's bounded awaits and stage attribution.
+- The QA-001 fix (`05ee4eb`) is still absent from the LuaNC branch; the merge
+  keeps the integration's fix.
+- Local verification after the merge: TermLib suite 726/726, four contract
+  modalities 22/22 and the launcher probe, Studio E2E 18/18.
+
 ## G13.3 - Quality Lab as the acceptance gate
 
-Pins for the next independent campaign: lab `3d7d9bc` (or its successor),
-product = the integration tip under test, LuaNC = the last consolidated
-checkpoint. A green result that only recognizes known failures is not full
-compatibility; the gate's NEW/PASS/FAIL statuses are read from the reports,
-never from the step's green check. The triage classes (alpha-blocking,
-documented limitation, experimental incompatibility, new regression) are in
-the acceptance report (G13.8).
+Q5 at `ba5151c` (`quality/HANDOFF.md`, `quality/ACCEPTANCE.md`), pins product
+`53d9671`, LuaNC `ff212b4`, Interop `9e300d8`:
+
+| Component | Q5 verdict |
+| --- | --- |
+| Conventional alpha (TermLib + LuaMake + Studio) | **APROBAR**; Studio APROBAR CON UNA LIMITACIÓN DOCUMENTADA |
+| LuaNC experimental | not approved (QA-029, QA-031, QA-032, QA-033, QA-003, QA-023, QA-025, QA-026) |
+| Native launcher | QA-020 open (the lab's launcher probe still invokes an interpreter) |
+| LÖVE Native | not executable in the lab; Interop SDK approved in its own scope at `9e300d8` |
+
+QA-021 is context-dependent, not a Studio defect: the completion-popup
+assertion fails 3/3 in the long g11 job and passes 3/3 in a minimal job at the
+same commit; the functionality (reception and insertion) works. It stays a
+documented limitation with its regression test.
+
+The native distribution was approved in Q4 (QA-030 corrected: the test was
+deleting a live runtime file and the identity check was right) and this branch
+adds the local evidence for the same cause.
+
+A green result that only recognizes known failures is not full compatibility:
+the gate's NEW/PASS/FAIL statuses are read from the reports, never from the
+step's green check. The triage classes are in G13.8.
 
 ## G13.5 - LOVE Native (experimental, opt-in)
 
@@ -124,7 +152,18 @@ module graph and the target plan, and `luamake love check` to run it.
 and AOT registry belong to the Interop tree, which is experimental and not
 integrated here - they never pretend to build. `docs/love-native.md` states
 the owner of each concern; 10 tests in `tests/test_love.lua`. The runtime is
-not imported without coordination with its owner.
+not imported without coordination with its owner. Cross-front check:
+`luamake love check` accepts the Interop branch's real example manifests
+(`love_native`, `love_native2`, `love_native3`, extracted read-only from
+`feat/luanc-interop`) and produces their module graph and target plan.
+
+## G13.4 - Corpus (no change)
+
+The G12 campaign stands (30 pinned repositories: 24 equivalent, 25
+LuaMake-built, 27 Xmake-buildable). No speculative change was made for
+raylib-xmake-starter (environment/cache difference), benchbox and
+xmake-template (they depend on Xmake's internal modules); they stay documented
+boundaries in `external-projects.md`.
 
 ## G13.6 - Studio
 
@@ -153,3 +192,71 @@ a forced failed upgrade (rollback), user-file preservation and the final
 uninstall, still with every interpreter masked. The C program was compiled and
 exercised locally on fake trees (`cc -std=c99 -Wall -Wextra -Werror`), and the
 real artifact path runs in CI.
+
+## G13.8 - Acceptance report (G13-Final)
+
+**Candidate**: `c0d83a9`, the integration head after merging the LuaNC G8
+checkpoint. Its conventional product code is the Q5-approved `53d9671`; the
+commits after it are a test-harness fix (PTY path normalization), CI
+workflows, docs and the experimental compiler merge. The candidate is not
+called validated until its own CI is green.
+
+### Status per component
+
+| Component | Verdict | Class |
+| --- | --- | --- |
+| Conventional alpha (TermLib + LuaMake + Studio) | Q5 **APROBAR** at `53d9671` | accepted |
+| Studio QA-021 (completion-popup assertion) | context-dependent (3/3 fail in the long job, 3/3 pass minimal) | documented limitation |
+| Native distribution (install, upgrade, rollback, relocate, use, uninstall) | Q4 APROBAR; QA-030 root cause proven and fixed here | accepted, experimental scope |
+| Native launcher (QA-020) | open in the lab; this branch's masked probe passes | experimental incompatibility, not in the alpha claim |
+| LuaNC | G8 `ff212b4` merged as a candidate; Q5 does not approve it | experimental, pending acceptance |
+| LÖVE Native | LuaMake front-end implemented and cross-checked; runtime not imported | experimental, pending an Interop checkpoint |
+| Interop SDK | Q4/Q5 APROBAR at `9e300d8` in its own scope | accepted, experimental scope |
+
+### Evidence
+
+- Q5: `quality/HANDOFF.md` and `quality/ACCEPTANCE.md` at `ba5151c`; conventional
+  matrix over `53d9671`; Studio minimal job 50987795827 (3/3) against the g11 job
+  50967041295 (3/3 popup-only failures).
+- LuaNC G8: `ff212b4`, `luanc` run 50953759610 and matrix run 50953759651.
+- This branch after the merge (`c0d83a9`), locally: TermLib suite 726/726,
+  four contract modalities 22/22 plus the launcher probe, Studio E2E 18/18,
+  PTY suite of the six applications (five visual equivalences) with the torn
+  path normalized, native prefix compiling a C project with every interpreter
+  masked.
+- Bionic: the job passes the suite with `openssl` installed; the mirror is now
+  fixed with `TERMUX_PKG_NO_MIRROR_SELECT=1`.
+
+### Conventional distribution candidate
+
+Built from the merged tree with `lua tools/dist.lua package` (reproducible:
+sorted members, fixed mtime/owner, MANIFEST.sha256 per tree):
+
+| Archive | Files | SHA-256 |
+| --- | ---: | --- |
+| `termlib-0.5.0-dev.tar.gz` | 381 | `aef424bdddaa78fdad16c7c4949d3b0888c159ceab48e80efa080adaec4b8182` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `4510be64ca56ba7d143d637e00c42dd158dcd924fafd84f486b14f86c4652c4b` |
+
+`tools/dist.lua install` into a clean prefix installs 33 files, `bin/luamake
+--version` answers `luamake 0.5.0-dev`, and `uninstall` leaves the prefix
+empty. The archive contains docs, so the published SHA256SUMS is regenerated
+at the release commit; nothing is published.
+
+### Request to Quality Lab (focused revalidation)
+
+Revalidate the candidate head (this merge or its docs successor) with:
+QA-021 in both the minimal and the long job, QA-020 with its probe conditions
+stated explicitly (relocated project? `LUA` set?), and the native distribution
+(QA-030 stays mandatory). Pin LuaNC at `ff212b4` for the experimental runs -
+never the G9 tip - and Interop at `9e300d8` or its next green checkpoint.
+`quality/pins/*.pin` is the channel; the pins live on the lab's branch.
+
+### Recommendation
+
+- **Conventional alpha (TermLib + LuaMake + Studio): approved and ready to
+  publish** once the candidate's CI is green. QA-021 goes in the release notes
+  with its regression test.
+- **Experimental components stay out of the claim**: LuaNC, the native
+  launcher and LÖVE Native are not approved; the Interop SDK is approved only
+  in its own scope.
+- No merge into `main` and no release without the owner's authorization.
