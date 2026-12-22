@@ -36,11 +36,18 @@ what is verified today, not a promise.
   same audit matched the reference for read(0), multiple formats, partial
   reads, fractional counts, numeral prefixes, pipes, io.lines and read
   errors (nil, message, errno).
-- Standard library subset: base, string (including the full pattern
-  library: find/match/gmatch/gsub), table, math, os
-  (clock/time/date/getenv/exit/remove/rename/tmpname/difftime/execute),
-  io with file handles (open/close/read/write/lines/seek/flush/input/
-  output/type and the standard streams), utf8.
+- Standard library: base, string (patterns and
+  pack/packsize/unpack), table (move, the reference sort), math (complete,
+  including the trigonometric functions and modf/ult), os
+  (clock/time/date with *t/getenv/exit/remove/rename/tmpname/difftime/
+  execute/setlocale), io with file handles (open/close/read/write/lines/
+  seek/flush/input/output/type/tmpfile/popen and the standard streams),
+  utf8, coroutine, debug.getinfo/traceback and warn.  Every library is an
+  entry of package.loaded (require("math") works); package.path, cpath,
+  searchpath and config exist.  package.loadlib (Interop) and a
+  customizable package.searchers are the documented gaps (L-007, L-020).
+  docs/CONFORMANCE.md tracks the conformance with Lua 5.4 finding by
+  finding.
 - Weak tables (`__mode` keys/values) and ephemerons in the GC;
   `__gc` finalizers (reverse order, resurrection, weak interaction, state
   close, errors swallowed); `LUANC_GCSTRESS=N` for root-stress testing.
