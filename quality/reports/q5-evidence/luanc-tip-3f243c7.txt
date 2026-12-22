@@ -1,0 +1,7 @@
+# LuaNC tip 3f243c7 - own-CI evidence (run 50985039528)
+# From the ASan/UBSan job log:
+FAIL 12_closures              exit 0/0
+  line 20:
+    ref: "true\9nil\
+"
+    got: "true\

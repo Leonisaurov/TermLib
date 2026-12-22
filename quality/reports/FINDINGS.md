@@ -428,9 +428,11 @@ Component: Studio. Revision: product `5158159`, CI run 50888323359.
   clangd, a real git checkout of `53d9671`, no preceding steps - passes the E2E
   **3/3** (exit 0), while the long g11 job fails 3/3 on the same assertion. The
   failure therefore depends on the surrounding job (state or latency left by
-  earlier steps), not on Studio's functionality. The exact interfering factor
-  is not identified; the regression test is kept and the item is a documented
-  limitation of the alpha, not a blocker.
+  earlier steps), not on Studio's functionality.
+- The two experiments differ in many factors, so a Studio UI race under load is
+  not excluded and the exact interfering factor is not identified. The
+  regression test is kept; the item is a documented limitation with an open
+  question for the Studio owner, not a proven blocker.
 
 ## QA-022 - `__eq` is not tried on the first operand (medium)
 

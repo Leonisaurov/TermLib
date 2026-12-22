@@ -11,7 +11,7 @@ A green CI of another agent is a **candidate signal, never an acceptance**.
 
 | Component | Commit | Category |
 | --- | --- | --- |
-| Quality Lab | `ccab9e6` (round start `0dd50cd`) | pinned candidate (this branch) |
+| Quality Lab | `ba5151c` (round start `0dd50cd`) | pinned candidate (this branch) |
 | TermLib / LuaMake (G13) | `53d9671` | pinned candidate, unchanged from Q4 |
 | LuaNC | `ff212b4` | pinned candidate: the last green checkpoint |
 | Interop | `9e300d8` | pinned candidate: the last green checkpoint |
@@ -23,11 +23,16 @@ mismatch `true\tnil` vs `true`, cross aarch64) and Interop `f618c79` (its
 executable bit; `matrix` red on Bionic). A revision whose own CI is red is not a
 checkpoint.
 
+Per-campaign Interop pin: the interop campaign's pin file names the last green
+checkpoint `9e300d8`; the standard/g11/deep pin files still name `8629874`, the
+mission's candidate, and their provenance records it. No interop test runs in
+those profiles - the value is recorded, not executed.
+
 ## Q5 evidence
 
 | Check | Run | Outcome |
 | --- | --- | --- |
-| Q4 final standard workflow | 50985210979 at `0dd50cd` | gate rejects only the official `utf8` (QA-029); the XPASS entries are QA-003 |
+| standard workflow at the Q4 checkpoint | 50985210979 at `0dd50cd` | gate rejects only the official `utf8` (QA-029); the XPASS entries are QA-003 |
 | Studio, minimal job (mirrors the owner's matrix job) | 50987795827 | **3/3 attempts pass** (exit 0), 2m33s |
 | Studio in the g11 job (Q4) | 50967041295 | 3/3 attempts fail only the completion-popup header |
 
@@ -46,10 +51,12 @@ The same commit `53d9671`, the same test, the same pinned lua-language-server
 So reception and insertion are functional; the failing part is the harness's
 fixed-time capture of the popup header, which depends on the surrounding job
 (most plausibly latency of the language server or of the UI under the state the
-earlier steps leave). It is **not a Studio functional defect** and it is not
-proven to be purely visual either: the exact interfering factor is not
-identified. Classification: **documented limitation of the alpha** (context-
-dependent lab assertion), the regression test is kept.
+earlier steps leave). The two experiments differ in many factors, so a Studio
+UI race under load is **not excluded**: the failure is environment-dependent,
+the exact interfering factor is not identified, and it is not proven to be
+purely visual. Classification: **documented limitation with an open question
+for the Studio owner**; the regression test is kept (`q5-evidence/`
+`studio-minimal-50987795827.txt` for the passing job).
 
 ## Q5.2 Launcher and distribution (QA-020)
 
@@ -67,7 +74,8 @@ evidence**:
 - `6c3e376`: `utf8.char` now sizes its buffer (QA-029 candidate fix) and
   `load` environments are chunk-local (QA-025 candidate fix).
 - QA-031 (`buf_add` null `memcpy`) and QA-032 (`ipairs` counter overflow) are
-  still present at `3f243c7`.
+  still present statically in the source at `3f243c7` (read with `git show`;
+  the lab did not execute that tip).
 
 QA-003, QA-023, QA-025 and QA-026 stay open. LuaNC is not approved: it has an
 unexpected abort (QA-029), unresolved sanitizer evidence at its own tip, and
@@ -79,7 +87,7 @@ QA-033 (heap-use-after-free) observed in the Interop tree.
 - The Interop tip `f618c79` is not a checkpoint: QA-034 (the LOVE build script
   committed `100644`, exit 126 in the owner's CI) and QA-033 (ASan
   heap-use-after-free in `lnc_hashvalue` under the lume suite) are its own CI's
-  evidence. I5 is not consolidated.
+  evidence (`q5-evidence/interop-tip-f618c79.txt`). I5 is not consolidated.
 - **LOVE Native** remains not executable in this lab: three runs (two with
   pinned log excerpts) build the authentic engine and open a window titled
   `Untitled` that never runs the game's `main.lua`, while the owner's job is
@@ -91,20 +99,21 @@ QA-033 (heap-use-after-free) observed in the Interop tree.
 
 | Component | Verdict | Reason |
 | --- | --- | --- |
-| TermLib conventional | **APROBAR** | TermLib suite, PTY audit (`hello`, `studio`), real terminals and bounded soaks green at `53d9671`; QA-021 documented below |
-| LuaMake conventional | **APROBAR** | four contract modalities 22/22 and the Xmake 3.1.3 differential green |
-| Studio | **APROBAR CON UNA LIMITACIÓN DOCUMENTADA** | QA-021: the completion-popup assertion fails only in the long g11 job, 3/3 pass in the minimal job; the functionality works |
-| **Overall conventional alpha** (TermLib + LuaMake + Studio) | **APROBAR** | no blocking condition in the conventional scope |
+| TermLib conventional | **APROBAR** | TermLib suite and PTY audit (`hello`, `studio`) green in the Q5 standard run; real terminals and bounded soaks green in the Q4 g11 run at the same pin (50964079619), cited as such |
+| LuaMake conventional | **APROBAR** | four contract modalities 22/22 (Q4 g11 run) and the Xmake 3.1.3 differential green (Q4 deep run 50964558638), same pin; the Q5 standard run skips xmake (deep only) |
+| Studio | **APROBAR CON CONDICIONES** | QA-021 is documented as a limitation (popup assertion context-dependent; functionality works), but the owner should confirm the timing and it must appear in the release notes |
+| **Overall conventional alpha** (TermLib + LuaMake + Studio) | **APROBAR CON CONDICIONES** | the only condition is QA-021's documentation and the Studio owner's confirmation; no blocking defect is known in the conventional scope |
 
-**Must be met before publishing**: none in the conventional scope. The
-release notes must record QA-021 (and keep its regression test); if the Studio
-owner finds the interfering step, it can be removed later.
+**Must be met before publishing**: record QA-021 in the release notes and keep
+its regression test; the Studio owner confirms whether the assertion's timing
+(the interfering step) is fixed or accepted.
 
 **Documented non-blocking limitations**: QA-021 (context-dependent popup
-assertion). **Kept out of the alpha claim (experimental, not approved)**:
-LuaNC (QA-029, QA-031, QA-032, QA-033, QA-003, QA-023, QA-025, QA-026), the
-native launcher (QA-020), LOVE Native (not executable here), and the Interop
-SDK is approved only in its own scope. None of them is presented as supported.
+assertion; 3/3 pass in the minimal job, 3/3 fail in the g11 job).
+**Kept out of the alpha claim (experimental, not approved)**: LuaNC (QA-029,
+QA-031, QA-032, QA-033, QA-003, QA-023, QA-025, QA-026), the native launcher
+(QA-020), LOVE Native (not executable here), and the Interop SDK is approved
+only in its own scope. None of them is presented as supported.
 
 ---
 

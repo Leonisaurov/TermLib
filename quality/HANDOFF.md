@@ -30,10 +30,10 @@ without the executable bit). `REVISIONS.md` records the reconciliation.
 
 ### Verdicts (short)
 
-Conventional alpha (TermLib + LuaMake + Studio): APROBAR, with QA-021 as a
-documented limitation. LuaNC experimental, the native launcher and LOVE Native
-are not approved and stay out of the claim; the Interop SDK is approved in its
-own scope.
+Conventional alpha (TermLib + LuaMake + Studio): APROBAR CON CONDICIONES
+(QA-021 documented in the release notes and confirmed by the Studio owner).
+LuaNC experimental, the native launcher and LOVE Native are not approved and
+stay out of the claim; the Interop SDK is approved in its own scope.
 
 ## Q4 round (2026-12-22, UTC)
 
