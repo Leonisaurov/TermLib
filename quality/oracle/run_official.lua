@@ -159,7 +159,7 @@ local function profile_file(path, name)
   local last = 0
   for k = 1, total do
     local nextline = lines[k + 1]
-    if (k == total or (nextline and nextline:match("^%S"))) and k - last >= step then
+    if (k == total or (nextline and nextline:match("^%S"))) and (k - last >= step or k == total) then
       last = k
       local srcpath = string.format("%s/%s-%04d.lua", dir, name, k)
       lab.writefile(srcpath, table.concat(lines, "\n", 1, k) .. "\n")
