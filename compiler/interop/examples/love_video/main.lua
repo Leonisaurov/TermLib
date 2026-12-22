@@ -12,9 +12,13 @@
 local LOG = "run.log"
 local AUTO_FRAMES = tonumber(os.getenv("LOVE_NATIVE_AUTO_FRAMES") or "") or 0
 local SAMPLE_AT = 20
+-- Mid-run rewind and play again: repeated playback means tell restarts
+-- instead of staying stuck (frames can run faster than the one-second clip,
+-- so the check is the restart, not that the clip had ended).
+local REPLAY_AT = 45
 
 local state = { frames = 0, playing = false, tell = 0, nonblank = false,
-  stream_ok = false, error = "" }
+  stream_ok = false, error = "", replay = false, tell_before = 0, tell_after = 0 }
 
 function love.load()
   love.window.setTitle("LOVE Native - video")
@@ -49,13 +53,25 @@ function love.update()
       end
     end
   end
-  if state.frames >= (AUTO_FRAMES > 0 and AUTO_FRAMES or 60) then
+  if state.frames == REPLAY_AT and state.video then
+    state.tell_before = state.video:tell()
+    state.video:rewind()
+    state.video:play()
+  end
+  if state.frames == REPLAY_AT + 5 and state.video then
+    state.tell_after = state.video:tell()
+    state.replay = state.video:isPlaying() and state.tell_after < state.tell_before
+  end
+  if state.frames >= (AUTO_FRAMES > 0 and AUTO_FRAMES or 90) then
     local fields = {
       ("video=%s"):format(state.video and "yes" or "no"),
       ("stream=%s"):format(tostring(state.stream_ok)),
       ("playing=%s"):format(tostring(state.playing)),
       ("tell=%.2f"):format(state.tell),
       ("nonblank=%s"):format(tostring(state.nonblank)),
+      ("replay=%s"):format(tostring(state.replay)),
+      ("tell_before=%.2f"):format(state.tell_before),
+      ("tell_after=%.2f"):format(state.tell_after),
       ("frames=%d"):format(state.frames),
       ("error=%s"):format(state.error == "" and "none" or state.error:gsub(" ", "_")),
     }

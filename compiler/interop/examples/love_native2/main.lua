@@ -88,6 +88,7 @@ local function finish(reason)
     ("text_width=%d"):format(fonts.small:getWidth("LOVE Native")),
     ("audio_blips=%d"):format(state.blips),
     ("music=" .. tostring(sounds.music:isPlaying())),
+    ("music_tell=%.2f"):format(sounds.music:tell()),
     ("physics_bodies=%d"):format(world and #world:getBodies() or 0),
     ("keys=%d"):format(state.keys),
     ("mouse_moves=%d"):format(state.mouse_moves),

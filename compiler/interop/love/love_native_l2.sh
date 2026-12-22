@@ -128,6 +128,10 @@ check_native() {
     local v; v=$(field "$log" "$n")
     [ -n "$v" ] && [ "$v" -gt 0 ] || fail "$label: $n is not positive ($v)"
   done
+  # A streamed source advances while it plays (a fraction, so awk).
+  local tell; tell=$(field "$log" music_tell)
+  awk -v t="${tell:-0}" 'BEGIN { exit !(t > 0) }' \
+    || fail "$label: the streamed music did not advance (music_tell=${tell:-?})"
 }
 
 # 4. First native run (saves the high score), second run (loads it).

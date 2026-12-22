@@ -29,6 +29,9 @@ fail() { echo "video FAIL: $*" >&2; exit 1; }
 cmake -S "$LOVE_SRC" -B "$BUILD" -DLUANC_AOT_SOURCE="$WORK/aot.c" > /dev/null
 cmake --build "$BUILD" --target love -j"$(nproc)" > "$WORK/build.log" 2>&1 \
   || { tail -20 "$WORK/build.log" >&2; fail "the engine did not build"; }
+# The build has no RPATH on purpose: the engine library comes from the tree.
+LIBDIRS=$(find "$BUILD" -name '*.so*' -printf '%h\n' 2>/dev/null | sort -u | paste -sd: -)
+export LD_LIBRARY_PATH="$LIBDIRS:${LD_LIBRARY_PATH:-}"
 
 # check_log <log> <label>: the video evidence.
 check_log() {
@@ -40,6 +43,12 @@ check_log() {
   grep -q "nonblank=true" "$log" || fail "$label: no decoded pixel reached the canvas"
   tell=$(sed -n 's/.*tell=\([0-9.]*\).*/\1/p' "$log")
   awk -v t="${tell:-0}" 'BEGIN { exit !(t > 0) }' || fail "$label: the stream did not advance (tell=${tell:-?})"
+  # Repeated playback: after the clip ends, rewind and play again.
+  grep -q "replay=true" "$log" || fail "$label: the video did not replay"
+  before=$(sed -n 's/.*tell_before=\([0-9.]*\).*/\1/p' "$log")
+  after=$(sed -n 's/.*tell_after=\([0-9.]*\).*/\1/p' "$log")
+  awk -v b="${before:-0}" -v a="${after:-0}" 'BEGIN { exit !(a < b) }' \
+    || fail "$label: tell did not restart on replay (before=${before:-?} after=${after:-?})"
 }
 
 # 2. Native run.
