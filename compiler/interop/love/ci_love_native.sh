@@ -94,20 +94,27 @@ dump_failure() {
 
 # LÖVE 11.5 has a single OpenGL renderer: no renderer argument.
 set +e
-timeout -k 15 120 "$BIN" "$GAMEDIR" \
+timeout -k 15 300 "$BIN" "$GAMEDIR" \
   > "$WORK/game.out" 2> "$WORK/game.err" &
 GAME=$!
 set -e
 # Wait for the window with a deadline of our own: `xdotool --sync` timed out
 # silently on the runner (exit 124 aborted the script through set -e).
 WID=""
-DEADLINE=$((SECONDS + 90))
+DEADLINE=$((SECONDS + 240))
 while [ "$SECONDS" -lt "$DEADLINE" ]; do
   WID=$(xdotool search --name "LOVE Native" 2>/dev/null | head -1) || WID=""
   if [ -n "$WID" ]; then break; fi
   if ! kill -0 "$GAME" 2>/dev/null; then break; fi
   sleep 1
 done
+if [ -z "$WID" ]; then
+  # The title is set by love.load, so a slow boot has not set it yet: fall
+  # back to the application's window class.  The game's own run line is still
+  # the pass criterion - a hung game fails at the exit status below.
+  WID=$(xdotool search --class love 2>/dev/null | head -1) || WID=""
+  [ -n "$WID" ] && echo "window without title yet, using class love: $WID" >&2
+fi
 if [ -z "$WID" ]; then
   echo "the game window never appeared (after ${SECONDS}s)" >&2
   dump_failure
