@@ -14,7 +14,7 @@ local pwd = io.popen("pwd"):read("*l")
 if not here:match("^/") then here = (pwd or ".") .. "/" .. here end
 local root = here:gsub("[/\\]tools$", "")
 if root == here then root = "." end
-package.path = here .. "/?.lua;" .. package.path
+package.path = here .. "/?.lua;" .. root .. "/compiler/tests/?.lua;" .. package.path
 
 local native_apps = require("native_apps")
 local T = require("support")

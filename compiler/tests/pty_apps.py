@@ -93,6 +93,12 @@ RENDERED = {}
 def normalized_lines(text, workdir):
     """Stable line multiset: no ANSI, no path or per-run timestamp noise."""
     text = text.replace(workdir, "<WORK>")
+    # The PTY stream is a superposition of frames: a redraw can leave a path
+    # with a few bytes missing or repeated, so the exact workdir string is not
+    # always present. The temp-directory pattern is normalized as well, so a
+    # torn write of the same path compares equal to a complete one.
+    text = re.sub(re.escape(os.path.dirname(workdir)) + r"/pty-app-[A-Za-z0-9_-]*",
+                  "<WORK>", text)
     text = re.sub(r"note-[\d-]+", "note-<TS>", text)
     text = re.sub(r"(<WORK>)/\d+", r"\1", text)  # per-run timing in the status line
     lines = []
