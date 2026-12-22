@@ -71,7 +71,10 @@ fi
 
 # 4. Let it draw, capture the window itself, then send the keys.
 sleep 3
-import -window "$WID" "$WORK/shot.png" 2>/dev/null || import -window root "$WORK/shot.png"
+# A GL window can make ImageMagick's X11 capture wait forever: bound it and
+# fall back to the root window, which the L1 test already captures.
+timeout 10 import -window "$WID" "$WORK/shot.png" 2>/dev/null \
+  || timeout 10 import -window root "$WORK/shot.png"
 COLORS=$(identify -format "%k" "$WORK/shot.png" 2>/dev/null || echo 0)
 for k in $KEYS; do
   xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus --sync "$WID" 2>/dev/null || true

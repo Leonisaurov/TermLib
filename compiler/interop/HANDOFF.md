@@ -106,8 +106,15 @@ there is one runtime, not two.
   workers stopped and joined, and a self-restart that is detected on the
   second boot.  `love/love_native_l3.sh` drives the native binary and the same
   source under conventional LOVE and checks every value in `run.log`.
-- Not yet verified: the engine build and the graphical run need CI (the L3
-  script is wired into `ci_love_native.sh`).
+- **Verified** in this session on a locally built engine (LÖVE 11.5 + the
+  SDK, Xvfb): three consecutive native processes, each with its restart,
+  all pass every check in `run.log` (4 workers, 48 results, checksum 38024
+  = the sequential sum, 98 = the named-channel reference, 4 stopped, error
+  seen by `getError` and by the `threaderror` callback), and conventional
+  LÖVE 11.5 agrees on the same values.  The first run found what a smoke
+  test would have hidden: the game hung in `Channel::demand` because every
+  thread body received the traceback function as its first argument (see
+  the runtime record below).
 
 ### Open findings
 
@@ -125,6 +132,51 @@ there is one runtime, not two.
   initializes the engine snippets on every state (thread states included).
 - LÖVE L1/L2 limits are listed in `love/README.md` (no run-time
   compilation in strict mode, thread/continuation semantics).
+
+## I4 record - the runtime fixes LÖVE forced (verified)
+
+Three defects in the shared runtime, each reproduced and fixed with a
+reference check, not just "it builds now":
+
+- **`xpcall` handler passed as an argument** (`lnc_xpcall`): `args` is
+  `[function, handler, arguments...]`, but the call forwarded the handler as
+  the function's first argument.  `xpcall(f, h, 10, 20)` called `f(h, 10, 20)`.
+  LÖVE's `lua_pcall` with the traceback function made every `love.thread`
+  body receive it.  Fixed by shifting the arguments and keeping the handler
+  out of the call; error path uses the saved handler.  Evidence:
+  `xpcall(f, h, 10, 20)` now prints 2 arguments; the L3 game starts.
+- **Dynamic-module bookkeeping leaked at close** (`lnc_closestate`): the
+  32-byte nodes of the per-state `dynmods` list were never freed (LeakSanitizer
+  in the lume suite).  The dlopen handles stay loaded by design; the nodes
+  are freed now.  Evidence: lume 262/262 under ASan with no leak report.
+- **`short_src` lost the file name**: a source path longer than the buffer
+  was cut at its end; `luaO_chunkid` keeps the tail for `@` names.  lume's
+  `trace` test asserts the ".lua" suffix.  Evidence: lume 262/262.
+
+Known, documented, not changed in I4: the message handler runs after the
+erroring frames are unwound, so a `debug.traceback` inside it shows only the
+handler's caller chain (reference Lua calls the handler before unwinding).
+
+## I4.4 - external corpus
+
+Unmodified real games, pinned by commit, licensed by their own projects
+(`corpus/README.md` has the table and the run instructions):
+
+- `piXelicidio/locas-ants` (MIT): **runs**.  39 modules compiled, window,
+  a 28k-colour frame, clean exit - no run-time compilation.
+- `noooway/love2d_arkanoid_tutorial` 3-17 (MIT): **compiles** (44 modules,
+  30 game); boots to LÖVE's error screen because the game targets LÖVE 0.9
+  (`newSource` with one argument) - identical failure under conventional
+  LÖVE 11.5, so it is not a Native difference.
+- `lilybeevee/bab-be-u`: **does not compile**: it requires LuaJIT's `ffi`,
+  a LuaJIT extension LuaNC does not provide.
+
+What the corpus found in the tooling: a require name is not a path
+(`libs.suit` is `libs/suit/init.lua`, `levels/sequence` and `levels.sequence`
+are one file).  The registry registers every name a module can be required
+by (dots, slashes, and the directory of an `init.lua`), and the compiler
+compiles each file once - a second name aliases the same unit, while the same
+chunk name with different source is an error.
 
 ## Delivered in I1
 

@@ -118,3 +118,52 @@ The reference comes from the distribution's LÖVE package, so its engine
 version may differ from the pinned 11.5 tree (recorded in the CI log):
 the game code and the rendering path are what is compared, not two
 identical engine builds.
+
+# Threads, channels and states (LÖVE Native vs conventional LÖVE)
+
+The costs that only exist once a game uses the engine's threading: creating
+and closing a thread state, moving data between states through a channel,
+and coroutines.  `benchmarks/love/` is a small LÖVE game (`main.lua`,
+`idle.lua`, `echo.lua`); the corpus runner builds and runs it unchanged:
+
+```sh
+compiler/interop/love/love_native_corpus.sh \
+  <love-native> <love-src> <build> <work> compiler/interop/benchmarks/love
+love compiler/interop/benchmarks/love            # the reference
+```
+
+Every case runs five times and reports the median with the min..max spread,
+per operation.
+
+| Case | LOVE Native (LuaNC, LÖVE 11.5) | Conventional LÖVE (LuaJIT, 11.5) |
+| --- | ---: | ---: |
+| Lua call | 14.5 ns | not measurable (LuaJIT optimizes the loop away) |
+| Thread state create + body + join | 1674.5 us | 188.3 us |
+| Channel round trip (push + demand) | 3.9 us | 5.6 us |
+| Coroutine create + resume | 7.9 us | 0.13 us |
+| Memory after 40 thread states, closed | 6.25 KB | 7.50 KB |
+
+Measured on the development machine (Xvfb, llvmpipe, same game), one run
+each, five repetitions.  The machine is shared and noisy (the thread row
+moved 1.4..3.0 ms between repetitions); the ratios are the readable part,
+not the third digit.
+
+Reading:
+
+- **Coroutines cost the C stack** (7.9 us vs 0.13 us): the stackful design
+  (D-013) allocates a stack per coroutine; LuaJIT's are stackless.  A game
+  that creates a coroutine per event is fine, one that creates thousands
+  per frame is not.
+- **A thread state is ~9x more expensive than under LuaJIT** (1.7 ms): each
+  state runs `luaL_openlibs`, the AOT registry setup, and the requires a
+  thread needs.  The registry setup initializes *every* constant pool of
+  the executable, not only the modules the thread loads - the next
+  optimization is per-unit lazy initialization (`lnc_aot_pool` growing the
+  outer array, `lnc_unit_N_init` guarded by its own pool), and this row is
+  how its effect would be measured.  It is not a correctness problem: the
+  pool contents belong to the state and are freed at close.
+- **Channel traffic is comparable** to LuaJIT's (both go through the same
+  C++ Channel with Variant copies; the difference is inside the noise).
+- **Memory does not grow with the number of states**: after 40 closed
+  states the live heap is what one open state needs (the AOT pools are
+  per state and freed at close).
