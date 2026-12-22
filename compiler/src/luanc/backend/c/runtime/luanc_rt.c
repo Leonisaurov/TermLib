@@ -1688,7 +1688,7 @@ static int64_t lnc_imul(int64_t a, int64_t b) { return (int64_t)((uint64_t)a * (
 static int64_t lnc_ineg(int64_t a) { return (int64_t)(0u - (uint64_t)a); }
 
 static int64_t lnc_iidiv(lnc_state *S, int64_t a, int64_t b) {
-  if (b == 0) lnc_runtime_error(S, "attempt to perform 'n//0'");
+  if (b == 0) lnc_runtime_error(S, "attempt to divide by zero");
   if (b == -1) return lnc_ineg(a);
   {
     int64_t q = a / b;
@@ -1789,7 +1789,13 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
       lnc_value bad = a;
       if (isbit || op == LNC_A_BNOT) {
         int64_t tmp;
-        if (lnc_toint(a, &tmp)) bad = b;
+        /* A number without an exact integer value is its own error, as in
+         * the reference (luaG_tointerror). */
+        if (lnc_isnum(a) && !lnc_toint(a, &tmp))
+          lnc_runtime_error(S, "number has no integer representation");
+        if (op != LNC_A_BNOT && lnc_isnum(b) && !lnc_toint(b, &tmp))
+          lnc_runtime_error(S, "number has no integer representation");
+        if (lnc_isnum(a)) bad = b;
         lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value", lnc_typename(bad));
       } else {
         lnc_value tmp;

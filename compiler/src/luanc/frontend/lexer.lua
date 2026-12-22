@@ -186,7 +186,8 @@ function Lexer:read_long(level, after, startline, is_comment)
   while true do
     if self.pos > self.n then
       local what = is_comment and "long comment" or "long string"
-      self:error_at(startline, 1, "unfinished " .. what .. " (starting at line " .. startline .. ")")
+      self:error_at(startline, 1,
+        "unfinished " .. what .. " (starting at line " .. startline .. ") near <eof>")
     end
     local b = string.byte(self.src, self.pos)
     if b == 93 then -- ']'
@@ -214,13 +215,21 @@ end
 
 function Lexer:read_string(delim)
   local startline = self.line
+  local start = self.pos
   self.pos = self.pos + 1
   local out = {}
   local escapes = { a = "\a", b = "\b", f = "\f", n = "\n", r = "\r",
                     t = "\t", v = "\v", ["\\"] = "\\", ['"'] = '"', ["'"] = "'" }
+  -- The reference reports the token read so far: "'" .. text .. "'".  The
+  -- exact stop is the last byte the lexer examined (it is part of the
+  -- message even when it was not consumed).
+  local function fail(msg, stop)
+    local text = self.src:sub(start, stop or self.pos)
+    self:error_at(startline, 1, msg .. " near '" .. text .. "'")
+  end
   while true do
     if self.pos > self.n then
-      self:error_at(startline, 1, "unfinished string")
+      self:error_at(startline, 1, "unfinished string near <eof>")
     end
     local c = self.src:sub(self.pos, self.pos)
     if c == delim then
@@ -230,7 +239,7 @@ function Lexer:read_string(delim)
       self.pos = self.pos + 1
       local e = self.src:sub(self.pos, self.pos)
       if e == "" then
-        self:error_at(startline, 1, "unfinished string")
+        self:error_at(startline, 1, "unfinished string near <eof>")
       elseif escapes[e] then
         out[#out + 1] = escapes[e]
         self.pos = self.pos + 1
@@ -240,9 +249,8 @@ function Lexer:read_string(delim)
       elseif e == "x" then
         self.pos = self.pos + 1
         local h1, h2 = self.src:sub(self.pos, self.pos), self.src:sub(self.pos + 1, self.pos + 1)
-        if not (h1:match("%x") and h2:match("%x")) then
-          self:error_here("hexadecimal digit expected")
-        end
+        if not h1:match("%x") then fail("hexadecimal digit expected") end
+        if not h2:match("%x") then fail("hexadecimal digit expected", self.pos + 1) end
         out[#out + 1] = string.char(tonumber(h1 .. h2, 16))
         self.pos = self.pos + 2
       elseif e == "z" then
@@ -260,35 +268,41 @@ function Lexer:read_string(delim)
       elseif e == "u" then
         self.pos = self.pos + 1
         if self.src:sub(self.pos, self.pos) ~= "{" then
-          self:error_here("missing '{' in \\u{xxxx}")
+          fail("missing '{' in \\u{xxxx}")
         end
         self.pos = self.pos + 1
         local hex = self.src:match("^(%x+)", self.pos) or ""
-        if hex == "" then self:error_here("hexadecimal digit expected") end
+        if hex == "" then fail("hexadecimal digit expected") end
         self.pos = self.pos + #hex
         if self.src:sub(self.pos, self.pos) ~= "}" then
-          self:error_here("missing '}' in \\u{xxxx}")
+          fail("missing '}' in \\u{xxxx}")
         end
         self.pos = self.pos + 1
         -- Lua allows at most 8 hex digits; the value must fit 31 bits.
         local v = 0
         for i = 1, #hex do v = v * 16 + tonumber(hex:sub(i, i), 16) end
         if #hex > 8 or v > 0x7FFFFFFF then
-          self:error_here("UTF-8 value too large")
+          -- The reference's token text stops at the last hex digit.
+          fail("UTF-8 value too large", self.pos - 2)
         end
         out[#out + 1] = utf8_encode(v)
       elseif is_digit(string.byte(e)) then
         local digits = self.src:match("^%d%d?%d?", self.pos)
         local v = tonumber(digits)
-        if v > 255 then self:error_here("decimal escape too large") end
+        if v > 255 then
+          -- The reference's token text runs through the closing delimiter.
+          local stop = self.pos + #digits
+          if self.src:sub(stop, stop) ~= delim then stop = stop - 1 end
+          fail("decimal escape too large", stop)
+        end
         out[#out + 1] = string.char(v)
         self.pos = self.pos + #digits
       else
-        self:error_here("invalid escape sequence '\\" .. e .. "'")
+        fail("invalid escape sequence '\\" .. e .. "'")
       end
     elseif is_newline(string.byte(c)) then
       -- literal newline inside a short string is an error in Lua
-      self:error_at(startline, 1, "unfinished string")
+      fail("unfinished string", self.pos - 1)
     else
       out[#out + 1] = c
       self.pos = self.pos + 1
