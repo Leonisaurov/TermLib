@@ -135,8 +135,8 @@ there is one runtime, not two.
 
 ## I4 record - the runtime fixes LÖVE forced (verified)
 
-Three defects in the shared runtime, each reproduced and fixed with a
-reference check, not just "it builds now":
+Defects in the shared runtime, each reproduced and fixed with a reference
+check, not just "it builds now":
 
 - **`xpcall` handler passed as an argument** (`lnc_xpcall`): `args` is
   `[function, handler, arguments...]`, but the call forwarded the handler as
@@ -149,6 +149,13 @@ reference check, not just "it builds now":
   32-byte nodes of the per-state `dynmods` list were never freed (LeakSanitizer
   in the lume suite).  The dlopen handles stay loaded by design; the nodes
   are freed now.  Evidence: lume 262/262 under ASan with no leak report.
+- **A collection during a table set** (found by the GC-stress interop job,
+  reproduced locally with clang ASan + `LUANC_GCSTRESS=50`): a fresh key or
+  value held only in C locals was freed by the collector before the set
+  used it (`lnc_hashvalue` read freed memory).  `lnc_state.gcstop` now pauses
+  the collector around the table mutation in `lnc_rawset` (restored by the
+  protected-call error path), and `debug.getinfo` roots its key/value pairs.
+  Evidence: lume 262/262 under clang ASan with GC stress.
 - **`short_src` lost the file name**: a source path longer than the buffer
   was cut at its end; `luaO_chunkid` keeps the tail for `@` names.  lume's
   `trace` test asserts the ".lua" suffix.  Evidence: lume 262/262.
@@ -157,7 +164,16 @@ Known, documented, not changed in I4: the message handler runs after the
 erroring frames are unwound, so a `debug.traceback` inside it shows only the
 handler's caller chain (reference Lua calls the handler before unwinding).
 
-## I4.4 - external corpus
+## I4.4 - external corpus and video
+
+Video (L4): `examples/love_video` decodes a generated Ogg/Theora stream with
+the engine's video worker, draws it into a canvas and reads the canvas back
+(a non-black pixel), and checks that `tell()` advances.  Verified locally:
+native `tell=0.41 nonblank=true`, conventional LÖVE 11.5 `tell=0.30
+nonblank=true`; `love/love_native_video.sh` runs both, `ci_love_native.sh`
+includes it.  Streaming audio was already covered by L2 (`newSource(...,
+"stream")`); gamepads need a device and are documented as such.
+
 
 Unmodified real games, pinned by commit, licensed by their own projects
 (`corpus/README.md` has the table and the run instructions):
