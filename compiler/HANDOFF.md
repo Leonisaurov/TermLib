@@ -12,7 +12,8 @@ Read this first if you continue the work in a new session.
   `ROADMAP.md` and `ARCHITECTURE.md` before changing code.
 - Decisions: `docs/decisions.md` (D-###). Limitations:
   `docs/limitations.md` (L-###). Contracts: `docs/contracts.md`.
-  Research: `docs/research.md`.
+  Conformance with Lua 5.4: `docs/CONFORMANCE.md`. Research:
+  `docs/research.md`.
 
 ## Environment
 
@@ -72,6 +73,33 @@ The differential corpus (`compiler/tests/differential/`) is the
 compatibility oracle: add a program there before/with every semantic fix.
 
 ## Next steps, in order
+
+G8 (this branch): conformance and stabilization against PUC Lua 5.4.9.
+The finding-by-finding matrix is `docs/CONFORMANCE.md`; headline results
+of the last campaign (CI run 50936296155, 14 jobs success + 1 skipped):
+- Quality Lab: 17/17 inherited findings pass, differential corpus with
+  0 new failures (14 known, 40 fixed), and the official suite runs as a
+  diagnostic in dynamic mode.
+- The library is complete (math, string.pack/unpack/packsize,
+  table.move, os.date('*t')/os.time, os.setlocale, io.tmpfile, warn,
+  package.searchpath/cpath) except package.loadlib (Interop) and a
+  customizable package.searchers (L-007).
+- Reference semantics for sort/unpack/len, gsub/gmatch empty matches,
+  __eq/__le, unary metamethod arity, utf8 positions, %q/%p and format
+  validation, <close> conformance, located diagnostics and local-slot
+  reuse (QA-017).
+- GC: an isolated ephemeron trace found a stale constructor temporary,
+  now cleared by SETLIST (QA-004); the ASan step runs the differential at
+  LUANC_GCSTRESS=1 and is clean.
+- Runtime ABI: `lnc_state` gained `gc_mode` and `gc_stepmul` (internal
+  fields; the runtime signature check invalidates old dynamic modules).
+- Interop: the runtime rooting fixes and the pcall result-aliasing fix
+  were cherry-picked from `feat/luanc-interop` with attribution; the SDK
+  part stays there.
+Still open: QA-003 stability, package.searchers/loadlib, and the
+official-suite differences listed by the diagnostic run.
+
+Then the G7 record below.
 
 1. G7 (this branch): the convergence work is committed in small steps.
    Done and verified in CI:

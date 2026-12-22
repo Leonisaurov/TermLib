@@ -514,6 +514,7 @@ lnc_state *lnc_newstate(void) {
   S->bytes = sizeof(lnc_state);
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
+  S->gc_stepmul = 100;  /* the reference's default step multiplier */
   {
     const char *stress = getenv("LUANC_GCSTRESS");
     if (stress && stress[0]) {
@@ -952,7 +953,6 @@ lnc_value lnc_rawget(lnc_state *S, lnc_value tv, lnc_value kv) {
 void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   lnc_table *t = lnc_as_table(tv);
   lnc_value k = lnc_normkey(kv);
-  int idx;
   if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
   if (k.tag == LNC_TNIL) lnc_runtime_error(S, "table index is nil");
   if (k.tag == LNC_TNUM && k.u.n != k.u.n) lnc_runtime_error(S, "table index is NaN");
@@ -1220,7 +1220,15 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (used_ < 0) used_ = -used_;
     if ((size_t)used_ > S->cstack_limit) lnc_runtime_error(S, "stack overflow");
   }
-  lnc_checkgc(S);
+  {
+    /* base may live in a plain C array (the generated main does this), which
+     * the GC does not scan.  Root the function and its arguments across the
+     * collection below: no frame exists yet to keep them alive. */
+    int i;
+    for (i = 0; i <= nargs; i++) lnc_pushroot(S, base[i]);
+    lnc_checkgc(S);
+    for (i = 0; i <= nargs; i++) lnc_poproot(S);
+  }
   if (nres >= 0) {
     outcap = nres;
   } else if (lnc_in_stack(S, outbase)) {
@@ -1630,6 +1638,10 @@ void lnc_setlist(lnc_state *S, lnc_value t, int start, lnc_value *vals, int n) {
     /* goes through rawset to keep array/hash invariants */
     lnc_rawset(S, t, lnc_intv(start + i), vals[i]);
   }
+  /* The reference pops these values from its stack.  This runtime scans the
+   * whole static frame, so the slots must be cleared explicitly or a stale
+   * value stays reachable (an ephemeron key survives its own cycle). */
+  for (i = 0; i < n; i++) vals[i] = lnc_nilv();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1761,7 +1773,9 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         lnc_runtime_error(S, "attempt to perform arithmetic on a %s value", lnc_typename(bad));
       }
     }
-    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call1(S, mm, a);
+    /* Unary operators call the metamethod with the operand twice,
+     * like the reference (its callbinTM always passes two arguments). */
+    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call2(S, mm, a, a);
     return lnc_call2(S, mm, a, b);
   }
 }
@@ -1860,13 +1874,15 @@ int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
   {
     lnc_value mm = lnc_metamethod(S, a, "__le");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, b, "__le");
-    if (mm.tag == LNC_TNIL) {
-      if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
-        lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
-      }
-      lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
+    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_call2(S, mm, a, b));
+    /* No __le: the reference tries b < a and negates it. */
+    mm = lnc_metamethod(S, b, "__lt");
+    if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, a, "__lt");
+    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_call2(S, mm, b, a));
+    if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
+      lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
     }
-    return lnc_truthy(lnc_call2(S, mm, a, b));
+    lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
   }
 }
 
@@ -1889,14 +1905,14 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
     case LNC_TNUM: return a.u.n == b.u.n;
     case LNC_TSTR: return lnc_strcompare(a, b) == 0;
     case LNC_TTABLE: {
+      lnc_value m1;
       if (a.u.gc == b.u.gc) return 1;
-      {
-        lnc_value m1 = lnc_metamethod(S, a, "__eq");
-        lnc_value m2 = lnc_metamethod(S, b, "__eq");
-        if (m1.tag == LNC_TNIL || m2.tag == LNC_TNIL) return 0;
-        if (!lnc_keyequal(m1, m2)) return 0;
-        return lnc_truthy(lnc_call2(S, m1, a, b));
-      }
+      /* Lua 5.4: __eq comes from the first operand, else from the second;
+       * it does not have to be the same function in both metatables. */
+      m1 = lnc_metamethod(S, a, "__eq");
+      if (m1.tag == LNC_TNIL) m1 = lnc_metamethod(S, b, "__eq");
+      if (m1.tag == LNC_TNIL) return 0;
+      return lnc_truthy(lnc_call2(S, m1, a, b));
     }
     default: return a.u.gc == b.u.gc;
   }
@@ -1946,13 +1962,13 @@ lnc_value lnc_len(lnc_state *S, lnc_value a) {
     lnc_table *t = (lnc_table *)a.u.gc;
     lnc_value mm = lnc_table_getcstr(t->metatable, "__len");
     if (mm.tag != LNC_TNIL) {
-      return lnc_call1(S, mm, a);
+      return lnc_call2(S, mm, a, a);  /* the operand twice, like the reference */
     }
     return lnc_intv(lnc_rawlen(S, a));
   }
   {
     lnc_value mm = lnc_metamethod(S, a, "__len");
-    if (mm.tag != LNC_TNIL) return lnc_call1(S, mm, a);
+    if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, a, a);
   }
   lnc_runtime_error(S, "attempt to get length of a %s value", lnc_typename(a));
   return lnc_nilv();
@@ -1975,7 +1991,12 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
     case LNC_TSTR: return v;
     case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD: {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
-      if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
+      if (mm.tag != LNC_TNIL) {
+        lnc_value r = lnc_call2(S, mm, v, v);
+        if (r.tag != LNC_TSTR && r.tag != LNC_TINT && r.tag != LNC_TNUM)
+          lnc_runtime_error(S, "'__tostring' must return a string");
+        return r;
+      }
       {
         char buf[64];
         const char *name = lnc_typename(v);
@@ -2210,6 +2231,13 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
+    /* out may alias args (the C API does exactly that): shift the results up
+     * by one, from the end, before writing the status in out[0]. */
+    {
+      int keep = outcap >= 2 ? (n < outcap - 1 ? n : outcap - 1) : 0;
+      int i;
+      for (i = keep; i >= 1; i--) out[i] = args[i - 1];
+    }
     if (outcap >= 1) out[0] = lnc_boolv(1);
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
@@ -2244,6 +2272,13 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     n = lnc_call(S, args, nargs - 1, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
+    /* out may alias args (the C API does exactly that): shift the results up
+     * by one, from the end, before writing the status in out[0]. */
+    {
+      int keep = outcap >= 2 ? (n < outcap - 1 ? n : outcap - 1) : 0;
+      int i;
+      for (i = keep; i >= 1; i--) out[i] = args[i - 1];
+    }
     if (outcap >= 1) out[0] = lnc_boolv(1);
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
@@ -2317,7 +2352,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-3"
+#define LNC_DYNABI "luanc-dynamic-4"
 
 /* Content signature of the runtime this host carries (set by build.lua from
  * the runtime sources); dynamic modules export theirs and must match. */

@@ -126,6 +126,69 @@ jobs:
           CC: gcc
           LUANC_GCSTRESS: "200"
         run: lua compiler/tests/run_differential.lua
+      - name: Quality Lab differential corpus (independent lab)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=50 \
+            --json=build/quality/corpus-g8.json --md=build/quality/corpus-g8.md
+      - name: Quality Lab inherited findings (independent lab)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          lua quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
+            --json=build/quality/repro-g8.json --md=build/quality/repro-g8.md
+      # The official suite is the broadest semantic oracle, but LuaNC still
+      # has tracked differences: this step is diagnostic until a full run is
+      # clean (the report lists every file's exact status).
+      - name: Official Lua 5.4 suite (independent oracle, diagnostic)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          # dynamic load() compiles at run time by invoking this command
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          sh quality/oracle/fetch_official.sh
+          lua quality/oracle/run_official.lua --level=1 --mode=dynamic \
+            --json=build/quality/official-g8.json --md=build/quality/official-g8.md
+      - name: Official string.pack tests (independent oracle, diagnostic)
+        if: matrix.cc == 'gcc' && !cancelled()
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          lua quality/oracle/run_official.lua --level=1 --mode=dynamic --files=tpack \
+            --json=build/quality/official-tpack.json --md=build/quality/official-tpack.md
+      - name: Quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-reports
+          path: build/quality/
+          if-no-files-found: ignore
       - name: Deterministic differential fuzzing
         if: matrix.cc == 'gcc'
         env:
@@ -173,6 +236,17 @@ jobs:
           ASAN_OPTIONS: "detect_leaks=0"
           UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
         run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Differential with maximum GC stress under sanitizers
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # GCSTRESS=1 collects at almost every allocation: the most
+          # demanding configuration, a use-after-free shows up immediately.
+          LUANC_GCSTRESS: "1"
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_differential.lua
 
   cross-aarch64:
     name: cross aarch64 (QEMU user)
@@ -247,7 +321,9 @@ jobs:
           export LUANC_CFLAGS="-static"   # qemu-aarch64 has no Bionic linker
           for prog in hello:compiler/examples/hello.lua \
                       coroutines:compiler/tests/differential/20_coroutines.lua \
-                      patterns:compiler/tests/differential/13_patterns.lua; do
+                      patterns:compiler/tests/differential/13_patterns.lua \
+                      tables:compiler/tests/differential/05_tables.lua \
+                      pack:compiler/tests/differential/28_pack.lua; do
             name=${prog%%:*}; src=${prog#*:}
             lua compiler/tools/luanc.lua compile "$src" -o "$name-android"
             file "$name-android"
@@ -327,7 +403,9 @@ jobs:
   # spread).  Same runner, same commit, median of several runs, LuaJIT and
   # PUC Lua measured side by side.
   benchmarks:
-    if: github.event_name == 'workflow_dispatch'
+    # On demand: workflow_dispatch (needs this file on the default branch) or
+    # a push whose message carries the [bench] marker.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench]')
     name: benchmarks (on demand)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -342,10 +420,23 @@ jobs:
         env:
           LUA: lua
         run: lua compiler/benchmarks/run.lua --runs=3 --levels=0,1 > benchmark-report.md
+      - name: Per-stage profile (interpreted vs native)
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          lua compiler/benchmarks/profile.lua > stage-profile-interpreted.txt
+          lua compiler/tools/luanc.lua compile compiler/benchmarks/profile.lua \
+            --root compiler/src -o /tmp/luanc-profile
+          /tmp/luanc-profile > stage-profile-native.txt
+          cat stage-profile-interpreted.txt stage-profile-native.txt
       - uses: actions/upload-artifact@v4
         with:
           name: benchmark-report
-          path: benchmark-report.md
+          path: |
+            benchmark-report.md
+            stage-profile-interpreted.txt
+            stage-profile-native.txt
           if-no-files-found: error
 
   # A second real operating system: executes the corpus on macOS (Mach-O,

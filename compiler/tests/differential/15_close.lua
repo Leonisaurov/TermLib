@@ -84,3 +84,18 @@ do
   local y <close> = false
   print("nil close")
 end
+
+-- QA-011: a to-be-closed variable in a multi-assignment, fed by a call
+do
+  local function f()
+    return 1, setmetatable({}, { __close = function() print("close multi") end }), 3
+  end
+  local w, y <close>, z = f()
+  print("multi", w, z)
+end
+
+-- A <close> variable with no value is nil and closes nothing
+do
+  local x <close>
+  print("no value", x)
+end

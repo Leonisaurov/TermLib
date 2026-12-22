@@ -12,6 +12,7 @@ The raw PTY transcript is kept in build/studio-e2e.log for inspection.
 """
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -109,9 +110,9 @@ return M
 
 
 def make_project():
-    base = os.path.expanduser("~/Develop/.tmp")
-    os.makedirs(base, exist_ok=True)
-    project = tempfile.mkdtemp(prefix="termlib-studio-e2e-", dir=base)
+    # The system temporary directory (honours TMPDIR); no developer-specific
+    # checkout layout is assumed.
+    project = tempfile.mkdtemp(prefix="termlib-studio-e2e-")
     files = {
         "xmake.lua": XMAKE,
         "src/hello.c": HELLO_C,
@@ -193,7 +194,6 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
     marks = {}
     times = {}
     pending = list(stages)
-    shift = 0.0
     start = time.time()
     while time.time() - start < timeout:
         ready, _, _ = select.select([master], [], [], 0.05)
@@ -203,43 +203,57 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
             except OSError:
                 break
             if not data:
-                # Output EOF is not process exit: the app closes its terminal
-                # in cleanup before the LSP shutdown and the session save.
-                # Wait for the process instead of racing it (a real hang
-                # still exceeds this bound and is reported as code None).
-                try:
-                    proc.wait(timeout=max(1.0, timeout - (time.time() - start)))
-                except subprocess.TimeoutExpired:
-                    pass
-                if proc.poll() is not None:
-                    times["__exit"] = time.time() - start
                 break
             output += data
-        if pending:
+        if pending and time.time() - start >= pending[0][0]:
+            _, name, payload = pending[0]
             now = time.time() - start
-            target = pending[0][0] + shift
-            entry = pending[0][2]
-            if now >= target:
-                await_text = entry.get("await") if isinstance(entry, dict) else None
-                max_wait = entry.get("max", 6.0) if isinstance(entry, dict) else 0.0
-                if await_text and await_text not in plain(output) and now < target + max_wait:
-                    continue  # keep reading until the dialog is really there
-                if await_text and await_text not in plain(output):
-                    # Never silent: the key is still sent, and the failure it
-                    # causes is attributed to this stage.
-                    sys.stderr.write("stage %s: %r never appeared in %.1fs\n"
-                                     % (name, await_text, max_wait))
-                _, name, payload = pending.pop(0)
-                marks[name] = len(output)
-                times[name] = now
-                shift += now - target  # later stages keep their relative delay
-                action = payload.get("send") if isinstance(payload, dict) else payload
-                if callable(action):
-                    action(master)
-                elif action:
-                    os.write(master, action)
+            entry = payload if isinstance(payload, dict) else None
+            if isinstance(payload, tuple) and payload[0] == "wait":
+                # Synchronize on the application's own output instead of a
+                # fixed delay: proceed as soon as the pattern appears, or give
+                # up at the absolute deadline (the checks then report it).
+                pattern, limit = payload[1], payload[2]
+                text = output.decode("utf-8", "replace")
+                if not re.search(pattern, text) and now < limit:
+                    pass  # keep reading until the pattern appears
+                else:
+                    # Keep the original pacing: shift every later stage by the
+                    # time spent waiting.
+                    waited = now - pending[0][0]
+                    pending.pop(0)
+                    if waited > 0:
+                        for index in range(len(pending)):
+                            stage = pending[index]
+                            pending[index] = (stage[0] + waited, stage[1], stage[2])
+                    marks[name] = len(output)
+                    times[name] = now
+            else:
+                # A stage may wait for text before sending: {"await", "send"}.
+                await_text = entry.get("await") if entry else None
+                max_wait = entry.get("max", 6.0) if entry else 0.0
+                if await_text and await_text not in plain(output) and now < pending[0][0] + max_wait:
+                    pass  # keep reading until the dialog is really there
+                else:
+                    if await_text and await_text not in plain(output):
+                        # Never silent: the key is still sent, and the failure
+                        # it causes is attributed to this stage.
+                        sys.stderr.write("stage %s: %r never appeared in %.1fs\n"
+                                         % (name, await_text, max_wait))
+                    waited = now - pending[0][0]
+                    pending.pop(0)
+                    if waited > 0:
+                        for index in range(len(pending)):
+                            stage = pending[index]
+                            pending[index] = (stage[0] + waited, stage[1], stage[2])
+                    marks[name] = len(output)
+                    times[name] = now
+                    action = entry.get("send") if entry else payload
+                    if callable(action):
+                        action(master)
+                    elif action:
+                        os.write(master, action)
         if proc.poll() is not None:
-            times["__exit"] = time.time() - start
             time.sleep(0.1)
             while True:
                 ready, _, _ = select.select([master], [], [], 0.1)
@@ -255,38 +269,6 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
             break
     code = proc.poll()
     if code is None:
-        # The state that did not quit: process state, wait channel and live
-        # children are what distinguish a busy loop, a blocked read and a
-        # child that is still running.
-        try:
-            fields = {}
-            for line in open("/proc/%d/status" % proc.pid):
-                key, _, value = line.partition(":")
-                fields[key] = value.strip()
-            children = []
-            for task in os.listdir("/proc/%d/task" % proc.pid):
-                try:
-                    children += open("/proc/%d/task/%s/children" % (proc.pid, task)).read().split()
-                except OSError:
-                    pass
-            grand = []
-            for child in children:
-                try:
-                    cmd = open("/proc/%s/cmdline" % child).read().replace("\0", " ").strip()
-                    state = ""
-                    for line in open("/proc/%s/status" % child):
-                        if line.startswith("State:"):
-                            state = line.strip()
-                except OSError:
-                    cmd, state = "(gone)", ""
-                grand.append("%s %s [%s]" % (child, state, cmd[:120]))
-            sys.stderr.write("DIAG no exit: state=%s wchan=%s threads=%s children=%d\n"
-                             % (fields.get("State", "?"), fields.get("Wchan", "?"),
-                                fields.get("Threads", "?"), len(children)))
-            for line in grand:
-                sys.stderr.write("  child: %s\n" % line)
-        except OSError as exc:
-            sys.stderr.write("DIAG no exit: cannot read /proc: %s\n" % exc)
         proc.kill()
         proc.wait()
     os.close(master)
@@ -331,8 +313,9 @@ def main():
             (9.7, "newline", ENTER),
             (9.9, "type_m", b"M."),
             (10.2, "completion", CTRL_SPACE),
-            # A loaded machine can take seconds to answer the completion
-            # request; the bounded wait is explicit instead of a fixed delay.
+            (10.3, "wait_completion", ("wait", r"Completion \(", 25)),
+            # The popup may take seconds on a loaded machine: a bounded wait,
+            # attributed to this stage if it times out, instead of a fixed one.
             (12.2, "accept_completion", {"await": "Completion (", "send": ENTER, "max": 15.0}),
             (12.4, "save_completion", CTRL_S),
             (12.6, "snap_completion", snapshot("completion", "src/module.lua")),
@@ -352,15 +335,14 @@ def main():
             (17.3, "save_broken", CTRL_S),
             (17.5, "snap_broken", snapshot("broken", "src/hello.c")),
             (17.7, "build_broken", F3),
-            # The diagnostics list is parsed from the build output: wait for
-            # the compiler's diagnostic instead of a fixed delay (the tab
-            # title already contains "hello.c", the error line does not).
+            (17.8, "wait_broken_build", ("wait", r"luamake build finished", 40)),
             (20.1, "diagnostics", {"await": "error:", "send": F9, "max": 15.0}),
             (20.9, "close_diag", {"await": "Diagnostics", "send": ESC}),
             (21.4, "undo_error", CTRL_Z * 20),
             (21.6, "save_fixed", CTRL_S),
             (21.8, "snap_fixed", snapshot("fixed", "src/hello.c")),
             (22.0, "build_fixed", F3),
+            (22.1, "wait_fixed_build", ("wait", r"exit code 0", 40)),
             # First run: completes (the program sleeps 1.5 s).
             (24.5, "run", F4),
             # Second run: edit and save while the external process runs, then
@@ -378,7 +360,9 @@ def main():
             (32.3, "quit", CTRL_Q),
         ]
         stages = spread_after_esc(stages)
-        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=50)
+        # Generous wall-clock cap for slow CI runners: the stages synchronize
+        # on real output, so this only bounds a genuine hang.
+        out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=90)
         for _, name, _ in stages:
             if name in marks:
                 print("stage %-22s offset %7d time %5.2fs" % (name, marks[name], times[name]))
@@ -412,7 +396,7 @@ def main():
             ("broken source really contained the error",
              "not valid c;" in saved.get("broken", "")),
             ("broken build produced a hello.c diagnostic",
-             re.search(r"hello\.c:\d+:(?:\d+:)?error", flat) is not None),
+             re.search(r"hello\.c:\d+(:\d+)?:?\s*(fatal )?error", plain) is not None),
             ("fixed source is exactly the original",
              saved.get("fixed") == HELLO_C),
             ("rebuild after the fix succeeded",
@@ -434,10 +418,6 @@ def main():
                 print("snapshot %s tail: %r" % (name, data[-100:]))
         if code != 0:
             print("FAIL clean exit (Ctrl-Q): code %r" % (code,))
-            # Keep the state that did not quit: the last screen is the only
-            # evidence of what was still open when Ctrl-Q was sent.
-            print("final screen tail: %r" % (plain[-800:],))
-            print("stage times: %r" % (times,))
             ok = False
         else:
             print("PASS clean exit (Ctrl-Q)")

@@ -441,6 +441,7 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
   lnc_str *s = (lnc_str *)cl->upvals[0]->v.u.gc;
   lnc_str *p = (lnc_str *)cl->upvals[1]->v.u.gc;
   int64_t start = cl->upvals[2]->v.u.i;
+  int64_t lastmatch = cl->upvals[3]->v.u.i;  /* end of the last accepted match (-1: none) */
   int64_t i;
   (void)args; (void)nargs;
   for (i = start; i <= (int64_t)s->len; i++) {
@@ -448,10 +449,12 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
     const char *e;
     match_init(&ms, S, s->data, s->len, p->data, p->len);
     e = do_match(&ms, s->data + i, p->data);
-    if (e) {
-      int64_t newstart = e - s->data;
-      if (e == s->data + i) newstart++;
-      cl->upvals[2]->v = lnc_intv(newstart);
+    /* An empty match exactly at the end of the previous match is rejected:
+     * the loop then advances one byte, like the reference. */
+    if (e && (int64_t)(e - s->data) != lastmatch) {
+      int64_t end = e - s->data;
+      cl->upvals[2]->v = lnc_intv(end);
+      cl->upvals[3]->v = lnc_intv(end);
       return push_captures(&ms, s->data + i, e, out, outcap);
     }
   }
@@ -461,13 +464,14 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
 int lnc_str_gmatch(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_str *s = check_str(S, args, nargs, 1);
   lnc_str *p = check_str(S, args, nargs, 2);
-  lnc_value clv = lnc_newcclosure_up(S, gmatch_iter, 3);
+  lnc_value clv = lnc_newcclosure_up(S, gmatch_iter, 4);
   lnc_closure *cl;
   lnc_pushroot(S, clv);
   cl = (lnc_closure *)clv.u.gc;
   cl->upvals[0] = lnc_newupval(S, lnc_strv(s));
   cl->upvals[1] = lnc_newupval(S, lnc_strv(p));
   cl->upvals[2] = lnc_newupval(S, lnc_intv(0));
+  cl->upvals[3] = lnc_newupval(S, lnc_intv(-1));
   lnc_poproot(S);
   if (outcap >= 1) out[0] = clv;
   return outcap >= 1 ? 1 : 0;
@@ -515,12 +519,16 @@ static void add_s(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc_str
   }
 }
 
-static void add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc_value repl) {
+/* Appends one replacement; returns whether it changed the subject (the
+ * reference returns the original string when nothing changed). */
+static int add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc_value repl) {
   lnc_state *S = ms->S;
   if (repl.tag == LNC_TSTR) {
     add_s(ms, b, s, e, (lnc_str *)repl.u.gc);
+    return 1;
   } else if (repl.tag == LNC_TINT || repl.tag == LNC_TNUM) {
     add_whole_or_error(b, repl, s, e);
+    return 1;
   } else if (repl.tag == LNC_TFUNC) {
     lnc_value base[1 + LNC_MAXCAPTURES];
     int nargs, i;
@@ -533,10 +541,12 @@ static void add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc
     for (i = 1; i <= nargs; i++) lnc_poproot(S);
     if (base[0].tag == LNC_TSTR || base[0].tag == LNC_TINT || base[0].tag == LNC_TNUM) {
       add_whole_or_error(b, base[0], s, e);
+      return 1;
     } else if (lnc_truthy(base[0])) {
       lnc_runtime_error(S, "invalid replacement value (a %s)", lnc_typename(base[0]));
     } else {
-      buf_add(b, s, (size_t)(e - s));
+      buf_add(b, s, (size_t)(e - s));  /* keep the original text */
+      return 0;
     }
   } else if (repl.tag == LNC_TTABLE) {
     lnc_value key = one_capture(ms, 0, s, e);
@@ -546,14 +556,17 @@ static void add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc
     lnc_poproot(S);
     if (v.tag == LNC_TSTR || v.tag == LNC_TINT || v.tag == LNC_TNUM) {
       add_whole_or_error(b, v, s, e);
+      return 1;
     } else if (lnc_truthy(v)) {
       lnc_runtime_error(S, "invalid replacement value (a %s)", lnc_typename(v));
     } else {
-      buf_add(b, s, (size_t)(e - s));
+      buf_add(b, s, (size_t)(e - s));  /* keep the original text */
+      return 0;
     }
   } else {
     lnc_runtime_error(S, "bad argument #3 to 'gsub' (string/function/table expected)");
   }
+  return 0;
 }
 
 int lnc_str_gsub(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -568,6 +581,8 @@ int lnc_str_gsub(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int o
   size_t plen = p->len - (anchor ? 1 : 0);
   const char *src = s->data;
   const char *s1 = src;
+  const char *lastmatch = NULL;  /* end of the last accepted match */
+  int changed = 0;
   int64_t n = 0;
   LncBuf b = { NULL, 0, 0 };
 
@@ -580,18 +595,22 @@ int lnc_str_gsub(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int o
     const char *e;
     match_init(&ms, S, src, s->len, pp, plen);
     e = do_match(&ms, s1, pp);
-    if (e) {
+    if (e && e != lastmatch) {  /* match? (an empty match at the end of the last one is not) */
       n++;
-      add_value(&ms, &b, s1, e, repl);
-    }
-    if (e && e > s1) {
-      s1 = e;
-    } else if (s1 < src + s->len) {
+      changed = add_value(&ms, &b, s1, e, repl) | changed;
+      s1 = lastmatch = e;
+    } else if (s1 < src + s->len) {  /* otherwise, skip one character */
       buf_addchar(&b, *s1++);
     } else {
       break;
     }
     if (anchor) break;
+  }
+  if (!changed) {  /* no changes? return the original string */
+    free(b.data);
+    if (outcap >= 1) out[0] = lnc_strv(s);
+    if (outcap >= 2) out[1] = lnc_intv(n);
+    return outcap < 2 ? outcap : 2;
   }
   if (s1 < src + s->len) buf_add(&b, s1, (size_t)(src + s->len - s1));
   {

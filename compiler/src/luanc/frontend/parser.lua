@@ -284,7 +284,7 @@ function Parser:localstat()
       end
       self:expect(">")
     end
-    names[#names + 1] = { name = nt.value, attrib = attrib, line = nt.line }
+    names[#names + 1] = { name = nt.value, attrib = attrib, line = nt.line, col = nt.col }
   until not self:accept(",")
   local exprs = {}
   if self:accept("=") then

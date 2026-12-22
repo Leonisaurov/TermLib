@@ -26,7 +26,7 @@ Owners:
   `lnc_register_module`.
 - Userdata: `lnc_file` (`FILE*`) is the only userdata type today, with a
   metatable for its methods and `__gc`/`__close`.
-- Native Dynamic ABI (`luanc-dynamic-3`): a shared module exports
+- Native Dynamic ABI (`luanc-dynamic-4`): a shared module exports
   `lnc_dynabi()`, `lnc_dynruntime()`, `lnc_dyninit()` and `lnc_dynopen()`;
   the host executable exports the runtime symbols. Modules are linked with
   `-Bsymbolic`.
@@ -64,6 +64,10 @@ Rules agreed for these:
 - The `lnc_value` layout, the tag values and the `lnc_cfn` signature are
   frozen within an ABI string. A change bumps `DYNABI` (`emit.lua`) and
   with it the runtime signature.
+- G8 added two internal `lnc_state` fields (`gc_mode` and `gc_stepmul`, for
+  `collectgarbage`); the public header is part of the runtime signature and
+  `DYNABI` moved to `luanc-dynamic-4`, so a module built before the change
+  is refused instead of mixing layouts.
 - Every runtime export a dynamic module can call is covered by the runtime
   signature hash, and the dynamic cache refuses a module built by another
   runtime or ABI (already tested in `run_dynamic_cache_tests.lua`).

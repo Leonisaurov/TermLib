@@ -236,6 +236,8 @@ struct lnc_state {
   size_t bytes;
   size_t gc_threshold;
   int gc_enabled;
+  int gc_mode;             /* 0 = incremental, 1 = generational (collectgarbage) */
+  int gc_stepmul;          /* collectgarbage('setstepmul'): remembered value */
   /* LUANC_GCSTRESS=N: run a full collection every N allocations, to
    * surface missing GC roots (N=1 is the harshest setting). */
   int gc_stress;

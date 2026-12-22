@@ -65,6 +65,43 @@ Diagnostics are tables with `stage`, `file`, `line`, `col`, `message`
 and a `__tostring` rendering. Consumers may inspect fields instead of
 parsing the text.
 
+## Standard library surface (G8.2)
+
+Three levels are kept apart; a function at one level is not implied at
+another.
+
+**In the runtime (strict and dynamic builds)**: base (`print`, `warn`,
+`type`, `tostring`, `tonumber`, `ipairs`, `pairs`, `next`, `select`, `raw*`,
+`pcall`, `xpcall`, `error`, `assert`, `_G`, `_VERSION`, `collectgarbage`,
+and `load`/`loadfile`/`dofile` under the strict contract below), string
+(patterns included, plus `pack`/`packsize`/`unpack`), table (`move`,
+`sort` with the reference's order checks, `concat`/`insert`/`remove`
+honoring `__len`), the full math library (`sin`, `cos`, `tan`, `asin`,
+`acos`, `atan`, `exp`, `log`, `deg`, `rad`, `modf`, `ult`, `floor`, `ceil`,
+`abs`, `max`, `min`, `sqrt`, `fmod`, `tointeger`, `type`, `random`,
+`randomseed` and the constants), os (`clock`, `time`, `date` with `*t`,
+`difftime`, `getenv`, `remove`, `rename`, `tmpname`, `execute`, `exit`,
+`setlocale`), io (file handles, standard streams, `lines` with formats,
+`open`, `tmpfile`, `popen`, `input`/`output`), utf8 (complete), coroutine,
+and `debug.getinfo`/`debug.traceback`.  Every library is also an entry of
+`package.loaded`, so `require("math")` works; `package.path`,
+`package.cpath`, `package.searchpath` and `package.config` exist.
+
+**Dynamic capabilities** (builds with the loader, `--aot=dynamic`): `load`,
+`loadfile` and `dofile` of arbitrary chunks; `require` of modules found
+through `package.path`; Native Dynamic modules compiled at run time.
+
+**Native extensions** (the SDK/Interop surface, `docs/EXTENSIONS.md`):
+userdata with metatables, C functions and C modules, `package.loadlib` and
+loading through `package.cpath`.  `package.searchers` is a fixed search
+order, not a customizable table.
+
+**Deliberately not admitted in strict AOT**: creating code at run time
+(`load`/`loadfile`/`dofile` of non-literal chunks return nil plus a
+message, see the strict contract below), dynamic `require` without a
+manifest, `string.dump` (raises "unable to dump given function"), and the
+parts of `debug` beyond `getinfo`/`traceback`.
+
 ## Artifact contract
 
 - Generated C is one translation unit per module with separate
