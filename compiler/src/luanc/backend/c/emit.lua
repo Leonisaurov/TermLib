@@ -140,6 +140,21 @@ local function kname(id) return "lnc_k" .. id end
 -- (a string belongs to one state's heap).  The runtime keeps one pool set per
 -- state (lnc_aot_pool), so one executable runs the same AOT program on any
 -- number of independent states and frees each state's pools at close.
+-- Constant pools are created on first use of each function: a state that
+-- runs a few functions does not pay for every pool of the program.  The pools
+-- are per state (lnc_aot_pool), so each state creates exactly the pools of the
+-- functions it runs; the constants keep their identity (strings are interned
+-- per state, so the same constant is the same object whenever it is created).
+local function pool_init(id) return "lnc_pool" .. id end
+local function emit_pool_init(w, fn, npool)
+  w(string.format("static void %s(lnc_state *S) {", pool_init(fn.id)))
+  w(string.format("  lnc_value *k = lnc_aot_pool(S, %d, %d, %d);", fn.id, npool, #fn.consts + 1))
+  for i, c in ipairs(fn.consts) do
+    w(string.format("  k[%d] = %s;", i, constexpr(c, fn.id)))
+  end
+  w("}")
+end
+
 local function sig(fn)
   return string.format(
     "static int %s(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap)",
@@ -208,6 +223,7 @@ local function emit_function(fn, out, opts)
   -- module is bound to its host state by design).
   local k = opts.dynamic and kname(fn.id) or "K"
   if not opts.dynamic and #fn.consts > 0 then
+    w(string.format("  if (!S->aot_pools || !S->aot_pools[%d]) %s(S);", fn.id, pool_init(fn.id)))
     w(string.format("  lnc_value *K = S->aot_pools[%d];", fn.id))
   end
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
@@ -426,24 +442,29 @@ function M.emit(lowered, opts)
   w("")
   for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
   w("")
-  local has_pools = false
   emit_upnames(w, lowered.functions)
-  for _, fn in ipairs(lowered.functions) do
-    if #fn.consts > 0 then has_pools = true end
-  end
   w("")
-  w("static void lnc_init_constants(lnc_state *S) {")
-  for _, fn in ipairs(lowered.functions) do
-    if #fn.consts > 0 then
-      w(string.format("  lnc_value *k%d = lnc_aot_pool(S, %d, %d, %d);",
-        fn.id, fn.id, #lowered.functions, #fn.consts + 1))
-      for i, c in ipairs(fn.consts) do
-        w(string.format("  k%d[%d] = %s;", fn.id, i, constexpr(c, fn.id)))
+  if opts.dynamic then
+    -- Native Dynamic pools are process-wide statics bound to the host state:
+    -- they are initialized once, eagerly (documented limitation).
+    w("static void lnc_init_constants(lnc_state *S) {")
+    for _, fn in ipairs(lowered.functions) do
+      if #fn.consts > 0 then
+        w(string.format("  lnc_value *k%d = lnc_aot_pool(S, %d, %d, %d);",
+          fn.id, fn.id, #lowered.functions, #fn.consts + 1))
+        for i, c in ipairs(fn.consts) do
+          w(string.format("  k%d[%d] = %s;", fn.id, i, constexpr(c, fn.id)))
+        end
       end
     end
+    w("}")
+    w("")
+  else
+    for _, fn in ipairs(lowered.functions) do
+      if #fn.consts > 0 then emit_pool_init(w, fn, #lowered.functions) end
+    end
+    w("")
   end
-  w("}")
-  w("")
   for _, fn in ipairs(lowered.functions) do
     emit_function(fn, out, opts)
     w("")
@@ -454,7 +475,7 @@ function M.emit(lowered, opts)
   w("  lnc_openlibs(S);")
   if opts.interop then w("  lnc_interop_open(S);") end
   w("  lnc_setargs(S, argc, argv);")
-  w("  lnc_init_constants(S);")
+  if opts.dynamic then w("  lnc_init_constants(S);") end
   for _, mod in ipairs(lowered.modules or {}) do
     w(string.format("  { lnc_value m_ = lnc_newclosure(S, %s, 0);", fnname(mod.fnid)))
     w("    " .. setmeta("m_", mod.fnid))
@@ -524,24 +545,24 @@ local function emit_unit(lowered, fns, index, units, opts)
     end
   end
   w("")
-  w(string.format("void %s(lnc_state *S) {", unit_init(index)))
-  for _, fn in ipairs(fns) do
-    if #fn.consts > 0 then
-      if dynamic then
+  if dynamic then
+    w(string.format("void %s(lnc_state *S) {", unit_init(index)))
+    for _, fn in ipairs(fns) do
+      if #fn.consts > 0 then
         w(string.format("  lnc_addroot(S, %s, %d);", kname(fn.id), #fn.consts + 1))
         for i, c in ipairs(fn.consts) do
           w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
         end
-      else
-        w(string.format("  lnc_value *k%d = lnc_aot_pool(S, %d, %d, %d);",
-          fn.id, fn.id, #lowered.functions, #fn.consts + 1))
-        for i, c in ipairs(fn.consts) do
-          w(string.format("  k%d[%d] = %s;", fn.id, i, constexpr(c, fn.id)))
-        end
       end
     end
+    w("}")
+  else
+    for _, fn in ipairs(fns) do
+      if #fn.consts > 0 then emit_pool_init(w, fn, #lowered.functions) end
+    end
+    -- Empty, but kept: hosts and tests may call the unit init by name.
+    w(string.format("void %s(lnc_state *S) { (void)S; }", unit_init(index)))
   end
-  w("}")
   w("")
   if index == 0 then
     for j = 1, #units do
@@ -591,7 +612,6 @@ local function emit_unit(lowered, fns, index, units, opts)
     -- The program as a function of the state: a host (or a test) can run the
     -- same AOT code on several independent states, in any order.
     w("int lnc_aot_run(lnc_state *S) {")
-    for j = 1, #units do w(string.format("  %s(S);", unit_init(j - 1))) end
     for j = 2, #units do
       w(string.format("  lnc_register_module(S, %s, %s(S));",
         cstring(units[j].name), unit_open(j - 1)))

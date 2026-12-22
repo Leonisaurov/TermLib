@@ -182,3 +182,26 @@ The shipped artefacts, measured on this checkout (`dist.lua` and
 
 The SDK prefix is what a game project links against; the compiler is only
 needed to build, never to run the AOT artifact (`audit_love_native.sh`).
+
+# Lazy AOT constant pools (I5.4)
+
+Each compiled function now creates its constant pool on first use (D-016), so
+a state pays only for the functions it runs.  Measured with the LOVE
+benchmark (`benchmarks/love`, thread create+join), alternating the two
+executables built from the same engine and host, five runs each:
+
+| Case | Eager pools (before) | Lazy pools (after) |
+| --- | ---: | ---: |
+| thread create+join, median of 5 | 684 us/op | 349 us/op |
+
+The per-run dispersion is wide (the host is shared; the benchmark prints its
+own min..max), but the ranges do not overlap: 640..754 before, 101..366
+after.  Every other case of the benchmark stays in its noise band, so the
+change is a win on state creation and not a cost on calls (the entry guard is
+one predictable branch).
+
+Memory follows the same rule: a state allocates `(nconst + 1)` values for each
+function it actually calls, instead of every pool of the program; a thread
+state that runs an idle body no longer carries the game's whole constant
+table.  Pools are still per state, rooted at creation and freed at close
+(`lnc_aot_pool`), so isolation and restart are unchanged.
