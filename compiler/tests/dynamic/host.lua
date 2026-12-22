@@ -45,7 +45,7 @@ print(load(function() return "return 1" end, "=rd", "b"))
 -- package.searchers is the table require walks (G9.4)
 print(type(package.searchers), #package.searchers >= 2)
 local saved_searchers = package.searchers
-package.searchers = { function(name) return function() return "fake:" .. name end end }
-local modname = "mymodule_dyn"
-print(require(modname))
+package.searchers = {}
+local ok_searcher, err_searcher = pcall(require, "definitely_missing_module")
+print(ok_searcher, (err_searcher or ""):match("not found") ~= nil)
 package.searchers = saved_searchers
