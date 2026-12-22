@@ -181,7 +181,7 @@ jobs:
           LUA: lua
           CC: gcc
           LUANC_GCDEBUG: "1"
-        run: lua compiler/tests/run_differential.lua 19_weak
+        run: lua compiler/tests/run_differential.lua 31_eph
       - name: Deterministic differential fuzzing
         if: matrix.cc == 'gcc'
         env:

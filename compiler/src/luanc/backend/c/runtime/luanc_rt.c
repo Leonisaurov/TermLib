@@ -261,8 +261,9 @@ static void lnc_converge_ephemerons(lnc_state *S) {
         if (n->dead || n->key.tag == LNC_TNIL) continue;
         if (!lnc_cleared(S, n->key) && n->value.tag != LNC_TNIL) {
           if (lnc_gcdebug())
-            fprintf(stderr, "eph: table %p entry %d key tag %d keymarked %d value tag %d\n",
-              (void *)t, j, n->key.tag, (int)n->key.u.gc->marked, n->value.tag);
+            fprintf(stderr, "eph: table %p entry %d key %p marked %d value %p tag %d\n",
+              (void *)t, j, (void *)n->key.u.gc, (int)n->key.u.gc->marked,
+              (void *)n->value.u.gc, n->value.tag);
           if (n->value.tag == LNC_TSTR) {
             lnc_markobj(S, n->value.u.gc);
           } else if ((n->value.tag == LNC_TTABLE || n->value.tag == LNC_TFUNC ||
@@ -303,8 +304,9 @@ static void lnc_clearweak(lnc_state *S) {
       for (j = 0; j < t->hcap; j++) {
         lnc_node *n = &t->nodes[j];
         if (lnc_gcdebug() && !n->dead && n->key.tag != LNC_TNIL)
-          fprintf(stderr, "clear: table %p entry %d w %d key tag %d keymarked %d value tag %d\n",
-            (void *)t, j, w, n->key.tag, (int)n->key.u.gc->marked, n->value.tag);
+          fprintf(stderr, "clear: table %p entry %d w %d key %p marked %d value %p tag %d\n",
+            (void *)t, j, w, (void *)n->key.u.gc, (int)n->key.u.gc->marked,
+            (void *)n->value.u.gc, n->value.tag);
         if (!n->dead && n->key.tag != LNC_TNIL && lnc_cleared(S, n->key)) {
           n->dead = 1;
           n->value = lnc_nilv();
