@@ -164,6 +164,15 @@ Known, documented, not changed in I4: the message handler runs after the
 erroring frames are unwound, so a `debug.traceback` inside it shows only the
 handler's caller chain (reference Lua calls the handler before unwinding).
 
+### CI state
+
+Run **50963497801** on `9e300d8` is fully green: all eight jobs (interop gcc
+and clang, macOS, cross aarch64 under QEMU, Windows and Android compile-only,
+ASan + UBSan + GC stress, and LOVE Native with L1, L2, L3, the corpus and
+video).  It is the first green LÖVE Native run of the I4 work.  `b1b0233`
+adds the key-delivery and audit fixes the local rerun needed; its run is the
+next one to read.
+
 ## I4.4 - external corpus and video
 
 Video (L4): `examples/love_video` decodes a generated Ogg/Theora stream with
