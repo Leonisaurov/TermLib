@@ -27,3 +27,14 @@ print("holes", h[2], h[3])
 local function ok(...) return (pcall(...)) end
 print("errors", ok(table.move, {}, 1, 2, 3, 4), ok(table.move, {}, 1, math.maxinteger, 2),
   ok(table.move, {}, 1, 1, math.maxinteger))
+
+-- table.remove: the default position is #t (so a[0] is removed when #t is
+-- 0) and an explicit position is valid up to #t + 1 (official nextvar.lua)
+local rem0 = { [0] = "ban" }
+print("remove0", #rem0, table.remove(rem0), rem0[0])
+local rem = { 1, 2, 3 }
+print("remove4", table.remove(rem, 4), #rem, rem[1], rem[2], rem[3])
+local rem2 = { 1, 2, 3 }
+local okr = pcall(table.remove, rem2, 5)
+print("remove5", okr, #rem2)
+print("remove empty", table.remove({}))

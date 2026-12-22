@@ -683,6 +683,10 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
       if (i >= fmt->len) lnc_runtime_error(S, "invalid conversion to 'format'");
       (void)start;
       argi++;
+      /* The reference reports a missing argument before trying to convert
+       * it ("%d" with no value); %q accepts none (it prints nil). */
+      if (argi > nargs && fmt->data[i] != 'q')
+        lnc_runtime_error(S, "bad argument #%d to 'format' (no value)", argi);
       if (fmt->data[i] == 'd' || fmt->data[i] == 'i' ||
           fmt->data[i] == 'u' || fmt->data[i] == 'o' ||
           fmt->data[i] == 'x' || fmt->data[i] == 'X') {
@@ -872,13 +876,13 @@ static int lib_tbl_remove(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   int64_t pos = (nargs >= 2) ? lnc_checkint(S, args, nargs, 2) : len;
   lnc_value v;
   int64_t i;
-  if (pos < 1 || pos > len || len == 0) {
-    if (pos == len || len == 0) return lnc_ret1(out, outcap, lnc_nilv());
+  /* Like tremove: the default position is #t (which can be 0, so a[0] is
+   * removed), and an explicit position is valid in [0, #t]. */
+  if (pos != len && (uint64_t)pos - 1u > (uint64_t)len)
     lnc_runtime_error(S, "bad argument #2 to 'remove' (position out of bounds)");
-  }
   v = lnc_rawget(S, t, lnc_intv(pos));
   for (i = pos; i < len; i++) lnc_rawset(S, t, lnc_intv(i), lnc_rawget(S, t, lnc_intv(i + 1)));
-  lnc_rawset(S, t, lnc_intv(len), lnc_nilv());
+  lnc_rawset(S, t, lnc_intv(i), lnc_nilv());  /* i == max(pos, #t), like the reference */
   return lnc_ret1(out, outcap, v);
 }
 
