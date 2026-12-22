@@ -565,7 +565,7 @@ static void lnc_co_entry(void) {
 
 int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_thread *cur = S->current;
-  int i, n;
+  int i;
 
   if (co->status == LNC_CODEAD) {
     if (outcap > 0) out[0] = lnc_newstr_c(S, "cannot resume dead coroutine");
@@ -749,8 +749,20 @@ static int lib_co_status(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 }
 
 static int lib_co_isyieldable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  (void)args; (void)nargs;
-  if (outcap >= 1) out[0] = lnc_boolv(!S->current->ismain && S->nny == 0);
+  lnc_value v = nargs >= 1 ? args[0] : lnc_nilv();
+  int yieldable;
+  if (v.tag == LNC_TNIL) v = lnc_threadv(S->current);
+  else if (v.tag != LNC_TTHREAD)
+    lnc_runtime_error(S, "bad argument #1 to 'isyieldable' (thread expected, got %s)", lnc_typename(v));
+  if (v.u.gc == (lnc_gcobj *)S->current) {
+    yieldable = !S->current->ismain && S->nny == 0;
+  } else {
+    lnc_thread *co = (lnc_thread *)v.u.gc;
+    /* A suspended coroutine can yield; the main thread never can; a
+     * coroutine running somewhere else in the chain is not yieldable. */
+    yieldable = !co->ismain && co->status == LNC_COSUSPENDED;
+  }
+  if (outcap >= 1) out[0] = lnc_boolv(yieldable);
   return outcap >= 1 ? 1 : 0;
 }
 

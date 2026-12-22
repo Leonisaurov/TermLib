@@ -161,8 +161,8 @@ static int lib_warn(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
 }
 
 static int lib_type(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  (void)S;
-  return lnc_ret1(out, outcap, lnc_newstr_c(S, lnc_typename(lnc_arg(args, nargs, 1))));
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'type' (value expected)");
+  return lnc_ret1(out, outcap, lnc_newstr_c(S, lnc_typename(args[0])));
 }
 
 static int lib_tostring(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -214,7 +214,11 @@ static int lib_next(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value key;
   if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'next' (table expected, got %s)", lnc_typename(t));
   key = lnc_next(S, t, k);
-  if (key.tag == LNC_TNIL) return 0;
+  if (key.tag == LNC_TNIL) {
+    /* the reference returns one nil, not zero results (next(t) is nil) */
+    if (outcap >= 1) out[0] = lnc_nilv();
+    return outcap >= 1 ? 1 : 0;
+  }
   if (outcap >= 1) out[0] = key;
   if (outcap >= 2) out[1] = lnc_rawget(S, t, key);
   return outcap < 2 ? outcap : 2;
@@ -252,7 +256,12 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   } else {
     n = lnc_gettable(S, t, lnc_intv(i));
   }
-  if (n.tag == LNC_TNIL) return 0;
+  if (n.tag == LNC_TNIL) {
+    /* the reference returns one nil at the end (the loop stops on it);
+     * the index is only returned together with a value */
+    if (outcap >= 1) out[0] = lnc_nilv();
+    return outcap >= 1 ? 1 : 0;
+  }
   if (outcap >= 1) out[0] = lnc_intv(i);
   if (outcap >= 2) out[1] = n;
   return outcap < 2 ? outcap : 2;
@@ -260,7 +269,16 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 
 static int lib_ipairs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
-  if (outcap >= 1) out[0] = lnc_newcclosure(S, lib_ipairsaux, 0);
+  /* The reference returns the same iterator function on every call; keep it
+   * in the registry (hidden) so it is created once per state. */
+  lnc_value iter = lnc_rawget(S, lnc_tablev(S->registry), lnc_intv(1));
+  if (iter.tag == LNC_TNIL) {
+    iter = lnc_newcclosure(S, lib_ipairsaux, 0);
+    lnc_pushroot(S, iter);
+    lnc_rawset(S, lnc_tablev(S->registry), lnc_intv(1), iter);
+    lnc_poproot(S);
+  }
+  if (outcap >= 1) out[0] = iter;
   if (outcap >= 2) out[1] = t;
   if (outcap >= 3) out[2] = lnc_intv(0);
   return outcap < 3 ? outcap : 3;
@@ -425,10 +443,10 @@ static int lib_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value 
 
 static int lib_collectgarbage(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   /* Same option set and result shapes as the reference.  This runtime has a
-   * single mark-and-sweep collector: the mode switches are remembered and
-   * reported, but both run the same collector. */
+   * single mark-and-sweep collector: the mode switches and tuning values are
+   * remembered and reported, but every mode runs the same collector. */
   static const char *const opts[] = { "stop", "restart", "collect", "count",
-    "step", "isrunning", "incremental", "generational", NULL };
+    "step", "setpause", "setstepmul", "isrunning", "generational", "incremental", NULL };
   const char *opt = "collect";
   lnc_value o = lnc_arg(args, nargs, 1);
   int op;
@@ -442,15 +460,23 @@ static int lib_collectgarbage(lnc_state *S, lnc_value *args, int nargs, lnc_valu
     case 0: S->gc_enabled = 0; return lnc_ret1(out, outcap, lnc_intv(0));
     case 1: S->gc_enabled = 1; return lnc_ret1(out, outcap, lnc_intv(0));
     case 2: lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_intv(0));
-    case 3: {  /* count: kilobytes as a float, in the reference's formula */
+    case 3:  /* count: kilobytes as a float */
       if (outcap >= 1) out[0] = lnc_numv((double)S->bytes / 1024.0);
       return outcap >= 1 ? 1 : 0;
-    }
     case 4: lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_boolv(1));
-    case 5: return lnc_ret1(out, outcap, lnc_boolv(S->gc_enabled));
-    case 6: case 7: {  /* mode switch: return the previous mode name */
+    case 5: case 6: {  /* setpause / setstepmul: set when nonzero, return the old value */
+      int p = (nargs >= 2 && args[1].tag != LNC_TNIL) ? (int)lnc_checkint(S, args, nargs, 2) : 0;
+      int prev = (op == 5) ? S->gc_pause : S->gc_stepmul;
+      if (p != 0) {
+        if (op == 5) S->gc_pause = p;
+        else S->gc_stepmul = p;
+      }
+      return lnc_ret1(out, outcap, lnc_intv(prev));
+    }
+    case 7: return lnc_ret1(out, outcap, lnc_boolv(S->gc_enabled));
+    case 8: case 9: {  /* mode switch: return the previous mode name */
       const char *prev = S->gc_mode ? "generational" : "incremental";
-      S->gc_mode = (op == 7);
+      S->gc_mode = (op == 8);
       return lnc_ret1(out, outcap, lnc_newstr_c(S, prev));
     }
   }
@@ -510,6 +536,12 @@ static int lib_str_rep(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
   int64_t i;
   if (n <= 0) return lnc_ret1(out, outcap, lnc_newstr(S, "", 0));
   if (nargs >= 3 && lnc_arg(args, nargs, 3).tag != LNC_TNIL) sep = lnc_checkstr(S, args, nargs, 3);
+  {
+    /* Same bound as the reference: a string cannot exceed INT_MAX bytes. */
+    size_t piece = s->len + (sep ? sep->len : 0);
+    if (piece < s->len || piece > (size_t)INT_MAX / (size_t)n)
+      lnc_runtime_error(S, "bad argument #2 to 'rep' (resulting string too large)");
+  }
   total = (size_t)n * s->len + (size_t)(n - 1) * (sep ? sep->len : 0);
   buf = (char *)malloc(total);
   if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
@@ -565,6 +597,31 @@ static int lib_str_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   r = lnc_newstr(S, buf, (size_t)nargs);
   free(buf);
   return lnc_ret1(out, outcap, r);
+}
+
+/* Validity of a conversion specification, as the reference checks it:
+ * the accepted flags per conversion, at most two digits of width (which
+ * cannot start with '0') and two of precision.  Anything else is invalid. */
+static const char *format_get2digits(const char *s) {
+  if (isdigit((unsigned char)*s)) {
+    s++;
+    if (isdigit((unsigned char)*s)) s++;
+  }
+  return s;
+}
+
+static void format_check(lnc_state *S, const char *form, const char *flags, int precision) {
+  const char *spec = form + 1;  /* skip '%' */
+  spec += strspn(spec, flags);  /* skip flags */
+  if (*spec != '0') {  /* a width cannot start with '0' */
+    spec = format_get2digits(spec);  /* skip width */
+    if (*spec == '.' && precision) {
+      spec++;
+      spec = format_get2digits(spec);  /* skip precision */
+    }
+  }
+  if (!isalpha((unsigned char)*spec))  /* did not go to the end? */
+    lnc_runtime_error(S, "invalid conversion specification: '%s'", form);
 }
 
 static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -632,6 +689,8 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
+        format_check(S, spec, (conversion == 'd' || conversion == 'i') ? "-+0 "
+          : conversion == 'u' ? "-0" : "-#0", 1);
         memcpy(spec2, spec, slen - 1);
         spec2[slen - 1] = 'l';
         spec2[slen] = 'l';
@@ -639,17 +698,42 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         spec2[slen + 2] = '\0';
         if (issigned) APPEND_FORMAT(spec2, (long long)v);
         else APPEND_FORMAT(spec2, (unsigned long long)v);
+      } else if (fmt->data[i] == 'p') {
+        lnc_value v = lnc_arg(args, nargs, argi);
+        const void *ptr;
+        slen = i - specstart + 1;
+        if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
+        memcpy(spec, fmt->data + specstart, slen);
+        spec[slen] = '\0';
+        format_check(S, spec, "-", 0);
+        switch (v.tag) {
+          case LNC_TNIL: case LNC_TBOOL: case LNC_TINT: case LNC_TNUM: ptr = NULL; break;
+          default: ptr = (const void *)v.u.gc; break;
+        }
+        if (ptr == NULL) {
+          /* the reference formats nulls as the string "(null)" */
+          spec[slen - 1] = 's';
+          APPEND_FORMAT(spec, "(null)");
+        } else {
+          APPEND_FORMAT(spec, ptr);
+        }
       } else if (fmt->data[i] == 'c') {
         int64_t v = lnc_checkint(S, args, nargs, argi);
-        ENSURE(1);
-        buf[len++] = (char)v;
-      } else if (fmt->data[i] == 'f' || fmt->data[i] == 'F' || fmt->data[i] == 'e' ||
-                 fmt->data[i] == 'E' || fmt->data[i] == 'g' || fmt->data[i] == 'G') {
+        slen = i - specstart + 1;
+        if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
+        memcpy(spec, fmt->data + specstart, slen);
+        spec[slen] = '\0';
+        format_check(S, spec, "-", 0);
+        APPEND_FORMAT(spec, (int)v);
+      } else if (fmt->data[i] == 'f' || fmt->data[i] == 'e' ||
+                 fmt->data[i] == 'E' || fmt->data[i] == 'g' || fmt->data[i] == 'G' ||
+                 fmt->data[i] == 'a' || fmt->data[i] == 'A') {
         double v = lnc_checknum(S, args, nargs, argi);
         slen = i - specstart + 1;
         if (slen >= sizeof(spec)) lnc_runtime_error(S, "format specifier too long");
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
+        format_check(S, spec, "-+#0 ", 1);
         APPEND_FORMAT(spec, v);
       } else if (fmt->data[i] == 'q') {
         /* %q serializes a value that loads back as the same type and value:
@@ -711,12 +795,14 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
           ENSURE((size_t)n2);
           memcpy(buf + len, tmp, (size_t)n2);
           len += (size_t)n2;
-        } else {
+        } else if (v.tag == LNC_TNIL || v.tag == LNC_TBOOL) {
           lnc_value sv = lnc_tostring(S, v);
           lnc_str *ss = (lnc_str *)sv.u.gc;
           ENSURE(ss->len);
           memcpy(buf + len, ss->data, ss->len);
           len += ss->len;
+        } else {
+          lnc_runtime_error(S, "bad argument #%d to 'format' (value has no literal form)", argi);
         }
         i++;
         continue;
@@ -739,6 +825,7 @@ static int lib_str_format(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
         }
         memcpy(spec, fmt->data + specstart, slen);
         spec[slen] = '\0';
+        format_check(S, spec, "-", 1);
         APPEND_FORMAT(spec, ss->data);
         i++;
         continue;
@@ -2124,15 +2211,20 @@ static int lib_utf8_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 static int lib_utf8_len(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_str *s = lnc_checkstr(S, args, nargs, 1);
   int64_t n = 0;
-  size_t posi = utf8_posrelat(utf8_argpos(S, args, nargs, 2, 1), s->len);
-  size_t posj = utf8_posrelat(utf8_argpos(S, args, nargs, 3, -1), s->len);
+  int64_t posi = (int64_t)utf8_posrelat(utf8_argpos(S, args, nargs, 2, 1), s->len);
+  int64_t posj = (int64_t)utf8_posrelat(utf8_argpos(S, args, nargs, 3, -1), s->len);
   int lax = lnc_truthy(lnc_arg(args, nargs, 4));
-  if (posi > 0) posi--; /* 1-based to 0-based */
-  if (posj > s->len) posj = s->len;
+  if (!(1 <= posi && --posi <= (int64_t)s->len))
+    lnc_runtime_error(S, "bad argument #2 to 'len' (initial position out of bounds)");
+  if (!(--posj < (int64_t)s->len))
+    lnc_runtime_error(S, "bad argument #3 to 'len' (final position out of bounds)");
   while (posi < posj) {
-    size_t start = posi;
+    size_t start = (size_t)posi;
     uint32_t cp;
-    if (!utf8_decode(s->data, s->len, &posi, &cp, lax)) {
+    size_t p = (size_t)posi;
+    int ok = utf8_decode(s->data, s->len, &p, &cp, lax);
+    posi = (int64_t)p;
+    if (!ok) {
       if (outcap >= 1) out[0] = lnc_nilv();
       if (outcap >= 2) out[1] = lnc_intv((int64_t)start + 1);
       return outcap >= 2 ? 2 : 1;
@@ -2148,8 +2240,11 @@ static int lib_utf8_codepoint(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   size_t posj = utf8_posrelat(utf8_argpos(S, args, nargs, 3, (int64_t)posi), s->len);
   int lax = lnc_truthy(lnc_arg(args, nargs, 4));
   int n = 0;
+  if (!(posi >= 1))
+    lnc_runtime_error(S, "bad argument #2 to 'codepoint' (out of bounds)");
+  if (!(posj <= s->len))
+    lnc_runtime_error(S, "bad argument #3 to 'codepoint' (out of bounds)");
   if (posi > 0) posi--;
-  if (posj > s->len) posj = s->len;
   while (posi < posj && n < outcap) {
     uint32_t cp;
     if (!utf8_decode(s->data, s->len, &posi, &cp, lax)) {
@@ -2194,46 +2289,46 @@ static int lib_utf8_offset(lnc_state *S, lnc_value *args, int nargs, lnc_value *
   return lnc_ret1(out, outcap, lnc_intv(posi + 1));
 }
 
-static int lib_utf8_iter(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+static int utf8_iter_impl(lnc_state *S, lnc_value *args, int nargs,
+                          lnc_value *out, int outcap, int lax) {
   lnc_str *s = lnc_checkstr(S, args, nargs, 1);
-  int64_t prev = lnc_checkint(S, args, nargs, 2);
-  int lax = lnc_truthy(lnc_arg(args, nargs, 3));
+  /* The control value is a lua_Unsigned in the reference: a negative value
+   * becomes huge and simply means "past the end" (nil, no error). */
+  uint64_t n = (uint64_t)lnc_checkint(S, args, nargs, 2);
   size_t pos;
   uint32_t cp;
-  if (prev == 0) {
-    pos = 0;
-  } else {
-    size_t p = (size_t)(prev - 1);
-    uint32_t ignored;
-    if (!utf8_decode(s->data, s->len, &p, &ignored, 1)) {
-      lnc_runtime_error(S, "invalid UTF-8 code");
-    }
-    pos = p;
+  if (n < s->len) {
+    while (n < s->len && (((unsigned char)s->data[n]) & 0xC0) == 0x80) n++;
   }
-  if (pos >= s->len) return 0;
-  {
-    size_t start = pos;
-    if (!utf8_decode(s->data, s->len, &pos, &cp, lax)) {
-      lnc_runtime_error(S, "invalid UTF-8 code");
-    }
-    if (outcap >= 1) out[0] = lnc_intv((int64_t)start + 1);
-    if (outcap >= 2) out[1] = lnc_intv((int64_t)cp);
+  if (n >= s->len) return 0;  /* no more code points */
+  pos = (size_t)n;
+  if (!utf8_decode(s->data, s->len, &pos, &cp, lax)
+      || (pos < s->len && (((unsigned char)s->data[pos]) & 0xC0) == 0x80)) {
+    lnc_runtime_error(S, "invalid UTF-8 code");
   }
+  if (outcap >= 1) out[0] = lnc_intv((int64_t)n + 1);
+  if (outcap >= 2) out[1] = lnc_intv((int64_t)cp);
   return outcap >= 2 ? 2 : outcap;
+}
+
+static int lib_utf8_iter(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return utf8_iter_impl(S, args, nargs, out, outcap, 0);
+}
+
+static int lib_utf8_iter_lax(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return utf8_iter_impl(S, args, nargs, out, outcap, 1);
 }
 
 static int lib_utf8_codes(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value s = lnc_arg(args, nargs, 1);
-  lnc_value lax = lnc_arg(args, nargs, 2);
+  int lax = lnc_truthy(lnc_arg(args, nargs, 2));
   if (s.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #1 to 'codes' (string expected, got %s)", lnc_typename(s));
-  if (outcap >= 1) out[0] = lnc_newcclosure(S, lib_utf8_iter, 0);
+  if (lnc_strlen(s) > 0 && (((unsigned char)lnc_strdata(s)[0]) & 0xC0) == 0x80)
+    lnc_runtime_error(S, "invalid UTF-8 code");
+  if (outcap >= 1) out[0] = lnc_newcclosure(S, lax ? lib_utf8_iter_lax : lib_utf8_iter, 0);
   if (outcap >= 2) out[1] = s;
   if (outcap >= 3) out[2] = lnc_intv(0);
-  if (lax.tag != LNC_TNIL) {
-    if (outcap >= 4) out[3] = lax;
-    return outcap >= 4 ? 4 : outcap;
-  }
-  return outcap >= 3 ? 3 : outcap;
+  return outcap < 3 ? outcap : 3;
 }
 
 /* ---------------- debug library ---------------- */
@@ -2679,10 +2774,13 @@ static int io_lines_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
   fp = check_open(S, f);
   n = io_read_impl(S, fp, fmts->array, nfmt, 1, out, outcap);
   if (n == 0 || out[0].tag == LNC_TNIL) {
+    /* first result false: EOF or error; error information is raised */
+    if (n > 1) lnc_error(S, out[1]);
     if (closeeof) close_file(S, f);
-    return 0;
+    if (outcap >= 1) out[0] = lnc_nilv();
+    return outcap >= 1 ? 1 : 0;
   }
-  return 1;
+  return n;  /* every requested value, not just the first */
 }
 
 static lnc_value make_lines(lnc_state *S, lnc_value file, int closeeof,
@@ -2725,8 +2823,8 @@ static int lib_io_lines(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     lnc_value fv;
     if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
     fv = lnc_newfile(S, fp, 0);
-    /* no formats after the file name: nargs is 1 and the count is 0 */
-    return lnc_ret1(out, outcap, make_lines(S, fv, 1, args + 2, nargs > 2 ? nargs - 2 : 0));
+    /* formats are every argument after the file name */
+    return lnc_ret1(out, outcap, make_lines(S, fv, 1, args + 1, nargs - 1));
   }
   lnc_runtime_error(S, "bad argument #1 to 'lines' (string expected, got %s)", lnc_typename(v));
   return 0;

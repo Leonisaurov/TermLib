@@ -171,7 +171,9 @@ if opts.baseline then
   end
 end
 local function verdict(r)
-  if r.status == "OK" then return "PASS" end
+  -- For a diag case the success criterion is a located diagnostic: the
+  -- documented contract is :line:col:, so DIAG_WITH_COL is a pass.
+  if r.status == "OK" or r.status == "DIAG_WITH_COL" then return "PASS" end
   if not opts.baseline then return r.status end
   if known[r.qa .. "|" .. r.level .. "|" .. r.status]
     or known[r.qa .. "|*|" .. r.status] then

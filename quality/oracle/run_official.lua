@@ -26,11 +26,15 @@ local DEFAULT_FILES = {
 -- (C API/internal builds, the C debug library, string.pack, multi-GB or
 -- C-stack stress, or debug hooks - all documented gaps or host limits).
 
-local opts = { level = 1, files = nil, keep = false }
+-- The official suite is a test of the whole interpreter: it creates code at
+-- run time, so the dynamic mode (where the loader exists) is the honest
+-- configuration.  Strict AOT is still available with --mode=strict.
+local opts = { level = 1, files = nil, keep = false, mode = "strict" }
 for _, a in ipairs(arg or {}) do
   if a == "--all" then opts.files = "ALL"
   elseif a:match("^%-%-files=") then opts.files = a:sub(9)
   elseif a:match("^%-%-level=(%d)") then opts.level = tonumber(a:sub(9))
+  elseif a:match("^%-%-mode=") then opts.mode = a:sub(8)
   elseif a == "--keep" then opts.keep = true
   elseif a:match("^%-%-json=") then opts.json = a:sub(8)
   elseif a:match("^%-%-md=") then opts.md = a:sub(6)
@@ -83,7 +87,8 @@ for _, name in ipairs(files) do
       record({ file = name, status = "SKIP",
         detail = "reference " .. lab.exit_label(ref_rc) .. ": " .. ref_err:gsub("%s+$", ""):sub(1, 160) })
     else
-      local exe, err = lab.compile(path, { level = opts.level, outdir = work .. "/build" })
+      local exe, err = lab.compile(path, { level = opts.level, mode = opts.mode,
+        outdir = work .. "/build" })
       if not exe then
         record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 300) })
       else

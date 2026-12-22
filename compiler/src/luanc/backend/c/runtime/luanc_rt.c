@@ -253,6 +253,13 @@ static void lnc_propagate(lnc_state *S) {
   }
 }
 
+/* Temporary diagnostic aid: LUANC_GCDEBUG=1 traces weak-table handling. */
+static int lnc_gcdebug(void) {
+  static int d = -1;
+  if (d < 0) d = getenv("LUANC_GCDEBUG") != NULL;
+  return d;
+}
+
 /* Ephemerons: a value is reachable when its key is.  Iterate to a fixed
  * point because marking one value can mark another ephemeron's key. */
 static void lnc_converge_ephemerons(lnc_state *S) {
@@ -268,6 +275,10 @@ static void lnc_converge_ephemerons(lnc_state *S) {
         lnc_node *n = &t->nodes[j];
         if (n->dead || n->key.tag == LNC_TNIL) continue;
         if (!lnc_cleared(S, n->key) && n->value.tag != LNC_TNIL) {
+          if (lnc_gcdebug())
+            fprintf(stderr, "eph: table %p entry %d key %p marked %d value %p tag %d\n",
+              (void *)t, j, (void *)n->key.u.gc, (int)n->key.u.gc->marked,
+              (void *)n->value.u.gc, n->value.tag);
           if (n->value.tag == LNC_TSTR) {
             lnc_markobj(S, n->value.u.gc);
           } else if ((n->value.tag == LNC_TTABLE || n->value.tag == LNC_TFUNC ||
@@ -311,6 +322,10 @@ static void lnc_clearweak(lnc_state *S) {
     if (w & 1) {
       for (j = 0; j < t->hcap; j++) {
         lnc_node *n = &t->nodes[j];
+        if (lnc_gcdebug() && !n->dead && n->key.tag != LNC_TNIL)
+          fprintf(stderr, "clear: table %p entry %d w %d key %p marked %d value %p tag %d\n",
+            (void *)t, j, w, (void *)n->key.u.gc, (int)n->key.u.gc->marked,
+            (void *)n->value.u.gc, n->value.tag);
         if (!n->dead && n->key.tag != LNC_TNIL && lnc_cleared(S, n->key)) {
           n->dead = 1;
           n->value = lnc_nilv();
@@ -551,6 +566,7 @@ lnc_state *lnc_newstate(void) {
   S->bytes = sizeof(lnc_state);
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
+  S->gc_stepmul = 100;  /* the reference's default step multiplier */
   {
     const char *stress = getenv("LUANC_GCSTRESS");
     if (stress && stress[0]) {
@@ -1897,7 +1913,9 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         lnc_runtime_error(S, "attempt to perform arithmetic on a %s value", lnc_typename(bad));
       }
     }
-    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call1(S, mm, a);
+    /* Unary operators call the metamethod with the operand twice,
+     * like the reference (its callbinTM always passes two arguments). */
+    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call2(S, mm, a, a);
     return lnc_call2(S, mm, a, b);
   }
 }
@@ -1996,13 +2014,15 @@ int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
   {
     lnc_value mm = lnc_metamethod(S, a, "__le");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, b, "__le");
-    if (mm.tag == LNC_TNIL) {
-      if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
-        lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
-      }
-      lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
+    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_call2(S, mm, a, b));
+    /* No __le: the reference tries b < a and negates it. */
+    mm = lnc_metamethod(S, b, "__lt");
+    if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, a, "__lt");
+    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_call2(S, mm, b, a));
+    if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
+      lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
     }
-    return lnc_truthy(lnc_call2(S, mm, a, b));
+    lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
   }
 }
 
@@ -2025,14 +2045,14 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
     case LNC_TNUM: return a.u.n == b.u.n;
     case LNC_TSTR: return lnc_strcompare(a, b) == 0;
     case LNC_TTABLE: {
+      lnc_value m1;
       if (a.u.gc == b.u.gc) return 1;
-      {
-        lnc_value m1 = lnc_metamethod(S, a, "__eq");
-        lnc_value m2 = lnc_metamethod(S, b, "__eq");
-        if (m1.tag == LNC_TNIL || m2.tag == LNC_TNIL) return 0;
-        if (!lnc_keyequal(m1, m2)) return 0;
-        return lnc_truthy(lnc_call2(S, m1, a, b));
-      }
+      /* Lua 5.4: __eq comes from the first operand, else from the second;
+       * it does not have to be the same function in both metatables. */
+      m1 = lnc_metamethod(S, a, "__eq");
+      if (m1.tag == LNC_TNIL) m1 = lnc_metamethod(S, b, "__eq");
+      if (m1.tag == LNC_TNIL) return 0;
+      return lnc_truthy(lnc_call2(S, m1, a, b));
     }
 #ifdef LNC_INTEROP
     case LNC_TUSERDATA: {
@@ -2094,13 +2114,13 @@ lnc_value lnc_len(lnc_state *S, lnc_value a) {
     lnc_table *t = (lnc_table *)a.u.gc;
     lnc_value mm = lnc_table_getcstr(t->metatable, "__len");
     if (mm.tag != LNC_TNIL) {
-      return lnc_call1(S, mm, a);
+      return lnc_call2(S, mm, a, a);  /* the operand twice, like the reference */
     }
     return lnc_intv(lnc_rawlen(S, a));
   }
   {
     lnc_value mm = lnc_metamethod(S, a, "__len");
-    if (mm.tag != LNC_TNIL) return lnc_call1(S, mm, a);
+    if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, a, a);
   }
   lnc_runtime_error(S, "attempt to get length of a %s value", lnc_typename(a));
   return lnc_nilv();
@@ -2134,7 +2154,12 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
 #endif
     {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
-      if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, v, v);
+      if (mm.tag != LNC_TNIL) {
+        lnc_value r = lnc_call2(S, mm, v, v);
+        if (r.tag != LNC_TSTR && r.tag != LNC_TINT && r.tag != LNC_TNUM)
+          lnc_runtime_error(S, "'__tostring' must return a string");
+        return r;
+      }
       {
         char buf[64];
         const char *name = lnc_typename(v);
