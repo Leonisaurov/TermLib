@@ -396,8 +396,18 @@ jobs:
             PRODUCT_ROOT="$PWD/quality/.work/product-git"
             export PRODUCT_ROOT
           fi
-          quality/scripts/record.sh g11-studio-e2e quality/scripts/run-product.sh python3 tests/studio_e2e.py
-
+          # Repeated, synchronized attempts: the completion popup is the one
+          # assertion that has been timing-sensitive (QA-021), so one shot is
+          # not evidence. All three must pass for the aggregate status.
+          rc=0
+          for attempt in 1 2 3; do
+            quality/scripts/record.sh "g11-studio-e2e-$attempt" quality/scripts/run-product.sh python3 tests/studio_e2e.py
+            code=$(cat "$CI_REPORTS/g11-studio-e2e-$attempt.status")
+            echo "studio e2e attempt $attempt: exit $code"
+            [ "$code" = 0 ] || rc=1
+          done
+          printf '%d\n' "$rc" > "$CI_REPORTS/g11-studio-e2e.status"
+          echo "studio e2e aggregate (3 attempts): exit $rc"
       - name: G11 real terminals (tmux, kitty, foot)
         if: steps.rev.outputs.profile == 'g11'
         run: |
