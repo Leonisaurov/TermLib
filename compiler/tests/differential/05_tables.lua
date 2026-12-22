@@ -34,3 +34,10 @@ holes[1] = "a"
 holes[3] = "c"
 print(type(#holes), holes[3])
 print(rawget(t2, 1), rawlen({ 1, 2, 3 }))
+-- ipairs goes through __index (the reference's ipairsaux is lua_geti)
+local proxy = setmetatable({}, { __index = function(_, i) if i <= 3 then return i * 10 end end })
+local seen = {}
+for i, v in ipairs(proxy) do seen[#seen + 1] = i .. "=" .. v end
+print(table.concat(seen, ","))
+-- next rejects a key that is neither in the array part nor in the hash part
+print((pcall(next, { 10, 20 }, 3)))

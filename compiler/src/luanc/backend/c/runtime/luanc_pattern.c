@@ -464,13 +464,25 @@ static int gmatch_iter(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs
 int lnc_str_gmatch(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_str *s = check_str(S, args, nargs, 1);
   lnc_str *p = check_str(S, args, nargs, 2);
+  /* The optional init is relative to the end when negative and starts at 1
+   * (the reference's posrelatI).  It is not clamped above len+1: a position
+   * past the end simply matches nothing. */
+  int64_t init = 1;
+  if (nargs >= 3 && args[2].tag != LNC_TNIL) {
+    init = lnc_checkint(S, args, nargs, 3);
+    if (init == 0) init = 1;
+    else if (init < 0) {
+      if (init < -(int64_t)s->len) init = 1;
+      else init = (int64_t)s->len + init + 1;
+    }
+  }
   lnc_value clv = lnc_newcclosure_up(S, gmatch_iter, 4);
   lnc_closure *cl;
   lnc_pushroot(S, clv);
   cl = (lnc_closure *)clv.u.gc;
   cl->upvals[0] = lnc_newupval(S, lnc_strv(s));
   cl->upvals[1] = lnc_newupval(S, lnc_strv(p));
-  cl->upvals[2] = lnc_newupval(S, lnc_intv(0));
+  cl->upvals[2] = lnc_newupval(S, lnc_intv(init - 1));
   cl->upvals[3] = lnc_newupval(S, lnc_intv(-1));
   lnc_poproot(S);
   if (outcap >= 1) out[0] = clv;

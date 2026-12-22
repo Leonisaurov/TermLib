@@ -33,6 +33,11 @@ print(io.open("luanc_missing_file"))
 print(os.remove("luanc_missing_file"))
 
 print(utf8.char(72, 0x20AC, 0x1F600))
+-- Many code points: the result buffer must grow with the argument count
+-- (Quality Lab QA-029: a fixed 8-byte buffer smashed the stack here).
+print(utf8.char(0x41, 0x42, 0x43, 0x44, 0x7F, 0x80, 0x7FF, 0x800, 0xFFFF, 0x10000, 0x10FFFF))
+print(utf8.char())
+print(#utf8.char(0x10FFFF, 0x10FFFF, 0x10FFFF, 0x10FFFF, 0x10FFFF))
 local s = "h\195\169llo w\195\182rld"
 print(utf8.len(s))
 print(utf8.len("h\255x"))

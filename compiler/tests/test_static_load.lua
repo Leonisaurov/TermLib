@@ -1,5 +1,6 @@
 local H = require("harness")
 local parser = require("luanc.frontend.parser")
+local ast = require("luanc.frontend.ast")
 local static_load = require("luanc.semantic.static_load")
 
 local function parse(src)
@@ -64,6 +65,31 @@ end)
 
 H.test("static load: nested loads are resolved", function()
   H.eq(rewrite('local f = load("local g = load(\'return 2\') return g()")'), 2)
+end)
+
+H.test("static load: the chunk's free names stay globals (QA-025)", function()
+  local n, chunk = rewrite('local t = {}\nlocal g = load("t = { replaced = true } return t")')
+  H.eq(n, 1)
+  local saw_env_index = false
+  ast.walk(chunk, function(node)
+    if node.kind == "Name" then
+      H.eq(node.name, "_ENV", "only _ENV may be named inside the inlined chunk")
+    elseif node.kind == "Index" and node.obj and node.obj.kind == "Name"
+        and node.obj.name == "_ENV" and node.key and node.key.kind == "String" then
+      saw_env_index = true
+    end
+  end)
+  H.eq(saw_env_index, true)
+end)
+
+H.test("static load: a chunk local still shadows the free name", function()
+  local _, chunk = rewrite('local g = load("local t = 1 t = 2 return t")')
+  local names = {}
+  ast.walk(chunk, function(node)
+    if node.kind == "Name" then names[#names + 1] = node.name end
+  end)
+  H.eq(table.concat(names, ","), "_ENV,t,t",
+    "the chunk's own local t is used, not _ENV.t")
 end)
 
 H.test("static load: an invalid chunk becomes a nil-plus-message call", function()

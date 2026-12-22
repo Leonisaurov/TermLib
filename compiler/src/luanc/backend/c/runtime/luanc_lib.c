@@ -166,7 +166,8 @@ static int lib_type(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
 }
 
 static int lib_tostring(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  return lnc_ret1(out, outcap, lnc_tostring(S, lnc_arg(args, nargs, 1)));
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'tostring' (value expected)");
+  return lnc_ret1(out, outcap, lnc_tostring(S, args[0]));
 }
 
 static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -2190,19 +2191,30 @@ static int64_t utf8_argpos(lnc_state *S, lnc_value *args, int nargs, int i, int6
 }
 
 static int lib_utf8_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  char buf[8];
+  /* One pass validates and sizes: the buffer holds up to 4 bytes per
+   * argument, so a fixed array would overflow on the third code point. */
   size_t len = 0;
+  char *buf, *p;
+  lnc_value result;
   int i;
   for (i = 1; i <= nargs; i++) {
     int64_t cp = lnc_checkint(S, args, nargs, i);
-    unsigned v = (unsigned)cp;
     if (cp < 0 || cp > 0x7FFFFFFF) lnc_runtime_error(S, "bad argument #%d to 'char' (value out of range)", i);
-    if (v < 0x80) buf[len++] = (char)v;
-    else if (v < 0x800) { buf[len++] = (char)(0xC0 | (v >> 6)); buf[len++] = (char)(0x80 | (v & 0x3F)); }
-    else if (v < 0x10000) { buf[len++] = (char)(0xE0 | (v >> 12)); buf[len++] = (char)(0x80 | ((v >> 6) & 0x3F)); buf[len++] = (char)(0x80 | (v & 0x3F)); }
-    else { buf[len++] = (char)(0xF0 | (v >> 18)); buf[len++] = (char)(0x80 | ((v >> 12) & 0x3F)); buf[len++] = (char)(0x80 | ((v >> 6) & 0x3F)); buf[len++] = (char)(0x80 | (v & 0x3F)); }
+    len += (cp < 0x80) ? 1 : (cp < 0x800) ? 2 : (cp < 0x10000) ? 3 : 4;
   }
-  return lnc_ret1(out, outcap, lnc_newstr(S, buf, len));
+  buf = (char *)malloc(len > 0 ? len : 1);
+  if (!buf) lnc_runtime_error(S, "not enough memory");
+  p = buf;
+  for (i = 1; i <= nargs; i++) {
+    unsigned v = (unsigned)lnc_checkint(S, args, nargs, i);
+    if (v < 0x80) *p++ = (char)v;
+    else if (v < 0x800) { *p++ = (char)(0xC0 | (v >> 6)); *p++ = (char)(0x80 | (v & 0x3F)); }
+    else if (v < 0x10000) { *p++ = (char)(0xE0 | (v >> 12)); *p++ = (char)(0x80 | ((v >> 6) & 0x3F)); *p++ = (char)(0x80 | (v & 0x3F)); }
+    else { *p++ = (char)(0xF0 | (v >> 18)); *p++ = (char)(0x80 | ((v >> 12) & 0x3F)); *p++ = (char)(0x80 | ((v >> 6) & 0x3F)); *p++ = (char)(0x80 | (v & 0x3F)); }
+  }
+  result = lnc_newstr(S, buf, len);
+  free(buf);
+  return lnc_ret1(out, outcap, result);
 }
 
 static int lib_utf8_len(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
