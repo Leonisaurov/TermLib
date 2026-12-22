@@ -426,24 +426,20 @@ Shared files touched (all guarded/inert without an `interop` manifest):
 
 ## Next actions (ordered)
 
-1. Read the CI result of the run on the I4 runtime fixes and keep it green;
-   only then record new LÖVE numbers in `BENCHMARKS.md`.
-2. LÖVE Native L4: video (Ogg/Theora), streaming audio and gamepads - the
-   video fixture exists (`examples/love_video`, `love/love_native_video.sh`);
-   streaming audio and gamepads need a fixture each.
+1. Read the CI result of the I5 checkpoints and keep the matrix green.
+2. LÖVE Native L4: gamepads need a device (no virtual joystick exists in
+   CI); video, streaming audio, threads and channels are done.
 3. LuaSec (or another communications library) in the ecosystem, recorded in
-   `CAPI_MATRIX.md`.
+   `CAPI_MATRIX.md`; `FFI_STRATEGY.md` is the plan for LuaJIT-ffi projects.
 4. The traceback handler ordering (the runtime runs the message handler after
    unwinding): the owner's call, since it is the error-machinery design.
-5. Per-unit lazy AOT pool initialization: a thread state currently pays for
-   every constant pool of the executable (measured: 1674 us per thread state
-   against 188 us under LuaJIT).
-6. More corpus projects (the pinned list in `corpus/README.md`), especially
-   one that exercises sockets or threads.
-7. `lua_KFunction` continuations with real resumption.
-8. Shared native modules with ABI + runtime signature checks.
-9. Ship the SDK in the compiler distribution (`tools/dist.lua`) once the
+5. `lua_KFunction` continuations with real resumption.
+6. Shared native modules with ABI + runtime signature checks.
+7. Ship the SDK in the compiler distribution (`tools/dist.lua`) once the
    runtime owner accepts the contract.
+8. First functional LOVE Native distribution for Windows (then macOS,
+   ARM64 and the Android APK prototype): the CI matrix must be green first,
+   and each platform needs its engine cross-build, not just the SDK.
 
 ## Known limitations found by authentic modules
 
