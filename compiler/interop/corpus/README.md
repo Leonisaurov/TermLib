@@ -15,6 +15,12 @@ compiler/interop/love/love_native_corpus.sh \
 
 In CI the LÖVE Native job clones the pinned project and runs the same script.
 
+Prefer a virtual display at least as large as the game's window:
+locas-ants asks for 1280x720, and on a local 800x600 Xvfb both conventional
+LÖVE and LOVE Native exited without mapping a window (a 1280x800 display
+works).  The same failure in both engines is an environment result, not a
+Native difference.
+
 ## Results
 
 | Project | Commit | Licence | Compiles | Runs |
