@@ -26,6 +26,17 @@ Scale for every criterion: PASS (executed, expected result), FAIL (executed,
 wrong result), OPEN (a registered finding, with its QA id), NOT EXECUTED
 (never counted as a pass).
 
+### Declared scope of each component (from its own documentation)
+
+| Component | Declared scope | Alpha relevance |
+| --- | --- | --- |
+| TermLib | TUI framework and widget set, pure Lua, POSIX/plain-text/headless backends, Lua 5.1-5.5 + LuaJIT | shipping core |
+| LuaMake | `xmake.lua`-compatible build tool, package manager with lockfiles and SHA-256 integrity, native C/C++ builds | shipping core |
+| TermLib Studio | demo IDE built on TermLib's public API and LuaMake | shipping demo |
+| LuaNC | experimental native compiler; strict AOT contract and Native Dynamic; Linux x86-64 primary; documented gaps (`package.loadlib` L-007, searchers L-020, debug library) | experimental |
+| Interop SDK | experimental C API compatibility layer; runtime extension guarded by `LNC_INTEROP`; LuaFileSystem, LPeg, LuaSocket | experimental |
+| LOVE Native | experimental, opt-in; L1/L2 games through the authentic engine; thread APIs are L3/L4 work | experimental |
+
 ### TermLib conventional (the library and the six applications)
 
 Scope that ships: `src/`, `apps/`, the TermLib suite and the applications on
