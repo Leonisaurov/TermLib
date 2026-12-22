@@ -114,10 +114,25 @@ function M.compile_project(entry_source, entry_name, opts)
     string = true, math = true, utf8 = true, package = true, debug = true,
   }
 
+  local bychunk = {}
   local function add(name, source, chunkname)
     if seen[name] then return end
+    -- One file, two names ("a.b" and "a/b"): both names must resolve to the
+    -- same module, so it is compiled once and the second name aliases it.
+    -- The same chunk name with different content is ambiguous, not an alias.
+    local prev = chunkname and bychunk[chunkname]
+    if prev then
+      if prev.source ~= source then
+        error(string.format(
+          "modules %q and %q share the chunk name %q but have different source",
+          prev.name, name, chunkname))
+      end
+      seen[name] = prev
+      return
+    end
     local m = { name = name, source = source, chunkname = chunkname }
     seen[name] = m
+    if chunkname then bychunk[chunkname] = m end
     modules[#modules + 1] = m
     queue[#queue + 1] = m
   end

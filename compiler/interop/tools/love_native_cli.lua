@@ -188,8 +188,11 @@ local function cmd_init(pos, opts)
 end
 
 local function love_aot(args)
+  -- Run the generator with the interpreter running this tool ("lua" in CI,
+  -- "lua5.4" elsewhere), never a hard-coded name.
+  local lua = os.getenv("LUA") or (arg and arg[-1]) or "lua"
   local cmd = table.concat({
-    "lua5.4", shquote(here .. "/love_aot.lua"), args,
+    shquote(lua), shquote(here .. "/love_aot.lua"), args,
   }, " ")
   local ok, why, code = os.execute(cmd)
   if ok ~= true and ok ~= 0 then
