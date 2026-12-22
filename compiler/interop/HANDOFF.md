@@ -235,6 +235,25 @@ package directory is now excluded), and `love.library_path` could put the
 packaged libraries before the build's own.  The CI LOVE job exercises the same
 `love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
 
+### Open concurrency finding (I5, for the runtime owner)
+
+A rare GC race in threaded states, reproduced locally with the L3 fixture
+under `LUANC_GCSTRESS=50`: about one run in ten to twenty dies with
+`lua: attempt to call a string value` (a slot that should hold a function
+holds a collected string; the diagnostic build printed an old error message
+as the string).  It is **not specific to the lazy pools**: after the fixes
+below, eager pools failed 2/20 and lazy pools 1/20.  The running closure was
+not a GC root - frames mark their registers and cells but not `fr->cl` - and
+it is now marked (`lnc_rt.c`), which is correct regardless, but the residual
+failure is open.  Reproduce:
+
+    cmake -S <love-src> -B <build> -DLUANC_AOT_SOURCE=<l3 registry>
+    LUANC_GCSTRESS=50 HOME=$(mktemp -d) timeout 300 <build>/love <empty game dir>
+
+One more root is likely missing from the mark phase; ASan on the runtime did
+not catch the read (it happens in uninstrumented generated code), so the next
+step is instrumenting the generated unit too.
+
 ### CI state (I5)
 
 Run **50974525321** on `f618c79` had six green jobs and two failures, both

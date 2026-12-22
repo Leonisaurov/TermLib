@@ -202,3 +202,6 @@ fi
 # drawn into a canvas and read back, then the same source under
 # conventional LOVE (LOVE_NATIVE.md, L4).
 compiler/interop/love/love_native_video.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/video"
+
+# 12. Joystick: SDL's virtual device (CI has no gamepad) reaches the game.
+compiler/interop/love/love_native_joystick.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/joystick"

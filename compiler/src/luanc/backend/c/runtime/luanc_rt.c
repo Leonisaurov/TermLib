@@ -401,6 +401,11 @@ void lnc_fullgc(lnc_state *S) {
   lnc_markobj(S, (lnc_gcobj *)S->loaded);
   lnc_markobj(S, (lnc_gcobj *)S->loading);
   for (fr = S->frames; fr; fr = fr->prev) {
+    /* The running closure is a C pointer in the frame, not a stack slot:
+     * without this a collection during the call could free the function
+     * that is executing (reached by lazy pool initialization under GC
+     * stress). */
+    if (fr->cl) lnc_markobj(S, &fr->cl->hdr);
     for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
     if (fr->cells) {
       for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);

@@ -229,8 +229,11 @@ jobs:
           git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
       - name: Apply the LuaNC patch set
         run: |
-          git -C "$RUNNER_TEMP/love" apply \
-            "$GITHUB_WORKSPACE/compiler/interop/love/patches/0001-luanc-native.patch"
+          # Every patch, in order (0001 the engine, 0002 the virtual joystick
+          # test hook).
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
           git -C "$RUNNER_TEMP/love" status --short
       - name: Pinned corpus project (unmodified external game)
         run: |
