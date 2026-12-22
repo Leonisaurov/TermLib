@@ -232,9 +232,16 @@ jobs:
           git -C "$RUNNER_TEMP/love" apply \
             "$GITHUB_WORKSPACE/compiler/interop/love/patches/0001-luanc-native.patch"
           git -C "$RUNNER_TEMP/love" status --short
+      - name: Pinned corpus project (unmodified external game)
+        run: |
+          # corpus/README.md: the project, its commit and its result.
+          git clone -q https://github.com/piXelicidio/locas-ants.git "$RUNNER_TEMP/corpus-locas-ants"
+          git -C "$RUNNER_TEMP/corpus-locas-ants" checkout -q 33833d6174416d1504d6fc74e49b44d1401d1bff
       - name: Build and run the AOT game under Xvfb
         env:
           LUA: lua5.4
+          CORPUS_DIR: ${{ runner.temp }}/corpus-locas-ants
+          CORPUS_NAME: locas-ants
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"

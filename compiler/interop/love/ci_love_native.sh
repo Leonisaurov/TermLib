@@ -191,3 +191,11 @@ compiler/interop/love/love_native_l2.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/
 # 9. L3: engine threads running compiled modules, channels between states,
 # thread errors and the game restart, native and under conventional LOVE.
 compiler/interop/love/love_native_l3.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/l3"
+
+# 10. External corpus: an unmodified real game from the pinned list
+# (corpus/README.md), built and run with the same engine.  Opt-in through
+# CORPUS_DIR so a developer run stays short.
+if [ -n "${CORPUS_DIR:-}" ]; then
+  compiler/interop/love/love_native_corpus.sh \
+    "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/corpus" "$CORPUS_DIR" "${CORPUS_NAME:-corpus}"
+fi

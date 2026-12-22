@@ -560,11 +560,21 @@ w("  lnc_sdk_set_aot_open(L, lnc_aot_open);")
 for _, r in ipairs(registry) do
   local rel = r.key:match("^game:(.*)%.lua$")
   if rel then
-    -- Games require both "levels.sequence" and "levels/sequence": the same
-    -- module is registered under both names (the registry key is one).
-    w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", rel:gsub("/", "."), r.key))
-    if rel:find("/", 1, true) then
-      w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", rel, r.key))
+    -- Every name the file can be required by: the path with dots and with
+    -- slashes, and for an init.lua also its directory ("libs.suit" is
+    -- libs/suit/init.lua).  One registry key, several preload entries.
+    local names, seen_name = {}, {}
+    local function reg(n)
+      if seen_name[n] then return end
+      seen_name[n] = true
+      names[#names + 1] = n
+    end
+    reg(rel:gsub("/", "."))
+    reg(rel)
+    local dir = rel:match("^(.*)/init$")
+    if dir then reg(dir:gsub("/", ".")); reg(dir) end
+    for _, n in ipairs(names) do
+      w(string.format("  lnc_sdk_register_aot_module(L, %q, %q);", n, r.key))
     end
   end
 end
