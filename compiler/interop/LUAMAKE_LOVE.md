@@ -125,6 +125,10 @@ CI; LuaMake only orchestrates it.
   manifest and proves the registry is byte-identical across two generations.
 - `tools/love_native_cli.lua registry <manifest> --love <love-src> --out f.c`
   generates the AOT registry the engine is built with.
+- `love/love_native_corpus.sh <engine> <love-src> <build> <work> <game-dir>`
+  builds and runs an unmodified external game (the pinned corpus in
+  `corpus/README.md`) and reports window, capture, quit, exit status and
+  whether any run-time compilation was attempted.
 - `love/package_love_native.sh system|portable ...` assembles the
   distribution (`PACKAGING.md`).
 - `tools/install_sdk.sh <prefix>` installs a relocatable SDK prefix whose

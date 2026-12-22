@@ -78,10 +78,10 @@ bytecode is present.
 | --- | --- | --- |
 | I4.0 | Reconcile with LuaNC, Quality Lab and the integration branch; refresh the records | done: merged LuaNC `c57a815` |
 | I4.1 | Interop semantics: AOT registry reusable by many states, state lifecycle, debug information | AOT registry per state done (`run_multistate.lua`); continuations documented |
-| I4.2 | LÖVE L3/L4: threads and channels, restart, video, streaming audio, gamepads, advanced canvas/shader, network | in progress |
-| I4.3 | Real module ecosystem: LuaSocket, LuaSec, serialization, math, a C++ library with callbacks; LPeg `re` | in progress |
-| I4.4 | Real LÖVE projects corpus, conventional vs native | in progress |
-| I4.5 | Developer experience: project templates, incremental builds, diagnostics, packaging | in progress |
-| I4.6 | SDK in the LuaNC distribution: headers, libraries, generators, ABI versioning | in progress |
-| I4.7 | Game portability: Linux x86-64/ARM64, Windows, macOS, Android | in progress |
-| I4.8 | Performance: separated loads, repetitions, dispersion | in progress |
+| I4.2 | LÖVE L3/L4: threads and channels, restart, video, streaming audio, gamepads, advanced canvas/shader, network | L3 verified locally (3 consecutive processes + restart, conventional LÖVE agrees); video, streaming audio and gamepads remain |
+| I4.3 | Real module ecosystem: LuaSocket, LuaSec, serialization, math, a C++ library with callbacks; LPeg `re` | LPeg complete (`re`), LuaSocket 3.1.0, serpent, lume 262/262, C++ callbacks done; LuaSec remains |
+| I4.4 | Real LÖVE projects corpus, conventional vs native | first corpus done and documented (`corpus/README.md`): locas-ants runs, arkanoid compiles, bab-be-u needs LuaJIT ffi |
+| I4.5 | Developer experience: project templates, incremental builds, diagnostics, packaging | `love_native_cli` init/check/registry; build/run/package are LuaMake's rules (`LUAMAKE_LOVE.md`) |
+| I4.6 | SDK in the LuaNC distribution: headers, libraries, generators, ABI versioning | installable prefix + `VERSION` (SDK/ABI), install/relocate tests 8/8 |
+| I4.7 | Game portability: Linux x86-64/ARM64, Windows, macOS, Android | Linux x86-64 verified; the rest compile-only (SIMD-less builds green) |
+| I4.8 | Performance: separated loads, repetitions, dispersion | SDK bench (13 cases, median+spread) and LÖVE thread/channel/coroutine bench documented in `BENCHMARKS.md` |

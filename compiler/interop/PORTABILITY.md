@@ -44,3 +44,20 @@ page).  Heavy or foreign platforms run only in CI; see
    QEMU runner; both jobs are green.  The misleading error position seen
    during the investigation (22 lines before the failing call) was a
    separate emitter bug and is fixed in I3.
+
+## I4 status
+
+- **Linux x86-64**: fully exercised - SDK suites, the authentic libraries,
+  the LÖVE engine (L1/L2/L3) and the external corpus run here.  L3 was
+  verified with three consecutive processes and their restarts, matching
+  conventional LÖVE 11.5.
+- **Linux aarch64 (QEMU)**: the interop suite runs; the LÖVE engine is not
+  built there (no engine job for it).  The lume suite's dynamic `load` now
+  goes through the QEMU runner like the LPeg one.
+- **macOS (clang)**: the interop suite runs.  Nothing LÖVE-specific.
+- **Windows (MinGW)**: compile only, unchanged (execution not audited).
+- **Android (NDK)**: compile only, unchanged (execution needs device
+  infrastructure owned by the main LuaNC agent).
+
+The corpus script is a CI/desktop tool (bash, Xvfb, xdotool): it documents
+how a game is checked, it is not part of a shipped game.
