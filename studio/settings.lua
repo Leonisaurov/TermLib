@@ -35,12 +35,14 @@ end
 
 --- Read the settings; defaults plus only well-typed known fields.
 function M.load(path)
-  local out = { theme = 1, active = 1, files = {}, cursors = {}, folds = {},
+  local out = { theme = 1, active = 1, backend = "lua", files = {}, cursors = {}, folds = {},
     keys = {}, layout = {} }
   local value = load_chunk(path or M.path())
   if type(value) ~= "table" then return out end
   if type(value.theme) == "number" then out.theme = math.floor(value.theme) end
   if type(value.active) == "number" then out.active = math.floor(value.active) end
+  -- The Lua backend is an explicit choice, never inferred from the environment.
+  if value.backend == "lua" or value.backend == "luanc" then out.backend = value.backend end
   if type(value.files) == "table" then
     for _, file in ipairs(value.files) do
       if type(file) == "string" and file ~= "" then out.files[#out.files + 1] = file end

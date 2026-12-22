@@ -77,7 +77,7 @@ t.describe("studio settings", function()
   t.it("round-trips a session", function()
     local path = temp()
     settings.save({
-      theme = 2, active = 1,
+      theme = 2, active = 1, backend = "luanc",
       files = { "/tmp/a.lua", "/tmp/b.lua" },
       cursors = { ["/tmp/a.lua"] = { 3, 4 } },
       folds = { ["/tmp/a.lua"] = { [5] = 9, [12] = 14 } },
@@ -86,6 +86,7 @@ t.describe("studio settings", function()
     local loaded = settings.load(path)
     t.eq(loaded.theme, 2)
     t.eq(loaded.active, 1)
+    t.eq(loaded.backend, "luanc")
     t.eq(#loaded.files, 2)
     t.eq(loaded.files[2], "/tmp/b.lua")
     t.eq(loaded.cursors["/tmp/a.lua"][1], 3)
@@ -192,6 +193,51 @@ t.describe("studio settings", function()
     t.eq(loaded.layout.main, 0.9)
     t.eq(loaded.layout.right, 0.1)
     os.remove(path)
+  end)
+end)
+
+t.describe("studio backend", function()
+  local backend = require("studio.backend")
+  -- The fixture helpers (mkdir_p, write_file, remove_all) live in the build
+  -- tooling's util, not in the runtime's minimal termlib.util.
+  local util = require("luamake.util")
+  local ROOT = t.root or "."
+  local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
+  local function fixture(name)
+    local dir = util.join(ROOT, "build/tests/studio-backend/run-" .. RUN_ID, name)
+    util.remove_all(dir, ROOT)
+    return dir
+  end
+  local function env_compiler()
+    local env = os.getenv("LUANC")
+    return env and env ~= "" and env or nil
+  end
+
+  t.it("defaults to the interpreter and normalizes a saved choice", function()
+    t.eq(backend.choice(nil), "lua")
+    t.eq(backend.choice("nonsense"), "lua")
+    t.eq(backend.choice("luanc"), "luanc")
+    t.eq(#backend.flags("lua", "."), 0)
+    t.eq(backend.next("lua"), "luanc")
+    t.eq(backend.next("luanc"), "lua")
+  end)
+
+  t.it("builds the LuaNC flags when a compiler exists", function()
+    local root = fixture("with-compiler")
+    util.write_file(util.join(root, "bin/luanc"), "#!/bin/sh\n")
+    local compiler = env_compiler() or util.join(root, "bin/luanc")
+    local flags = backend.flags("luanc", root)
+    t.eq(flags[1], "--lua-backend=luanc")
+    t.eq(flags[2], "--luanc=" .. compiler)
+  end)
+
+  t.it("refuses LuaNC with a message when no compiler exists", function()
+    if env_compiler() then return end -- the environment provides one
+    local root = fixture("without-compiler")
+    util.mkdir_p(root)
+    local flags, err = backend.flags("luanc", root)
+    t.eq(flags, nil)
+    t.ok(err and err:find("LuaNC backend unavailable", 1, true) ~= nil, err)
   end)
 end)
 

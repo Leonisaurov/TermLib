@@ -91,6 +91,7 @@ end
 function M.run(root_dir, project_dir)
   local settings = require("studio.settings")
   local saved = settings.load(settings.path(project_dir or root_dir))
+  local backend = require("studio.backend")
   -- Unsaved buffers survive a crash: recovered in memory, never written to
   -- disk without an explicit save.
   local drafts_mod = require("studio.drafts")
@@ -103,6 +104,7 @@ function M.run(root_dir, project_dir)
     project = project_dir or root_dir,
     files = {},   -- path -> { editor, tab, dirty, name }
     theme = math.max(1, math.min(#THEMES, saved.theme or 1)),
+    backend = backend.choice(saved.backend),
     lsp = {},             -- language -> client
     lsp_ready = {},       -- language -> initialized
     lsp_open = {},        -- path -> didOpen sent
@@ -506,10 +508,17 @@ function M.run(root_dir, project_dir)
       output:set_value("a build is already running (F8 cancels it)")
       return
     end
+    local flags, flag_err = backend.flags(state.backend, state.root)
+    if not flags then
+      output:set_value(flag_err)
+      return
+    end
+    local extra = ""
+    for _, flag in ipairs(flags) do extra = extra .. " " .. tui.util.shell_quote(flag) end
     local interpreter = (arg and arg[-1]) or os.getenv("LUA") or "lua"
     local cmd = tui.util.shell_quote(interpreter) .. " "
       .. tui.util.shell_quote(state.root .. "/bin/luamake")
-      .. " -P " .. tui.util.shell_quote(state.project) .. " " .. task
+      .. " -P " .. tui.util.shell_quote(state.project) .. " " .. task .. extra
     local job = process.spawn(cmd)
     if not job then
       output:set_value("could not start luamake")
@@ -544,6 +553,21 @@ function M.run(root_dir, project_dir)
       output_box.title = " Output - cancelling..."
       app:invalidate()
     end
+  end
+
+  -- LuaNC is an explicit backend choice; it is never enabled silently.
+  local function toggle_backend()
+    local next_choice = backend.next(state.backend)
+    if next_choice == "luanc" then
+      local compiler, err = backend.find(state.root)
+      if not compiler then
+        output:set_value("LuaNC backend unavailable: " .. tostring(err))
+        return
+      end
+    end
+    state.backend = next_choice
+    output:set_value("Lua backend: " .. state.backend
+      .. (state.backend == "luanc" and " (the next build uses LuaNC)" or ""))
   end
 
   -- Git (read-only: status, diff, log, show through the real CLI) -----------
@@ -1026,6 +1050,7 @@ function M.run(root_dir, project_dir)
     { name = "lsp-definition", run = function() open_definition() end },
     { name = "lsp-references", run = function() open_references() end },
     { name = "lsp-restart", run = function() lsp_restart() end },
+    { name = "luanc-backend", run = function() toggle_backend() end },
     { name = "git-status", run = function() open_git_status() end },
     { name = "git-diff", run = function()
         local path = current_path()
@@ -1409,7 +1434,8 @@ function M.run(root_dir, project_dir)
 
   -- keep the final unsaved buffers, then persist the session for the next start
   persist_drafts()
-  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {},
+  local session = { theme = state.theme, active = tabs.active or 1, backend = state.backend,
+    files = {}, cursors = {},
     folds = {}, bookmarks = {}, keys = saved.keys,
     layout = { main = main.ratio, right = right.ratio } }
   local ordered = {}
