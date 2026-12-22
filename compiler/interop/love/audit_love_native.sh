@@ -19,6 +19,11 @@ trap 'rm -rf "$TMP"' EXIT
 ok()   { echo "[ok]   $1"; }
 bad()  { echo "[FAIL] $1"; fail=1; }
 
+# strings() of the executable, captured once: grepping a live pipeline with
+# `grep -q` closes the pipe early and, under pipefail, strings' SIGPIPE would
+# look like a failure.
+strings "$1" > "$TMP/strings.txt" 2>/dev/null || true
+
 [ -x "$BIN" ] && ok "the executable exists" || { bad "the executable exists"; exit 1; }
 
 # 1. No Lua library is linked.  (Pipelines are captured first: under
@@ -65,7 +70,7 @@ fi
 MARKER=$(grep -m1 '^-- .\{20,\}' "$GAME/main.lua" | sed 's/^-- //' || true)
 if [ -z "$MARKER" ]; then
   bad "a source marker can be extracted from $GAME/main.lua"
-elif strings "$BIN" ${ENGINE:+"$ENGINE"} | grep -F -q "$MARKER"; then
+elif grep -F -q "$MARKER" "$TMP/strings.txt"; then
   bad "no game source text"
 else
   ok "no game source text (marker: ${MARKER:0:40}...)"
@@ -82,8 +87,8 @@ fi
 
 # 7. The build identity of the AOT registry is embedded (manifest name, engine,
 #    runtime signature): an audit can tell exactly what this binary contains.
-if strings "$BIN" | grep -q "love-native .* love=.* runtime="; then
-  ok "the AOT build identity is embedded ($(strings "$BIN" | grep -m1 -o 'love-native [^ ]* love=[0-9.]*')"
+if grep -q "love-native .* love=.* runtime=" "$TMP/strings.txt"; then
+  ok "the AOT build identity is embedded ($(grep -m1 -o 'love-native [^ ]* love=[0-9.]*' "$TMP/strings.txt"))"
 else
   bad "the AOT build identity is embedded"
 fi

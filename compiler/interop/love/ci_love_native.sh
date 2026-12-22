@@ -136,8 +136,14 @@ focus_window() {
   return 1
 }
 focus_window "$WID"
-xdotool key Right Right Right
-xdotool key p
+# Keys are delivered one at a time with a delay: a burst sent right after the
+# focus request can lose the first events (the test then reads moves=0..2 and
+# blames the game).  The test is "the keys reach the game", not "a burst is
+# delivered".
+for k in Right Right Right p; do
+  xdotool key --clearmodifiers --delay 120 "$k"
+  sleep 0.3
+done
 sleep 1
 import -window root "$WORK/screen.png"
 xdotool key Escape
