@@ -11,6 +11,11 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(LUANC_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/luanc/backend/c/runtime")
+# An installed SDK prefix carries the runtime at <prefix>/runtime; a source
+# tree keeps it next to the SDK (compiler/src/luanc/backend/c/runtime).
+if(NOT EXISTS "${LUANC_RUNTIME_DIR}/luanc_rt.c")
+  set(LUANC_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
+endif()
 
 add_library(luanc STATIC
   "${LUANC_RUNTIME_DIR}/luanc_rt.c"

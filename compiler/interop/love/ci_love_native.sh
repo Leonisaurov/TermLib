@@ -46,21 +46,13 @@ compiler/interop/love/aot_smoke.sh "$LOVE_SRC" "$WORK/aot-smoke-l3" \
   compiler/interop/examples/love_native3/love.project.lua
 
 # 2. Configure and build.  Megasource provides every third-party library;
-# LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.
-# No build RPATH: the test sets LD_LIBRARY_PATH, and a distribution must not
-# point back at the build tree (package_love_native.sh checks that).
-cmake -S "$LOVE_SRC" -B "$WORK/build" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_SKIP_RPATH=ON \
-  -DLOVE_JIT=OFF \
-  -DLUANC_SDK_DIR="$REPO/compiler/interop" \
-  -DLUANC_AOT_SOURCE="$WORK/love_aot.c"
-cmake --build "$WORK/build" -j"$(nproc)"
-
-# 3. Locate the executable and the engine library the build produced.
-BIN=$(find "$WORK/build" -type f -name love -perm -u+x | head -1)
+# LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.  The same script backs
+# LuaMake's `love build`, so the tested build is the developer build.
+BUILD_OUT="$("$REPO"/compiler/interop/love/love_native_build.sh \
+  "$LOVE_SRC" "$WORK/build" "$WORK/love_aot.c" "$REPO/compiler/interop")"
+echo "$BUILD_OUT" | sed -n '/^executable: /p'
+BIN=$(echo "$BUILD_OUT" | sed -n 's/^executable: //p' | tail -1)
 [ -n "$BIN" ] || { echo "love executable not found" >&2; exit 1; }
-echo "executable: $BIN"
 LIBDIRS=$(find "$WORK/build" -name '*.so*' -printf '%h\n' | sort -u | paste -sd: -)
 export LD_LIBRARY_PATH="$LIBDIRS:${LD_LIBRARY_PATH:-}"
 

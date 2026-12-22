@@ -29,15 +29,20 @@ index dfb44de..e27d905 100644
  		find_package(LuaJIT REQUIRED)
  		set(LOVE_LUA_LIBRARY ${LUAJIT_LIBRARY})
  		set(LOVE_LUA_INCLUDE_DIR ${LUAJIT_INCLUDE_DIR})
-@@ -1802,6 +1813,12 @@ endif()
+@@ -1802,6 +1813,17 @@ endif()
  # love (executable)
  #
  add_executable(${LOVE_EXE_NAME} WIN32 src/love.cpp ${LOVE_RC})
 +if(LUANC_AOT_SOURCE)
 +	target_sources(${LOVE_EXE_NAME} PRIVATE ${LUANC_AOT_SOURCE})
-+	# The generated registry includes the runtime's internal header.
-+	target_include_directories(${LOVE_EXE_NAME} PRIVATE
-+		${LUANC_SDK_DIR}/../src/luanc/backend/c/runtime)
++	# The generated registry includes the runtime's internal header: a
++	# source tree keeps it next to the SDK, an installed prefix at
++	# <sdk>/runtime.
++	set(LUANC_RUNTIME_INCLUDE ${LUANC_SDK_DIR}/../src/luanc/backend/c/runtime)
++	if(EXISTS ${LUANC_SDK_DIR}/runtime/luanc_rt.h)
++		set(LUANC_RUNTIME_INCLUDE ${LUANC_SDK_DIR}/runtime)
++	endif()
++	target_include_directories(${LOVE_EXE_NAME} PRIVATE ${LUANC_RUNTIME_INCLUDE})
 +endif()
  target_link_libraries(${LOVE_EXE_NAME} ${LOVE_LIB_NAME})
  set_target_properties(${LOVE_EXE_NAME} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)

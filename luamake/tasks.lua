@@ -36,6 +36,10 @@ local function prepare_packages(project, opts)
 end
 
 function M.build(project, args, opts)
+  -- A LOVE project builds through the native engine rules, not xmake targets.
+  if project.framework == "love" then
+    return require("luamake.love_task").execute(project, { "build" }, opts)
+  end
   local targets = select_targets(project, args)
   if opts.dry_run then
     for _, target in ipairs(graph.closure(targets, project.target_map)) do
@@ -84,6 +88,9 @@ local function run_test_target(project, target, opts)
 end
 
 function M.run(project, args, opts)
+  if project.framework == "love" then
+    return require("luamake.love_task").execute(project, { "run" }, opts)
+  end
   local targets = select_targets(project, args)
   M.build(project, args, opts)
   for _, target in ipairs(targets) do
@@ -244,6 +251,9 @@ function M.install(project, args, opts)
 end
 
 function M.package(project, args, opts)
+  if project.framework == "love" then
+    return require("luamake.love_task").execute(project, { "package" }, opts)
+  end
   local name = project.name or "project"
   local ver = project.version or "0.0.0"
   local out = "build/" .. name .. "-" .. ver .. ".tar.gz"
@@ -446,7 +456,23 @@ function M.pkg(project, args, opts)  local pkg = require("luamake.package")
   end
 end
 
+--- `luamake init --template love-native [dir]`: write a new project.  There is
+-- no xmake.lua yet, so this runs without a project (like pkg init).
+function M.init(positional, opts)
+  opts = opts or {}
+  local template = opts.template or (opts.config or {}).template
+  if template ~= "love-native" then
+    error("init needs a template: luamake init --template love-native [dir]", 0)
+  end
+  local dir = positional[2] or "."
+  local name = opts.name or (opts.config or {}).name
+  local files = require("luamake.love").init_project(dir, { name = name })
+  log.ok("created " .. dir .. ": " .. table.concat(files, ", "))
+  log.info("next: put the patched LOVE source in deps/love, set LUANC_INTEROP_DIR, then luamake build")
+end
+
 M.tasks = {
+  init = M.init,
   build = M.build,
   run = M.run,
   test = M.test,
@@ -459,6 +485,9 @@ M.tasks = {
   cache = M.cache,
   list = M.list,
   graph = M.graph,
+  love = function(project, args, opts)
+    return require("luamake.love_task").execute(project, args, opts)
+  end,
   version = function() M.version() end,
 }
 

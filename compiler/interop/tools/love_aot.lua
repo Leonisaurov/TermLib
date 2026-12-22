@@ -24,7 +24,21 @@
 -- every *.lua under a directory and is kept for experiments.
 
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
-local compiler = here .. "/../.."
+
+-- The LuaNC compiler library this tool drives.  Two layouts: a source tree
+-- (tools/ sits at compiler/interop/tools, so the library is ../../src) and
+-- an installed SDK prefix (the library is share/luanc/src next to tools/).
+-- LUANC_COMPILER_DIR wins for anything else.
+local function find_compiler_root()
+  local env = os.getenv("LUANC_COMPILER_DIR")
+  if env and env ~= "" then return env end
+  for _, root in ipairs({ here .. "/../..", here .. "/../share/luanc" }) do
+    local f = io.open(root .. "/src/luanc/driver.lua", "rb")
+    if f then f:close(); return root end
+  end
+  return here .. "/../.."
+end
+local compiler = find_compiler_root()
 package.path = compiler .. "/src/?.lua;" ..
   compiler .. "/src/?/init.lua;" .. package.path
 

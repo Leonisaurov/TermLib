@@ -34,8 +34,16 @@ rm -rf "$PREFIX/include" "$PREFIX/src" "$PREFIX/runtime" "$PREFIX/lib" \
 cp -r "$HERE/include" "$PREFIX/include"
 cp -r "$HERE/src" "$PREFIX/src"
 cp -r "$RUNTIME" "$PREFIX/runtime"
+# The CMake project of the SDK: the LOVE engine build adds this prefix as a
+# subdirectory (add_subdirectory(${LUANC_SDK_DIR})), so it must be present.
+cp "$HERE/CMakeLists.txt" "$PREFIX/CMakeLists.txt"
 mkdir -p "$PREFIX/tools" "$PREFIX/examples" "$PREFIX/doc"
 cp "$HERE"/tools/*.lua "$HERE/tools/install_sdk.sh" "$PREFIX/tools/"
+# The SDK tools drive the LuaNC compiler library, so an installed prefix
+# carries it too (the LuaNC distribution keeps it at share/luanc/lib/src;
+# here it is share/luanc/src, next to the tools).
+mkdir -p "$PREFIX/share/luanc/src"
+cp -r "$REPO/compiler/src/." "$PREFIX/share/luanc/src/"
 cp -r "$HERE/examples/." "$PREFIX/examples/"
 cp -r "$HERE/love" "$PREFIX/love"
 for f in README.md DESIGN.md CAPI_MATRIX.md DISTRIBUTION.md PACKAGING.md \

@@ -39,6 +39,7 @@ local test_files = {
   "test_async",
   "test_app",
   "test_luamake",
+  "test_love",
   "test_native",
   "test_objcache",
   "test_remote_cache",

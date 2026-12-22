@@ -14,6 +14,7 @@ luamake ]] .. version .. [[ - a pure-Lua build tool that runs xmake.lua
 usage: luamake [options] [task] [targets...]
 
 tasks:
+  init      write a new project (--template love-native [dir])
   build     build targets (default)
   run       build and run targets
   test      build and run test targets
@@ -24,6 +25,7 @@ tasks:
   package   create build/<name>-<version>.tar.gz
   pkg       package manager (list, install, remove, update, clean)
             and authoring (init [dir] [name] [version], bump [manifest] [part])
+  love      LOVE Native project check/build/run/package (experimental)
   list      list targets, kinds, deps and files
   graph     print the dependency graph (--dot for graphviz)
   cache     inspect the object cache (stats, list, verify, clean, prune,
@@ -84,6 +86,12 @@ function M.parse_args(argv)
       i = i + 1
       opts.config = opts.config or {}
       opts.config.mode = argv[i]
+    elseif a == "--template" then
+      i = i + 1
+      opts.template = argv[i]
+    elseif a == "--name" then
+      i = i + 1
+      opts.name = argv[i]
     elseif a:match("^%-%-[%w_]+=") then
       local k, v = a:match("^%-%-([%w_]+)=(.*)$")
       opts.config = opts.config or {}
@@ -190,7 +198,11 @@ function M.run(argv)
     M.usage()
     return
   end
-  -- Package authoring works without a project: there may be no xmake.lua yet.
+  -- Project authoring works without a project: there may be no xmake.lua yet.
+  if task_name == "init" then
+    tasks.init(positional, opts)
+    return
+  end
   if task_name == "pkg" and (positional[2] == "init" or positional[2] == "bump") then
     tasks.pkg_author(positional, opts)
     return

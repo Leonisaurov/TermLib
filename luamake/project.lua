@@ -926,6 +926,18 @@ function Project:make_env(script_path)
     end
   end
 
+  -- LOVE Native (experimental, opt-in): set_framework("love") selects it and
+  -- love_project{} configures it. It is never an auto-detected default, and
+  -- every other framework keeps working unchanged.
+  env.set_framework = function(name)
+    if name ~= "love" then error("unknown framework: " .. tostring(name), 2) end
+    project.framework = name
+  end
+  env.love_project = function(desc)
+    if type(desc) ~= "table" then error("love_project() expects a table", 2) end
+    project.love = desc
+  end
+
   -- Inline Xmake-style package definitions (package("x") ... package_end()).
   -- The definition is stored on the project and installed by the package
   -- manager; see luamake/pkgdef.lua.
