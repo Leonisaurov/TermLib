@@ -254,6 +254,9 @@ local function emit_function(fn, out, opts)
         end
         w(string.format("    nc->source = %s; nc->linedefined = %d;",
           cstring(target.source or "?"), target.line or 0))
+        w(string.format("    nc->nparams = %d; nc->isvararg = %d;",
+          target.params or 0, target.is_vararg and 1 or 0))
+        if nup > 0 then w(string.format("    nc->upnames = lnc_upn%d;", instr.fid)) end
         w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
       elseif ARITH_RT[op] then
         local spec = specialize and types.classify(instr) or nil
@@ -375,6 +378,17 @@ function M.emit(lowered, opts)
   w("#include <math.h>")
   w("")
   for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
+  w("")
+  -- Upvalue names, for debug.getupvalue: one static array per function that
+  -- has upvalues (emitted before any definition that may create it).
+  for _, fn in ipairs(lowered.functions) do
+    if fn.upvalues and #fn.upvalues > 0 then
+      local names = {}
+      for i, uv in ipairs(fn.upvalues) do names[i] = cstring(uv.name or "") end
+      w(string.format("static const char *const lnc_upn%d[] = { %s };",
+        fn.id, table.concat(names, ", ")))
+    end
+  end
   w("")
   for _, fn in ipairs(lowered.functions) do
     if #fn.consts > 0 then

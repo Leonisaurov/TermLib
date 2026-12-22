@@ -224,3 +224,12 @@ end)
 coroutine.resume(co13)
 local okd, errd = coroutine.close(co13)
 print(okd, (tostring(errd):gsub("^.-: ", "")))
+-- coroutine.wrap must keep the error object on every run (QA-003)
+local lost = 0
+for i = 1, 200 do
+  local f = coroutine.wrap(function() error("wrapped", 0) end)
+  local ok, err = pcall(f)
+  if ok or err ~= "wrapped" then lost = lost + 1 end
+  if i % 50 == 0 then collectgarbage("step") end
+end
+print("lost", lost)

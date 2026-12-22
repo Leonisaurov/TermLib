@@ -364,6 +364,10 @@ void lnc_fullgc(lnc_state *S) {
   if (S->current && S->current != S->mainthread) lnc_markobj(S, (lnc_gcobj *)S->current);
   lnc_markobj(S, (lnc_gcobj *)S->string_meta);
   lnc_markobj(S, (lnc_gcobj *)S->file_meta);
+  {
+    int i;
+    for (i = 0; i <= LNC_TTHREAD; i++) lnc_markobj(S, (lnc_gcobj *)S->type_meta[i]);
+  }
   lnc_markvalue(S, S->io_input);
   lnc_markvalue(S, S->io_output);
   lnc_markobj(S, (lnc_gcobj *)S->modules);
@@ -1085,6 +1089,9 @@ lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   c->nup = nup;
   c->source = NULL;
   c->linedefined = 0;
+  c->upnames = NULL;
+  c->nparams = 0;
+  c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1100,6 +1107,9 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup) {
   c->nup = nup;
   c->source = NULL;
   c->linedefined = 0;
+  c->upnames = NULL;
+  c->nparams = 0;
+  c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1115,6 +1125,9 @@ lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup) {
   c->nup = nup;
   c->source = NULL;
   c->linedefined = 0;
+  c->upnames = NULL;
+  c->nparams = 0;
+  c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1524,7 +1537,18 @@ lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v) {
   if (v.tag == LNC_TTABLE) return ((lnc_table *)v.u.gc)->metatable;
   if (v.tag == LNC_TSTR) return S->string_meta;
   if (v.tag == LNC_TFILE) return S->file_meta;
+  if (v.tag >= 0 && v.tag <= LNC_TTHREAD) return S->type_meta[v.tag];
   return NULL;
+}
+
+/* debug.setmetatable: the metatable of any value.  Tables (and userdata)
+ * keep their own; every other type shares one metatable per type, like the
+ * reference's G(L)->mt[]. */
+void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt) {
+  if (v.tag == LNC_TTABLE) ((lnc_table *)v.u.gc)->metatable = mt;
+  else if (v.tag == LNC_TSTR) S->string_meta = mt;
+  else if (v.tag == LNC_TFILE) S->file_meta = mt;
+  else if (v.tag >= 0 && v.tag <= LNC_TTHREAD) S->type_meta[v.tag] = mt;
 }
 
 lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event) {
@@ -2243,12 +2267,22 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   } else {
     int n = 0;
     lnc_value err = S->error_value;
+    lnc_frame cfr;
+    int have = oldframes != NULL;
     S->frames = oldframes;
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    if (have) {
+      /* The C function that owns the protected call is still on the C
+       * stack: expose it while the to-be-closed handlers run, so
+       * debug.getinfo from a __close sees a C frame like the reference. */
+      lnc_pushframe(S, &cfr, oldframes->r, 0, NULL, 0);
+      cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
+    }
     lnc_unwind_tbc(S, oldtop, &err);
+    S->frames = cfr.prev;  /* pop without touching the stack */
     S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }
@@ -2290,16 +2324,25 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
-    lnc_unwind_tbc(S, oldtop, &err);
-    S->error_value = err;
-    if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
-      lnc_value base[3];
-      base[0] = handler;
-      base[1] = err;
-      lnc_inctny(S);   /* the message handler cannot yield (reference rule) */
-      lnc_call(S, base, 1, 1);
-      lnc_dectny(S);
-      err = base[0];
+    {
+      lnc_frame cfr;
+      int have = oldframes != NULL;
+      if (have) {
+        lnc_pushframe(S, &cfr, oldframes->r, 0, NULL, 0);
+        cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
+      }
+      lnc_unwind_tbc(S, oldtop, &err);
+      S->error_value = err;
+      if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
+        lnc_value base[3];
+        base[0] = handler;
+        base[1] = err;
+        lnc_inctny(S);   /* the message handler cannot yield (reference rule) */
+        lnc_call(S, base, 1, 1);
+        lnc_dectny(S);
+        err = base[0];
+      }
+      S->frames = cfr.prev;  /* pop without touching the stack */
     }
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }

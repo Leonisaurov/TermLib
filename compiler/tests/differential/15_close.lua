@@ -99,3 +99,13 @@ do
   local x <close>
   print("no value", x)
 end
+-- debug.getinfo from a __close handler during unwinding reports a C frame
+local seen
+local function boom()
+  local x <close> = setmetatable({}, { __close = function(_, err) seen = debug.getinfo(2) end })
+  error(43)
+end
+print(pcall(boom), type(seen), seen and seen.what)
+local wh
+print(xpcall(function() error("x") end, function(e) wh = debug.getinfo(2) return e end),
+  type(wh), wh and wh.what)

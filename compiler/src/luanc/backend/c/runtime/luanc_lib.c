@@ -2381,46 +2381,58 @@ static void debug_short_src(const char *source, char *buf, size_t cap) {
 static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value lv = lnc_arg(args, nargs, 1);
   lnc_value wv = lnc_arg(args, nargs, 2);
-  int64_t level = lv.tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, 1);
   const char *what = wv.tag == LNC_TSTR ? ((lnc_str *)wv.u.gc)->data : "flnStu";
+  lnc_closure *cl = NULL;   /* NULL: the C function getinfo itself (level 0) */
+  int currentline = -1;
+  int is_main = 0;
   lnc_value t;
-  if (level < 0) return lnc_ret1(out, outcap, lnc_nilv());
+  if (lv.tag == LNC_TFUNC) {
+    cl = (lnc_closure *)lv.u.gc;
+  } else {
+    int64_t level = lv.tag == LNC_TNIL ? 1 : lnc_checkint(S, args, nargs, 1);
+    if (level < 0) return lnc_ret1(out, outcap, lnc_nilv());
+    if (level > 0) {
+      lnc_frame *fr = debug_frame(S, level);
+      if (!fr) return lnc_ret1(out, outcap, lnc_nilv());
+      cl = fr->cl;
+      currentline = where_line(level == 1 ? S->where : fr->callwhere);
+      is_main = cl && cl->linedefined == 0;
+    }
+  }
   t = lnc_newtable(S);
   lnc_pushroot(S, t);
-  if (level == 0) {
-    if (strchr(what, 'S')) {
-      lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, "=[C]"));
-      lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, "[C]"));
-      lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S, "C"));
-      lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"), lnc_intv(-1));
-      lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
-    }
-    if (strchr(what, 'l')) {
-      lnc_setfield(S, t, lnc_newstr_c(S, "currentline"), lnc_intv(-1));
-    }
-  } else {
-    lnc_frame *fr = debug_frame(S, level);
-    const char *source;
+  if (strchr(what, 'S')) {
+    const char *source = cl && cl->source ? cl->source : "=[C]";
     char shortbuf[64];
-    if (!fr) {
-      lnc_poproot(S);
-      return lnc_ret1(out, outcap, lnc_nilv());
-    }
-    source = frame_source(fr);
     debug_short_src(source, shortbuf, sizeof shortbuf);
-    if (strchr(what, 'S')) {
-      lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, source));
-      lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, shortbuf));
-      lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S,
-        source[0] == '=' ? "C" : (fr->cl && fr->cl->linedefined == 0) ? "main" : "Lua"));
-      lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"),
-        lnc_intv(fr->cl ? fr->cl->linedefined : -1));
-      lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
-    }
-    if (strchr(what, 'l')) {
-      lnc_setfield(S, t, lnc_newstr_c(S, "currentline"),
-        lnc_intv(where_line(level == 1 ? S->where : fr->callwhere)));
-    }
+    lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, source));
+    lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, shortbuf));
+    lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S,
+      !cl || cl->is_c ? "C" : is_main ? "main" : "Lua"));
+    lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"),
+      lnc_intv(cl && !cl->is_c ? cl->linedefined : -1));
+    lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
+  }
+  if (strchr(what, 'l')) {
+    lnc_setfield(S, t, lnc_newstr_c(S, "currentline"), lnc_intv(currentline));
+  }
+  if (strchr(what, 'u')) {
+    lnc_setfield(S, t, lnc_newstr_c(S, "nups"), lnc_intv(cl ? cl->nup : 0));
+    lnc_setfield(S, t, lnc_newstr_c(S, "nparams"), lnc_intv(cl ? cl->nparams : 0));
+    lnc_setfield(S, t, lnc_newstr_c(S, "isvararg"),
+      lnc_boolv(cl ? cl->isvararg : 1));
+  }
+  if (strchr(what, 't')) {
+    lnc_setfield(S, t, lnc_newstr_c(S, "istailcall"), lnc_boolv(0));
+  }
+  if (strchr(what, 'f') && cl) {
+    lnc_setfield(S, t, lnc_newstr_c(S, "func"), lnc_closurev(cl));
+  }
+  if (strchr(what, 'n')) {
+    /* Names come from the bytecode's call site in the reference; the AOT
+     * backend has no such table, so they are reported as unknown. */
+    lnc_setfield(S, t, lnc_newstr_c(S, "name"), lnc_nilv());
+    lnc_setfield(S, t, lnc_newstr_c(S, "namewhat"), lnc_newstr_c(S, ""));
   }
   lnc_poproot(S);
   return lnc_ret1(out, outcap, t);
@@ -2486,6 +2498,60 @@ static int lib_debug_traceback(lnc_state *S, lnc_value *args, int nargs, lnc_val
     free(buf);
     return lnc_ret1(out, outcap, result);
   }
+}
+
+static int lib_debug_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  lnc_table *mt = lnc_getmetatable(S, v);
+  return lnc_ret1(out, outcap, mt ? lnc_tablev(mt) : lnc_nilv());
+}
+
+static int lib_debug_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value v = lnc_arg(args, nargs, 1);
+  lnc_value mt = lnc_arg(args, nargs, 2);
+  if (mt.tag != LNC_TNIL && mt.tag != LNC_TTABLE) {
+    lnc_runtime_error(S, "bad argument #2 to 'setmetatable' (nil or table expected)");
+  }
+  lnc_setmetatable(S, v, mt.tag == LNC_TTABLE ? (lnc_table *)mt.u.gc : NULL);
+  return lnc_ret1(out, outcap, v);
+}
+
+static lnc_closure *debug_closure(lnc_state *S, lnc_value v, const char *fn) {
+  if (v.tag != LNC_TFUNC) {
+    lnc_runtime_error(S, "bad argument #1 to '%s' (function expected, got %s)", fn, lnc_typename(v));
+  }
+  return (lnc_closure *)v.u.gc;
+}
+
+/* 1-based upvalue index, or -1 when out of range (the reference returns nil
+ * instead of raising for a bad n). */
+static int debug_upvalue_index(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs) {
+  int64_t n = lnc_checkint(S, args, nargs, 2);
+  if (n < 1 || n > cl->nup) return -1;
+  return (int)n;
+}
+
+static lnc_value debug_upvalue_name(lnc_state *S, lnc_closure *cl, int n) {
+  const char *name = cl->upnames ? cl->upnames[n - 1] : NULL;
+  return lnc_newstr_c(S, name ? name : "");
+}
+
+static int lib_debug_getupvalue(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_closure *cl = debug_closure(S, lnc_arg(args, nargs, 1), "getupvalue");
+  int n = debug_upvalue_index(S, cl, args, nargs);
+  /* No upvalue with that index: the reference returns no results at all. */
+  if (n < 0) return 0;
+  if (outcap >= 1) out[0] = debug_upvalue_name(S, cl, n);
+  if (outcap >= 2) out[1] = cl->upvals[n - 1]->v;
+  return outcap < 2 ? outcap : 2;
+}
+
+static int lib_debug_setupvalue(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_closure *cl = debug_closure(S, lnc_arg(args, nargs, 1), "setupvalue");
+  int n = debug_upvalue_index(S, cl, args, nargs);
+  if (n < 0) return 0;
+  cl->upvals[n - 1]->v = lnc_arg(args, nargs, 3);
+  return lnc_ret1(out, outcap, debug_upvalue_name(S, cl, n));
 }
 
 /* ---------------- io library ---------------- */
@@ -3252,6 +3318,10 @@ void lnc_openlibs(lnc_state *S) {
     lnc_pushroot(S, dblib);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getinfo", lib_debug_getinfo);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "traceback", lib_debug_traceback);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getmetatable", lib_debug_getmetatable);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setmetatable", lib_debug_setmetatable);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getupvalue", lib_debug_getupvalue);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setupvalue", lib_debug_setupvalue);
     lnc_setglobal(S, "debug", dblib);
     {
       lnc_value k = lnc_newstr_c(S, "debug");

@@ -469,7 +469,7 @@ int lnc_str_gmatch(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int
    * past the end simply matches nothing. */
   int64_t init = 1;
   if (nargs >= 3 && args[2].tag != LNC_TNIL) {
-    init = lnc_checkint(S, args, nargs, 3);
+    init = opt_int(S, args, nargs, 3, 1);
     if (init == 0) init = 1;
     else if (init < 0) {
       if (init < -(int64_t)s->len) init = 1;

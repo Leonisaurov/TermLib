@@ -53,3 +53,22 @@ local function outer()
   return middle()
 end
 print(outer()())
+-- debug.getupvalue/setupvalue expose the captured cell
+local x = 10
+local function f() return x end
+print(debug.getupvalue(f, 1))
+print(debug.getupvalue(f, 2))
+print(debug.setupvalue(f, 1, 42))
+print(f(), x)
+-- a chunk loaded without env has _ENV as its first upvalue, bound to _G
+local g = load("a = 3")
+local name, env = debug.getupvalue(g, 1)
+print(name, env == _G)
+-- debug.getinfo: source, arity and C functions
+local function arity(a, b, ...) end
+local i = debug.getinfo(arity, "Su")
+print(i.what, i.linedefined, i.nparams, i.isvararg, i.nups, i.currentline)
+local c = debug.getinfo(print, "S")
+print(c.what, c.linedefined, c.source)
+print(debug.getinfo(arity, "t").istailcall)
+print(debug.getinfo(arity).what)
