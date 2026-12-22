@@ -52,6 +52,9 @@ static void buf_grow(LncBuf *b, size_t extra) {
 }
 
 static void buf_add(LncBuf *b, const char *s, size_t n) {
+  /* memcpy with a null destination is undefined even for n == 0, and
+   * buf_grow leaves data NULL while the capacity needed is zero. */
+  if (n == 0) return;
   buf_grow(b, n);
   memcpy(b->data + b->len, s, n);
   b->len += n;

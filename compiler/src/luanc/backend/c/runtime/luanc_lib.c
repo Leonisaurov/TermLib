@@ -254,7 +254,9 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   int64_t i = 0;
   lnc_value n;
   if (lnc_arg(args, nargs, 2).tag != LNC_TNIL) i = lnc_checkint(S, args, nargs, 2);
-  i++;
+  /* wrap like the reference (luaL_intop uses unsigned arithmetic): a signed
+   * i++ at math.maxinteger is undefined behaviour */
+  i = (int64_t)((uint64_t)i + 1u);
   /* lua_geti: a table's __index is honored too, not a raw access. */
   n = lnc_gettable(S, t, lnc_intv(i));
   if (n.tag == LNC_TNIL) {
