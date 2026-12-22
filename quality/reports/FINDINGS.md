@@ -40,7 +40,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-018 | critical | LuaNC runtime C (`luanc_lib.c:2683`) | at `353915b` `lib_package_searchpath` is defined inside `lnc_openlibs`: the runtime does not compile | CONFIRMED |
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CORRECTED at `f2c28b7` (TermLib suite green, run 50938705768) |
 | QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | PARTIAL at `53d9671` (run 50964079619): four contract modalities pass 22/22, including interpreters masked (`ab492ba` fixed the `luanc_rt.h` lookup); the launcher probe still invokes an interpreter (exit 99) |
-| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | PARTIAL at `53d9671`: diagnostics and everything else pass; 3/3 attempts fail only `completion dialog opened` while completion inserts text. The product's matrix and 10x jobs are green at the same commit - INCIERTO (environment/load-sensitive assertion) |
+| QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONTEXT-DEPENDENT at `53d9671`: 3/3 fail only `completion dialog opened` in the long g11 job, but 3/3 pass in a minimal job that mirrors the owner's matrix job (run 50987795827); completion inserts text. Documented limitation, regression kept |
 | QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
@@ -423,6 +423,14 @@ Component: Studio. Revision: product `5158159`, CI run 50888323359.
   environment/load-sensitive (the popup's header text is what never matches,
   even though accepting the completion inserts text), not a Studio functional
   regression: INCIERTO, open question for the Studio owner.
+- **Q5 experiment** (run 50987795827): a minimal job that mirrors the owner's
+  matrix job - gh-actions-lua 5.4, the same pinned lua-language-server 3.19.4,
+  clangd, a real git checkout of `53d9671`, no preceding steps - passes the E2E
+  **3/3** (exit 0), while the long g11 job fails 3/3 on the same assertion. The
+  failure therefore depends on the surrounding job (state or latency left by
+  earlier steps), not on Studio's functionality. The exact interfering factor
+  is not identified; the regression test is kept and the item is a documented
+  limitation of the alpha, not a blocker.
 
 ## QA-022 - `__eq` is not tried on the first operand (medium)
 

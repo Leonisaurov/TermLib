@@ -1,5 +1,40 @@
 # Handoff
 
+## Q5 round (2026-12-22, UTC)
+
+Mission: resolve the remaining uncertainties with focused tests and prepare the
+definitive acceptance of the conventional alpha candidate. **The Q5 report and
+verdicts are at the top of `ACCEPTANCE.md`**; the Q4 report below it is
+historical.
+
+Pins unchanged from Q4: product `53d9671`, LuaNC `ff212b4`, Interop `9e300d8`.
+Neither agent tip is a checkpoint at Q5.0: LuaNC `3f243c7` has its own CI red
+(native differential, sanitizer `12_closures`, macOS, cross aarch64) and Interop
+`f618c79` too (QA-033 ASan heap-use-after-free; QA-034 `love_native_build.sh`
+without the executable bit). `REVISIONS.md` records the reconciliation.
+
+### What the round established
+
+- **QA-021 is context-dependent, not a Studio defect**: the g11 job fails the
+  completion-popup assertion 3/3, a minimal job that mirrors the owner's matrix
+  job passes 3/3 (run 50987795827) at the same commit. Documented limitation;
+  the regression test stays. The exact interfering factor is not identified.
+- **QA-020 not revalidated**: no launcher fix is published at `53d9671`.
+- **QA-029 / QA-025 static fixes exist at the LuaNC tip** (`6c3e376`) but are
+  not accepted without executed evidence at a consolidated checkpoint;
+  QA-031/032 are still present there.
+- **QA-033** (heap-use-after-free in the table hash path under lume) and
+  **QA-034** (missing exec bit) registered from the Interop tip's own CI.
+- **LOVE Native**: still not executable in the lab; the cause is not
+  attributed; I5 is not consolidated.
+
+### Verdicts (short)
+
+Conventional alpha (TermLib + LuaMake + Studio): APROBAR, with QA-021 as a
+documented limitation. LuaNC experimental, the native launcher and LOVE Native
+are not approved and stay out of the claim; the Interop SDK is approved in its
+own scope.
+
 ## Q4 round (2026-12-22, UTC)
 
 Mission: revalidate the latest consolidated checkpoints and decide whether a

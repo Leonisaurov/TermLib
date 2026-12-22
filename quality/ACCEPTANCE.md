@@ -1,4 +1,114 @@
-# Acceptance matrix and publication report (Q4)
+# Acceptance matrix and publication report (Q5)
+
+Independent acceptance of the future integrated alpha candidate of TermLib,
+LuaMake, LuaNC and Interop. This report decides **per component**: a documented
+limitation of an experimental extension is not an automatic blocker of the
+others. The Q4 report below is kept as the historical baseline.
+
+A green CI of another agent is a **candidate signal, never an acceptance**.
+
+## Q5 pins
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | `ccab9e6` (round start `0dd50cd`) | pinned candidate (this branch) |
+| TermLib / LuaMake (G13) | `53d9671` | pinned candidate, unchanged from Q4 |
+| LuaNC | `ff212b4` | pinned candidate: the last green checkpoint |
+| Interop | `9e300d8` | pinned candidate: the last green checkpoint |
+
+Tips observed at Q5.0 are **not** pinned: LuaNC `3f243c7` (its `luanc` run is red:
+native differential gcc/clang, macOS, ASan/UBSan with a `12_closures` line 20
+mismatch `true\tnil` vs `true`, cross aarch64) and Interop `f618c79` (its
+`luanc-interop` run is red: QA-033 ASan heap-use-after-free, QA-034 missing
+executable bit; `matrix` red on Bionic). A revision whose own CI is red is not a
+checkpoint.
+
+## Q5 evidence
+
+| Check | Run | Outcome |
+| --- | --- | --- |
+| Q4 final standard workflow | 50985210979 at `0dd50cd` | gate rejects only the official `utf8` (QA-029); the XPASS entries are QA-003 |
+| Studio, minimal job (mirrors the owner's matrix job) | 50987795827 | **3/3 attempts pass** (exit 0), 2m33s |
+| Studio in the g11 job (Q4) | 50967041295 | 3/3 attempts fail only the completion-popup header |
+
+## Q5.1 Studio (QA-021)
+
+The same commit `53d9671`, the same test, the same pinned lua-language-server
+3.19.4, clangd and runner image give opposite results depending on the job:
+
+- **Minimal job** (`studio-e2e`, run 50987795827): gh-actions-lua 5.4, luals,
+  clangd, a real git checkout of the pinned commit, nothing else - 3/3 pass.
+- **Long g11 job** (runs 50964079619, 50967041295): after the PTY suites,
+  terminals, soaks and audits - 3/3 fail on `FAIL completion dialog opened`
+  (`'Completion (' never appeared in 15.0s`), while the completion still
+  inserts text and every other check passes.
+
+So reception and insertion are functional; the failing part is the harness's
+fixed-time capture of the popup header, which depends on the surrounding job
+(most plausibly latency of the language server or of the UI under the state the
+earlier steps leave). It is **not a Studio functional defect** and it is not
+proven to be purely visual either: the exact interfering factor is not
+identified. Classification: **documented limitation of the alpha** (context-
+dependent lab assertion), the regression test is kept.
+
+## Q5.2 Launcher and distribution (QA-020)
+
+Not revalidated: the product tip is still `53d9671` and no launcher fix is
+published there. QA-028 and QA-030 stay mandatory tests (both corrected in Q4):
+a regression reopens them as NEW. The native contract's four modalities pass;
+the launcher probe of a binary target still invokes an interpreter (QA-020).
+
+## Q5.3 LuaNC
+
+No consolidated checkpoint exists: the tip's own CI is red (see Q5 pins). The
+tip also carries static fixes that are **not accepted without executed
+evidence**:
+
+- `6c3e376`: `utf8.char` now sizes its buffer (QA-029 candidate fix) and
+  `load` environments are chunk-local (QA-025 candidate fix).
+- QA-031 (`buf_add` null `memcpy`) and QA-032 (`ipairs` counter overflow) are
+  still present at `3f243c7`.
+
+QA-003, QA-023, QA-025 and QA-026 stay open. LuaNC is not approved: it has an
+unexpected abort (QA-029), unresolved sanitizer evidence at its own tip, and
+QA-033 (heap-use-after-free) observed in the Interop tree.
+
+## Q5.4 Interop and LOVE Native
+
+- **Interop SDK** stays approved in its own scope from the Q4 run at `9e300d8`.
+- The Interop tip `f618c79` is not a checkpoint: QA-034 (the LOVE build script
+  committed `100644`, exit 126 in the owner's CI) and QA-033 (ASan
+  heap-use-after-free in `lnc_hashvalue` under the lume suite) are its own CI's
+  evidence. I5 is not consolidated.
+- **LOVE Native** remains not executable in this lab: three runs (two with
+  pinned log excerpts) build the authentic engine and open a window titled
+  `Untitled` that never runs the game's `main.lua`, while the owner's job is
+  green at `9e300d8`. The cause is not attributed. The independent LuaMake
+  LÖVE walkthrough (init, build, run, package, `5049515`) cannot be verified
+  until I5 is consolidated.
+
+## Q5.5 Definitive acceptance of the conventional alpha
+
+| Component | Verdict | Reason |
+| --- | --- | --- |
+| TermLib conventional | **APROBAR** | TermLib suite, PTY audit (`hello`, `studio`), real terminals and bounded soaks green at `53d9671`; QA-021 documented below |
+| LuaMake conventional | **APROBAR** | four contract modalities 22/22 and the Xmake 3.1.3 differential green |
+| Studio | **APROBAR CON UNA LIMITACIÓN DOCUMENTADA** | QA-021: the completion-popup assertion fails only in the long g11 job, 3/3 pass in the minimal job; the functionality works |
+| **Overall conventional alpha** (TermLib + LuaMake + Studio) | **APROBAR** | no blocking condition in the conventional scope |
+
+**Must be met before publishing**: none in the conventional scope. The
+release notes must record QA-021 (and keep its regression test); if the Studio
+owner finds the interfering step, it can be removed later.
+
+**Documented non-blocking limitations**: QA-021 (context-dependent popup
+assertion). **Kept out of the alpha claim (experimental, not approved)**:
+LuaNC (QA-029, QA-031, QA-032, QA-033, QA-003, QA-023, QA-025, QA-026), the
+native launcher (QA-020), LOVE Native (not executable here), and the Interop
+SDK is approved only in its own scope. None of them is presented as supported.
+
+---
+
+# Q4 report (historical)
 
 Independent acceptance of the future integrated alpha candidate of TermLib,
 LuaMake, LuaNC and Interop. This report decides **per component**: a documented
