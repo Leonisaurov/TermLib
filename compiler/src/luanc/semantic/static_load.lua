@@ -251,8 +251,8 @@ local function rewrite_call(node, state)
 
   local template
   if env then
-    template = "local __luanc_x = (function(__luanc_env) return function(...) " ..
-      "local _ENV = __luanc_env end end)(__luanc_default_env)"
+    template = "local __luanc_x = (function(_ENV) return function(...) " ..
+      "local _ENV = _ENV end end)(__luanc_default_env)"
   else
     -- The chunk runs with the global environment even when it is inlined
     -- next to locals of the caller with the same names as its globals.

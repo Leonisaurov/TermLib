@@ -2204,8 +2204,15 @@ static int64_t utf8_argpos(lnc_state *S, lnc_value *args, int nargs, int i, int6
   return lnc_checkint(S, args, nargs, i);
 }
 
+/* Length of the extended UTF-8 encoding of v.  The reference accepts up to
+ * 0x7FFFFFFF in utf8.char (6 bytes), not just the Unicode maximum. */
+static int utf8_enc_len(unsigned v) {
+  return v < 0x80 ? 1 : v < 0x800 ? 2 : v < 0x10000 ? 3
+    : v < 0x200000 ? 4 : v < 0x4000000 ? 5 : 6;
+}
+
 static int lib_utf8_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  /* One pass validates and sizes: the buffer holds up to 4 bytes per
+  /* One pass validates and sizes: the buffer holds up to 6 bytes per
    * argument, so a fixed array would overflow on the third code point. */
   size_t len = 0;
   char *buf, *p;
@@ -2214,17 +2221,20 @@ static int lib_utf8_char(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   for (i = 1; i <= nargs; i++) {
     int64_t cp = lnc_checkint(S, args, nargs, i);
     if (cp < 0 || cp > 0x7FFFFFFF) lnc_runtime_error(S, "bad argument #%d to 'char' (value out of range)", i);
-    len += (cp < 0x80) ? 1 : (cp < 0x800) ? 2 : (cp < 0x10000) ? 3 : 4;
+    len += (size_t)utf8_enc_len((unsigned)cp);
   }
   buf = (char *)malloc(len > 0 ? len : 1);
   if (!buf) lnc_runtime_error(S, "not enough memory");
   p = buf;
   for (i = 1; i <= nargs; i++) {
     unsigned v = (unsigned)lnc_checkint(S, args, nargs, i);
-    if (v < 0x80) *p++ = (char)v;
-    else if (v < 0x800) { *p++ = (char)(0xC0 | (v >> 6)); *p++ = (char)(0x80 | (v & 0x3F)); }
-    else if (v < 0x10000) { *p++ = (char)(0xE0 | (v >> 12)); *p++ = (char)(0x80 | ((v >> 6) & 0x3F)); *p++ = (char)(0x80 | (v & 0x3F)); }
-    else { *p++ = (char)(0xF0 | (v >> 18)); *p++ = (char)(0x80 | ((v >> 12) & 0x3F)); *p++ = (char)(0x80 | ((v >> 6) & 0x3F)); *p++ = (char)(0x80 | (v & 0x3F)); }
+    int n = utf8_enc_len(v), j;
+    if (n == 1) {
+      *p++ = (char)v;
+    } else {
+      *p++ = (char)(((0xFFu << (8 - n)) & 0xFFu) | (v >> (6 * (n - 1))));
+      for (j = n - 2; j >= 0; j--) *p++ = (char)(0x80 | ((v >> (6 * j)) & 0x3F));
+    }
   }
   result = lnc_newstr(S, buf, len);
   free(buf);

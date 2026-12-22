@@ -2752,8 +2752,11 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     size_t wlen, n = 0;
     /* The entry convention (emit.lua): the main chunk receives the
      * environment and returns the loaded function, whose own varargs are
-     * exactly the caller's. */
-    const char *pre = "local __e = ... return function(...) local _ENV = __e; ";
+     * exactly the caller's.  _ENV is captured (named _ENV) rather than
+     * copied, so debug.getupvalue exposes it as upvalue 1 like the
+     * reference; the cell belongs to this load call, so an assignment to
+     * _ENV inside the chunk cannot reach the caller. */
+    const char *pre = "local _ENV = ... return function(...) ";
     const char *post = "\nend\n";
     char qsrc[1400], qout[1400], qerr[1400], qname[600], cmd[4600], errfile[1200];
     int st;
