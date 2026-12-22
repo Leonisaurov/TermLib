@@ -915,6 +915,10 @@ function Lowering:lower_function(fninfo)
 
   for _, decl in ipairs(fninfo.locals) do
     if decl.captured then self.irfn.has_cells = true end
+    self.irfn.slotnames[decl.slot] = decl.name
+  end
+  for _, p in ipairs(fninfo.params) do
+    self.irfn.slotnames[p.slot] = p.name
   end
   if fninfo.env then self.irfn.env_slot = fninfo.env.slot end
 

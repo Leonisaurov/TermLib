@@ -21,6 +21,8 @@ local function join(a, b)
 end
 M.join = join
 
+local function tget(types, slot) return types[slot] or "any" end
+
 local function const_type(c)
   if c.kind == "nil" then return "nil" end
   if c.kind == "bool" then return "bool" end
@@ -37,36 +39,35 @@ local ARITH_RESULT = {
 local FLOAT_ONLY = { DIV = true, POW = true }
 
 local function transfer(fn, instr, types)
-  local function get(slot) return types[slot] or "any" end
   local op = instr.op
   local dst = instr.dst
   if op == "LOADK" then
     types[dst] = const_type(fn.consts[instr.k])
   elseif op == "MOVE" then
-    types[dst] = get(instr.src)
+    types[dst] = tget(types, instr.src)
   elseif op == "NEWTABLE" then
     types[dst] = "table"
   elseif op == "CLOSURE" then
     types[dst] = "func"
   elseif ARITH_RESULT[op] then
-    local a, b = get(instr.a), get(instr.b)
+    local a, b = tget(types, instr.a), tget(types, instr.b)
     if a == "int" and b == "int" then types[dst] = "int"
     elseif (a == "int" or a == "num") and (b == "int" or b == "num") then types[dst] = "num"
     else types[dst] = "any" end
   elseif FLOAT_ONLY[op] then
-    types[dst] = ((get(instr.a) == "int" or get(instr.a) == "num") and
-                  (get(instr.b) == "int" or get(instr.b) == "num")) and "num" or "any"
+    types[dst] = ((tget(types, instr.a) == "int" or tget(types, instr.a) == "num") and
+                  (tget(types, instr.b) == "int" or tget(types, instr.b) == "num")) and "num" or "any"
   elseif op == "UNM" then
-    local a = get(instr.a)
+    local a = tget(types, instr.a)
     types[dst] = (a == "int" or a == "num") and a or "any"
   elseif op == "BNOT" then
-    types[dst] = get(instr.a) == "int" and "int" or "any"
+    types[dst] = tget(types, instr.a) == "int" and "int" or "any"
   elseif op == "NOT" or op == "EQ" or op == "LT" or op == "LE" then
     types[dst] = "bool"
   elseif op == "LEN" then
-    types[dst] = get(instr.a) == "str" and "int" or "any"
+    types[dst] = tget(types, instr.a) == "str" and "int" or "any"
   elseif op == "CONCAT" then
-    local a, b = get(instr.a), get(instr.b)
+    local a, b = tget(types, instr.a), tget(types, instr.b)
     local function catable(x) return x == "str" or x == "int" or x == "num" end
     types[dst] = (catable(a) and catable(b)) and "str" or "any"
   elseif op == "VARARG" then
@@ -90,7 +91,7 @@ local function transfer(fn, instr, types)
     -- The slot now holds a cell reference, not a value.
     types[instr.dst] = "any"
   elseif op == "FORPREP" or op == "FORLOOP" then
-    types[instr.base + 3] = get(instr.base)
+    types[instr.base + 3] = tget(types, instr.base)
     if op == "FORPREP" then types[instr.base + 4] = "any" end
   elseif op == "SCRUB" then
     for s = instr.base, instr.base + instr.count - 1 do types[s] = "nil" end
@@ -100,24 +101,40 @@ local function transfer(fn, instr, types)
   end
 end
 
-local function block_successors(block)
-  local out = {}
-  if block.next then out[#out + 1] = block.next end
-  for _, instr in ipairs(block.instrs) do
-    if instr.target then out[#out + 1] = instr.target end
+-- Successors are structural: computed once per function, not once per
+-- worklist visit (the analysis runs until a fixed point).
+local function compute_successors(fn)
+  local succ = {}
+  for _, block in ipairs(fn.blocks) do
+    local out = {}
+    if block.next then out[#out + 1] = block.next end
+    for _, instr in ipairs(block.instrs) do
+      if instr.target then out[#out + 1] = instr.target end
+    end
+    succ[block] = out
   end
-  return out
+  return succ
+end
+
+local function join_into(target, types)
+  for slot, ty in pairs(types) do
+    target[slot] = join(target[slot], ty)
+  end
 end
 
 function M.analyze_function(fn)
   for _, block in ipairs(fn.blocks) do
     block.intypes = nil
   end
+  local successors = compute_successors(fn)
   local worklist = { fn.blocks[1] }
   local queued = { [fn.blocks[1]] = true }
+  local head = 1
   fn.blocks[1].intypes = {}
-  while #worklist > 0 do
-    local block = table.remove(worklist, 1)
+  while head <= #worklist do
+    local block = worklist[head]
+    worklist[head] = nil
+    head = head + 1
     queued[block] = nil
     local types = {}
     for k, v in pairs(block.intypes or {}) do types[k] = v end
@@ -126,7 +143,7 @@ function M.analyze_function(fn)
     end
     block.outtypes = {}
     for k, v in pairs(types) do block.outtypes[k] = v end
-    for _, succ in ipairs(block_successors(block)) do
+    for _, succ in ipairs(successors[block]) do
       local changed = false
       local succtypes = succ.intypes or {}
       for slot, ty in pairs(types) do
@@ -146,11 +163,8 @@ function M.analyze_function(fn)
   end
   local joined = {}
   for _, block in ipairs(fn.blocks) do
-    for _, types in ipairs({ block.intypes or {}, block.outtypes or {} }) do
-      for slot, ty in pairs(types) do
-        joined[slot] = join(joined[slot], ty)
-      end
-    end
+    if block.intypes then join_into(joined, block.intypes) end
+    if block.outtypes then join_into(joined, block.outtypes) end
   end
   fn.slottypes = joined
   -- Per-instruction operand types at the fixed point: a later pass

@@ -92,6 +92,7 @@ function M.new_function(id)
     has_cells = false,
     needs_top = false,
     slottypes = {},
+    slotnames = {},  -- slot -> local name (debug.getlocal), last declaration wins
     name = nil,
   }
 end

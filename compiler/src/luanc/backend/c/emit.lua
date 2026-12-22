@@ -257,6 +257,8 @@ local function emit_function(fn, out, opts)
         w(string.format("    nc->nparams = %d; nc->isvararg = %d;",
           target.params or 0, target.is_vararg and 1 or 0))
         if nup > 0 then w(string.format("    nc->upnames = lnc_upn%d;", instr.fid)) end
+        w(string.format("    nc->localnames = lnc_ln%d; nc->nslots = %d;",
+          instr.fid, target and target.nslots or 0))
         w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
       elseif ARITH_RT[op] then
         local spec = specialize and types.classify(instr) or nil
@@ -388,6 +390,14 @@ function M.emit(lowered, opts)
       w(string.format("static const char *const lnc_upn%d[] = { %s };",
         fn.id, table.concat(names, ", ")))
     end
+  end
+  -- Register names, for debug.getlocal (NULL-terminated; one entry per slot).
+  for _, fn in ipairs(lowered.functions) do
+    local names = {}
+    for i = 0, (fn.nslots or 0) - 1 do names[i + 1] = cstring((fn.slotnames or {})[i] or "") end
+    names[#names + 1] = "NULL"
+    w(string.format("static const char *const lnc_ln%d[] = { %s };",
+      fn.id, table.concat(names, ", ")))
   end
   w("")
   for _, fn in ipairs(lowered.functions) do

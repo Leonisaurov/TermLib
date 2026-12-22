@@ -72,3 +72,13 @@ local c = debug.getinfo(print, "S")
 print(c.what, c.linedefined, c.source)
 print(debug.getinfo(arity, "t").istailcall)
 print(debug.getinfo(arity).what)
+-- debug.getlocal/setlocal address registers by slot
+local function frames(a)
+  local b = a * 2
+  return debug.getlocal(1, 1), debug.getlocal(1, 2), debug.setlocal(1, 2, 77), b
+end
+print(frames(5))
+local function vla(x, ...)
+  return debug.getlocal(1, -1)
+end
+print(vla(1, "first", "second"))

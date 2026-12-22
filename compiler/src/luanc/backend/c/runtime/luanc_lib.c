@@ -2506,7 +2506,70 @@ static int lib_debug_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_
   return lnc_ret1(out, outcap, mt ? lnc_tablev(mt) : lnc_nilv());
 }
 
-static int lib_debug_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+/* A register's name: the last local declared in that slot, or a
+ * placeholder for compiler temporaries (the reference has no name either
+ * for values that are not active locals). */
+static const char *debug_reg_name(lnc_closure *cl, int n) {
+  const char *name = (cl->localnames && n <= cl->nslots) ? cl->localnames[n - 1] : NULL;
+  return (name && *name) ? name : "(temporary)";
+}
+
+/* The value of a register: captured locals live in their cell. */
+static lnc_value debug_reg_get(lnc_frame *fr, int n) {
+  if (fr->cells && n - 1 < fr->ncells && fr->cells[n - 1]) return fr->cells[n - 1]->v;
+  return fr->r[n - 1];
+}
+
+static void debug_reg_set(lnc_frame *fr, int n, lnc_value v) {
+  if (fr->cells && n - 1 < fr->ncells && fr->cells[n - 1]) fr->cells[n - 1]->v = v;
+  else fr->r[n - 1] = v;
+}
+
+static int lib_debug_getlocal(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value lv = lnc_arg(args, nargs, 1);
+  int64_t n = lnc_checkint(S, args, nargs, 2);
+  lnc_frame *fr;
+  lnc_closure *cl;
+  const char *name;
+  if (lv.tag == LNC_TFUNC) {
+    /* A function: only the name of the n-th local is returned. */
+    cl = (lnc_closure *)lv.u.gc;
+    if (cl->is_c || n < 1 || n > cl->nslots) return 0;
+    name = debug_reg_name(cl, (int)n);
+    if (name[0] == '(') return 0;
+    return lnc_ret1(out, outcap, lnc_newstr_c(S, name));
+  }
+  fr = debug_frame(S, lnc_checkint(S, args, nargs, 1));
+  if (!fr || !fr->cl) return 0;  /* a C function has no locals */
+  cl = fr->cl;
+  if (n > 0) {
+    if (n > fr->n) return 0;
+    if (outcap >= 1) out[0] = lnc_newstr_c(S, debug_reg_name(cl, (int)n));
+    if (outcap >= 2) out[1] = debug_reg_get(fr, (int)n);
+    return outcap < 2 ? outcap : 2;
+  } else if (n < 0) {
+    /* varargs, indexed from the end: -1 is the first one */
+    int k = (int)(-n);
+    int extra = fr->n - cl->nslots;
+    if (!cl->isvararg || k > extra) return 0;
+    if (outcap >= 1) out[0] = lnc_newstr_c(S, "(vararg)");
+    if (outcap >= 2) out[1] = fr->r[cl->nslots + k - 1];
+    return outcap < 2 ? outcap : 2;
+  }
+  return 0;
+}
+
+static int lib_debug_setlocal(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  int64_t level = lnc_checkint(S, args, nargs, 1);
+  int64_t n = lnc_checkint(S, args, nargs, 2);
+  lnc_value v = lnc_arg(args, nargs, 3);
+  lnc_frame *fr = debug_frame(S, level);
+  if (!fr || !fr->cl || n < 1 || n > fr->n) return 0;
+  debug_reg_set(fr, (int)n, v);
+  return lnc_ret1(out, outcap, lnc_newstr_c(S, debug_reg_name(fr->cl, (int)n)));
+}
+
+static int lib_debug_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value v = lnc_arg(args, nargs, 1);
   lnc_value mt = lnc_arg(args, nargs, 2);
   if (mt.tag != LNC_TNIL && mt.tag != LNC_TTABLE) {
@@ -3488,6 +3551,8 @@ void lnc_openlibs(lnc_state *S) {
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setmetatable", lib_debug_setmetatable);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getupvalue", lib_debug_getupvalue);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setupvalue", lib_debug_setupvalue);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getlocal", lib_debug_getlocal);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setlocal", lib_debug_setlocal);
     lnc_setglobal(S, "debug", dblib);
     {
       lnc_value k = lnc_newstr_c(S, "debug");

@@ -1090,6 +1090,8 @@ lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   c->source = NULL;
   c->linedefined = 0;
   c->upnames = NULL;
+  c->localnames = NULL;
+  c->nslots = 0;
   c->nparams = 0;
   c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
@@ -1108,6 +1110,8 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup) {
   c->source = NULL;
   c->linedefined = 0;
   c->upnames = NULL;
+  c->localnames = NULL;
+  c->nslots = 0;
   c->nparams = 0;
   c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
@@ -1126,6 +1130,8 @@ lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup) {
   c->source = NULL;
   c->linedefined = 0;
   c->upnames = NULL;
+  c->localnames = NULL;
+  c->nslots = 0;
   c->nparams = 0;
   c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
@@ -2341,12 +2347,27 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
       S->error_value = err;
       if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
         lnc_value base[3];
+        jmp_buf hjb;
+        jmp_buf *hprev = S->errjmp;
+        lnc_frame *hframes = S->frames;
+        int htop = S->stacktop;
         base[0] = handler;
         base[1] = err;
         lnc_inctny(S);   /* the message handler cannot yield (reference rule) */
-        lnc_call(S, base, 1, 1);
+        if (setjmp(hjb) == 0) {
+          S->errjmp = &hjb;
+          lnc_call(S, base, 1, 1);
+          S->errjmp = hprev;
+          err = base[0];
+        } else {
+          /* An error inside the message handler: the reference reports
+           * "error in error handling" instead of propagating it. */
+          S->errjmp = hprev;
+          S->frames = hframes;
+          S->stacktop = htop;
+          err = lnc_newstr_c(S, "error in error handling");
+        }
         lnc_dectny(S);
-        err = base[0];
       }
       S->frames = cfr.prev;  /* pop without touching the stack */
     }
