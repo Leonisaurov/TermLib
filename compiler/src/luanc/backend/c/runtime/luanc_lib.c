@@ -2383,6 +2383,19 @@ static void debug_short_src(const char *source, char *buf, size_t cap) {
   buf[n] = '\0';
 }
 
+/* debug.getinfo builds fields with fresh strings on both sides: the key can
+ * be collected while the value is being created, so both are rooted across
+ * the assignment (maximum GC stress caught it as a use-after-free). */
+static void debug_setfield(lnc_state *S, lnc_value t, const char *key, lnc_value v) {
+  lnc_value k;
+  lnc_pushroot(S, v);
+  k = lnc_newstr_c(S, key);
+  lnc_pushroot(S, k);
+  lnc_setfield(S, t, k, v);
+  lnc_poproot(S);
+  lnc_poproot(S);
+}
+
 static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value lv = lnc_arg(args, nargs, 1);
   lnc_value wv = lnc_arg(args, nargs, 2);
@@ -2410,34 +2423,32 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
     const char *source = cl && cl->source ? cl->source : "=[C]";
     char shortbuf[64];
     debug_short_src(source, shortbuf, sizeof shortbuf);
-    lnc_setfield(S, t, lnc_newstr_c(S, "source"), lnc_newstr_c(S, source));
-    lnc_setfield(S, t, lnc_newstr_c(S, "short_src"), lnc_newstr_c(S, shortbuf));
-    lnc_setfield(S, t, lnc_newstr_c(S, "what"), lnc_newstr_c(S,
+    debug_setfield(S, t, "source", lnc_newstr_c(S, source));
+    debug_setfield(S, t, "short_src", lnc_newstr_c(S, shortbuf));
+    debug_setfield(S, t, "what", lnc_newstr_c(S,
       !cl || cl->is_c ? "C" : is_main ? "main" : "Lua"));
-    lnc_setfield(S, t, lnc_newstr_c(S, "linedefined"),
-      lnc_intv(cl && !cl->is_c ? cl->linedefined : -1));
-    lnc_setfield(S, t, lnc_newstr_c(S, "lastlinedefined"), lnc_intv(-1));
+    debug_setfield(S, t, "linedefined", lnc_intv(cl && !cl->is_c ? cl->linedefined : -1));
+    debug_setfield(S, t, "lastlinedefined", lnc_intv(-1));
   }
   if (strchr(what, 'l')) {
-    lnc_setfield(S, t, lnc_newstr_c(S, "currentline"), lnc_intv(currentline));
+    debug_setfield(S, t, "currentline", lnc_intv(currentline));
   }
   if (strchr(what, 'u')) {
-    lnc_setfield(S, t, lnc_newstr_c(S, "nups"), lnc_intv(cl ? cl->nup : 0));
-    lnc_setfield(S, t, lnc_newstr_c(S, "nparams"), lnc_intv(cl ? cl->nparams : 0));
-    lnc_setfield(S, t, lnc_newstr_c(S, "isvararg"),
-      lnc_boolv(cl ? cl->isvararg : 1));
+    debug_setfield(S, t, "nups", lnc_intv(cl ? cl->nup : 0));
+    debug_setfield(S, t, "nparams", lnc_intv(cl ? cl->nparams : 0));
+    debug_setfield(S, t, "isvararg", lnc_boolv(cl ? cl->isvararg : 1));
   }
   if (strchr(what, 't')) {
-    lnc_setfield(S, t, lnc_newstr_c(S, "istailcall"), lnc_boolv(0));
+    debug_setfield(S, t, "istailcall", lnc_boolv(0));
   }
   if (strchr(what, 'f') && cl) {
-    lnc_setfield(S, t, lnc_newstr_c(S, "func"), lnc_closurev(cl));
+    debug_setfield(S, t, "func", lnc_closurev(cl));
   }
   if (strchr(what, 'n')) {
     /* Names come from the bytecode's call site in the reference; the AOT
      * backend has no such table, so they are reported as unknown. */
-    lnc_setfield(S, t, lnc_newstr_c(S, "name"), lnc_nilv());
-    lnc_setfield(S, t, lnc_newstr_c(S, "namewhat"), lnc_newstr_c(S, ""));
+    debug_setfield(S, t, "name", lnc_nilv());
+    debug_setfield(S, t, "namewhat", lnc_newstr_c(S, ""));
   }
   lnc_poproot(S);
   return lnc_ret1(out, outcap, t);
