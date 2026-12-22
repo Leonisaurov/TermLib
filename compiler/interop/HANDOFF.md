@@ -89,6 +89,26 @@ there is one runtime, not two.
   carries measured evidence (font width, quad viewport, shader uniform,
   canvas pixels) instead of flags.
 
+## I4.2 - engine threads (candidate, CI pending)
+
+`love.thread` reaches a point where a thread state runs compiled modules:
+
+- **Patch** (`love/patches/0001-luanc-native.patch`): `LuaThread.cpp`
+  initializes the AOT registry in every thread state (`lnc_aot_setup`),
+  preloads the engine modules a thread requires (no C searcher exists in this
+  runtime), and takes the thread body from the registry instead of parsing
+  source; `wrap_ThreadModule.cpp` resolves `love.thread.newThread("file.lua")`
+  to the compiled module when the source file is not on disk (strict AOT).
+- **Per-state AOT pools** (I4.1) are what make this possible: four worker
+  states share the machine code and own their constants.
+- **L3 fixture** (`examples/love_native3`): four workers over request/result
+  channels, a named channel, one failing thread (getError + threaderror), the
+  workers stopped and joined, and a self-restart that is detected on the
+  second boot.  `love/love_native_l3.sh` drives the native binary and the same
+  source under conventional LOVE and checks every value in `run.log`.
+- Not yet verified: the engine build and the graphical run need CI (the L3
+  script is wired into `ci_love_native.sh`).
+
 ### Open findings
 
 - ~~Error position attribution~~ (fixed): the emitter deduplicated

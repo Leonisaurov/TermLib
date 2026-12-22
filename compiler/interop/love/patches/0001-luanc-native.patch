@@ -212,3 +212,107 @@ index 038cab6..946403f 100644
  			require("main")
  		end
  	end
+diff --git a/src/modules/thread/LuaThread.cpp b/src/modules/thread/LuaThread.cpp
+index 79bc4d0..63e2d89 100644
+--- a/src/modules/thread/LuaThread.cpp
++++ b/src/modules/thread/LuaThread.cpp
+@@ -27,6 +27,20 @@ extern "C" int luaopen_love(lua_State * L);
+ extern "C" int luaopen_love_jitsetup(lua_State * L);
+ #endif // LOVE_BUILD_STANDALONE
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: a thread state is an independent runtime state that shares
++// the compiled machine code.  The AOT registry installs itself in every
++// state (its constant pools are per state), the engine modules a thread
++// requires are preloaded explicitly (there is no C searcher to find their
++// symbols), and the thread body must be a module compiled ahead of time -
++// no source is parsed at run time.
++extern "C" void lnc_aot_setup(lua_State *L);
++extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
++extern "C" int luaopen_love_thread(lua_State *L);
++extern "C" int luaopen_love_filesystem(lua_State *L);
++#endif
++
++
+ namespace love
+ {
+ namespace thread
+@@ -54,6 +68,12 @@ void LuaThread::threadFunction()
+ 	lua_State *L = luaL_newstate();
+ 	luaL_openlibs(L);
+ 
++#ifdef LOVE_LUANC
++	lnc_aot_setup(L);
++	luax_preload(L, luaopen_love_thread, "love.thread");
++	luax_preload(L, luaopen_love_filesystem, "love.filesystem");
++#endif
++
+ #ifdef LOVE_BUILD_STANDALONE
+ 	// Call LuaJIT-specific setup again. While it's quite late to call it at
+ 	// this point, it still needed to turn off JIT compilation (if necessary)
+@@ -79,12 +99,25 @@ void LuaThread::threadFunction()
+ 	lua_pushcfunction(L, luax_traceback);
+ 	int tracebackidx = lua_gettop(L);
+ 
++#ifdef LOVE_LUANC
++	{ /* LÖVE names the body "@file.lua"; the AOT registry keys it by path. */
++	const char *key = name.c_str();
++	if (key[0] == '@') key++;
++	if (!lnc_aot_push_game(L, key))
++	{
++		error = "thread code '" + name + "' is not compiled into this executable (strict AOT)";
++		haserror = true;
++	}
++	}
++	else
++#else
+ 	if (luaL_loadbuffer(L, (const char *) code->getData(), code->getSize(), name.c_str()) != 0)
+ 	{
+ 		error = luax_tostring(L, -1);
+ 		haserror = true;
+ 	}
+ 	else
++#endif
+ 	{
+ 		int pushedargs = (int) args.size();
+ 
+diff --git a/src/modules/thread/wrap_ThreadModule.cpp b/src/modules/thread/wrap_ThreadModule.cpp
+index 6994b0d..ff0ff49 100644
+--- a/src/modules/thread/wrap_ThreadModule.cpp
++++ b/src/modules/thread/wrap_ThreadModule.cpp
+@@ -37,6 +37,12 @@ namespace thread
+ 
+ #define instance() (Module::getInstance<ThreadModule>(Module::M_THREAD))
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: a thread body compiled ahead of time is known by name even
++// when the game ships no Lua source.
++extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
++#endif
++
+ int w_newThread(lua_State *L)
+ {
+ 	std::string name = "Thread code";
+@@ -48,6 +54,22 @@ int w_newThread(lua_State *L)
+ 		const char *str = lua_tolstring(L, 1, &slen);
+ 
+ 		// Treat the string as Lua code if it's long or has a newline.
++#ifdef LOVE_LUANC
++		// A short string without a newline is a filename.  In strict AOT mode
++		// the body is a module compiled into the executable, so the source
++		// file need not exist on disk: replace the name with an empty
++		// FileData of the same name, which is the registry key.
++		if (slen < 1024 && !memchr(str, '\n', slen) && str[0] != '\0'
++		    && lnc_aot_push_game(L, str))
++		{
++			love::filesystem::FileData *fd = new love::filesystem::FileData(std::string(str), "", 0);
++			lua_pop(L, 1); // the pushed function
++			luax_pushtype(L, fd);
++			fd->release();
++			lua_replace(L, 1);
++		}
++		else
++#endif
+ 		if (slen >= 1024 || memchr(str, '\n', slen))
+ 		{
+ 			// Construct a FileData from the string.

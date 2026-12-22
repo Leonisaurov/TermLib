@@ -35,6 +35,10 @@ compiler/interop/love/manifest_checks.sh "$LOVE_SRC" "$WORK/manifest-checks"
 # 1b. Fast registry check (no engine needed): every snippet resolves and an
 # unknown chunk is rejected, under ASan/UBSan with GC stress.
 compiler/interop/love/aot_smoke.sh "$LOVE_SRC" "$WORK/aot-smoke"
+# The thread fixture's registry: worker bodies are pinned modules that no
+# static require reaches, so its registry is worth checking too.
+compiler/interop/love/aot_smoke.sh "$LOVE_SRC" "$WORK/aot-smoke-l3" \
+  compiler/interop/examples/love_native3/love.project.lua
 
 # 2. Configure and build.  Megasource provides every third-party library;
 # LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.
@@ -178,3 +182,7 @@ echo "LOVE Native L1: window, rendering, input, update and clean exit verified"
 # shader, camera, audio, physics, mouse, resize, persistence), and the same
 # game under conventional LÖVE as the reference.
 compiler/interop/love/love_native_l2.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/l2"
+
+# 9. L3: engine threads running compiled modules, channels between states,
+# thread errors and the game restart, native and under conventional LOVE.
+compiler/interop/love/love_native_l3.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/l3"

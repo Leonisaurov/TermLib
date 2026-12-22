@@ -4,17 +4,19 @@
 # ASan/UBSan with LUANC_GCSTRESS=1.  It does not build the engine.
 #
 # usage (from the repository root):
-#   compiler/interop/love/aot_smoke.sh <love-src> <workdir>
+#   compiler/interop/love/aot_smoke.sh <love-src> <workdir> [manifest]
+# The manifest defaults to the L1 fixture.
 set -euo pipefail
 
 LOVE_SRC=${1:?love source directory}
 WORK=${2:?work directory}
+MANIFEST=${3:-compiler/interop/examples/love_native/love.project.lua}
 LUA=${LUA:-lua5.4}
 RT=compiler/src/luanc/backend/c/runtime
 mkdir -p "$WORK"
 
 "$LUA" compiler/interop/tools/love_aot.lua \
-  --love "$LOVE_SRC" --manifest compiler/interop/examples/love_native/love.project.lua \
+  --love "$LOVE_SRC" --manifest "$MANIFEST" \
   --out "$WORK/aot_smoke_registry.c"
 
 cc -O1 -g -fsanitize=address,undefined -DLNC_INTEROP=1 \
