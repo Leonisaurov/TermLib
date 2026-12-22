@@ -261,9 +261,38 @@ jobs:
           LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
         run: |
           mkdir -p build/quality
-          lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic --timeout=120 \
-            --files=strings,utf8,tpack,nextvar,pm,sort,calls,coroutine,constructs,goto,literals,math,errors,events,locals,gc \
-            --json=build/quality/official-probe.json --md=build/quality/official-probe.md
+          # One process per file, bounded: a file that exhausts memory or
+          # dies must not take the runner (and every other file's output)
+          # with it.  4GB of address space is far above what a compile or a
+          # suite file needs.
+          ulimit -v 4000000 || true
+          for f in strings utf8 tpack nextvar pm sort calls coroutine constructs goto literals math errors events locals gc; do
+            echo "== probe $f"
+            timeout 240 lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic --timeout=120 --files=$f \
+              --json=build/quality/official-probe-$f.json --md=build/quality/official-probe-$f.md \
+              || echo "probe $f exit $?"
+          done
+      - name: Official crashing files under valgrind
+        # calls and coroutine die with signal 11 in the plain run; valgrind
+        # turns that into a report with the invalid access and its stack.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          for f in calls coroutine; do
+            lua compiler/tools/luanc.lua compile quality/.work/official/lua-5.4.9-tests/$f.lua \
+              --root compiler/src --aot=dynamic -O1 -o /tmp/valgrind-$f || continue
+            ( cd quality/.work/official/lua-5.4.9-tests && \
+              valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+                --log-file=$GITHUB_WORKSPACE/build/quality/valgrind-$f.log /tmp/valgrind-$f ) || true
+            cat build/quality/valgrind-$f.log
+          done
       - name: Official closure.lua profile (line ladder)
         # QA-023: closure.lua is far slower natively than in the reference.
         # The ladder runs prefixes of the file and prints the wall time of
