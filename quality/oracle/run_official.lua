@@ -87,22 +87,30 @@ do
     local ok, s = pcall(tostring, v)
     return ok and s or ("<" .. type(v) .. ">")
   end
+  local function where ()
+    -- called from a wrapper: level 3 is the code that called the wrapped
+    -- function, level 4 its caller (the checkerror call site)
+    local i3 = debug.getinfo(3, "l")
+    local i4 = debug.getinfo(4, "l")
+    return "line " .. tostring(i3 and i3.currentline) ..
+      " (caller " .. tostring(i4 and i4.currentline) .. ")"
+  end
   assert = function (v, ...)
     if not v then
       local parts = {}
       for i = 1, select("#", ...) do parts[#parts + 1] = show((select(i, ...))) end
-      io.stderr:write("PROBE assert failed: ", table.concat(parts, " | "), "\n")
+      io.stderr:write("PROBE assert failed at ", where(), ": ", table.concat(parts, " | "), "\n")
     end
     return base_assert(v, ...)
   end
   pcall = function (f, ...)
     local r = table.pack(base_pcall(f, ...))
-    if not r[1] then io.stderr:write("PROBE pcall caught: ", show(r[2]), "\n") end
+    if not r[1] then io.stderr:write("PROBE pcall caught at ", where(), ": ", show(r[2]), "\n") end
     return table.unpack(r, 1, r.n)
   end
   load = function (...)
     local f, e = base_load(...)
-    if not f then io.stderr:write("PROBE load failed: ", show(e), "\n") end
+    if not f then io.stderr:write("PROBE load failed at ", where(), ": ", show(e), "\n") end
     return f, e
   end
   -- checkerror() style helpers assert(string.find(err, msg)): when the find
@@ -148,10 +156,10 @@ local function wall_now()
   return ns and ns / 1e9 or os.time()
 end
 
--- Diagnostic ladder for a slow file: runs prefixes of the file (cut only
--- before a top-level line, so each prefix is a complete program) and prints
--- the wall time of each run.  The first prefix that hits the timeout marks
--- the section where the cost explodes; nothing here is a pass/fail
+-- Diagnostic search for a slow file: runs prefixes of the file (cut only
+-- before a top-level line, so each prefix is a complete program) and
+-- bisects on the first prefix that hits the timeout.  The printed rungs
+-- locate the section where the cost explodes; nothing here is a pass/fail
 -- criterion.
 local function profile_file(path, name)
   local f = io.open(path, "rb")
@@ -161,33 +169,52 @@ local function profile_file(path, name)
   local lines = {}
   for line in (src .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
   local total = #lines
-  local step = opts.profile_step or math.max(1, math.floor(total / 12))
   local limit = opts.profile_timeout or 15
+  local maxruns = opts.profile_runs or 14
+  local cuts = {}  -- prefix lengths that end a complete program
+  for k = 1, total do
+    if k == total or (lines[k + 1] and lines[k + 1]:match("^%S")) then cuts[#cuts + 1] = k end
+  end
   local dir = work .. "/profile"
   lab.mkdirp(dir)
-  print(string.format("profile %s: %d lines, cut every ~%d, %ds per run, mode=%s",
-    name, total, step, limit, opts.mode))
-  local last = 0
-  for k = 1, total do
-    local nextline = lines[k + 1]
-    if (k == total or (nextline and nextline:match("^%S"))) and (k - last >= step or k == total) then
-      last = k
-      local srcpath = string.format("%s/%s-%04d.lua", dir, name, k)
-      lab.writefile(srcpath, table.concat(lines, "\n", 1, k) .. "\n")
-      local exe = lab.compile(srcpath, { level = opts.level, mode = opts.mode, outdir = dir })
-      if not exe then
-        print(string.format("  lines 1..%-4d COMPILE_SKIP", k))
-      else
-        local t0 = wall_now()
-        local rc = lab.run_exe(exe, { cwd = suite, timeout = limit })
-        local dt = wall_now() - t0
-        print(string.format("  lines 1..%-4d %7.2fs  %s", k, dt, lab.exit_label(rc)))
-        if rc == 124 then
-          print(string.format("  first timeout at line %d: %s", k, (lines[k] or ""):sub(1, 100)))
-          break
-        end
-      end
+  print(string.format("profile %s: %d lines, %ds per run, mode=%s", name, total, limit, opts.mode))
+  local runs = 0
+  local function run(k)
+    local srcpath = string.format("%s/%s-%04d.lua", dir, name, k)
+    lab.writefile(srcpath, table.concat(lines, "\n", 1, k) .. "\n")
+    local exe = lab.compile(srcpath, { level = opts.level, mode = opts.mode, outdir = dir })
+    if not exe then
+      print(string.format("  lines 1..%-4d COMPILE_SKIP", k))
+      return nil
     end
+    runs = runs + 1
+    local t0 = wall_now()
+    local rc = lab.run_exe(exe, { cwd = suite, timeout = limit })
+    local dt = wall_now() - t0
+    print(string.format("  lines 1..%-4d %7.2fs  %s", k, dt, lab.exit_label(rc)))
+    return rc == 124
+  end
+  -- Sentinel indices: cut 0 is the empty prefix, cut #cuts+1 is unknown.
+  -- Invariant: cuts[lo] finishes (or lo == 0), cuts[hi] times out (or is
+  -- unknown).  Refine until no candidate lies between them.
+  local lo, hi = 0, #cuts + 1
+  while runs < maxruns and hi - lo > 1 do
+    local mid = lo + math.floor((hi - lo) / 2)
+    local timedout = run(cuts[mid])
+    if timedout == nil then
+      hi = mid  -- not compilable at this cut: treat it as the upper bound
+    elseif timedout then
+      hi = mid
+    else
+      lo = mid
+    end
+  end
+  local lastgood = lo > 0 and cuts[lo] or 0
+  if hi <= #cuts then
+    print(string.format("  first timeout at line %d (last fast prefix ends at line %d): %s",
+      cuts[hi], lastgood, (lines[cuts[hi]] or ""):sub(1, 100)))
+  else
+    print("  no timeout within the budget")
   end
 end
 
