@@ -3,16 +3,10 @@
 # An entry that passes is reported as XPASS and must be triaged.
 # A NEW (unlisted) failure is a regression; a listed case that passes is an
 # improvement and is reported as such. Update only after re-verifying.
+# QA-003 stays listed until its 50x-per-level flake rate is zero: it is
+# nondeterministic, so one green run is not a fix.
 QA-003	0	STDOUT_DIFF
 QA-003	1	STDOUT_DIFF
 QA-003	2	STDOUT_DIFF
-QA-004	0	STDOUT_DIFF
-QA-004	1	STDOUT_DIFF
-QA-004	2	STDOUT_DIFF
-QA-007	0	STDOUT_DIFF
-QA-007	1	STDOUT_DIFF
-QA-007	2	STDOUT_DIFF
-QA-022	0	STDOUT_DIFF
-QA-022	1	STDOUT_DIFF
-QA-022	2	STDOUT_DIFF
-# QA-024: official tpack round-trip; the exact native output is recorded by CI.
+# QA-004, QA-007 and QA-022 passed at every level at b712999 (run
+# 50938705768) and are mandatory now: a regression is NEW again.

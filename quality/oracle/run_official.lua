@@ -191,7 +191,9 @@ for _, name in ipairs(files) do
         if rc == 124 then
           record({ file = name, status = "TIMEOUT", detail = "native run exceeded 120s" })
         elseif rc >= 128 then
-          record({ file = name, status = "CRASH", detail = lab.exit_label(rc) })
+          record({ file = name, status = "CRASH",
+            detail = lab.exit_label(rc) ..
+              ((stderr or ""):match("%S") and (": " .. stderr:gsub("%s+", " "):sub(1, 240)) or "") })
         elseif rc ~= 0 then
           record({ file = name, status = "FAIL",
             detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, 240) })
@@ -218,6 +220,9 @@ local function category(r)
   if r.status == "EXCLUDED" then return "excluded" end
   if r.status == "PASS" then return "pass" end
   local d = (r.detail or ""):lower()
+  -- The strict-AOT contract refusing a run-time chunk: a contract boundary,
+  -- not a runtime defect. The dynamic-mode report decides what lies beyond.
+  if d:find("dynamic code loading is not available") then return "aot-contract" end
   if r.status == "COMPILE_ERROR" then
     if d:find("module '.-' not found") then return "stdlib-module" end
     if d:find("too many registers") or d:find("too many local") then return "compile-limit" end

@@ -23,10 +23,10 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-001 | critical | LuaNC runtime (`luanc_lib.c:165`) | `pairs` overflows a 2-slot stack buffer with a 3-result `__pairs` call: stack smashing, SIGABRT (`__pairs` itself is Lua 5.4 semantics, verified with PUC 5.4.9) | CONFIRMED |
 | QA-002 | medium | LuaNC `string.format` | `%q` quotes numbers/booleans/nil, so the result no longer round-trips as the same type | CONFIRMED |
 | QA-003 | high | LuaNC `coroutine.wrap` | an error raised inside a wrapped coroutine loses its error object (`false, nil` instead of `false, "wrapped"`); **non-deterministic across runs at the same level** | CONFIRMED |
-| QA-004 | medium | LuaNC GC | ephemeron tables do not converge: a cycle key<->value through weak keys is never collected | CONFIRMED |
+| QA-004 | medium | LuaNC GC | ephemeron tables do not converge: a cycle key<->value through weak keys is never collected | CORRECTED at `b712999` (repro + corpus gc50, run 50938705768); a regression reopens it |
 | QA-005 | medium | LuaNC `collectgarbage` | `isrunning` returns `0` (truthy) instead of a boolean; mode switches return numbers instead of the previous mode name; an unknown option is silently accepted | CONFIRMED |
 | QA-006 | high | LuaNC standard library | documented "math/string/table/os/io" surface is incomplete: 24 functions missing (list below) | CONFIRMED |
-| QA-007 | medium | LuaNC `io.lines` | `io.lines(name, fmt...)` fails with `bad argument #2 to 'read' (invalid format)` | CONFIRMED |
+| QA-007 | medium | LuaNC `io.lines` | `io.lines(name, fmt...)` fails with `bad argument #2 to 'read' (invalid format)` | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-008 | medium | LuaNC `os.date` | `os.date("*t", t)` and `os.date("!*t", t)` return a string instead of a table | CONFIRMED |
 | QA-009 | low | LuaNC `utf8.offset` | `utf8.offset(s, n, i)` accepts `i` on a continuation byte where the reference raises | CONFIRMED |
 | QA-010 | low | LuaNC diagnostics | a semantic diagnostic lacks the documented `:col:` field (`too many local variables`) | CONFIRMED |
@@ -41,12 +41,13 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-019 | high | LuaMake G12 resolver | at `5158159` `test_package` "keeps a valid solution..." fails: expected 1.0, got 2.0 | CONFIRMED |
 | QA-020 | high | LuaMake package launcher | at `5158159` the masked-interpreter contract modality invokes `lua5.4` for `pkgapp` (2 checks) | CONFIRMED (environment condition recorded) |
 | QA-021 | medium | Studio | at `5158159` the completion and diagnostics dialogs do not open in the PTY E2E | CONFIRMED |
-| QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CONFIRMED |
+| QA-022 | medium | LuaNC `__eq` | at `e0860e2`, `a == b` with two distinct metatables returns false; PUC tries the first operand's `__eq` (true) | CORRECTED at `b712999` (repro all levels, run 50938705768) |
 | QA-023 | high | LuaNC runtime | at `e0860e2`, official `closure.lua` native run exceeds 120 s (possible hang) | CONFIRMED |
 | QA-024 | medium | LuaNC `string.pack` | official `tpack.lua:41`: `unpack("B", pack("B", 0xff))` round-trip fails | CONFIRMED |
 | QA-025 | high | LuaNC Native Dynamic | a chunk loaded without env mutated the loader's local `t` (PUC: global) | CONFIRMED |
 | QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED |
-| QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CONFIRMED |
+| QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CORRECTED at `b712999` (corpus `04_meta` all levels, run 50938705768) |
+| QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CONFIRMED at `b712999` (corpus `14_tables` `ipairs.metamethod`, run 50938705768) |
 
 ## Status at LuaNC `e0860e2` (run 50893984444, 2026-12-21)
 
@@ -531,3 +532,40 @@ Run `quality-g11-3` (50921154187) at product `5019548` / LuaNC `84983ea`:
   integrated-LuaNC corpus all pass.
 
 So the integrated candidate is blocked by QA-020 and QA-021 only.
+
+## QA-028 - `ipairs` does not follow `__index` (high)
+
+Component: LuaNC base library (`ipairs`). Commit: LuaNC `b712999`
+(standard campaign run 50938705768; corpus `14_tables`, case
+`ipairs.metamethod`).
+
+```lua
+local t = setmetatable({}, { __index = function(_, i) if i <= 3 then return i * 10 end end })
+local out = {}
+for i, v in ipairs(t) do out[#out + 1] = i .. "=" .. v end
+print(table.concat(out, ","))
+```
+
+- Expected (PUC 5.4.9): `1=10,2=20,3=30` - since Lua 5.3 `ipairs` respects
+  `__index`.
+- Observed: an empty line: the iterator stops at the first raw nil.
+- Regression test: `quality/repro/cases/QA-028.lua` and
+  `quality/corpus/valid/14_tables.lua`.
+- Owner: LuaNC agent.
+
+## Q3 campaign update (pins: product `f2c28b7`, LuaNC `b712999`)
+
+Executed in run 50938705768 (`standard`, 2026-12-22); the pin file and its
+sha256 are in the run's `provenance.md`:
+
+- **CORRECTED**, regression executed and expected result verified, promoted to
+  mandatory: QA-004, QA-007, QA-022 (repro at -O0/-O1/-O2) and QA-027 (corpus
+  `04_meta`, all levels).
+- **QA-003**: the repro passed at -O0/-O1/-O2 in this run, but it is
+  historically nondeterministic; it stays in the baseline until the
+  50x-per-level rate is zero.
+- **QA-028 registered**: `ipairs` ignores `__index` (previously an
+  unregistered known corpus failure).
+- Official suite: `strings` progressed to line 201 (a strict-AOT `load`
+  boundary) and `utf8` now aborts with signal 6. Both are triaged in the Q3
+  official matrix; the crash is not a contract boundary.
