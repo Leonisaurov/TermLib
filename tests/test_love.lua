@@ -61,6 +61,9 @@ t.describe("love native contract", function()
   end)
 
   t.it("checks a pinned engine commit in a git checkout", function()
+    if not util.exec("command -v git >/dev/null 2>&1") then
+      t.skip("git is not installed")
+    end
     local dir = project_dir("engine-pin", { ["main.lua"] = "print(1)\n" })
     local src = engine(dir)
     t.ok(util.exec("git init -q " .. util.shell_quote(src)), "engine repo")
@@ -182,13 +185,15 @@ local f = assert(io.open(out, "wb"))
 f:write("/* stub registry */\n")
 f:close()
 ]])
+    -- The stub executable is the host's `true`: an ELF binary, so the run
+    -- test does not depend on a shell at a fixed path (Android has no
+    -- /bin/sh; its libc uses /system/bin/sh).
     util.write_file(util.join(dir, "love/love_native_build.sh"), [[
 #!/usr/bin/env bash
 set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
-printf '#!/bin/sh\nexit 0\n' > "$build/bin/love"
-chmod +x "$build/bin/love"
+ln -sf "$(type -P true)" "$build/bin/love"
 echo "executable: $build/bin/love"
 ]])
     util.write_file(util.join(dir, "love/package_love_native.sh"), [[

@@ -48,7 +48,7 @@ compiler/interop/love/aot_smoke.sh "$LOVE_SRC" "$WORK/aot-smoke-l3" \
 # 2. Configure and build.  Megasource provides every third-party library;
 # LÖVE links the LuaNC SDK instead of LuaJIT/Lua 5.1.  The same script backs
 # LuaMake's `love build`, so the tested build is the developer build.
-BUILD_OUT="$("$REPO"/compiler/interop/love/love_native_build.sh \
+BUILD_OUT="$(bash "$REPO"/compiler/interop/love/love_native_build.sh \
   "$LOVE_SRC" "$WORK/build" "$WORK/love_aot.c" "$REPO/compiler/interop")"
 echo "$BUILD_OUT" | sed -n '/^executable: /p'
 BIN=$(echo "$BUILD_OUT" | sed -n 's/^executable: //p' | tail -1)
