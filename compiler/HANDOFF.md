@@ -5,11 +5,15 @@ Read this first if you continue the work in a new session.
 ## G9 continuation (last verified run 50996388576, green)
 
 - The G9 block is listed in `docs/CONFORMANCE.md`; the open items are
-  QA-003 (intermittent `coroutine.wrap` error object; a 200-round stress
-  regression lives in `20_coroutines.lua`), `closure.lua` exceeding 300 s
-  natively (profile it - G9.7), debug hooks and debug on suspended
-  threads, and the official-suite files that still fail on the documented
+  QA-003 (intermittent `coroutine.wrap` error object; the stress lives in
+  `20_coroutines.lua` and `37_coroutine_errors.lua`), `closure.lua`
+  exceeding 300 s natively (`run_official.lua --profile` bisects it by
+  line), and the official-suite files that still fail on the documented
   diagnostic format of run-time chunk errors.
+- Debug hooks exist since G10 (`f176420` + `3042f5b`): line, count,
+  call, return and tail call events, per-thread; `debug.getinfo/getlocal/
+  setlocal` accept a thread, and `yield` materializes a synthetic C frame
+  so levels number like PUC. Granularity differences are in L-011.
 - CI triggers: `workflow_dispatch` runs the probe (`run_official.lua
   --probe` on an instrumented copy, stderr only), the valgrind corpus and
   the benchmark campaign. A push whose message contains `[probe]`,

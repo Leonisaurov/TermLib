@@ -51,9 +51,9 @@ evidence.
   is not compiled in. `package.searchers` is a real table that `require`
   walks (preload, the Lua path in dynamic builds, and the C searchers that
   only report candidates). The `debug` library has getinfo, traceback,
-  get/setmetatable, get/setupvalue, get/setlocal, upvalueid and
-  upvaluejoin; hooks, `getuservalue` and `upvalueid` on C closures are
-  absent.
+  get/setmetatable, get/setupvalue, get/setlocal, upvalueid, upvaluejoin,
+  sethook and gethook (see L-011); `getuservalue` and `upvalueid` on C
+  closures are absent.
 - **L-008** (resolved) Weak tables (keys, values and ephemerons) and
   `__gc` finalizers (order, resurrection, weak interaction, close of the
   state, errors swallowed) are implemented.  The GC is precise
@@ -72,10 +72,16 @@ evidence.
   function) and name the library function rather than the caller's `'?'`.
 - **L-011** Debug information is carried per function (source, line,
   upvalue names, register names), so `debug.getinfo`, `traceback`,
-  `getupvalue`/`setupvalue` and `getlocal`/`setlocal` work on real frames;
-  there are no line/count hooks or breakpoints (the AOT code has no
-  interpreter loop to hook into), and `debug.getlocal` on a *suspended
-  thread* is not available.
+  `getupvalue`/`setupvalue` and `getlocal`/`setlocal` work on real frames,
+  including on a *suspended thread* (a synthetic C frame represents
+  `yield`, so levels number like the reference). Line, count, call, return
+  and tail call hooks run from generated code: a line event fires per
+  source-line change, the count hook ticks at line changes and loop
+  jumps (not per instruction), C functions emit no call/return events (the
+  AOT runtime has no frame for them), and a hook may yield where the
+  reference would sometimes refuse. `debug.getinfo` does not recover
+  call-site names (`name`/`namewhat` are nil/"") and hooks do not expose
+  varargs through `getlocal`.
 - **L-012** `#t` returns a valid border but can differ from the reference
   for tables with holes (the Lua specification allows any border).
 - **L-013** (resolved) String library functions coerce numbers to strings

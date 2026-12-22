@@ -10,9 +10,14 @@ by design, HEAD 57b5bb5): the fixes listed in `docs/CONFORMANCE.md` under
 goto/labels, const upvalues, debug library, package.searchers, lexer and
 arithmetic messages, chunk-name rendering, xpcall handler errors, GC
 use-after-frees, separate-compilation name arrays, the faster types pass).
-Still open: QA-003 (intermittent coroutine error object), `closure.lua`
-exceeding 300 s natively, debug hooks, and the official-suite differences
-caused by the documented diagnostic format.
+Still open: QA-003 (intermittent coroutine error object - its
+deterministic reproducer, a wrap whose call discards its results, now
+passes), `closure.lua` exceeding 300 s natively, and the official-suite
+differences caused by the documented diagnostic format.
+Debug hooks (line, count, call, return, tail call), `debug.getinfo/
+getlocal/setlocal` on suspended threads and `debug.upvalueid/upvaluejoin`
+landed after that run: validated by the green run on `5dd8f4a`
+(`51017353986`).
 
 ## What works today
 
@@ -286,9 +291,10 @@ workflow is on the default branch) or a push whose message contains
 ## Known gaps
 
 Summarized in `docs/limitations.md` (tracked entries). The most important
-for real projects: no `debug` library or stack traces, dynamic code
-loading is unavailable in strict mode by contract, and non-tail
-recursion depth is bounded by the C stack (a clean error, not a crash).
+for real projects: call-site names are not recovered in diagnostics or
+`debug.getinfo` (L-010/L-011), dynamic code loading is unavailable in
+strict mode by contract, and non-tail recursion depth is bounded by the C
+stack (a clean error, not a crash).
 
 ## Modes
 
@@ -307,7 +313,7 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
    default branch (or a `[bench]` marker) before `workflow_dispatch`
    works.  Profile types, dce, parse, GC, calls, strings and coroutines
    there, never on the development host.
-3. Runtime tail: the full `debug` library and stack traces (L-011),
-   recursion depth (L-033), Windows validation.
+3. Runtime tail: call-site names in diagnostics and `debug.getinfo`
+   (L-010/L-011), recursion depth (L-033), Windows validation.
 4. Interop: userdata and C modules (D-015) through the SDK contract in
    `docs/EXTENSIONS.md`.
