@@ -474,6 +474,43 @@ local function emit_unit(lowered, fns, index, units, opts)
   w("")
   for _, fn in ipairs(fns) do w(sig(fn) .. ";") end
   w("")
+  -- Upvalue and register names are per function.  In separate compilation a
+  -- CLOSURE of one unit can create a function of another, so the arrays have
+  -- external linkage: each unit defines its own functions' arrays and
+  -- declares the ones it references from elsewhere.
+  do
+    local in_unit = {}
+    for _, fn in ipairs(fns) do in_unit[fn.id] = true end
+    local referenced = {}
+    for _, fn in ipairs(fns) do
+      for _, block in ipairs(fn.blocks) do
+        for _, instr in ipairs(block.instrs) do
+          if instr.op == "CLOSURE" and not in_unit[instr.fid] then referenced[instr.fid] = true end
+        end
+      end
+    end
+    local ids = {}
+    for fid in pairs(referenced) do ids[#ids + 1] = fid end
+    table.sort(ids)
+    for _, fid in ipairs(ids) do
+      w(string.format("extern const char *const lnc_upn%d[];", fid))
+      w(string.format("extern const char *const lnc_ln%d[];", fid))
+    end
+    for _, fn in ipairs(fns) do
+      if fn.upvalues and #fn.upvalues > 0 then
+        local names = {}
+        for i, uv in ipairs(fn.upvalues) do names[i] = cstring(uv.name or "") end
+        w(string.format("const char *const lnc_upn%d[] = { %s };", fn.id, table.concat(names, ", ")))
+      end
+    end
+    for _, fn in ipairs(fns) do
+      local names = {}
+      for i = 0, (fn.nslots or 0) - 1 do names[i + 1] = cstring((fn.slotnames or {})[i] or "") end
+      names[#names + 1] = "NULL"
+      w(string.format("const char *const lnc_ln%d[] = { %s };", fn.id, table.concat(names, ", ")))
+    end
+    w("")
+  end
   for _, fn in ipairs(fns) do
     if #fn.consts > 0 then
       w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))

@@ -41,3 +41,7 @@ for i, v in ipairs(proxy) do seen[#seen + 1] = i .. "=" .. v end
 print(table.concat(seen, ","))
 -- next rejects a key that is neither in the array part nor in the hash part
 print((pcall(next, { 10, 20 }, 3)))
+-- pairs/ipairs require an argument (nil is a value, a missing one is not)
+print((pcall(pairs)))
+print((pcall(ipairs)))
+print((pcall(pairs, nil)))

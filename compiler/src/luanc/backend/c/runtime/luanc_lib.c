@@ -226,7 +226,10 @@ static int lib_next(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
 }
 
 static int lib_pairs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  lnc_value t = lnc_arg(args, nargs, 1);
+  lnc_value t;
+  /* luaL_checkany: nil is a value, a missing argument is not. */
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'pairs' (value expected)");
+  t = args[0];
   lnc_value mm = lnc_metamethod(S, t, "__pairs");
   if (mm.tag != LNC_TNIL) {
     /* Lua 5.4 still honours __pairs (only __ipairs was removed), and the call
@@ -266,7 +269,9 @@ static int lib_ipairsaux(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 }
 
 static int lib_ipairs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  lnc_value t = lnc_arg(args, nargs, 1);
+  lnc_value t;
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'ipairs' (value expected)");
+  t = args[0];
   /* The reference returns the same iterator function on every call; keep it
    * in the registry (hidden) so it is created once per state. */
   lnc_value iter = lnc_rawget(S, lnc_tablev(S->registry), lnc_intv(1));
