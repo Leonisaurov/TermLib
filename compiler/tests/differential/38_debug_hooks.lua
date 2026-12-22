@@ -77,6 +77,42 @@ end)
 local okc, saw = coroutine.resume(co)
 print("thread hook", okc, saw)
 
+-- a hook that calls pcall stays inside the hook (no re-entry)
+local nested = 0
+debug.sethook(function ()
+  nested = nested + 1
+  local ok = pcall(function () error("inside", 0) end)
+  assert(not ok)
+end, "l")
+local q = 1 + 1
+debug.sethook()
+print("nested hook", nested >= 1, nested < 50)
+
+-- an empty mask turns hooks off, hook function included
+debug.sethook(hook, "")
+print("empty mask", debug.gethook())
+
+-- a tail call emits 'tail call' (not call+return) and the callee does not
+-- announce a call event of its own
+local tev = {}
+debug.sethook(function (e) tev[#tev + 1] = e end, "cr")
+local function g() return 1 end
+local function tf() return g() end
+tf()
+debug.sethook()
+local tails, tailpos = 0, nil
+for i, e in ipairs(tev) do
+  if e == "tail call" then tails = tails + 1; tailpos = i end
+end
+print("tail", tails == 1, tailpos ~= nil and tev[tailpos + 1] == "return")
+
+-- the hook always receives two arguments (event, line or nil)
+local argc
+debug.sethook(function (...) argc = select("#", ...) end, "l")
+local w = 1 + 1
+debug.sethook()
+print("hook argc", argc)
+
 -- debug.getinfo/getlocal/setlocal on a suspended thread.  At a plain yield
 -- the reference numbers level 0 from the C function yield and level 1 from
 -- the Lua function; the runtime materializes a synthetic C frame for it.

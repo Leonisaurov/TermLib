@@ -329,7 +329,9 @@ local function emit_function(fn, out, opts)
           or string.format("top - %d - 1", instr.base)
         w("  if (S->hookmask) { lnc_hook_tail(S); S->hooktail = 1; }")
         w(string.format("  lnc_tailcall(S, &r[%d], %s);", instr.base, nargs))
-        w("  S->hooktail = 0;")
+        -- The callee runs later, from the trampoline: it consumes
+        -- S->hooktail at its entry (or the trampoline does, for a C
+        -- function).  Clearing it here made the suppression dead code.
         w("  lnc_popframe(S, &fr);")
         w("  return -1;")
       elseif op == "RETURN" then

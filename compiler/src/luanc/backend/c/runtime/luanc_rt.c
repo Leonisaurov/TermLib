@@ -1291,6 +1291,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       continue;
     }
     cl = (lnc_closure *)f.u.gc;
+    if (cl->is_c) S->hooktail = 0;  /* a C tail target announces no Lua call */
     if (cl->is_c == 1) {
       n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
     } else if (cl->is_c == 2) {
@@ -2276,6 +2277,8 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  int oldinhook = S->inhook;
+  int oldhooktail = S->hooktail;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
   }
@@ -2304,8 +2307,11 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
-    S->inhook = 0;
-    S->hooktail = 0;
+    /* A hook that raised is the reason this caught error may exist: leave
+     * the flags as the protected code found them (a pcall inside a hook
+     * must stay inside it). */
+    S->inhook = oldinhook;
+    S->hooktail = oldhooktail;
     if (have) {
       /* The C function that owns the protected call is still on the C
        * stack: expose it while the to-be-closed handlers run, so
@@ -2338,7 +2344,7 @@ static void lnc_runhook(lnc_state *S, const char *event, int line, int hasline) 
   base[0] = S->hook;
   base[1] = lnc_newstr_c(S, event);
   base[2] = hasline ? lnc_intv(line) : lnc_nilv();
-  lnc_call(S, base, hasline ? 2 : 1, 0);
+  lnc_call(S, base, 2, 0);  /* the reference always passes (event, line) */
   S->inhook = 0;
 }
 
@@ -2377,6 +2383,8 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  int oldinhook = S->inhook;
+  int oldhooktail = S->hooktail;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
   }
@@ -2404,8 +2412,11 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
-    S->inhook = 0;
-    S->hooktail = 0;
+    /* A hook that raised is the reason this caught error may exist: leave
+     * the flags as the protected code found them (a pcall inside a hook
+     * must stay inside it). */
+    S->inhook = oldinhook;
+    S->hooktail = oldhooktail;
     {
       lnc_frame cfr;
       int have = oldframes != NULL;

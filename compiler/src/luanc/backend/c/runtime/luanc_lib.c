@@ -2688,38 +2688,40 @@ static int lib_debug_sethook(lnc_state *S, lnc_value *args, int nargs, lnc_value
     const char *ms;
     if (h.tag != LNC_TFUNC)
       lnc_runtime_error(S, "bad argument #1 to 'sethook' (function expected, got %s)", lnc_typename(h));
+    if (m.tag == LNC_TNUMBER) m = lnc_tostring(S, m);  /* luaL_checkstring coerces */
     if (m.tag != LNC_TNIL && m.tag != LNC_TSTR)
       lnc_runtime_error(S, "bad argument #2 to 'sethook' (string expected, got %s)", lnc_typename(m));
+    /* The reference ignores characters it does not know. */
     for (ms = m.tag == LNC_TSTR ? lnc_strdata(m) : ""; *ms; ms++) {
       if (*ms == 'c') mask |= LNC_HOOKCALL;
       else if (*ms == 'r') mask |= LNC_HOOKRET;
       else if (*ms == 'l') mask |= LNC_HOOKLINE;
-      else lnc_runtime_error(S, "bad argument #2 to 'sethook' (invalid option '%c')", *ms);
     }
     if (c.tag != LNC_TNIL) {
       count = (int)lnc_checkint(S, rest, nrest, 3);
       if (count > 0) mask |= LNC_HOOKCOUNT;
       else count = 0;
     }
+    /* An empty mask turns hooks off, hook function included (lua_sethook). */
+    if (mask == 0) { h = lnc_nilv(); count = 0; }
   }
+  /* `inhook` is not touched: setting a hook from inside a hook must not
+   * re-enable hook recursion (the reference keeps allowhook off). */
   if (t && t != S->current) {
     t->st.hookmask = mask;
     t->st.hookcount = count;
     t->st.hookcountleft = count;
     t->st.hook = h;
-    t->st.inhook = 0;
   } else {
     S->hookmask = mask;
     S->hookcount = count;
     S->hookcountleft = count;
     S->hook = h;
-    S->inhook = 0;
     if (t) {  /* the running thread: keep its saved copy in step too */
       t->st.hookmask = mask;
       t->st.hookcount = count;
       t->st.hookcountleft = count;
       t->st.hook = h;
-      t->st.inhook = 0;
     }
   }
   return 0;
