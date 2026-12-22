@@ -28,7 +28,10 @@ pipeline is proven.
 
 ## The patch set
 
-`patches/0001-luanc-native.patch` is the complete change to LÖVE's source:
+`patches/0001-luanc-native.patch` is the complete change to LÖVE's source
+(`0002-virtual-joystick.patch` adds the opt-in virtual joystick test hook,
+because a CI machine has no gamepad; it is SDL's virtual device, never a
+physical one):
 
 1. `CMakeLists.txt`: build the SDK (`LUANC_SDK_DIR`) and let the engine link
    the `luanc` target instead of LuaJIT/Lua 5.1; add the generated AOT

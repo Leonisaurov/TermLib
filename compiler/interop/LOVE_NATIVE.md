@@ -15,7 +15,8 @@ channels, reports a thread error and restarts the game; three consecutive
 processes are checked and conventional LÖVE agrees on every value.  The
 corpus (`corpus/README.md`) runs unmodified external games, and
 `examples/love_video` decodes an Ogg/Theora stream and reads the drawn
-pixels back.  CI (`love-native` job) runs them; `HANDOFF.md` records the
+pixels back, and `examples/love_joystick` sees SDL's virtual joystick (a test
+hook, since CI has no gamepad).  CI (`love-native` job) runs them; `HANDOFF.md` records the
 last result.  Heavy builds and graphical tests belong to GitHub Actions.
 
 ## 1. Objective
