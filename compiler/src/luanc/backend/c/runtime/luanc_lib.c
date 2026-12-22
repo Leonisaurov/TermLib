@@ -3090,54 +3090,172 @@ void lnc_register_module(lnc_state *S, const char *name, lnc_value loader) {
  * file matching a template is compiled by the native loader and returned.
  * A file that exists but does not compile raises its diagnostic (the
  * reference would instead report it through the "not found" message). */
+
+/* ---------------- package.searchers ----------------
+ *
+ * require asks the functions in package.searchers, in order, exactly like
+ * the reference.  The table is an ordinary one: replacing an entry changes
+ * how modules are found.  Strict AOT builds have no file system loader (the
+ * modules are compiled in and preloaded), dynamic ones search package.path
+ * and compile the file at run time. */
+
+static int searcher_preload(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value name = lnc_arg(args, nargs, 1);
+  lnc_value loader;
+  char msg[600];
+  if (name.tag != LNC_TSTR)
+    lnc_runtime_error(S, "bad argument #1 to 'searcher_preload' (string expected, got %s)", lnc_typename(name));
+  loader = lnc_rawget(S, lnc_tablev(S->modules), name);
+  if (loader.tag == LNC_TNIL) {
+    snprintf(msg, sizeof msg, "\n\tno field package.preload['%s']", lnc_strdata(name));
+    return lnc_ret1(out, outcap, lnc_newstr_c(S, msg));
+  }
+  if (outcap >= 1) out[0] = loader;
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, ":preload:");
+  return outcap < 2 ? outcap : 2;
+}
+
+static int searcher_lua(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value name = lnc_arg(args, nargs, 1);
+  if (name.tag != LNC_TSTR)
+    lnc_runtime_error(S, "bad argument #1 to 'searcher_lua' (string expected, got %s)", lnc_typename(name));
 #ifdef LNC_DYNAMIC
-static lnc_value search_package_path(lnc_state *S, lnc_value name) {
   lnc_value pkg = lnc_getglobal(S, "package");
-  lnc_value path, result = lnc_nilv();
+  lnc_value path = pkg.tag == LNC_TTABLE ? lnc_getfield(S, pkg, lnc_newstr_c(S, "path")) : lnc_nilv();
   const char *modname = lnc_strdata(name), *p;
   char modpath[512], fname[1200];
+  char *msgbuf = NULL;
+  size_t msglen = 0, msgcap = 0;
   size_t i, j = 0;
-  if (pkg.tag != LNC_TTABLE) return lnc_nilv();
-  path = lnc_getfield(S, pkg, lnc_newstr_c(S, "path"));
-  if (path.tag != LNC_TSTR) return lnc_nilv();
-  for (i = 0; modname[i] && j + 1 < sizeof modpath; i++) {
-    modpath[j++] = modname[i] == '.' ? '/' : modname[i];
-  }
-  modpath[j] = '\0';
-  p = lnc_strdata(path);
-  while (*p && result.tag == LNC_TNIL) {
-    const char *sep = strchr(p, ';');
-    size_t tlen = sep ? (size_t)(sep - p) : strlen(p);
-    size_t n = 0, q;
-    for (q = 0; q < tlen; q++) {
-      if (p[q] == '?') {
-        size_t k, ml = strlen(modpath);
-        if (n + ml + 1 >= sizeof fname) break;
-        for (k = 0; k < ml; k++) fname[n++] = modpath[k];
-      } else if (n + 2 < sizeof fname) {
-        fname[n++] = p[q];
-      }
+  if (path.tag == LNC_TSTR) {
+    for (i = 0; modname[i] && j + 1 < sizeof modpath; i++) {
+      modpath[j++] = modname[i] == '.' ? '/' : modname[i];
     }
-    fname[n] = '\0';
-    if (n > 0) {
-      lnc_value src = lnc_readsource(S, lnc_newstr_c(S, fname));
-      if (src.tag == LNC_TSTR) {
-        lnc_value err = lnc_nilv();
-        lnc_value f = lnc_load_dynamic(S, src, name, lnc_nilv(), &err);
-        if (f.tag == LNC_TFUNC) result = f;
-        else lnc_error(S, err);
+    modpath[j] = '\0';
+    p = lnc_strdata(path);
+    while (*p) {
+      const char *sep = strchr(p, ';');
+      size_t tlen = sep ? (size_t)(sep - p) : strlen(p);
+      size_t n = 0, q;
+      while (*p == ';') { p++; if (!*p) break; }
+      if (!*p) break;
+      sep = strchr(p, ';');
+      tlen = sep ? (size_t)(sep - p) : strlen(p);
+      for (q = 0; q < tlen; q++) {
+        if (p[q] == '?') {
+          size_t k, ml = strlen(modpath);
+          if (n + ml + 1 >= sizeof fname) break;
+          for (k = 0; k < ml; k++) fname[n++] = modpath[k];
+        } else if (n + 2 < sizeof fname) {
+          fname[n++] = p[q];
+        }
       }
+      fname[n] = '\0';
+      if (n > 0) {
+        FILE *probe = fopen(fname, "r");
+        if (probe) {
+          lnc_value src, err = lnc_nilv(), f;
+          fclose(probe);
+          src = lnc_readsource(S, lnc_newstr_c(S, fname));
+          f = lnc_load_dynamic(S, src, name, lnc_nilv(), &err);
+          if (f.tag != LNC_TFUNC) lnc_error(S, err);
+          free(msgbuf);
+          if (outcap >= 1) out[0] = f;
+          if (outcap >= 2) out[1] = lnc_newstr_c(S, fname);
+          return outcap < 2 ? outcap : 2;
+        }
+        {
+          size_t need = (size_t)snprintf(NULL, 0, "\n\tno file '%s'", fname);
+          if (msglen + need + 1 > msgcap) {
+            msgcap = (msglen + need + 1) * 2;
+            msgbuf = (char *)realloc(msgbuf, msgcap);
+            if (!msgbuf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+          }
+          msglen += (size_t)snprintf(msgbuf + msglen, msgcap - msglen, "\n\tno file '%s'", fname);
+        }
+      }
+      if (!sep) break;
+      p = sep + 1;
     }
-    if (!sep) break;
-    p = sep + 1;
   }
-  return result;
-}
+  {
+    lnc_value r = lnc_newstr(S, msgbuf ? msgbuf : "", msglen);
+    free(msgbuf);
+    return lnc_ret1(out, outcap, r);
+  }
+#else
+  (void)name; (void)args; (void)nargs;
+  return lnc_ret1(out, outcap,
+    lnc_newstr_c(S, "\n\tstrict AOT mode: only preloaded modules"));
 #endif
+}
+
+/* The C loaders exist so that a program that inspects them sees the
+ * reference's shape; loading a shared library is Interop's surface
+ * (package.loadlib), not implemented here. */
+static int searcher_c(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_value name = lnc_arg(args, nargs, 1);
+  if (name.tag != LNC_TSTR)
+    lnc_runtime_error(S, "bad argument #1 to 'searcher_c' (string expected, got %s)", lnc_typename(name));
+  lnc_value pkg = lnc_getglobal(S, "package");
+  lnc_value cpath = pkg.tag == LNC_TTABLE ? lnc_getfield(S, pkg, lnc_newstr_c(S, "cpath")) : lnc_nilv();
+  const char *modname = lnc_strdata(name), *p;
+  char modpath[512];
+  char *msgbuf = NULL;
+  size_t msglen = 0, msgcap = 0;
+  size_t i, j = 0;
+  if (cpath.tag == LNC_TSTR) {
+    for (i = 0; modname[i] && j + 1 < sizeof modpath; i++) {
+      modpath[j++] = modname[i] == '.' ? '/' : modname[i];
+    }
+    modpath[j] = '\0';
+    p = lnc_strdata(cpath);
+    while (*p) {
+      const char *sep;
+      size_t tlen, q, n = 0;
+      char fname[1200];
+      while (*p == ';') { p++; if (!*p) break; }
+      if (!*p) break;
+      sep = strchr(p, ';');
+      tlen = sep ? (size_t)(sep - p) : strlen(p);
+      for (q = 0; q < tlen; q++) {
+        if (p[q] == '?') {
+          size_t k, ml = strlen(modpath);
+          if (n + ml + 1 >= sizeof fname) break;
+          for (k = 0; k < ml; k++) fname[n++] = modpath[k];
+        } else if (n + 2 < sizeof fname) {
+          fname[n++] = p[q];
+        }
+      }
+      fname[n] = '\0';
+      {
+        size_t need = (size_t)snprintf(NULL, 0, "\n\tno file '%s'", fname);
+        if (msglen + need + 1 > msgcap) {
+          msgcap = (msglen + need + 1) * 2;
+          msgbuf = (char *)realloc(msgbuf, msgcap);
+          if (!msgbuf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+        }
+        msglen += (size_t)snprintf(msgbuf + msglen, msgcap - msglen, "\n\tno file '%s'", fname);
+      }
+      if (!sep) break;
+      p = sep + 1;
+    }
+  }
+  {
+    lnc_value r = lnc_newstr(S, msgbuf ? msgbuf : "", msglen);
+    free(msgbuf);
+    return lnc_ret1(out, outcap, r);
+  }
+}
+
+static int searcher_croot(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  (void)args; (void)nargs;
+  return lnc_ret1(out, outcap, lnc_newstr(S, "", 0));
+}
 
 int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value name = lnc_arg(args, nargs, 1);
-  lnc_value v, loader;
+  lnc_value v, loader = lnc_nilv(), extra = lnc_nilv();
   if (name.tag != LNC_TSTR) {
     lnc_runtime_error(S, "bad argument #1 to 'require' (string expected, got %s)", lnc_typename(name));
   }
@@ -3148,21 +3266,67 @@ int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int ou
     }
     return lnc_ret1(out, outcap, v);
   }
-  loader = lnc_rawget(S, lnc_tablev(S->modules), name);
-  if (loader.tag == LNC_TNIL) {
-#ifdef LNC_DYNAMIC
-    loader = search_package_path(S, name);
-#endif
-    if (loader.tag == LNC_TNIL) {
-      lnc_runtime_error(S, "module '%s' not found", lnc_strdata(name));
+  {
+    lnc_value pkg = lnc_getglobal(S, "package");
+    lnc_value searchers = pkg.tag == LNC_TTABLE
+      ? lnc_getfield(S, pkg, lnc_newstr_c(S, "searchers")) : lnc_nilv();
+    char *msgbuf = NULL;
+    size_t msglen = 0, msgcap = 0;
+    int i, n;
+    if (searchers.tag != LNC_TTABLE) {
+      lnc_runtime_error(S, "'package.searchers' must be a table");
     }
+    n = (int)lnc_rawlen(S, searchers);
+    for (i = 1; i <= n; i++) {
+      lnc_value base[3];
+      base[0] = lnc_rawget(S, searchers, lnc_intv(i));
+      base[1] = name;
+      base[2] = lnc_nilv();
+      lnc_call(S, base, 1, 2);
+      if (base[0].tag == LNC_TFUNC) {
+        loader = base[0];
+        extra = base[1];
+        /* The loader must survive any collection before it is called. */
+        lnc_pushroot(S, loader);
+        lnc_pushroot(S, extra);
+        break;
+      }
+      if (base[1].tag == LNC_TSTR) {
+        const char *m = lnc_strdata(base[1]);
+        size_t ml = lnc_strlen(base[1]);
+        if (msglen + ml + 1 > msgcap) {
+          msgcap = (msglen + ml + 1) * 2;
+          msgbuf = (char *)realloc(msgbuf, msgcap);
+          if (!msgbuf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+        }
+        memcpy(msgbuf + msglen, m, ml);
+        msglen += ml;
+      }
+    }
+    if (loader.tag == LNC_TNIL) {
+      char head[600];
+      lnc_value msg;
+      snprintf(head, sizeof head, "module '%s' not found:", lnc_strdata(name));
+      {
+        size_t hl = strlen(head);
+        char *all = (char *)malloc(hl + msglen + 1);
+        if (!all) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+        memcpy(all, head, hl);
+        if (msglen) memcpy(all + hl, msgbuf, msglen);
+        msg = lnc_newstr(S, all, hl + msglen);
+        free(all);
+      }
+      free(msgbuf);
+      lnc_error(S, msg);
+    }
+    free(msgbuf);
   }
   lnc_rawset(S, lnc_tablev(S->loaded), name, lnc_tablev(S->loading));
   {
     lnc_value base[3];
     base[0] = loader;
     base[1] = name;
-    base[2] = lnc_nilv();
+    base[2] = extra;
     lnc_call(S, base, 2, 1);
     if (base[0].tag != LNC_TNIL) {
       lnc_rawset(S, lnc_tablev(S->loaded), name, base[0]);
@@ -3173,6 +3337,8 @@ int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int ou
       }
     }
   }
+  lnc_poproot(S);
+  lnc_poproot(S);
   return lnc_ret1(out, outcap, lnc_rawget(S, lnc_tablev(S->loaded), name));
 }
 
@@ -3560,5 +3726,15 @@ void lnc_openlibs(lnc_state *S) {
       lnc_setlibfield(S, pkg, "cpath", lnc_newstr_c(S, (cp && *cp) ? cp : "./?.so"));
     }
     lnc_setfunc(S, pkg, "searchpath", lib_package_searchpath);
+    {
+      lnc_value searchers = lnc_newtable(S);
+      lnc_pushroot(S, searchers);
+      lnc_rawset(S, searchers, lnc_intv(1), lnc_newcclosure(S, searcher_preload, 0));
+      lnc_rawset(S, searchers, lnc_intv(2), lnc_newcclosure(S, searcher_lua, 0));
+      lnc_rawset(S, searchers, lnc_intv(3), lnc_newcclosure(S, searcher_c, 0));
+      lnc_rawset(S, searchers, lnc_intv(4), lnc_newcclosure(S, searcher_croot, 0));
+      lnc_setlibfield(S, pkg, "searchers", searchers);
+      lnc_poproot(S);
+    }
   }
 }

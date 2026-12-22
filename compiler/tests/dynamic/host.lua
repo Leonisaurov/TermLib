@@ -42,3 +42,10 @@ print(load(function() return nil end)())
 print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
+-- package.searchers is the table require walks (G9.4)
+print(type(package.searchers), #package.searchers >= 2)
+local saved_searchers = package.searchers
+package.searchers = { function(name) return function() return "fake:" .. name end end }
+local modname = "mymodule_dyn"
+print(require(modname))
+package.searchers = saved_searchers
