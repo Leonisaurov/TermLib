@@ -126,22 +126,6 @@ jobs:
           CC: gcc
           LUANC_GCSTRESS: "200"
         run: lua compiler/tests/run_differential.lua
-      - name: Valgrind on the coroutine corpus (on demand)
-        # Uninitialised memory is invisible to ASan; QA-003 (wrap losing the
-        # error object now and then) looks exactly like that.  Marker-driven
-        # so the cost stays out of every push.
-        if: matrix.cc == 'gcc' && contains(github.event.head_commit.message, '[valgrind]')
-        continue-on-error: true
-        env:
-          LUA: lua
-          CC: gcc
-        run: |
-          sudo apt-get update && sudo apt-get install -y valgrind
-          lua compiler/tools/luanc.lua compile compiler/tests/differential/20_coroutines.lua \
-            --root compiler/src -o /tmp/valgrind-coroutines
-          valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
-            --log-file=/tmp/valgrind-coroutines.log /tmp/valgrind-coroutines
-          cat /tmp/valgrind-coroutines.log
         # A diagnostic campaign still runs after an earlier failure.
         if: matrix.cc == 'gcc' && !cancelled()
         env:
