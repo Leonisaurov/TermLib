@@ -1,9 +1,14 @@
-# Q4 standard campaign pin (revalidation after Q3).
+# Q6 standard campaign pin (G13 + G9 revalidation).
 # Observed 2026-12-22:
-#   Integration G13 successor 53d9671 (matrix green; the luanc PR run has a
-#   failing Notes visual-equivalence job), LuaNC ff212b4 (DYNABI 4, G8
-#   checkpoint; luanc + matrix CI green), Interop 8629874 (LOVE Ogg/Theora;
-#   its CI was still in progress when this pin was written).
-PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
-LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
-INTEROP_REF=8629874f026cf7f9b048c2094b3746f2706633ad
+#   Integration G13 dede078: matrix 50988885895 and G10 integration
+#   50988877856 green; its luanc run 50988885936 had macOS cancelled.
+#   LuaNC G9 592640c: docs-only consolidation over 57b5bb5 (luanc run
+#   50996388576 green, 14 jobs success + 1 skipped); the 592640c luanc run
+#   51000412515 was cancelled, so it is pinned by code identity, not by its
+#   own green CI.
+#   Interop tip 249a03a: luanc-interop 50991667443 and matrix 50991667654
+#   red - not a checkpoint. The last green checkpoint 9e300d8 is recorded;
+#   no interop test runs in this profile.
+PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
+LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
+INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

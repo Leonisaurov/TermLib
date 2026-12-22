@@ -3,6 +3,12 @@
 # candidate 8629874 (its interop workflow was cancelled by later pushes; its
 # matrix was green). Run 50963497801 at 9e300d8 is green in every job,
 # including LOVE Native. Two commits after 8629874: a test and a docs commit.
-PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
-LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
+#
+# Q6.0 (2026-12-22): the Interop tip is 249a03a and it is NOT a checkpoint:
+#   luanc-interop 50991667443 and matrix 50991667654 are red. No interop
+#   campaign runs in Q6 until the owner publishes a green candidate; this
+#   pin keeps the last green checkpoint so a tag can never silently follow
+#   the tip.
+PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
+LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

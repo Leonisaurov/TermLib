@@ -121,3 +121,21 @@ Observed after Q4 (`git fetch`, each workflow's own runs):
 
 No pin changed in Q5.0: a revision whose own CI is red is not a checkpoint,
 and a green CI is still only a candidate signal.
+
+## Q6.0 reconciliation (2026-12-22)
+
+Observed before the Q6 campaigns (`git ls-remote`, `gh run list`, each
+workflow's own runs):
+
+| Component | Tip | Candidate? | Evidence |
+| --- | --- | --- | --- |
+| Quality Lab | `0f5141e` | yes (this branch) | own CI green at `0f5141e` (matrix 50989815632, Quality lab 50989815502); Q5 report |
+| Integration G13 | `dede078` | yes | matrix 50988885895 and G10 integration 50988877856 green; its `luanc` run 50988885936 has *macOS (clang)* cancelled - not a code failure, recorded as is |
+| LuaNC G9 | `592640c` | yes, by code identity | docs-only (3 files, +57 lines) over `57b5bb5`, whose `luanc` run 50996388576 is green (14 jobs success + 1 skipped) and `matrix` 50996388833 green; the `592640c` `luanc` run 51000412515 was **cancelled**, and `matrix` 51000412526 was in progress at pin time |
+| Interop | `249a03a` | **no** | `luanc-interop` 50991667443 and `matrix` 50991667654 red; `9e300d8` stays the last green checkpoint |
+
+The Q6 pins are `dede078` / `592640c` / `9e300d8` (Interop is recorded only:
+no interop campaign runs while its tip is red). `592640c` is pinned because
+its **code** is the green `57b5bb5` plus documentation, not because of a green
+run of its own; the lab's pinned campaign is the independent authority. A green
+owner CI is a candidate signal, never an acceptance.

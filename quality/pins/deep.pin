@@ -1,7 +1,8 @@
-# Q4 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
+# Q6 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
 # Same candidate as standard.pin; the official suite runs in both modes.
-PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
-LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
-INTEROP_REF=8629874f026cf7f9b048c2094b3746f2706633ad
+# See standard.pin for the checkpoint evidence of dede078 / 592640c / 9e300d8.
+PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
+LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
+INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e
 # strict = AOT contract enforced; dynamic = Native Dynamic (run-time chunks).
 OFFICIAL_MODES="strict dynamic"

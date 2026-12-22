@@ -1,5 +1,7 @@
-# Q4 integrated-product campaign pin (TermLib + LuaMake + LuaNC + Interop).
-# Product = the consolidated G13 integration tip observed at Q4.0.
-PRODUCT_REF=53d96714b2469cd5462ae7ac377f85936393f94e
-LUANC_REF=ff212b4621ae4ce1ecae8354635e83d2c57fbc2a
-INTEROP_REF=8629874f026cf7f9b048c2094b3746f2706633ad
+# Q6 integrated-product campaign pin (TermLib + LuaMake + LuaNC + Interop).
+# Product = the consolidated G13 integration tip dede078 (matrix and G10
+# integration green; its luanc run had macOS cancelled). LuaNC = G9 592640c.
+# See standard.pin for the checkpoint evidence.
+PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
+LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
+INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e
