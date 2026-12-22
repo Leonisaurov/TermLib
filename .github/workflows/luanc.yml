@@ -284,6 +284,7 @@ jobs:
           LUANC_ROOT: ${{ github.workspace }}
           LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
         run: |
+          sudo apt-get update && sudo apt-get install -y valgrind
           mkdir -p build/quality
           for f in calls coroutine; do
             lua compiler/tools/luanc.lua compile quality/.work/official/lua-5.4.9-tests/$f.lua \
