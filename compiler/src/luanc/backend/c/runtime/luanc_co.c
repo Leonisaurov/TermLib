@@ -190,6 +190,12 @@ void lnc_thread_save(lnc_state *S) {
   st->cstack_base = S->cstack_base;
   st->cstack_limit = S->cstack_limit;
   st->nny = S->nny;
+  st->hookmask = S->hookmask;
+  st->hookcount = S->hookcount;
+  st->hookcountleft = S->hookcountleft;
+  st->hook = S->hook;
+  st->inhook = S->inhook;
+  st->hooktail = S->hooktail;
 }
 
 void lnc_thread_load(lnc_state *S, lnc_thread *t) {
@@ -215,6 +221,12 @@ void lnc_thread_load(lnc_state *S, lnc_thread *t) {
   S->cstack_base = st->cstack_base;
   S->cstack_limit = st->cstack_limit;
   S->nny = st->nny;
+  S->hookmask = st->hookmask;
+  S->hookcount = st->hookcount;
+  S->hookcountleft = st->hookcountleft;
+  S->hook = st->hook;
+  S->inhook = st->inhook;
+  S->hooktail = st->hooktail;
 }
 
 void lnc_inctny(lnc_state *S) { S->nny++; }

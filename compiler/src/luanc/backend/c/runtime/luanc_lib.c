@@ -2618,6 +2618,93 @@ static int lib_debug_upvaluejoin(lnc_state *S, lnc_value *args, int nargs, lnc_v
   return 0;
 }
 
+/* Optional thread first argument of sethook/gethook: returns it and how
+ * many arguments it consumed (0 or 1). */
+static lnc_thread *debug_opt_thread(lnc_value *args, int nargs, int *off) {
+  *off = 0;
+  if (nargs >= 1 && args[0].tag == LNC_TTHREAD) {
+    *off = 1;
+    return (lnc_thread *)args[0].u.gc;
+  }
+  return NULL;
+}
+
+static int lib_debug_sethook(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  int off;
+  lnc_thread *t = debug_opt_thread(args, nargs, &off);
+  lnc_value *rest = args + off;
+  int nrest = nargs - off;
+  lnc_value h = lnc_arg(rest, nrest, 1);
+  lnc_value m = lnc_arg(rest, nrest, 2);
+  lnc_value c = lnc_arg(rest, nrest, 3);
+  int mask = 0, count = 0;
+  (void)out; (void)outcap;
+  if (h.tag != LNC_TNIL) {
+    const char *ms;
+    if (h.tag != LNC_TFUNC)
+      lnc_runtime_error(S, "bad argument #1 to 'sethook' (function expected, got %s)", lnc_typename(h));
+    if (m.tag != LNC_TNIL && m.tag != LNC_TSTR)
+      lnc_runtime_error(S, "bad argument #2 to 'sethook' (string expected, got %s)", lnc_typename(m));
+    for (ms = m.tag == LNC_TSTR ? lnc_strdata(m) : ""; *ms; ms++) {
+      if (*ms == 'c') mask |= LNC_HOOKCALL;
+      else if (*ms == 'r') mask |= LNC_HOOKRET;
+      else if (*ms == 'l') mask |= LNC_HOOKLINE;
+      else lnc_runtime_error(S, "bad argument #2 to 'sethook' (invalid option '%c')", *ms);
+    }
+    if (c.tag != LNC_TNIL) {
+      count = (int)lnc_checkint(S, rest, nrest, 3);
+      if (count > 0) mask |= LNC_HOOKCOUNT;
+      else count = 0;
+    }
+  }
+  if (t && t != S->current) {
+    t->st.hookmask = mask;
+    t->st.hookcount = count;
+    t->st.hookcountleft = count;
+    t->st.hook = h;
+    t->st.inhook = 0;
+  } else {
+    S->hookmask = mask;
+    S->hookcount = count;
+    S->hookcountleft = count;
+    S->hook = h;
+    S->inhook = 0;
+    if (t) {  /* the running thread: keep its saved copy in step too */
+      t->st.hookmask = mask;
+      t->st.hookcount = count;
+      t->st.hookcountleft = count;
+      t->st.hook = h;
+      t->st.inhook = 0;
+    }
+  }
+  return 0;
+}
+
+static int lib_debug_gethook(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  int off;
+  lnc_thread *t = debug_opt_thread(args, nargs, &off);
+  int mask, count;
+  lnc_value h;
+  char buf[4];
+  int n = 0;
+  (void)off;
+  if (t && t != S->current) {
+    mask = t->st.hookmask; count = t->st.hookcount; h = t->st.hook;
+  } else {
+    mask = S->hookmask; count = S->hookcount; h = S->hook;
+  }
+  if (mask & LNC_HOOKCALL) buf[n++] = 'c';
+  if (mask & LNC_HOOKRET) buf[n++] = 'r';
+  if (mask & LNC_HOOKLINE) buf[n++] = 'l';
+  buf[n] = 0;
+  /* The reference returns a single nil when no hook is set. */
+  if (h.tag == LNC_TNIL) return lnc_ret1(out, outcap, lnc_nilv());
+  if (outcap >= 1) out[0] = h;
+  if (outcap >= 2) out[1] = lnc_newstr_c(S, buf);
+  if (outcap >= 3) out[2] = lnc_intv(count);
+  return outcap < 3 ? outcap : 3;
+}
+
 static int lib_debug_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value v = lnc_arg(args, nargs, 1);
   lnc_value mt = lnc_arg(args, nargs, 2);
@@ -3595,6 +3682,8 @@ void lnc_openlibs(lnc_state *S) {
     lnc_value dblib = lnc_newtable(S);
     lnc_pushroot(S, dblib);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getinfo", lib_debug_getinfo);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "sethook", lib_debug_sethook);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "gethook", lib_debug_gethook);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "traceback", lib_debug_traceback);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getmetatable", lib_debug_getmetatable);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setmetatable", lib_debug_setmetatable);

@@ -200,11 +200,17 @@ local function emit_function(fn, out, opts)
   w("  fr.cl = cl;")
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
 
+  -- Entry hook: a tail call already announced itself, so the callee must
+  -- not announce a call event again (the reference emits 'tail call').
+  w("  if (S->hooktail) S->hooktail = 0; else if (S->hookmask) lnc_hook_call(S);")
+
   local lastline = nil
   local function setwhere(instr)
     if instr.line and instr.line ~= lastline then
       lastline = instr.line
       w(string.format("  S->where = %s;", cstring(fn.source:gsub("^@", "") .. ":" .. instr.line)))
+      -- Line and count hooks fire when the current source line changes.
+      w(string.format("  if (S->hookmask) lnc_hook_line(S, %d);", instr.line))
     end
   end
 
@@ -212,7 +218,7 @@ local function emit_function(fn, out, opts)
     w(string.format("L%d: ;", block.id))
     for _, instr in ipairs(block.instrs) do
       local op = instr.op
-      if ir.may_fail(op) then setwhere(instr) end
+      setwhere(instr)
       if op == "MOVE" then
         w(string.format("  r[%d] = r[%d];", instr.dst, instr.src))
       elseif op == "LOADK" then
@@ -304,10 +310,13 @@ local function emit_function(fn, out, opts)
           setwhere(instr)
           w(string.format("  lnc_close_to(S, &fr, %d);", instr.close_to))
         end
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  goto L%d;", instr.target.id))
       elseif op == "JMPIF" then
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
       elseif op == "JMPIFNOT" then
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (!lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
       elseif op == "CALL" then
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
@@ -318,11 +327,14 @@ local function emit_function(fn, out, opts)
       elseif op == "TAILCALL" then
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
           or string.format("top - %d - 1", instr.base)
+        w("  if (S->hookmask) { lnc_hook_tail(S); S->hooktail = 1; }")
         w(string.format("  lnc_tailcall(S, &r[%d], %s);", instr.base, nargs))
+        w("  S->hooktail = 0;")
         w("  lnc_popframe(S, &fr);")
         w("  return -1;")
       elseif op == "RETURN" then
         local count = instr.n >= 0 and tostring(instr.n) or string.format("top - %d", instr.base)
+        w("  if (S->hookmask) lnc_hook_return(S);")
         -- Pop before copying: with all-results returns the destination
         -- window can extend over this frame's own register area.
         w("  lnc_popframe(S, &fr);")
@@ -335,6 +347,7 @@ local function emit_function(fn, out, opts)
       elseif op == "FORPREP" then
         w(string.format("  if (!lnc_forprep(S, &r[%d])) goto L%d;", instr.base, instr.target.id))
       elseif op == "FORLOOP" then
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (lnc_fornext(S, &r[%d])) goto L%d;", instr.base, instr.target.id))
       elseif op == "SETLIST" then
         local count = instr.count >= 0 and tostring(instr.count) or string.format("top - %d", instr.base)
@@ -359,6 +372,7 @@ local function emit_function(fn, out, opts)
       end
     end
     if block.next and block.next.id ~= block.id + 1 then
+      w("  if (S->hookmask) lnc_hook_count(S);")
       w(string.format("  goto L%d;", block.next.id))
     end
   end

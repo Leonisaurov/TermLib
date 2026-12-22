@@ -162,6 +162,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
   lnc_tbc *tbc;
   lnc_value error_value;
   lnc_value *tailbuf, *temp_roots;
+  lnc_value hook;
 
   lnc_markvalue(S, t->entry);
   for (i = 0; i < t->nxfer; i++) lnc_markvalue(S, t->xfer[i]);
@@ -173,6 +174,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
     error_value = S->error_value;
     tailbuf = S->tailbuf; tailn = S->tailn;
     temp_roots = S->temp_roots; ntemp = S->ntemp;
+    hook = S->hook;
   } else {
     fr = t->st.frames;
     stack = t->st.stack; stacktop = t->st.stacktop;
@@ -180,6 +182,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
     error_value = t->st.error_value;
     tailbuf = t->st.tailbuf; tailn = t->st.tailn;
     temp_roots = t->st.temp_roots; ntemp = t->st.ntemp;
+    hook = t->st.hook;
   }
   for (i = 0; i < stacktop; i++) lnc_markvalue(S, stack[i]);
   for (; fr; fr = fr->prev) {
@@ -192,6 +195,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
   lnc_markvalue(S, error_value);
   for (i = 0; i < tailn; i++) lnc_markvalue(S, tailbuf[i]);
   for (i = 0; i < ntemp; i++) lnc_markvalue(S, temp_roots[i]);
+  lnc_markvalue(S, hook);
 }
 
 static void lnc_propagate(lnc_state *S) {
@@ -2294,6 +2298,8 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    S->inhook = 0;
+    S->hooktail = 0;
     if (have) {
       /* The C function that owns the protected call is still on the C
        * stack: expose it while the to-be-closed handlers run, so
@@ -2308,6 +2314,54 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     if (outcap >= 2) { out[1] = err; n = 2; }
     return n;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Debug hooks                                                        */
+/* ------------------------------------------------------------------ */
+
+/* Calls the hook function with the event (and the line for line events).
+ * The hook runs on the caller's stack: a hook that yields suspends this C
+ * frame with the coroutine and continues when it is resumed.  `inhook`
+ * stops hooks from hooking themselves; a pcall that catches an error
+ * raised by a hook clears it (see lnc_pcall). */
+static void lnc_runhook(lnc_state *S, const char *event, int line, int hasline) {
+  lnc_value base[3];
+  if (S->inhook || S->hook.tag != LNC_TFUNC) return;
+  S->inhook = 1;
+  base[0] = S->hook;
+  base[1] = lnc_newstr_c(S, event);
+  base[2] = hasline ? lnc_intv(line) : lnc_nilv();
+  lnc_call(S, base, hasline ? 2 : 1, 0);
+  S->inhook = 0;
+}
+
+void lnc_hook_call(lnc_state *S) {
+  if (!(S->hookmask & LNC_HOOKCALL)) return;
+  lnc_runhook(S, "call", 0, 0);
+}
+
+void lnc_hook_return(lnc_state *S) {
+  if (!(S->hookmask & LNC_HOOKRET)) return;
+  lnc_runhook(S, "return", 0, 0);
+}
+
+void lnc_hook_tail(lnc_state *S) {
+  if (!(S->hookmask & LNC_HOOKCALL)) return;
+  lnc_runhook(S, "tail call", 0, 0);
+}
+
+void lnc_hook_count(lnc_state *S) {
+  if (S->inhook || !(S->hookmask & LNC_HOOKCOUNT)) return;
+  if (--S->hookcountleft > 0) return;
+  S->hookcountleft = S->hookcount;
+  lnc_runhook(S, "count", 0, 0);
+}
+
+void lnc_hook_line(lnc_state *S, int line) {
+  if (S->inhook) return;
+  lnc_hook_count(S);
+  if (S->hookmask & LNC_HOOKLINE) lnc_runhook(S, "line", line, 1);
 }
 
 int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -2344,6 +2398,8 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    S->inhook = 0;
+    S->hooktail = 0;
     {
       lnc_frame cfr;
       int have = oldframes != NULL;

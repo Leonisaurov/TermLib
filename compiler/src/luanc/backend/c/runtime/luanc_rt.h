@@ -152,6 +152,14 @@ typedef struct lnc_threadstate {
   char *cstack_base;
   size_t cstack_limit;
   int nny;             /* non-yieldable depth (C-call boundaries) */
+  /* debug hooks: mask of LNC_HOOK*, the hook function, the count period
+   * and how many instructions are left before the next count event. */
+  int hookmask;
+  int hookcount;
+  int hookcountleft;
+  lnc_value hook;
+  int inhook;          /* running the hook itself: no re-entry */
+  int hooktail;        /* the next Lua entry is a tail call: no call event */
 } lnc_threadstate;
 
 enum {
@@ -296,6 +304,13 @@ struct lnc_state {
   char *cstack_base;
   size_t cstack_limit;
   int nny;                 /* non-yieldable depth */
+  /* debug hooks of the running thread (see lnc_threadstate) */
+  int hookmask;
+  int hookcount;
+  int hookcountleft;
+  lnc_value hook;
+  int inhook;
+  int hooktail;
   lnc_thread *current;     /* thread whose state is loaded above */
   lnc_thread *mainthread;
   /* Objects whose metatable has __gc and whose finalizer has not run
@@ -583,6 +598,24 @@ void lnc_tbc_register(lnc_state *S, lnc_frame *fr, int slot, int iscell);
 void lnc_close_to(lnc_state *S, lnc_frame *fr, int level);
 void lnc_unwind_tbc(lnc_state *S, int stacklevel, lnc_value *err);
 int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres);
+
+/* Debug hooks (debug.sethook) --------------------------------------- */
+
+#define LNC_HOOKCALL  1
+#define LNC_HOOKRET   2
+#define LNC_HOOKLINE  4
+#define LNC_HOOKCOUNT 8
+
+/* Emitted by generated code: a call event at function entry, a return
+ * event before returning (a tail call event instead for tail calls), and
+ * line/count events whenever the current source line changes or a loop
+ * jumps back.  Every entry point returns immediately when no hook is set,
+ * so the check in generated code is a single load and branch. */
+void lnc_hook_call(lnc_state *S);
+void lnc_hook_return(lnc_state *S);
+void lnc_hook_tail(lnc_state *S);
+void lnc_hook_line(lnc_state *S, int line);
+void lnc_hook_count(lnc_state *S);
 
 /* Threads and coroutines (D-013) ------------------------------------- */
 

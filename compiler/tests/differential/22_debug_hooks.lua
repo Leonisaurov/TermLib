@@ -1,0 +1,78 @@
+-- Debug hooks in AOT code (G10): line, count, call and return events.
+-- Event granularity is not a contract (the AOT backend fires line events
+-- per source line and counts instructions approximately), so this test
+-- prints only facts the reference and LuaNC must agree on: which event
+-- kinds were seen, the mask bookkeeping, and that hooks keep working after
+-- an error caught by pcall.
+
+local seen = {}
+local function hook(e, l)
+  seen[e] = (seen[e] or 0) + 1
+  if e == "line" then
+    assert(type(l) == "number")
+  else
+    assert(l == nil)
+  end
+end
+
+local function f(n)
+  local x = n + 1
+  return x
+end
+
+-- line events fire while the hook is set
+debug.sethook(hook, "l")
+assert(f(2) == 3)
+debug.sethook()
+print("line", seen.line ~= nil, seen["call"] == nil, seen["return"] == nil)
+
+-- call and return events
+seen = {}
+debug.sethook(hook, "cr")
+f(1)
+debug.sethook()
+print("callret", seen["call"] ~= nil, seen["return"] ~= nil, seen.line == nil)
+
+-- count events
+seen = {}
+debug.sethook(hook, "", 10)
+for i = 1, 200 do local x = i * 2 end
+debug.sethook()
+print("count", seen["count"] ~= nil, seen.line == nil)
+
+-- gethook bookkeeping
+local h, mask, count = debug.gethook()
+print("empty", h)
+debug.sethook(hook, "crl", 25)
+h, mask, count = debug.gethook()
+print("set", h == hook, mask, count)
+debug.sethook()
+h, mask, count = debug.gethook()
+print("cleared", h)
+
+-- a hook error is a normal error: pcall catches it, hooks keep working
+local armed = false
+debug.sethook(function () if armed then armed = false; error("hook boom", 0) end end, "l")
+local ok, err = pcall(function ()
+  armed = true
+  local x = 1
+  return x
+end)
+debug.sethook()
+print("hook error", ok, err)
+local after = 0
+debug.sethook(function () after = after + 1 end, "l")
+local y = 1 + 1
+debug.sethook()
+print("hooks alive", after > 0)
+
+-- hooks are per thread
+local co = coroutine.create(function ()
+  local inside = {}
+  debug.sethook(function (e) inside[e] = true end, "l")
+  local z = 1 + 1
+  debug.sethook()
+  coroutine.yield(inside.line == true)
+end)
+local okc, saw = coroutine.resume(co)
+print("thread hook", okc, saw)
