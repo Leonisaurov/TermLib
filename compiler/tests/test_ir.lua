@@ -81,6 +81,15 @@ H.test("ir: label errors", function()
   compile("do goto L local x = 1 ::L:: end")
   -- backward jump out of a local scope is fine
   compile("do local x = 1 ::L:: x = x + 1 if x < 3 then goto L end end")
+  -- a label is visible to the whole function, so it cannot be repeated in
+  -- a nested block (the reference searches every active label)
+  H.fails(function() compile("::l1:: do ::l1:: end") end, "already defined")
+  compile("do ::l1:: end ::l1::")
+  -- a pending goto leaving a block drops that block's locals, and a label
+  -- before `until` still has the body's locals in scope
+  H.fails(function() compile("do local bb goto L end local aa ::L:: print(aa)") end, "jumps into the scope")
+  H.fails(function() compile("repeat goto cont local xuxu = 10 ::cont:: until true") end, "jumps into the scope")
+  H.fails(function() compile("repeat if x then goto cont end local xuxu = 10 ::cont:: until xuxu < x") end, "jumps into the scope")
 end)
 
 H.test("ir: verifier catches broken IR", function()

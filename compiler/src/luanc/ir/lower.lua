@@ -585,8 +585,8 @@ function Lowering:lower_repeat(stat)
   local entry = self:block_entry()
   local prev_entry_count = self.block_entry_count
   self.block_entry_count = entry.local_count
-  self:enter_label_scope()
-  self:lower_stats(stat.block.stats)
+  self:enter_label_scope(entry.local_count)
+  self:lower_stats(stat.block.stats, true)
   -- `until` is evaluated in the scope of the body.
   if self.current then
     local cond = self:lower_expr(stat.cond)
@@ -712,8 +712,9 @@ end
 
 -- goto/label ----------------------------------------------------------
 
-function Lowering:enter_label_scope()
-  self.label_scopes[#self.label_scopes + 1] = { labels = {}, pending = {} }
+function Lowering:enter_label_scope(entry_count)
+  self.label_scopes[#self.label_scopes + 1] =
+    { labels = {}, pending = {}, entry_count = entry_count or 0 }
 end
 
 function Lowering:leave_label_scope()
@@ -723,6 +724,11 @@ function Lowering:leave_label_scope()
     if not parent then
       local g = list[1]
       self:error(g.ast, "no visible label '" .. name .. "' for goto")
+    end
+    for _, g in ipairs(list) do
+      -- Leaving a block drops the locals it declared: the reference
+      -- updates the pending goto's level the same way (movegotosout).
+      if g.count > scope.entry_count then g.count = scope.entry_count end
     end
     parent.pending[name] = parent.pending[name] or {}
     for _, g in ipairs(list) do parent.pending[name][#parent.pending[name] + 1] = g end
@@ -740,8 +746,12 @@ end
 
 function Lowering:lower_label(stat, is_last)
   local scope = self.label_scopes[#self.label_scopes]
-  if scope.labels[stat.name] then
-    self:error(stat, "label '" .. stat.name .. "' already defined")
+  -- The reference searches every active label of the function, not only
+  -- the current block (a label of an enclosing scope is still visible).
+  for i = #self.label_scopes, 1, -1 do
+    if self.label_scopes[i].labels[stat.name] then
+      self:error(stat, "label '" .. stat.name .. "' already defined")
+    end
   end
   local block = self:new_block()
   if self.current then self:emit("JMP", { target = block }) end
@@ -814,17 +824,20 @@ function Lowering:lower_block(block, top)
   local entry = self:block_entry()
   local prev_entry_count = self.block_entry_count
   self.block_entry_count = entry.local_count
-  self:enter_label_scope()
+  self:enter_label_scope(entry.local_count)
   self:lower_stats(block.stats)
   self:leave_label_scope()
   self:finish_block_scope(entry, top)
   self.block_entry_count = prev_entry_count
 end
 
-function Lowering:lower_stats(stats)
+function Lowering:lower_stats(stats, tail_visible)
   local n = #stats
   for i, stat in ipairs(stats) do
-    local is_last = true
+    -- A label at the end of a block is "last" (its locals are not yet in
+    -- scope for it), unless something follows the block that still sees
+    -- the block's locals (the `until` of a repeat).
+    local is_last = not tail_visible
     for j = i + 1, n do
       if stats[j].kind ~= "Label" then is_last = false; break end
     end
