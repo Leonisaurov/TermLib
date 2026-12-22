@@ -189,6 +189,9 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
   }
   for (i = 0; i < stacktop; i++) lnc_markvalue(S, stack[i]);
   for (; fr; fr = fr->prev) {
+    /* Same as the current thread's frames: the running closure is a C
+     * pointer in the frame, not a stack slot. */
+    if (fr->cl) lnc_markobj(S, &fr->cl->hdr);
     for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
     if (fr->cells) {
       for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);

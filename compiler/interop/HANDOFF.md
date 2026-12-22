@@ -237,15 +237,16 @@ packaged libraries before the build's own.  The CI LOVE job exercises the same
 
 ### Open concurrency finding (I5, for the runtime owner)
 
-A rare GC race in threaded states, reproduced locally with the L3 fixture
-under `LUANC_GCSTRESS=50`: about one run in ten to twenty dies with
-`lua: attempt to call a string value` (a slot that should hold a function
-holds a collected string; the diagnostic build printed an old error message
-as the string).  It is **not specific to the lazy pools**: after the fixes
-below, eager pools failed 2/20 and lazy pools 1/20.  The running closure was
-not a GC root - frames mark their registers and cells but not `fr->cl` - and
-it is now marked (`lnc_rt.c`), which is correct regardless, but the residual
-failure is open.  Reproduce:
+A GC race in threaded states, reproduced locally with the L3 fixture under
+`LUANC_GCSTRESS=50`: a run died with `lua: attempt to call a string value`
+(a slot that should hold a function held a collected string; the diagnostic
+build printed an old error message as the string).  Root cause: the running
+closure was not a GC root - frames mark their registers and cells but not
+`fr->cl` - in the current thread's frames *and* in `lnc_markthread` for
+every other thread.  Both are marked now (`lnc_rt.c`), and it was not
+specific to the lazy pools (eager pools failed too).  After the fix: 20/20
+eager runs and 20/20 lazy runs under GC stress, and the full L3 script
+(three processes, restart, reference) passes.  Reproduce:
 
     cmake -S <love-src> -B <build> -DLUANC_AOT_SOURCE=<l3 registry>
     LUANC_GCSTRESS=50 HOME=$(mktemp -d) timeout 300 <build>/love <empty game dir>
