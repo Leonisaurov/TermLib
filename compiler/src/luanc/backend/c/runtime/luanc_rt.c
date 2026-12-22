@@ -252,8 +252,13 @@ static void lnc_converge_ephemerons(lnc_state *S) {
     changed = 0;
     for (i = 0; i < S->nweak; i++) {
       lnc_table *t = S->weaklist[i];
+      int w = lnc_table_weakness(t);
       int j;
-      if ((lnc_table_weakness(t) & 1) == 0) continue;
+      /* Ephemerons are tables with weak keys and strong values ('k').
+       * With weak values too ('kv') the reference puts the table in the
+       * all-weak list instead: its values are cleared even when the key
+       * (a number, say) is alive. */
+      if (w != 1) continue;
       for (j = 0; j < t->hcap; j++) {
         lnc_node *n = &t->nodes[j];
         if (n->dead || n->key.tag == LNC_TNIL) continue;

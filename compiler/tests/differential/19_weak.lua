@@ -136,3 +136,23 @@ local e5 = setmetatable({}, { __mode = "k" })
 do local k = {}; e5[k] = "value"; e5[k] = e5 end
 collectgarbage()
 print("eph self", next(e5) == nil)
+
+-- weak modes: 'kv' clears values even when the key is an integer; 'k' keeps
+-- a value whose integer key is alive (ephemeron); a dead table key clears
+-- its entry in 'k' mode
+local kv = { [1] = {} }
+setmetatable(kv, { __mode = "kv" })
+collectgarbage()
+print("kv cleared", kv[1] == nil)
+local k = { [1] = {} }
+setmetatable(k, { __mode = "k" })
+collectgarbage()
+print("k kept", k[1] ~= nil)
+local kk = { [{}] = 1 }
+setmetatable(kk, { __mode = "k" })
+collectgarbage()
+print("k dead key", next(kk) == nil)
+local v = { x = {} }
+setmetatable(v, { __mode = "v" })
+collectgarbage()
+print("v cleared", v.x == nil)

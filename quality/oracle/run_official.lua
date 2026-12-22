@@ -173,7 +173,11 @@ local function profile_file(path, name)
   local maxruns = opts.profile_runs or 14
   local cuts = {}  -- prefix lengths that end a complete program
   for k = 1, total do
-    if k == total or (lines[k + 1] and lines[k + 1]:match("^%S")) then cuts[#cuts + 1] = k end
+    local nl = lines[k + 1]
+    -- cut before a top-level line, but never before a block closer: the
+    -- prefix would not compile (the bisection would waste its budget)
+    local closes = nl and (nl:match("^else") or nl:match("^end%f[%W]") or nl:match("^until%f[%W]"))
+    if k == total or (nl and nl:match("^%S") and not closes) then cuts[#cuts + 1] = k end
   end
   local dir = work .. "/profile"
   lab.mkdirp(dir)
