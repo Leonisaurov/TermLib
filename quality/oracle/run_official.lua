@@ -126,10 +126,22 @@ local function detail_limit()
   return opts.probe and 4000 or 240
 end
 
+-- Wall clock with sub-second resolution: os.clock() in the host process
+-- does not see the time of a child on every build, and the ladder runs a
+-- separate process per rung.
+local function wall_now()
+  local p = io.popen("date +%s%N 2>/dev/null")
+  local s = p:read("a")
+  p:close()
+  local ns = tonumber(s)
+  return ns and ns / 1e9 or os.time()
+end
+
 -- Diagnostic ladder for a slow file: runs prefixes of the file (cut only
 -- before a top-level line, so each prefix is a complete program) and prints
--- the CPU time of each run.  The first prefix that hits the timeout marks the
--- section where the cost explodes; nothing here is a pass/fail criterion.
+-- the wall time of each run.  The first prefix that hits the timeout marks
+-- the section where the cost explodes; nothing here is a pass/fail
+-- criterion.
 local function profile_file(path, name)
   local f = io.open(path, "rb")
   if not f then return end
@@ -155,11 +167,9 @@ local function profile_file(path, name)
       if not exe then
         print(string.format("  lines 1..%-4d COMPILE_SKIP", k))
       else
-        -- os.clock includes the CPU time of waited-for children on POSIX,
-        -- and the compiled program is the only child in this window.
-        local t0 = os.clock()
+        local t0 = wall_now()
         local rc = lab.run_exe(exe, { cwd = suite, timeout = limit })
-        local dt = os.clock() - t0
+        local dt = wall_now() - t0
         print(string.format("  lines 1..%-4d %7.2fs  %s", k, dt, lab.exit_label(rc)))
         if rc == 124 then
           print(string.format("  first timeout at line %d: %s", k, (lines[k] or ""):sub(1, 100)))
