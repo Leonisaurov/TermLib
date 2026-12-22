@@ -55,7 +55,13 @@ cp -a "$dir" "$v2"
 printf 'v2\n' > "$v2/README.md"
 mkdir -p "$v2/share/luamake-native"
 printf 'upgrade\n' > "$v2/share/luamake-native/UPGRADE.txt"
-orphan=$(cd "$dir" && find share -type f | head -1)
+orphan=share/luamake-native/dist.lua
+# The orphan must not belong to the runtime (or any other component the
+# prefix uses): removing it is exactly what an upgrade does with a file the
+# new version no longer ships, and the upgraded prefix must still work. A
+# random `find share | head -1` once removed a runtime source, and the
+# prefix then rightly refused to load its own modules.
+[ -f "$dir/$orphan" ] || { echo "expected $orphan in the artifact" >&2; exit 1; }
 rm -f "$v2/$orphan"
 v3="$WORK/tree-v3"
 cp -a "$v2" "$v3"
