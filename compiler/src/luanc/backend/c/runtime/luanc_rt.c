@@ -1539,11 +1539,17 @@ static lnc_value lnc_table_getcstr(lnc_table *t, const char *key) {
   }
 }
 
+/* The reference has one metatable per basic TYPE: integers and floats are
+ * both 'number' (luaT_typenames), so they share the entry. */
+static int lnc_meta_tag(int tag) {
+  return tag == LNC_TNUM ? LNC_TINT : tag;
+}
+
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v) {
   if (v.tag == LNC_TTABLE) return ((lnc_table *)v.u.gc)->metatable;
   if (v.tag == LNC_TSTR) return S->string_meta;
   if (v.tag == LNC_TFILE) return S->file_meta;
-  if (v.tag >= 0 && v.tag <= LNC_TTHREAD) return S->type_meta[v.tag];
+  if (v.tag >= 0 && v.tag <= LNC_TTHREAD) return S->type_meta[lnc_meta_tag(v.tag)];
   return NULL;
 }
 
@@ -1554,7 +1560,7 @@ void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt) {
   if (v.tag == LNC_TTABLE) ((lnc_table *)v.u.gc)->metatable = mt;
   else if (v.tag == LNC_TSTR) S->string_meta = mt;
   else if (v.tag == LNC_TFILE) S->file_meta = mt;
-  else if (v.tag >= 0 && v.tag <= LNC_TTHREAD) S->type_meta[v.tag] = mt;
+  else if (v.tag >= 0 && v.tag <= LNC_TTHREAD) S->type_meta[lnc_meta_tag(v.tag)] = mt;
 }
 
 lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event) {
