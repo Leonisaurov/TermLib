@@ -46,6 +46,16 @@ local function report(name, ok, why)
   end
 end
 
+-- A sanitizer failure must carry the report itself, not just its name: the
+-- CI log is the only place where it can be read.
+local function sanit_detail(err)
+  local kind = T.sanitizer_report(err)
+  if not kind then return nil end
+  local text = tostring(err)
+  local at = text:find(kind, 1, true)
+  return kind .. ": " .. (at and text:sub(at) or text):sub(1, 1200)
+end
+
 local root = here .. "/.."
 -- Prefix used to run the produced executable (cross-compilation in CI:
 -- LUANC_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu").
@@ -86,7 +96,7 @@ do
   else
     report("hello_native builds", true)
     local code, out, err = run(exe)
-    local sanit = T.sanitizer_report(err)
+    local sanit = sanit_detail(err)
     local expected = {
       "counter%(10%)",
       "add 5:%s+15",
@@ -119,7 +129,7 @@ do
   else
     report("apitest builds", true)
     local code, out, err = run(exe)
-    local sanit = T.sanitizer_report(err)
+    local sanit = sanit_detail(err)
     report("apitest checks", code == "0" and out:match("ok%s*$") ~= nil and not sanit,
       sanit or (out .. (err or "")))
   end
@@ -133,7 +143,7 @@ do
   else
     report("cpptest builds", true)
     local code, out, err = run(exe)
-    local sanit = T.sanitizer_report(err)
+    local sanit = sanit_detail(err)
     report("cpptest checks", code == "0" and out:match("cpp ok%s*$") ~= nil and not sanit,
       sanit or (out .. (err or "")))
   end
@@ -150,7 +160,7 @@ do
     assert(T.run("mkdir -p " .. T.shquote(dir)))
     -- Under sanitizers this run is slow; the default 20 s is for plain builds.
     local code, out, err = run(exe, nil, nil, dir, math.max(180, T.timeout_seconds()))
-    local sanit = T.sanitizer_report(err)
+    local sanit = sanit_detail(err)
     report("lfs suite", code == "0" and out:find("Ok!", 1, true) ~= nil and not sanit,
       sanit or (out .. (err or "")))
   end
@@ -179,7 +189,7 @@ do
   else
     report("host embedding compiles", true)
     local code, out, err = run(exe)
-    local sanit = T.sanitizer_report(err)
+    local sanit = sanit_detail(err)
     report("host embedding runs", code == "0" and out:find("host ok", 1, true) ~= nil and not sanit,
       sanit or (out .. (err or "")))
   end
@@ -193,7 +203,7 @@ do
   else
     report("bindings builds", true)
     local code, out, err2 = run(exe)
-    local sanit = T.sanitizer_report(err2)
+    local sanit = sanit_detail(err2)
     report("bindings match math", code == "0" and out:find("bindings ok", 1, true) ~= nil and not sanit,
       sanit or (out .. (err2 or "")))
   end
@@ -257,7 +267,7 @@ do
     -- short-lived tool, not a leak of this test.  Memory errors stay on.
     if os.getenv("ASAN_OPTIONS") then lpeg_env.ASAN_OPTIONS = "detect_leaks=0" end
     local code, out, err2 = run(exe, nil, lpeg_env, nil, 600)
-    local sanit = T.sanitizer_report(err2)
+    local sanit = sanit_detail(err2)
     report("lpeg authentic suite", code == "0" and not sanit,
       sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(err2):sub(-300)))
   end
@@ -272,7 +282,7 @@ do
   else
     report("luasocket builds", true)
     local code, out, err2 = run(exe, nil, nil, nil, 120)
-    local sanit = T.sanitizer_report(err2)
+    local sanit = sanit_detail(err2)
     report("luasocket tcp/udp/timeout", code == "0" and out:find("luasocket ok", 1, true) ~= nil and not sanit,
       sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(err2):sub(-300)))
   end
@@ -288,7 +298,7 @@ do
   else
     report("serpent builds", true)
     local code, out, err2 = run(exe, nil, nil, nil, 120)
-    local sanit = T.sanitizer_report(err2)
+    local sanit = sanit_detail(err2)
     report("serpent suite", code == "0" and out:find("serpent ok", 1, true) ~= nil and not sanit,
       sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(out):sub(-300) .. tostring(err2):sub(-300)))
   end
@@ -307,7 +317,7 @@ do
       LUANC_BIN = ecli, LUANC_RUNTIME_DIR = runtime,
       LUANC_DYNCACHE = work .. "/dyncache-lume",
     }, nil, 180)
-    local sanit = T.sanitizer_report(err2)
+    local sanit = sanit_detail(err2)
     report("lume suite", code == "0" and out:find("0 Failed", 1, true) ~= nil and not sanit,
       sanit or (("exit " .. T.exit_label(code)) .. " " .. tostring(out):sub(-200) .. tostring(err2):sub(-200)))
   end
@@ -320,7 +330,7 @@ do
   if f then
     f:close()
     local code, out, err = run(exe, nil, { LUANC_GCSTRESS = "100" })
-    local sanit = T.sanitizer_report(err)
+    local sanit = sanit_detail(err)
     report("hello_native GC stress", code == "0" and not sanit,
       sanit or ("exit " .. T.exit_label(code)))
   end

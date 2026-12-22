@@ -213,7 +213,7 @@ index 038cab6..946403f 100644
  		end
  	end
 diff --git a/src/modules/thread/LuaThread.cpp b/src/modules/thread/LuaThread.cpp
-index 79bc4d0..63e2d89 100644
+index 79bc4d0..9465fe0 100644
 --- a/src/modules/thread/LuaThread.cpp
 +++ b/src/modules/thread/LuaThread.cpp
 @@ -27,6 +27,20 @@ extern "C" int luaopen_love(lua_State * L);
@@ -250,19 +250,18 @@ index 79bc4d0..63e2d89 100644
  #ifdef LOVE_BUILD_STANDALONE
  	// Call LuaJIT-specific setup again. While it's quite late to call it at
  	// this point, it still needed to turn off JIT compilation (if necessary)
-@@ -79,12 +99,25 @@ void LuaThread::threadFunction()
+@@ -79,12 +99,24 @@ void LuaThread::threadFunction()
  	lua_pushcfunction(L, luax_traceback);
  	int tracebackidx = lua_gettop(L);
  
 +#ifdef LOVE_LUANC
-+	{ /* LÖVE names the body "@file.lua"; the AOT registry keys it by path. */
++	/* LÖVE names the body "@file.lua"; the AOT registry keys it by path. */
 +	const char *key = name.c_str();
 +	if (key[0] == '@') key++;
 +	if (!lnc_aot_push_game(L, key))
 +	{
 +		error = "thread code '" + name + "' is not compiled into this executable (strict AOT)";
 +		haserror = true;
-+	}
 +	}
 +	else
 +#else
