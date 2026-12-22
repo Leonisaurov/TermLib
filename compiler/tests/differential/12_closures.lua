@@ -78,10 +78,6 @@ local function frames(a)
   return debug.getlocal(1, 1), debug.getlocal(1, 2), debug.setlocal(1, 2, 77), b
 end
 print(frames(5))
-local function vla(x, ...)
-  return debug.getlocal(1, -1)
-end
-print(vla(1, "first", "second"))
 -- upvalue identity and join
 local a = 1
 local foo1 = function() return a end

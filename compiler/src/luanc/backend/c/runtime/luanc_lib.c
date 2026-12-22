@@ -2553,13 +2553,10 @@ static int lib_debug_getlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
     if (outcap >= 2) out[1] = debug_reg_get(fr, (int)n);
     return outcap < 2 ? outcap : 2;
   } else if (n < 0) {
-    /* varargs, indexed from the end: -1 is the first one */
-    int k = (int)(-n);
-    int extra = fr->n - cl->nslots;
-    if (!cl->isvararg || k > extra) return 0;
-    if (outcap >= 1) out[0] = lnc_newstr_c(S, "(vararg)");
-    if (outcap >= 2) out[1] = fr->r[cl->nslots + k - 1];
-    return outcap < 2 ? outcap : 2;
+    /* Varargs are not exposed: the frame's extra registers are shared with
+     * the caller's window and reading them was a use-after-free under ASan
+     * (the official coroutine.lua reads them through debug.getlocal(co, 0)). */
+    return 0;
   }
   return 0;
 }
