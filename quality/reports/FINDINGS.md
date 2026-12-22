@@ -749,3 +749,30 @@ LuaNC `ff212b4`, found by the sanitized official campaign (deep run
 - Impact: undefined behaviour with a table indexed at `math.maxinteger`; the
   reference uses unsigned arithmetic for this increment.
 - Owner: LuaNC agent. Fix: increment as unsigned (like `luaL_intop`).
+
+## QA-033 - heap-use-after-free in the table hash path (high)
+
+Component: LuaNC runtime (`luanc_rt.c`). Observed at Interop `f618c79`
+(luanc-interop ASan job 157367722679, lume suite), which merged LuaNC
+`fc7481b`.
+
+- Observed: `AddressSanitizer: heap-use-after-free`, a 4-byte READ in
+  `lnc_hashvalue` (`luanc_rt.c:890`) from `lnc_table_find` -> `lnc_table_hashset`
+  -> `lnc_rawset_body` -> `lnc_rawset` -> `lnc_settable` -> `lnc_setfield`.
+- Impact: memory corruption under a pure-Lua library; blocks acceptance even
+  though LuaNC's own sanitizer job may not run this suite.
+- Owner: LuaNC runtime agent. The same runtime code is in LuaNC `3f243c7`
+  (the Interop branch merged `fc7481b`, an ancestor of it); not re-executed
+  there by this lab.
+
+## QA-034 - the LOVE build script is committed without the executable bit (medium, packaging)
+
+Component: Interop LOVE Native tooling. Revision: Interop `f618c79`.
+
+- Observed in the owner's CI (luanc-interop job 157367722633):
+  `compiler/interop/love/ci_love_native.sh: line 52:
+  .../love_native_build.sh: Permission denied` -> exit 126. `git ls-tree`
+  shows mode `100644` for `compiler/interop/love/love_native_build.sh`,
+  introduced by `5049515`.
+- Impact: the LOVE job cannot start; a consumer of the tree hits the same.
+- Owner: Interop agent. Fix: commit the mode change (`chmod +x`).
