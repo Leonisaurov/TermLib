@@ -142,6 +142,7 @@ jobs:
           valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
             --log-file=/tmp/valgrind-coroutines.log /tmp/valgrind-coroutines
           cat /tmp/valgrind-coroutines.log
+      - name: Quality Lab differential corpus (independent lab)
         # A diagnostic campaign still runs after an earlier failure.
         if: matrix.cc == 'gcc' && !cancelled()
         env:
