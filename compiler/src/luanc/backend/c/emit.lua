@@ -267,7 +267,9 @@ local function emit_function(fn, out, opts)
         origin[instr.dst] = pick(instr.src)
       elseif op == "GETFIELD" then
         local k = const_str(instr.k)
-        origin[instr.dst] = k and { name = k, what = "field" } or nil
+        -- a field of the running function's _ENV register is a global
+        local what = (fn.env_slot and instr.obj == fn.env_slot) and "global" or "field"
+        origin[instr.dst] = k and { name = k, what = what } or nil
         local nx = instrs[idx + 1]
         if origin[instr.dst] and nx and nx.op == "MOVE" and nx.dst == instr.dst + 1 and nx.src == instr.obj then
           method_reg[instr.dst] = true
