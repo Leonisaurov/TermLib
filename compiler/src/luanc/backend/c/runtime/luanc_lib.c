@@ -2578,7 +2578,7 @@ static int lib_debug_upvalueid(lnc_state *S, lnc_value *args, int nargs, lnc_val
   lnc_closure *cl = debug_closure(S, lnc_arg(args, nargs, 1), "upvalueid");
   int n = debug_upvalue_index(S, cl, args, nargs);
   lnc_upval *u;
-  if (n < 0) return 0;
+  if (n < 0) return lnc_ret1(out, outcap, lnc_nilv());  /* one nil, like the reference */
   u = cl->upvals[n - 1];
   /* A unique, comparable value per upvalue cell: the same cell (shared by
    * two closures) returns the same table. */
