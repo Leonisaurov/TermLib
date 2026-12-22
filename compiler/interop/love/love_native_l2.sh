@@ -119,6 +119,7 @@ check_native() {
     "reason=escape" "image=32x32" "sheet_frames=4" "quad_viewport=16x16"
     "canvas=true" "shader=true" "shader_uniform=true" "font_sizes=2"
     "music=true" "resize_last=800x600" "clicks=1" "saved=true"
+    "resources_released=true"
   )
   for c in "${checks[@]}"; do
     grep -q "$c" "$log" || fail "$label: expected '$c' in $(cat "$log")"
@@ -188,7 +189,8 @@ if command -v love > /dev/null 2>&1; then
   # The exact counts depend on timing; the capabilities must match.
   for c in "image=32x32" "sheet_frames=4" "quad_viewport=16x16" "canvas=true" \
            "shader=true" "shader_uniform=true" "font_sizes=2" "music=true" \
-           "resize_last=800x600" "clicks=1" "saved=true"; do
+           "resize_last=800x600" "clicks=1" "saved=true" \
+           "resources_released=true"; do
     grep -q "$c" "$WORK/reference.log" || fail "reference: expected '$c'"
   done
   for n in collected contacts audio_blips anim_frames mouse_moves keys canvas_pixels text_width; do

@@ -68,6 +68,22 @@ local function finish(reason)
   end
   local highscore = math.max(state.score, state.highscore_loaded)
   state.saved = love.filesystem.write(HIGHSCORE_FILE, tostring(highscore)) and true or false
+  -- Resource lifecycle: a batch of textures, canvases and shaders created and
+  -- released must return the engine's own texture accounting to where it was
+  -- (getStats is the engine's, not a flag this fixture sets).
+  local texture_before = love.graphics.getStats().texturememory
+  do
+    local batch = {}
+    for i = 1, 12 do
+      batch[#batch + 1] = love.graphics.newCanvas(64, 64)
+      batch[#batch + 1] = love.graphics.newImage("assets/sprites.png")
+    end
+    for i = 1, 4 do batch[#batch + 1] = love.graphics.newShader("vec4 effect(vec4 c, Image t, vec2 tc, vec2 sc) { return Texel(t, tc); }") end
+    batch = nil
+  end
+  collectgarbage("collect")
+  collectgarbage("collect")
+  local resources_released = love.graphics.getStats().texturememory <= texture_before
   local log = table.concat({
     "reason=" .. reason,
     ("frames=%d"):format(state.frames),
@@ -89,6 +105,7 @@ local function finish(reason)
     ("audio_blips=%d"):format(state.blips),
     ("music=" .. tostring(sounds.music:isPlaying())),
     ("music_tell=%.2f"):format(sounds.music:tell()),
+    ("resources_released=" .. tostring(resources_released)),
     ("physics_bodies=%d"):format(world and #world:getBodies() or 0),
     ("keys=%d"):format(state.keys),
     ("mouse_moves=%d"):format(state.mouse_moves),
