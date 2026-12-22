@@ -71,6 +71,56 @@ local work = lab.workdir("official")
 lab.scratch = work
 lab.mkdirp(work .. "/build")
 
+-- Diagnostic mode (--probe): the file is compiled from a copy with a
+-- prelude that reports failed asserts, caught errors and failed loads on
+-- stderr.  The suite itself and its expectations are untouched, and stdout
+-- is unchanged, so the pass/fail criteria stay exactly the same.
+local PROBE_PRELUDE = [==[
+do
+  local base_assert, base_pcall, base_load = assert, pcall, load
+  local function show(v)
+    local ok, s = pcall(tostring, v)
+    return ok and s or ("<" .. type(v) .. ">")
+  end
+  assert = function (v, ...)
+    if not v then
+      local parts = {}
+      for i = 1, select("#", ...) do parts[#parts + 1] = show((select(i, ...))) end
+      io.stderr:write("PROBE assert failed: ", table.concat(parts, " | "), "\n")
+    end
+    return base_assert(v, ...)
+  end
+  pcall = function (f, ...)
+    local r = table.pack(base_pcall(f, ...))
+    if not r[1] then io.stderr:write("PROBE pcall caught: ", show(r[2]), "\n") end
+    return table.unpack(r, 1, r.n)
+  end
+  load = function (...)
+    local f, e = base_load(...)
+    if not f then io.stderr:write("PROBE load failed: ", show(e), "\n") end
+    return f, e
+  end
+end
+]==]
+
+local function probe_source(path, dir, name)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local src = f:read("a")
+  f:close()
+  lab.mkdirp(dir)
+  local out = dir .. "/" .. name .. ".lua"
+  local w = io.open(out, "wb")
+  if not w then return nil end
+  w:write(PROBE_PRELUDE, "\n", src)
+  w:close()
+  return out
+end
+
+local function detail_limit()
+  return opts.probe and 4000 or 240
+end
+
 local results = {}
 local function record(entry)
   results[#results + 1] = entry
@@ -87,7 +137,11 @@ for _, name in ipairs(files) do
       record({ file = name, status = "SKIP",
         detail = "reference " .. lab.exit_label(ref_rc) .. ": " .. ref_err:gsub("%s+$", ""):sub(1, 160) })
     else
-      local exe, err = lab.compile(path, { level = opts.level, mode = opts.mode,
+      local compile_path = path
+      if opts.probe then
+        compile_path = probe_source(path, work .. "/probe", name) or path
+      end
+      local exe, err = lab.compile(compile_path, { level = opts.level, mode = opts.mode,
         outdir = work .. "/build" })
       if not exe then
         record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 300) })
@@ -96,10 +150,14 @@ for _, name in ipairs(files) do
         if rc == 124 then
           record({ file = name, status = "TIMEOUT", detail = "native run exceeded 120s" })
         elseif rc >= 128 then
-          record({ file = name, status = "CRASH", detail = lab.exit_label(rc) })
+          local extra = ""
+          if opts.probe and stderr and stderr:match("%S") then
+            extra = ": " .. stderr:gsub("%s+", " "):sub(1, detail_limit())
+          end
+          record({ file = name, status = "CRASH", detail = lab.exit_label(rc) .. extra })
         elseif rc ~= 0 then
           record({ file = name, status = "FAIL",
-            detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, 240) })
+            detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, detail_limit()) })
         elseif out ~= ref_out then
           local line, r, g = lab.first_diff(ref_out, out)
           record({ file = name, status = "PASS_STDOUT_DIFF",

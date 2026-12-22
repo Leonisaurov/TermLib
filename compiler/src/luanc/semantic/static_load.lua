@@ -80,6 +80,136 @@ end
 
 local function quote(s) return string.format("%q", s) end
 
+-- Lexical scopes of a loaded chunk, used to keep its free names bound to
+-- _ENV when the chunk is inlined into the caller.  A chain of
+-- { names = {...}, parent = ... }: `scope_has` walks it.
+local function scope_add(scope, names)
+  local set = {}
+  for _, item in ipairs(names or {}) do
+    local name = type(item) == "table" and (item[1] or item.name) or item
+    if name then set[name] = true end
+  end
+  return { names = set, parent = scope }
+end
+
+local function scope_has(scope, name)
+  while scope do
+    if scope.names[name] then return true end
+    scope = scope.parent
+  end
+  return false
+end
+
+local transform_block, transform_stat, transform_expr
+
+local function transform_exprs(list, scope)
+  for i = 1, #(list or {}) do list[i] = transform_expr(list[i], scope) end
+end
+
+local function transform_function(func, scope)
+  transform_block(func.body, scope_add(scope, func.params))
+end
+
+transform_expr = function(node, scope)
+  if type(node) ~= "table" or not node.kind then return node end
+  local kind = node.kind
+  if kind == "Name" then
+    if node.name ~= "_ENV" and not scope_has(scope, node.name) then
+      -- A free name is a global: _ENV.name, never a local of the caller.
+      return {
+        kind = "Index", line = node.line, col = node.col,
+        obj = { kind = "Name", name = "_ENV", line = node.line, col = node.col },
+        key = { kind = "String", value = node.name, line = node.line, col = node.col },
+      }
+    end
+  elseif kind == "Index" then
+    node.obj = transform_expr(node.obj, scope)
+    node.key = transform_expr(node.key, scope)
+  elseif kind == "Call" then
+    node.callee = transform_expr(node.callee, scope)
+    transform_exprs(node.args, scope)
+  elseif kind == "Paren" then
+    node.expr = transform_expr(node.expr, scope)
+  elseif kind == "BinOp" then
+    node.lhs = transform_expr(node.lhs, scope)
+    node.rhs = transform_expr(node.rhs, scope)
+  elseif kind == "UnOp" then
+    node.expr = transform_expr(node.expr, scope)
+  elseif kind == "Function" then
+    transform_function(node, scope)
+  elseif kind == "Table" then
+    for _, item in ipairs(node.items or {}) do
+      if item.kind == "pos" then
+        item.value = transform_expr(item.value, scope)
+      elseif item.kind == "keyed" then
+        item.key = transform_expr(item.key, scope)
+        item.value = transform_expr(item.value, scope)
+      elseif item.kind == "named" then
+        item.value = transform_expr(item.value, scope)
+      end
+    end
+  end
+  return node
+end
+
+transform_block = function(block, scope)
+  local cur = scope
+  for i, stat in ipairs(block.stats) do
+    block.stats[i], cur = transform_stat(stat, cur)
+  end
+  return cur
+end
+
+transform_stat = function(stat, scope)
+  local kind = stat.kind
+  if kind == "Local" then
+    transform_exprs(stat.exprs, scope)
+    return stat, scope_add(scope, stat.names)
+  elseif kind == "LocalFunction" then
+    local inner = scope_add(scope, { stat.name })
+    transform_function(stat.func, inner)
+    return stat, inner
+  elseif kind == "Assign" then
+    for i = 1, #(stat.targets or {}) do stat.targets[i] = transform_expr(stat.targets[i], scope) end
+    transform_exprs(stat.exprs, scope)
+  elseif kind == "CallStat" then
+    stat.call = transform_expr(stat.call, scope)
+  elseif kind == "Do" then
+    transform_block(stat.block, scope)
+  elseif kind == "While" then
+    stat.cond = transform_expr(stat.cond, scope)
+    transform_block(stat.block, scope)
+  elseif kind == "Repeat" then
+    local inner = transform_block(stat.block, scope)
+    stat.cond = transform_expr(stat.cond, inner)
+  elseif kind == "If" then
+    for _, clause in ipairs(stat.clauses or {}) do
+      clause.cond = transform_expr(clause.cond, scope)
+      transform_block(clause.block, scope)
+    end
+    if stat.elseblock then transform_block(stat.elseblock, scope) end
+  elseif kind == "NumericFor" then
+    transform_exprs(stat.exprs, scope)
+    transform_block(stat.block, scope_add(scope, { stat.name }))
+  elseif kind == "GenericFor" then
+    transform_exprs(stat.exprs, scope)
+    transform_block(stat.block, scope_add(scope, stat.names))
+  elseif kind == "FunctionStat" then
+    stat.target = transform_expr(stat.target, scope)
+    transform_function(stat.func, scope)
+  elseif kind == "Return" then
+    transform_exprs(stat.exprs, scope)
+  end
+  return stat, scope
+end
+
+-- Inlines the chunk's statements keeping its independence: every free name
+-- becomes _ENV.name, so a local of the enclosing function can never be
+-- captured by the loaded chunk (Quality Lab QA-025).
+local function protect_free_names(block)
+  transform_block(block, { names = {}, parent = nil })
+end
+
 local rewrite_chunk  -- forward
 
 -- Replaces the `load(...)` call at `node` when it is statically
@@ -117,13 +247,16 @@ local function rewrite_call(node, state)
     counter = state.counter,
   }
   rewrite_chunk(sub, inner_state)
+  protect_free_names(sub.block)
 
   local template
   if env then
     template = "local __luanc_x = (function(__luanc_env) return function(...) " ..
       "local _ENV = __luanc_env end end)(__luanc_default_env)"
   else
-    template = "local __luanc_x = function(...) end"
+    -- The chunk runs with the global environment even when it is inlined
+    -- next to locals of the caller with the same names as its globals.
+    template = "local __luanc_x = function(...) local _ENV = _ENV end"
   end
   local wrapper = parser.parse(template, "@static-load")
   local expr = wrapper.block.stats[1].exprs[1]

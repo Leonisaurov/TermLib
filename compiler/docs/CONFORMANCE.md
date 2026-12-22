@@ -26,6 +26,7 @@ report (`quality/`), never assumed from a branch name.
 | Official 5.4.9 suite (dynamic mode, -O1) | 21 files: 3 pass, 2 skip, 16 fail (diagnostic; tracked causes below) |
 | Own differential corpus | all programs pass, including `19_weak`, `28_pack`, `29_qa_findings`, `30_meta_args`, `31_eph` |
 | ASan/UBSan differential at `LUANC_GCSTRESS=1` | passes |
+| Benchmark campaign (G8.5) | ran in the same pipeline; results in `STATUS.md` |
 
 ## Quality Lab findings
 

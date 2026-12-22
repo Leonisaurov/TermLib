@@ -112,6 +112,9 @@ struct lnc_closure {
   int nup;
   const char *source;   /* chunk that defined it ("@path"); NULL for C functions */
   int linedefined;      /* line where the function starts, 0 when unknown */
+  const char **upnames; /* upvalue names for debug.getupvalue; NULL: none */
+  int nparams;          /* declared parameters (debug.getinfo 'u') */
+  int isvararg;
   lnc_upval *upvals[1];
 };
 
@@ -272,6 +275,9 @@ struct lnc_state {
   int exit_code;
   lnc_table *string_meta;
   lnc_table *file_meta;
+  /* Metatables set on values of a basic type with debug.setmetatable
+   * (indexed by tag; strings and files keep their dedicated fields). */
+  lnc_table *type_meta[LNC_TTHREAD + 1];
   lnc_value io_input;
   lnc_value io_output;
   lnc_table *modules;
@@ -672,6 +678,7 @@ lnc_table *lnc_newtable_raw(lnc_state *S);
 lnc_value lnc_newstr_c(lnc_state *S, const char *s);
 lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event);
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v);
+void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt);
 int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
