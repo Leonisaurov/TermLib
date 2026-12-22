@@ -167,3 +167,18 @@ Reading:
 - **Memory does not grow with the number of states**: after 40 closed
   states the live heap is what one open state needs (the AOT pools are
   per state and freed at close).
+
+# Sizes (I4)
+
+The shipped artefacts, measured on this checkout (`dist.lua` and
+`tools/install_sdk.sh`):
+
+| Artefact | Size |
+| --- | ---: |
+| Compiler distribution tarball (`luanc-0.1.0-alpha.1-linux-x86_64.tar.gz`) | 833 KB compressed |
+| Compiler distribution, staged | 3.0 MB (2 880 127 bytes) |
+| Installed SDK prefix (`install_sdk.sh`) | 1.5 MB (1 162 670 bytes) |
+| A LOVE Native executable + engine library | the engine dominates: tens of MB depending on build type (Release, stripped or not); the game code is a few hundred KB of machine code |
+
+The SDK prefix is what a game project links against; the compiler is only
+needed to build, never to run the AOT artifact (`audit_love_native.sh`).
