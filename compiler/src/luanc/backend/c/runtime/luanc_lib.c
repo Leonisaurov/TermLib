@@ -2571,6 +2571,9 @@ static int lib_debug_setlocal(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   return lnc_ret1(out, outcap, lnc_newstr_c(S, debug_reg_name(fr->cl, (int)n)));
 }
 
+static lnc_closure *debug_closure(lnc_state *S, lnc_value v, const char *fn);
+static int debug_upvalue_index(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs);
+
 static int lib_debug_upvalueid(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_closure *cl = debug_closure(S, lnc_arg(args, nargs, 1), "upvalueid");
   int n = debug_upvalue_index(S, cl, args, nargs);
