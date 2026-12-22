@@ -1238,8 +1238,10 @@ static void lnc_growtail(lnc_state *S, int need) {
 
 void lnc_tailcall(lnc_state *S, lnc_value *base, int nargs) {
   int i;
+  int fromtail = (base == S->tailbuf);
   /* One spare slot: the trampoline may insert a __call function. */
   lnc_growtail(S, nargs + 3);
+  if (fromtail) base = S->tailbuf;  /* realloc may have moved the buffer */
   for (i = 0; i <= nargs; i++) S->tailbuf[i] = base[i];
   S->tailn = nargs + 1;
 }
@@ -1282,7 +1284,14 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       if (mm.tag == LNC_TNIL) {
         lnc_runtime_error(S, "attempt to call a %s value%s", lnc_typename(f), lnc_varinfo(S));
       }
-      if (lnc_in_stack(S, base)) {
+      if (base == S->tailbuf) {
+        /* A __call chain over a tail call shifts one more value in on every
+        * link: grow the tail buffer (calls.lua builds a chain of 10000) and
+        * refresh the pointer. */
+        lnc_growtail(S, nargs + 4);
+        base = S->tailbuf;
+        S->tailn = nargs + 2;
+      } else if (lnc_in_stack(S, base)) {
         /* Reserve the extra argument slot for the __call shift. */
         int need = (int)(base - S->stack) + nargs + 2;
         lnc_frame *fr = S->frames;
@@ -2338,7 +2347,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
       cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
     }
     lnc_unwind_tbc(S, oldtop, &err);
-    S->frames = cfr.prev;  /* pop without touching the stack */
+    if (have) S->frames = cfr.prev;  /* pop without touching the stack */
     S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }
@@ -2470,7 +2479,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
         }
         lnc_dectny(S);
       }
-      S->frames = cfr.prev;  /* pop without touching the stack */
+      if (have) S->frames = cfr.prev;  /* pop without touching the stack */
     }
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }

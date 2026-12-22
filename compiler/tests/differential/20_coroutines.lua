@@ -233,3 +233,9 @@ for i = 1, 200 do
   if i % 50 == 0 then collectgarbage("step") end
 end
 print("lost", lost)
+
+-- pcall as the entry function of a coroutine: there is no Lua frame below
+-- it, and its error path used to pop an uninitialised frame
+local pco = coroutine.create(pcall)
+local pa, pb, pc = coroutine.resume(pco, function() error({code = 7}, 0) end)
+print("pcall entry", pa, pb, type(pc))
