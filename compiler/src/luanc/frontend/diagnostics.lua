@@ -8,9 +8,27 @@
 
 local M = {}
 
+-- How the reference shows a chunk name (luaO_chunkid): '=name' is the name
+-- itself, '@file' the file path (tail-truncated when long) and anything
+-- else is a string chunk: [string "..."].
+local IDSIZE = 60
+local function chunkid(source)
+  source = source or "?"
+  local first = source:sub(1, 1)
+  if first == "=" then return source:sub(2) end
+  if first == "@" then
+    local name = source:sub(2)
+    if #name > IDSIZE then return "..." .. name:sub(-(IDSIZE - 3)) end
+    return name
+  end
+  local text = source:gsub("\n.*", "")   -- only the first line
+  if #text > IDSIZE - 15 then text = text:sub(1, IDSIZE - 15) .. "..." end
+  return '[string "' .. text .. '"]'
+end
+
 local mt = {
   __tostring = function(d)
-    local where = d.file or "?"
+    local where = chunkid(d.file)
     if d.line then
       where = where .. ":" .. tostring(d.line)
       if d.col then where = where .. ":" .. tostring(d.col) end
