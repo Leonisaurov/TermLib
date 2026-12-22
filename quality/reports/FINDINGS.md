@@ -47,7 +47,7 @@ runtime does not compile) are *new* findings of this lab, not that lost one.
 | QA-025 | high | LuaNC Native Dynamic | a chunk loaded without env mutated the loader's local `t` (PUC: global) | CONFIRMED |
 | QA-026 | medium | LuaNC-native Studio | PTY suite: `start text 'Studio' never rendered` (repeat to separate flake) | CONFIRMED |
 | QA-027 | medium | LuaNC comparison | `<=` does not fall back to `__lt` (`04_meta` le.fallback errors; PUC gives `true false`) | CORRECTED at `b712999` (corpus `04_meta` all levels, run 50938705768) |
-| QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CONFIRMED at `b712999` (corpus `14_tables` `ipairs.metamethod`, run 50938705768) |
+| QA-028 | high | LuaNC base library `ipairs` | `ipairs` does not follow `__index`: a table whose values come from the metamethod iterates zero times (PUC: `1=10,2=20,3=30`) | CORRECTED at `ff212b4` (`84fa711`; repro + corpus all levels, run 50964060392); a regression reopens it |
 | QA-029 | critical | LuaNC runtime | official `utf8.lua`: `*** stack smashing detected ***: terminated` (SIGABRT) at `b712999`; the file previously failed with a normal assertion | CONFIRMED at `b712999` (official adapter, runs 50938705768 and 50941121718) |
 | QA-030 | high | Native distribution | after relocation the C project phase fails: `the native module was built with a different LuaNC runtime than this host` | CONFIRMED at `f2c28b7` (lab runs 50938239609, 50945128586; product G10 integration 50929663329) |
 
@@ -580,6 +580,10 @@ print(table.concat(out, ","))
 - Regression test: `quality/repro/cases/QA-028.lua` and
   `quality/corpus/valid/14_tables.lua`.
 - Owner: LuaNC agent.
+- **CORRECTED at LuaNC `ff212b4`** (standard run 50964060392): the repro passes
+  at O0/O1/O2 and `14_tables` at all four levels; the fix is `84fa711`
+  (`lib_ipairsaux` follows `__index` like the reference). Promoted to
+  mandatory in both baselines; a regression reopens it as NEW.
 
 ## Q3 campaign update (pins: product `f2c28b7`, LuaNC `b712999`)
 

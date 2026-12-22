@@ -17,11 +17,8 @@
 12_env_load	1	STDOUT_DIFF
 12_env_load	2	STDOUT_DIFF
 12_env_load	gc50	STDOUT_DIFF
-# 14_tables: QA-028, ipairs does not follow __index.
-14_tables	0	STDOUT_DIFF
-14_tables	1	STDOUT_DIFF
-14_tables	2	STDOUT_DIFF
-14_tables	gc50	STDOUT_DIFF
+# 14_tables: QA-028 passed at every level at ff212b4 (standard run
+# 50964060392), promoted to mandatory.
 # 23_stdlib_inventory: package.loadlib and package.searchers, documented
 # gaps (L-007, L-020).
 23_stdlib_inventory	0	STDOUT_DIFF
