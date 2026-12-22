@@ -235,7 +235,7 @@ package directory is now excluded), and `love.library_path` could put the
 packaged libraries before the build's own.  The CI LOVE job exercises the same
 `love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
 
-### Open concurrency finding (I5, for the runtime owner)
+### GC race in threaded states (I5, fixed - for the runtime owner to review)
 
 A GC race in threaded states, reproduced locally with the L3 fixture under
 `LUANC_GCSTRESS=50`: a run died with `lua: attempt to call a string value`
