@@ -220,3 +220,52 @@ archived as `q7-evidence/OFFICIAL_MATRIX-44af33c.md`, and the G11 raw reports
 are `official-all-strict-8c9ed1e.json` and `official-all-dynamic-8c9ed1e.json`.
 No Interop campaign ran: `e2a904b` has red mandatory CI (`matrix`
 51398845325).
+
+## Q9.0 reconciliation (2026-12-23)
+
+Observed before the Q9 campaigns (`git fetch`, `gh run view`, each workflow's
+own runs); the full evidence is `reports/q9-evidence/checkpoints-q9.txt`.
+
+| Component | Checkpoint | Candidate? | Evidence |
+| --- | --- | --- | --- |
+| Quality Lab | `95b15f8` (g11), `5a7447c` (deep, ASan), `0eca063` (buildbench) | yes (this branch) | Q8 report, critic round 3 APROBAR |
+| LuaNC G11 | `ab920b2` | yes, evaluated as itself | last fully green `luanc` checkpoint (run 51310743211: 14 jobs success + 2 skipped by design). DYNABI **4** (`emit.lua:14`, `luanc_rt.c:2549`); `luanc-dynamic-5` appears only at `8c9ed1e`/`b29a86f` on the independent branch |
+| Integration G14 | `2c4f2f8` | yes | own CI green: `matrix` 51403043356, `G10 integration` 51403043423, `luanc` 51403057095, its own Quality lab 51403057238. Its compiler subtree hash equals the merge `d560842` = `ab920b2` + 3 integration patches (`emit.lua`, `luanc_rt.c`, `pty_apps.py`), not `ab920b2` byte for byte |
+| LuaNC independent | `b29a86f` | **no** | DYNABI 5; `matrix` 51435304769 green, `luanc` 51435304513 red (was in progress at pin check); no consolidated G12 checkpoint |
+| Interop | `610c40a` | **no** | `luanc-interop` 51435812952 and `matrix` 51435813002 red; `9e300d8` stays the last green checkpoint |
+
+The Q9 pins are `2c4f2f8` / `ab920b2` / `9e300d8` (Interop recorded only until
+its mandatory CI is green).
+
+## Q9 campaign record (2026-12-23)
+
+| Profile | Pin file (sha256 at run) | Product | LuaNC | Interop | Lab | Run |
+| --- | --- | --- | --- | --- | --- | --- |
+| g11 | `g11.pin` (`9d89b96135f6`) | `2c4f2f8` | `ab920b2` | `9e300d8` | `95b15f8` | 51442144114 |
+| deep/all (`cstack` excluded) | `deep.pin` (`bf25b55dcc3d`) | `2c4f2f8` | `ab920b2` | `9e300d8` | `5a7447c` | 51447124846 |
+| buildbench | `deep.pin` (`bf25b55dcc3d`) | `2c4f2f8` | product subtree | - | `0eca063` | 51448539744 |
+| asan (focused, `cstack`) | `g11.pin` (`9d89b96135f6`) | - | `ab920b2` | - | `5a7447c` | 51447125010 |
+
+Two earlier deep runs with `cstack` included (51442143927, 51444870199) ended
+with exit 143 while `cstack` ran; deep 51447124846 excludes `cstack`
+(`official_exclude=cstack`). At `ab920b2` `cstack` produced no test result
+(the runner received a shutdown signal; the cause - resource run-away vs.
+external stop/cancel - is not established). The official suite runs the
+materialized `ab920b2` tree, not the product's patched compiler subtree;
+buildbench measures `$PRODUCT_ROOT/compiler/tools/luanc.lua`, so its JSON has
+`pin.luanc` empty and `product = 2c4f2f8`.
+
+The Q8 historical reports keep their own pins (`dede078` / `8c9ed1e` /
+`9e300d8`); nothing in this round overwrites them. The Q8 official matrix is
+archived as `q8-evidence/OFFICIAL_MATRIX-8c9ed1e.md`; the Q9 raw reports are
+`official-all-strict-ab920b2.{json,md}` and
+`official-all-dynamic-ab920b2.{json,md}`; the build-cache evidence is
+`q9-evidence/build-cache-51448539744.{json,md}`. The pin comments corrected
+`DYNABI 5` -> `DYNABI 4` after the campaigns; the pinned SHAs are unchanged.
+
+**Q9 verdicts**: TermLib conventional APROBAR; LuaMake conventional APROBAR;
+Studio APROBAR CON CONDICIONES (QA-021); native launcher RECHAZAR (QA-020);
+TermLib Native distribution APROBAR; LuaNC AOT strict RECHAZAR and Native
+Dynamic RECHAZAR (the compiler cannot leave the state); Interop SDK NO
+VERIFICADO this round; LOVE Native RECHAZAR as experimental. Conventional
+alpha APROBAR CON CONDICIONES; integrated ecosystem RECHAZAR.

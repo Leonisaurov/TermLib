@@ -11,7 +11,7 @@ below is kept as the historical baseline.
 | Quality Lab | current branch (round start `4421e36`) | this branch |
 | TermLib / LuaMake (G14) | `2c4f2f8` | consolidated candidate: its own CI is green (`matrix` 51403043356, `G10 integration` 51403043423, `luanc` 51403057095) |
 | LuaNC integrated | `ab920b2` | G11 checkpoint (DYNABI **4**), the revision the product tree carries |
-| LuaNC independent | `b29a86f` | candidate, CI pending (`luanc` 51435304513 in progress; `matrix` 51435304769 green) |
+| LuaNC independent | `b29a86f` | candidate: `matrix` 51435304769 green, `luanc` 51435304513 completed red (was in progress at pin check) |
 | Interop | `9e300d8` | last green checkpoint; `610c40a` has red CI (`luanc-interop` 51435812952, `matrix` 51435813002) |
 
 Q9.0 reconciliation (`q9-evidence/checkpoints-q9.txt`): the product G14 tree is
@@ -29,16 +29,17 @@ candidate.
 
 | Campaign | Run | Result |
 | --- | --- | --- |
-| g11: product G14 integrated campaign (+ product-harness PTY apps) | 51442144114 | gate rejected: `g11-native-contract`, `g11-studio-e2e` |
-| deep: official suite, PTY, cache/ABI, audits at the integrated pins | 51447124846 | gate rejected: official NEW results and `luanc-pty-studio` (the old harness) |
+| g11: product G14 integrated campaign (+ product-harness PTY apps) | 51442144114 | gate rejected (3 blocking): `official-standard.json: 4 NEW official-suite results`, `g11-native-contract`, `g11-studio-e2e` |
+| deep: official suite, PTY, cache/ABI, audits at the integrated pins | 51447124846 | gate rejected (4 blocking: `official-standard` 4 NEW, `official-all-strict` 5 NEW, `official-all-dynamic` 7 NEW, `luanc-pty-studio` with the old harness) |
 | buildbench: build tool and compiler cache on the product tree | 51448539744 | PASS: compiler cache 14-16x |
-| ASan focused on `cstack` (integrated compiler) | 51447125010 | runner shutdown: `cstack` is not measurable at `ab920b2` |
+| ASan focused on `cstack` (integrated compiler) | 51447125010 | runner shutdown signal: `cstack` produced no test result at `ab920b2` |
 
 ## Q9.1 G14 acceptance
 
 | Item | Executed result | Evidence |
 | --- | --- | --- |
-| TermLib conventional suite | **PASS**: 60 checks, 57 pass, 3 XPASS, 0 known, 0 new (includes `test_objcache`, `test_luanc_backend`, `test_studio`) | g11 run, `termlib-suite.status` 0 |
+| TermLib conventional suite | **PASS**: `730 passed, 0 failed, 0 skipped` (includes `test_objcache`, `test_luanc_backend`, `test_studio`) | g11 run, `termlib-suite.status` 0 |
+| Inherited findings (`quality/repro/run.lua`) | **PASS**: 60 checks, 57 pass, 3 XPASS, 0 known, 0 new | g11 run, `repro-standard.json` |
 | LuaMake conventional + dependency resolution | **PASS**: audit 11 pass, 1 skip (Xmake absent in this profile; the deep run covers it) | `luamake-audit.md` |
 | Four native contract modalities | **PASS**: 22/22 with interpreters masked | contract output |
 | Launcher without interpreters (**QA-020**) | **FAIL, persists**: launcher probe exit 99, "a Lua interpreter was invoked: build/native/no-lua/lua5.4" | `g11-native-contract.status` 1 |
@@ -57,9 +58,14 @@ The 4 NEW of the strict sample are `coroutine` (`:307`), `errors` (`:46`),
 here while it passed at `8c9ed1e` (Q8): the integrated checkpoint is older
 than the independent branch.
 
-**Full official matrix** at the integrated pins (deep run 51447124846, 32
-files per mode, `cstack` excluded and reported below, `heavy` excluded by
-design):
+**Full official matrix** (deep run 51447124846, 32 files per mode, `cstack`
+excluded and reported below, `heavy` excluded by design). **Revision note**:
+the official suite (and the 21-file sample of g11) runs the materialized
+LuaNC tree `ab920b2` (`quality/.work/luanc/compiler/tools/luanc.lua`;
+provenance `luanc.commit` = `ab920b2`), **not** the product's compiler subtree
+(`2c4f2f8:compiler`, the `d560842` merge): the three integration patches were
+not under test in the official runs. Only the g11 product-harness PTY apps
+use `2c4f2f8`'s own `compiler/tests/pty_apps.py`.
 
 | Mode | Exact partition (XPASS is a subset of PASS) |
 | --- | --- |
@@ -75,10 +81,14 @@ design):
 - **Timeout (4)**: `calls` (dynamic), `constructs` (dynamic), `gc` (dynamic),
   `locals` (both; strict fails at the AOT boundary `:95`).
 - **Environment SKIP (5)**: `attrib`, `big`, `events`, `files`, `main`.
-- **`cstack` is not measurable at `ab920b2`**: while it runs, the runner
-  receives a shutdown signal and the job dies (deep runs 51442143927 and
-  51444870199, ASan run 51447125010) - a resource run-away, not a test
-  result. At `8c9ed1e` it failed normally at `:108` (Q8).
+- **`cstack` produced no test result at `ab920b2`**: while `cstack` runs, the
+  runner receives a shutdown signal and the job ends (deep runs 51442143927
+  and 51444870199 exit 143; ASan run 51447125010 logs "The runner has received
+  a shutdown signal. This can happen when the runner service is stopped, or a
+  manually started runner is canceled."). The cause (resource run-away vs.
+  external stop/cancel) is **not established**; what is established is that
+  no cstack verdict is produced. At `8c9ed1e` it failed normally at `:108`
+  (Q8).
 - Cross-check with the independent branch: at `8c9ed1e` (Q8) strict had 10
   PASS (3 XPASS) and dynamic 16 PASS (5 XPASS); `ab920b2` is slightly worse,
   consistent with being older (`coroutine` fails here, passes there).
@@ -126,16 +136,25 @@ product's dynamic `require` without a manifest). Studio's TUI is not executed.
   `hello` and 13.7x on `studio` warm, with the C compiler invocations falling
   from 36/75 to 1; `no_cache` stays at the cold cost. A one-module change
   keeps the warm cost (the runtime objects are reused).
-- **The build tool itself is negligible here** (0.03 s, 0 C invocations): in
-  G14 every LuaMake target is Lua, so LuaMake's own object cache has no C
-  object to cache. The two numbers are reported separately, never mixed.
+- **The measured build-tool target is negligible** (0.03 s, 0 C invocations):
+  `termlib` is a pure-Lua package with no native step, so LuaMake's own object
+  cache had no C object to cache for it. G14 does build and link native
+  targets elsewhere (`libmathx.a`, `libgreet.so`, `app` in the g11 log), so
+  the tool and compiler measurements are reported separately, never mixed.
+- **Compiler identity**: the artifact records `pin.product = 2c4f2f8` and
+  `pin.luanc = ""` because buildbench materializes no separate LuaNC tree; the
+  probe invokes `$PRODUCT_ROOT/compiler/tools/luanc.lua`
+  (`quality/perf/build_cache.lua:69`), i.e. the product's own `compiler/`
+  subtree (`d560842` = `ab920b2` + 3 integration patches), not the pin
+  `ab920b2` used by the official matrix.
 - Limits: 2 samples; medians only; a different runner from the Q8 A/B, so the
   absolute seconds are not compared with Q8's.
 
 ## Q9.4 LuaNC G12
 
-No consolidated G12 checkpoint exists. `b29a86f` (the independent tip) has its
-`luanc` run in progress at check time; the last completed LuaNC CI runs were
+No consolidated G12 checkpoint exists. `b29a86f` (the independent tip) had its
+`luanc` run 51435304513 in progress at check time; it has since completed red
+(`matrix` 51435304769 is green). The last completed LuaNC CI runs were
 `1a6b3d5` (`luanc` and `matrix` green) and `978df44`. No G12 campaign is run
 and Q9 does not wait for it. The approved regressions stay: `closure` and
 `nextvar` were promoted to mandatory in Q8 and remain in the baselines.
@@ -151,12 +170,12 @@ harnesses). The SDK verdict is not repeated without a green checkpoint.
 
 | # | Component | Verdict | Reason |
 | --- | --- | --- | --- |
-| 1 | TermLib conventional | **APROBAR** | product suite 60 checks green at `2c4f2f8` |
+| 1 | TermLib conventional | **APROBAR** | product suite green at `2c4f2f8` (`730 passed, 0 failed, 0 skipped`); inherited findings 60 checks (57 pass, 3 XPASS) |
 | 2 | LuaMake conventional | **APROBAR** | audit green (11 pass, 1 skip without Xmake); dependency resolution exercised |
 | 3 | Studio conventional | **APROBAR CON CONDICIONES** | QA-021 persists: the completion dialog fails 3/3 in the lab |
 | 4 | Native launcher | **RECHAZAR** | QA-020 persists at G14: the probe invokes an interpreter (exit 99) |
 | 5 | TermLib Native | **APROBAR** | install/relocate/upgrade/uninstall green |
-| 6 | LuaNC AOT strict | **RECHAZAR** | 9 PASS of 32, 5 NEW, several files at the AOT contract; `cstack` not measurable |
+| 6 | LuaNC AOT strict | **RECHAZAR** | 9 PASS of 32, 5 NEW, several files at the AOT contract; `cstack` produced no result (runner shutdown signal) |
 | 7 | Native Dynamic | **RECHAZAR** | 15 PASS (2 XPASS) of 32, 7 NEW (timeouts, text diffs); better than strict, still far from the reference |
 | 8 | Interop SDK | **NO VERIFICADO** in Q9 | no green checkpoint |
 | 9 | LOVE Native | **RECHAZAR como experimental** | last evidence: L3 fails in both harnesses |

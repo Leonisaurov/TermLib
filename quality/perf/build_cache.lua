@@ -17,10 +17,12 @@
 --            is the mode the apps run in; strict AOT cannot resolve the
 --            product's dynamic require(...) without a manifest.
 --
--- Why this shape: in G14 every LuaMake target is Lua, so LuaMake's own
--- object cache has no C object to cache; the object cache G14 uses as its
--- incremental lever is LuaNC's (docs/G14_STATE.md:36). The two are reported
--- as different measurements, never mixed.
+-- Why this shape: the measured `termlib` target is pure Lua (no native
+-- step), so LuaMake's own object cache had no C object to cache for it; the
+-- object cache G14 uses as its incremental lever is LuaNC's
+-- (docs/G14_STATE.md:36). G14 does build and link native targets elsewhere,
+-- so the tool and compiler measurements are reported separately, never
+-- mixed.
 --
 -- Conditions, measured separately (never compared across):
 --   cold        wiped build dir, fresh LuaNC cache: the first compilation.

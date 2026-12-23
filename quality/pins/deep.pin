@@ -2,7 +2,7 @@
 # Observed 2026-12-23:
 #   Product G14 2c4f2f8 (origin/integration/g10-luanc): its own CI is green
 #   (matrix 51403043356, G10 integration 51403043423, luanc 51403057095).
-#   LuaNC integrated ab920b2 (G11 consolidated, DYNABI 5; its luanc run
+#   LuaNC integrated ab920b2 (G11 consolidated, DYNABI 4; its luanc run
 #   51310743211 was fully green). The product's compiler subtree is NOT
 #   byte-identical to ab920b2: it equals the merge d560842 ("merge(luanc):
 #   G11 verified checkpoint ab920b2"), which adds integration patches

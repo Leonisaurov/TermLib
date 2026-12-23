@@ -4,24 +4,24 @@
 
 Mission: accept the new integrated candidate G14 and check whether the ecosystem converges. **The Q9 report and verdicts are at the top of `ACCEPTANCE.md`**; Q8 below it is historical.
 
-Pins: product G14 `2c4f2f8` (own CI green), integrated LuaNC `ab920b2` (G11 checkpoint, **DYNABI 4**), independent LuaNC `b29a86f` (CI pending, DYNABI 5), Interop recorded at the last green `9e300d8` (`610c40a` has red CI). The product's compiler subtree is the merge `d560842` = `ab920b2` + 3 integration patches, not `ab920b2` byte for byte.
+Pins: product G14 `2c4f2f8` (own CI green), integrated LuaNC `ab920b2` (G11 checkpoint, **DYNABI 4**), independent LuaNC `b29a86f` (DYNABI 5; its `luanc` run 51435304513 completed red, `matrix` 51435304769 green), Interop recorded at the last green `9e300d8` (`610c40a` has red CI). The product's compiler subtree is the merge `d560842` = `ab920b2` + 3 integration patches, not `ab920b2` byte for byte; the official suite runs the materialized `ab920b2` tree, the product-harness PTY and buildbench run the product subtree.
 
 ### Campaigns (all in GitHub Actions)
 
-- **g11** 51442144114 at G14: contract modalities, native distribution, Studio E2E (3 attempts), terminals, soaks, integrated corpus, product-harness PTY apps. Gate rejected: `g11-native-contract`, `g11-studio-e2e`.
-- **deep** 51447124846 at the integrated pins: official suite both modes, PTY, cache/ABI, audits. Gate rejected: official NEW results and `luanc-pty-studio` (old harness).
-- **buildbench** 51448539744: build tool and compiler cache on the product tree.
-- **ASan cstack** 51447125010: the runner shut down while `cstack` ran; not measurable at `ab920b2`.
+- **g11** 51442144114 at G14: contract modalities, native distribution, Studio E2E (3 attempts), terminals, soaks, integrated corpus, product-harness PTY apps. Gate rejected (3 blocking): `official-standard.json: 4 NEW`, `g11-native-contract`, `g11-studio-e2e`.
+- **deep** 51447124846 at the integrated pins: official suite both modes, PTY, cache/ABI, audits. Gate rejected (4 blocking): `official-standard` 4 NEW, `official-all-strict` 5 NEW, `official-all-dynamic` 7 NEW, `luanc-pty-studio` (old harness).
+- **buildbench** 51448539744: build tool and compiler cache on the product tree (the compiler measured is the product's own `compiler/` subtree; `pin.luanc` is empty because no separate LuaNC tree is materialized).
+- **ASan cstack** 51447125010: the runner shut down with a signal while `cstack` ran; no cstack test result at `ab920b2` (cause not established: run-away vs. external stop/cancel).
 
 ### What the round established
 
-- **G14 conventional product accepted**: TermLib suite green (60 checks), LuaMake audit green, native distribution install/relocate/upgrade/uninstall green, six apps PTY green (product harness), terminals and soaks green, PTY audit 12/12, native audit 17/17, security 15/15.
+- **G14 conventional product accepted**: TermLib suite green (`730 passed, 0 failed, 0 skipped`); inherited findings 60 checks (57 pass, 3 XPASS); LuaMake audit green; native distribution install/relocate/upgrade/uninstall green; six apps PTY green (product harness); terminals and soaks green; PTY audit 12/12, native audit 17/17, security 15/15.
 - **QA-020 persists**: the launcher probe invokes an interpreter (exit 99) even with the four modalities 22/22.
 - **QA-021 persists**: Studio E2E fails 3/3 (`completion dialog opened`).
 - **QA-026 not reproduced** with G14's harness (Studio starts; the marker is now the Files panel); the old harness still fails at `ab920b2`.
-- **Official suite at the integrated compiler**: strict 9 PASS (0 XPASS) + 5 SKIP + 11 KNOWN + 5 NEW + 2 EXCLUDED; dynamic 15 PASS (2 XPASS) + 5 SKIP + 3 KNOWN + 7 NEW + 2 EXCLUDED. `cstack` is not measurable (runner shutdown).
+- **Official suite at the integrated compiler**: strict 9 PASS (0 XPASS) + 5 SKIP + 11 KNOWN + 5 NEW + 2 EXCLUDED; dynamic 15 PASS (2 XPASS) + 5 SKIP + 3 KNOWN + 7 NEW + 2 EXCLUDED. The suite ran the materialized `ab920b2` tree, not the product's patched compiler subtree. `cstack` produced no test result (runner shutdown signal).
 - **DYNABI**: the product is DYNABI 4 and internally coherent (emit and runtime agree; cache key and rejection); DYNABI 5 is only on the independent branch. Dynamic cache/ABI tests pass.
-- **Integrated cache**: the compiler's object cache gives 15.6x (`hello`) and 13.7x (`studio`) warm, with C invocations 36/75 -> 1; the build tool itself is negligible (0.03 s) because G14 has no C targets.
+- **Integrated cache**: the compiler's object cache gives 15.6x (`hello`) and 13.7x (`studio`) warm, with C invocations 36/75 -> 1; the measured build-tool target `termlib` is pure Lua (0.03 s, 0 C invocations). G14 does link native targets elsewhere, so tool and compiler are reported separately.
 - **Interop**: not evaluated (red CI).
 
 ### Verdicts (short)
@@ -30,7 +30,7 @@ TermLib APROBAR; LuaMake APROBAR; Studio APROBAR CON CONDICIONES (QA-021); nativ
 
 ### Next moves
 
-1. LuaNC owner: `cstack` at `ab920b2` consumes the runner (a resource run-away, not a test result); `coroutine:307` fails at `ab920b2` but passes at `8c9ed1e`.
+1. LuaNC owner: `cstack` at `ab920b2` ends without a test result (runner receives a shutdown signal; cause not established); `coroutine:307` fails at `ab920b2` but passes at `8c9ed1e`.
 2. Product owner: the launcher probe (QA-020); Studio owner: QA-021.
 3. Interop owner: a green mandatory CI checkpoint reopens the interop evaluation.
 4. The independent LuaNC branch (`b29a86f`) needs a consolidated checkpoint before a G12 differential campaign.
