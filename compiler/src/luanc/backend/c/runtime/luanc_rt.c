@@ -1671,6 +1671,22 @@ static lnc_value lnc_call2(lnc_state *S, lnc_value f, lnc_value a, lnc_value b) 
   return base[0];
 }
 
+/* Calls a metamethod with the reference's error naming: an uncallable
+ * metamethod reports metamethod '<event>' (luaG_funcnamefromcode), not the
+ * name of an operand.  The saved detail is restored on success. */
+static lnc_value lnc_callmeta(lnc_state *S, lnc_value mm, lnc_value a, lnc_value b,
+                              const char *event) {
+  const char *saved = S->varinfo;
+  char buf[32];
+  snprintf(buf, sizeof buf, "metamethod '%s'", event + 2);  /* skip "__" */
+  S->varinfo = buf;
+  {
+    lnc_value r = lnc_call2(S, mm, a, b);
+    S->varinfo = saved;
+    return r;
+  }
+}
+
 static lnc_value lnc_call3(lnc_state *S, lnc_value f, lnc_value a, lnc_value b, lnc_value c) {
   lnc_value base[5];
   base[0] = f; base[1] = a; base[2] = b; base[3] = c;
@@ -1905,8 +1921,9 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
     }
     /* Unary operators call the metamethod with the operand twice,
      * like the reference (its callbinTM always passes two arguments). */
-    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call2(S, mm, a, a);
-    return lnc_call2(S, mm, a, b);
+    if (op == LNC_A_UNM || op == LNC_A_BNOT)
+      return lnc_callmeta(S, mm, a, a, lnc_arith_event[op]);
+    return lnc_callmeta(S, mm, a, b, lnc_arith_event[op]);
   }
 }
 
@@ -1991,7 +2008,7 @@ int lnc_lt_slow(lnc_state *S, lnc_value a, lnc_value b) {
       }
       lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
     }
-    return lnc_truthy(lnc_call2(S, mm, a, b));
+    return lnc_truthy(lnc_callmeta(S, mm, a, b, "__lt"));
   }
 }
 
@@ -2004,11 +2021,11 @@ int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
   {
     lnc_value mm = lnc_metamethod(S, a, "__le");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, b, "__le");
-    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_call2(S, mm, a, b));
+    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_callmeta(S, mm, a, b, "__le"));
     /* No __le: the reference tries b < a and negates it. */
     mm = lnc_metamethod(S, b, "__lt");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, a, "__lt");
-    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_call2(S, mm, b, a));
+    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_callmeta(S, mm, b, a, "__lt"));
     if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
       lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
     }
@@ -2042,7 +2059,7 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
       m1 = lnc_metamethod(S, a, "__eq");
       if (m1.tag == LNC_TNIL) m1 = lnc_metamethod(S, b, "__eq");
       if (m1.tag == LNC_TNIL) return 0;
-      return lnc_truthy(lnc_call2(S, m1, a, b));
+      return lnc_truthy(lnc_callmeta(S, m1, a, b, "__eq"));
     }
     default: return a.u.gc == b.u.gc;
   }
