@@ -180,3 +180,16 @@ while wl2[1] and wn2 < 100000 do
   if wn2 % 100 == 0 then collectgarbage() end
 end
 print("weak loop collect", wl2[1] == nil, wn2 < 100000)
+
+-- a bare weak read as the loop condition: the value is the branch operand, so
+-- it must be scrubbed before the body allocates or the entry never clears
+-- (official closure.lua)
+local wl3 = { [1] = {} }
+setmetatable(wl3, { __mode = "kv" })
+local wn3 = 0
+while wl3[1] do
+  wn3 = wn3 + 1
+  local s = wn3 .. wn3
+  if wn3 > 100000 then break end
+end
+print("weak loop bare", wl3[1] == nil, wn3 < 100000)

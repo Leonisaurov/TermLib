@@ -113,6 +113,20 @@ do
     if not f then io.stderr:write("PROBE load failed at ", where(), ": ", show(e), "\n") end
     return f, e
   end
+  -- a wrapped coroutine that raises: report the call site of the wrapper
+  -- (an uncaught error from wrap has no source position)
+  local base_wrap = coroutine.wrap
+  coroutine.wrap = function (f)
+    local g = base_wrap(f)
+    return function (...)
+      local r = table.pack(base_pcall(g, ...))
+      if not r[1] then
+        io.stderr:write("PROBE wrap raised at ", where(), ": ", show(r[2]), "\n")
+        error(r[2], 0)
+      end
+      return table.unpack(r, 1, r.n)
+    end
+  end
   -- checkerror() style helpers assert(string.find(err, msg)): when the find
   -- fails, print both sides (the expected pattern and the actual message).
   local base_find = string.find

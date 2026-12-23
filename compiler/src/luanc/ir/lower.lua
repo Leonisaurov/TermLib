@@ -342,7 +342,10 @@ function Lowering:lower_call(node, base, nres, op)
   local cname, cwhat
   if node.method then
     local obj = self:lower_expr(node.callee)
-    self:emit("GETFIELD", { dst = base, obj = obj, k = self:const_string(node.method) })
+    -- `method` marks the lookup so error details say method 'x', not
+    -- field 'x' (the reference's OP_SELF).
+    self:emit("GETFIELD", { dst = base, obj = obj, k = self:const_string(node.method),
+                            method = true })
     cname, cwhat = node.method, "method"
     self:ensure_slots(base + 1, 1)
     self:emit("MOVE", { dst = base + 1, src = obj })
@@ -573,6 +576,7 @@ function Lowering:lower_if(stat)
     local nextb = self:new_block()
     self:emit("JMPIFNOT", { cond = cond, target = nextb })
     self:start(thenb)
+    self:scrub_temp(cond)
     self:lower_block(clause.block)
     if self.current then self:emit("JMP", { target = endb }) end
     self:start(nextb)
@@ -584,6 +588,16 @@ function Lowering:lower_if(stat)
   self:start(endb)
 end
 
+-- A dead temporary that still holds a reference keeps it reachable (the
+-- GC scans the whole static frame): clear it before a block that may
+-- allocate, or a weak table would never lose its value.  Locals live below
+-- temp_base and are never scrubbed.
+function Lowering:scrub_temp(reg)
+  if reg and reg >= self.temp_base then
+    self:emit("SCRUB", { base = reg, count = 1 })
+  end
+end
+
 function Lowering:lower_while(stat)
   local condb = self:new_block()
   local bodyb = self:new_block()
@@ -593,6 +607,7 @@ function Lowering:lower_while(stat)
   local cond = self:lower_expr(stat.cond)
   self:emit("JMPIFNOT", { cond = cond, target = exitb })
   self:start(bodyb)
+  self:scrub_temp(cond)
   self.loops[#self.loops + 1] = { breakb = exitb, close_base = #self.close_stack }
   self:lower_block(stat.block)
   self.loops[#self.loops] = nil
@@ -615,6 +630,7 @@ function Lowering:lower_repeat(stat)
   if self.current then
     local cond = self:lower_expr(stat.cond)
     self:emit("JMPIF", { cond = cond, target = exitb })
+    self:scrub_temp(cond)
     self:emit("JMP", { target = bodyb })
   end
   self:leave_label_scope()

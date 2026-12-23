@@ -1161,7 +1161,7 @@ static int lib_math_abs(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 static int lib_math_max(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value m = lnc_arg(args, nargs, 1);
   int i;
-  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'max' (number expected, got no value)");
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'math.max' (value expected)");
   for (i = 2; i <= nargs; i++) {
     if (lnc_lt(S, m, args[i - 1])) m = args[i - 1];
   }
@@ -1171,7 +1171,7 @@ static int lib_math_max(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 static int lib_math_min(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value m = lnc_arg(args, nargs, 1);
   int i;
-  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'min' (number expected, got no value)");
+  if (nargs < 1) lnc_runtime_error(S, "bad argument #1 to 'math.min' (value expected)");
   for (i = 2; i <= nargs; i++) {
     if (lnc_lt(S, args[i - 1], m)) m = args[i - 1];
   }

@@ -50,6 +50,17 @@ print(load(function() return nil end)())
 print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
+-- loadfile skips a leading '#' line; load does not (like the reference)
+local spath = os.tmpname()
+local sf = assert(io.open(spath, "wb"))
+assert(sf:write("#!/usr/bin/env lua\nreturn 40 + 2\n"))
+assert(sf:close())
+print(loadfile(spath)())
+print(load("#!/usr/bin/env lua\nreturn 1"))
+print(os.remove(spath))
+-- dofile of a missing file reports the open failure, never crashes
+local okd, errd = pcall(dofile, "/nonexistent/luanc-missing.lua")
+print(okd, tostring(errd):match("cannot open") ~= nil)
 -- package.searchers is the table require walks (G9.4)
 print(type(package.searchers), #package.searchers >= 2)
 local saved_searchers = package.searchers

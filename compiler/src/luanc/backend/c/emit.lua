@@ -278,8 +278,10 @@ local function emit_function(fn, out, opts)
       elseif op == "GETFIELD" then
         local k = const_str(instr.k)
         -- a field of _ENV is a global (the main chunk keeps _ENV in a
-        -- register, nested functions in an upvalue; both trace to it)
-        local what = reg_origin(instr.obj) == "_ENV" and "global" or "field"
+        -- register, nested functions in an upvalue; both trace to it);
+        -- a method lookup is a method, not a field
+        local what = reg_origin(instr.obj) == "_ENV" and "global"
+          or (instr.method and "method" or "field")
         origin[instr.dst] = k and { name = k, what = what, recv = reg_source(instr.obj) } or nil
       elseif op == "GETTABUP" then
         local k = const_str(instr.k)
