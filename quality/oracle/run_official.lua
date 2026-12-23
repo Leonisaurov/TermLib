@@ -133,8 +133,8 @@ do
   string.find = function (s, pat, ...)
     local r = table.pack(base_find(s, pat, ...))
     if not r[1] and type(s) == "string" and type(pat) == "string" then
-      io.stderr:write("PROBE find failed: pattern [", pat:sub(1, 200), "] in [",
-        s:sub(1, 300), "]\n")
+      io.stderr:write("PROBE find failed at ", where(), ": pattern [",
+        pat:sub(1, 200), "] in [", s:sub(1, 300), "]\n")
     end
     return table.unpack(r, 1, r.n)
   end
