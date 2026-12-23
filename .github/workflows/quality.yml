@@ -33,7 +33,7 @@ on:
       profile:
         description: "Profile to run"
         type: choice
-        options: [quick, standard, deep, g11, studio, love, asan, bench]
+        options: [quick, standard, deep, g11, studio, love, asan, bench, buildbench]
         default: deep
       luanc_ref:
         description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
@@ -63,6 +63,9 @@ on:
         description: "Run every file of the official suite (deep)"
         type: boolean
         default: false
+      build_targets:
+        description: "LuaMake targets for the integrated build-cache probe (buildbench)"
+        default: "hello"
 
 permissions:
   contents: read
@@ -77,7 +80,7 @@ jobs:
     # The studio profile runs a single minimal job (see studio-e2e below), the
     # love profile only the LOVE Native job, asan only the sanitizer job and
     # bench only the compile-cost probe.
-    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love' && github.event.inputs.profile != 'asan' && github.event.inputs.profile != 'bench'
+    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love' && github.event.inputs.profile != 'asan' && github.event.inputs.profile != 'bench' && github.event.inputs.profile != 'buildbench'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -758,8 +761,8 @@ jobs:
           path: quality/.work/reports/
 
   # Focused compile-cost probe (workflow_dispatch profile=bench): wall time and
-  # peak RSS of the LuaNC CLI on the lab corpus at a chosen revision, so G8 and
-  # G10 are compared with the same instrument and runner label.
+  # peak RSS of the LuaNC CLI on the lab corpus at up to three revisions, so
+  # they are compared with the same instrument and runner label.
   bench:
     name: Compile-cost probe (focused)
     if: github.event.inputs.profile == 'bench'
@@ -822,5 +825,54 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: compile-cost-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Integrated build-cache probe (workflow_dispatch profile=buildbench): how
+  # much the object cache helps LuaMake on the product tree, with the C
+  # compiler invocations counted. It builds, so it only runs here.
+  buildbench:
+    name: Integrated build-cache probe (focused)
+    if: github.event.inputs.profile == 'buildbench'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 git curl tar time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the product tree
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/deep.pin
+          set +a
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          echo "PRODUCT_ROOT=$GITHUB_WORKSPACE/quality/.work/product" >> "$GITHUB_ENV"
+          mkdir -p quality/.work/reports
+
+      - name: Integrated build-cache probe
+        run: |
+          lua5.4 quality/perf/build_cache.lua \
+            --targets="${{ github.event.inputs.build_targets || 'hello' }}" \
+            --samples=2 \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/build-cache.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/build-cache.md"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-cache-${{ github.run_id }}
           if-no-files-found: warn
           path: quality/.work/reports/
