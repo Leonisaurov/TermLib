@@ -872,12 +872,25 @@ static int lib_tbl_insert(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   lnc_value v;
   int64_t i;
   (void)out; (void)outcap;
-  if (nargs == 2) { pos = len + 1; v = args[1]; }
-  else if (nargs == 3) { pos = lnc_checkint(S, args, nargs, 2); v = args[2]; }
-  else { lnc_runtime_error(S, "wrong number of arguments to 'insert'"); return 0; }
-  if (pos < 1 || pos > len + 1) lnc_runtime_error(S, "bad argument #2 to 'insert' (position out of bounds)");
-  for (i = len; i >= pos; i--) lnc_rawset(S, t, lnc_intv(i + 1), lnc_rawget(S, t, lnc_intv(i)));
-  lnc_rawset(S, t, lnc_intv(pos), v);
+  /* tinsert: the first empty position wraps like luaL_intop, the explicit
+   * position is validated in unsigned arithmetic, and access honors the
+   * table's metamethods (lua_geti/lua_seti). */
+  {
+    int64_t e = (int64_t)((uint64_t)len + 1u);
+    if (nargs == 2) { pos = e; v = args[1]; }
+    else if (nargs == 3) {
+      pos = lnc_checkint(S, args, nargs, 2);
+      v = args[2];
+      if (!((uint64_t)pos - 1u < (uint64_t)e))
+        lnc_runtime_error(S, "bad argument #2 to 'insert' (position out of bounds)");
+      for (i = e; i > pos; i--)
+        lnc_settable(S, t, lnc_intv(i), lnc_gettable(S, t, lnc_intv(i - 1)));
+    } else {
+      lnc_runtime_error(S, "wrong number of arguments to 'insert'");
+      return 0;
+    }
+  }
+  lnc_settable(S, t, lnc_intv(pos), v);
   return 0;
 }
 
@@ -891,9 +904,9 @@ static int lib_tbl_remove(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
    * removed), and an explicit position is valid in [0, #t]. */
   if (pos != len && (uint64_t)pos - 1u > (uint64_t)len)
     lnc_runtime_error(S, "bad argument #2 to 'remove' (position out of bounds)");
-  v = lnc_rawget(S, t, lnc_intv(pos));
-  for (i = pos; i < len; i++) lnc_rawset(S, t, lnc_intv(i), lnc_rawget(S, t, lnc_intv(i + 1)));
-  lnc_rawset(S, t, lnc_intv(i), lnc_nilv());  /* i == max(pos, #t), like the reference */
+  v = lnc_gettable(S, t, lnc_intv(pos));
+  for (i = pos; i < len; i++) lnc_settable(S, t, lnc_intv(i), lnc_gettable(S, t, lnc_intv(i + 1)));
+  lnc_settable(S, t, lnc_intv(i), lnc_nilv());  /* i == max(pos, #t), like the reference */
   return lnc_ret1(out, outcap, v);
 }
 
@@ -918,16 +931,16 @@ static int lib_tbl_move(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     if (t > e || t <= f || a1.u.gc != a2.u.gc) {
       for (i = 0; i < n; i++) {
         /* root the value: rawset may grow the table and collect it */
-        lnc_value v = lnc_rawget(S, a1, lnc_intv(f + i));
+        lnc_value v = lnc_gettable(S, a1, lnc_intv(f + i));
         lnc_pushroot(S, v);
-        lnc_rawset(S, a2, lnc_intv(t + i), v);
+        lnc_settable(S, a2, lnc_intv(t + i), v);
         lnc_poproot(S);
       }
     } else {  /* overlapping ranges: copy backwards */
       for (i = n - 1; i >= 0; i--) {
-        lnc_value v = lnc_rawget(S, a1, lnc_intv(f + i));
+        lnc_value v = lnc_gettable(S, a1, lnc_intv(f + i));
         lnc_pushroot(S, v);
-        lnc_rawset(S, a2, lnc_intv(t + i), v);
+        lnc_settable(S, a2, lnc_intv(t + i), v);
         lnc_poproot(S);
       }
     }
@@ -954,7 +967,7 @@ static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   /* Iterate to `j` without k++ past it: with j == math.maxinteger the
    * increment would wrap to math.mininteger and the loop would never end. */
   for (k = i; i <= j; k++) {
-    lnc_value v = lnc_rawget(S, t, lnc_intv(k));
+    lnc_value v = lnc_gettable(S, t, lnc_intv(k));
     lnc_value sv;
     lnc_str *ss;
     if (v.tag != LNC_TSTR && v.tag != LNC_TINT && v.tag != LNC_TNUM) {

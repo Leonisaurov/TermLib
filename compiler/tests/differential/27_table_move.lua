@@ -38,3 +38,29 @@ local rem2 = { 1, 2, 3 }
 local okr = pcall(table.remove, rem2, 5)
 print("remove5", okr, #rem2)
 print("remove empty", table.remove({}))
+
+-- the table library honors metamethods (official nextvar.lua/sort.lua)
+local store = {}
+local proxy = setmetatable({}, {
+  __len = function () return #store end,
+  __index = function (_, k) return store[k] end,
+  __newindex = function (_, k, v) store[k] = v end,
+})
+for i = 1, 3 do table.insert(proxy, i) end
+print("proxy insert", #proxy, table.concat(proxy, ","))
+table.insert(proxy, 1, 0)
+print("proxy insert1", table.concat(proxy, ","))
+print("proxy remove", table.remove(proxy, 1), table.concat(proxy, ","))
+local ro = setmetatable({}, { __index = { 10, 20, 30 } })
+local dst = {}
+table.move(ro, 1, 3, 1, dst)
+print("proxy move", table.concat(dst, ","))
+
+-- the first empty position wraps at maxinteger (luaL_intop)
+local wrap = setmetatable({}, {
+  __len = function () return math.maxinteger end,
+  __index = rawget, __newindex = rawset,
+})
+table.insert(wrap, 20)
+local wk, wv = next(wrap)
+print("insert wrap", wk, wv)
