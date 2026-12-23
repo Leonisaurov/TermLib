@@ -19,6 +19,9 @@ fix framework-level problems.
   diagnostics, theme, project, help, quit, and the LuaNC backend toggle.
 - **Diagnostics** (F9): `file:line: message` entries parsed from build output;
   selecting one opens the file at that line.
+- **LSP navigation**: completion (Ctrl-Space), hover, go-to-definition,
+  references and a symbols outline of the current file (palette `symbols`),
+  through the language server of the file's language.
 - **Themes** (F6): default, solarized, mono - applied live.
 - **Project management** (F7): switch the directory used by the explorer and
   the build commands.
@@ -118,5 +121,6 @@ ScrollView performance and the `tui.input` namespace collision.
   explorer navigation, multi-cursor editing plus undo, global search,
   completion, targets, dependency graph, a real broken build with
   diagnostics, the fix and rebuild, editing during an external run, running,
-  cancelling, Git status and a diff hunk. Definition navigation is exercised
-  manually, not by that script yet.
+  cancelling, Git status and a diff hunk. Definition navigation and the
+  symbols outline are exercised manually, not by that script yet (the symbol
+  flattening has unit tests in `tests/test_studio.lua`).

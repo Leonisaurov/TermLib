@@ -198,7 +198,8 @@ function M.run(root_dir, project_dir)
   local run_git, refresh_git, open_git_status, open_diff, open_history,
     reload_current, check_disk_changes, show_diff
   local lsp_for, lsp_did_open, lsp_did_change, lsp_poll, lsp_restart,
-    open_completion, open_hover, open_definition, open_references, goto_position
+    open_completion, open_hover, open_definition, open_references, open_symbols,
+    goto_position
 
   open_file = function(path)
     local existing = state.files[path]
@@ -477,6 +478,39 @@ function M.run(root_dir, project_dir)
       dialog = tui.dialog{
         title = "References (" .. #locations .. ")", width = math.min(70, app.width - 4),
         height = math.min(16, app.height - 2), content = list,
+        buttons = { { text = "Close" } },
+      }
+      dialog:open(app)
+    end)
+  end
+
+  -- Symbols of the current file (outline navigation): the server's document
+  -- symbols, flattened with their nesting, jump to the symbol's line.
+  open_symbols = function()
+    local client, path = cursor_lsp_position()
+    if not client then return end
+    client:request("textDocument/documentSymbol", {
+      textDocument = { uri = tui.lsp.uri(path) },
+    }, function(err, result)
+      local symbols = require("studio.symbols")
+      local entries = symbols.flatten(result)
+      if #entries == 0 then
+        output:set_value(err and tostring(err.message) or "no symbols found")
+        return
+      end
+      local items = {}
+      for index, entry in ipairs(entries) do items[index] = symbols.label(entry) end
+      local dialog
+      local list = tui.list{ items = items, flex = 1 }
+      list.on_select = function(_, index)
+        local entry = entries[index]
+        if not entry then return end
+        if dialog then dialog:close() end
+        goto_position(path, entry)
+      end
+      dialog = tui.dialog{
+        title = "Symbols (" .. #entries .. ")", width = math.min(70, app.width - 4),
+        height = math.min(18, app.height - 2), content = list,
         buttons = { { text = "Close" } },
       }
       dialog:open(app)
@@ -1049,6 +1083,7 @@ function M.run(root_dir, project_dir)
     { name = "lsp-hover", run = function() open_hover() end },
     { name = "lsp-definition", run = function() open_definition() end },
     { name = "lsp-references", run = function() open_references() end },
+    { name = "symbols", run = function() open_symbols() end },
     { name = "lsp-restart", run = function() lsp_restart() end },
     { name = "luanc-backend", run = function() toggle_backend() end },
     { name = "git-status", run = function() open_git_status() end },

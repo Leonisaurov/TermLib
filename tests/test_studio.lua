@@ -241,6 +241,50 @@ t.describe("studio backend", function()
   end)
 end)
 
+t.describe("studio symbols", function()
+  local symbols = require("studio.symbols")
+
+  t.it("flattens a document symbol tree with its nesting", function()
+    local entries = symbols.flatten({
+      { name = "M", kind = 2, range = { start = { line = 0, character = 0 } }, children = {
+        { name = "run", kind = 12, range = { start = { line = 4, character = 2 } } },
+      } },
+      { name = "helper", kind = 12, range = { start = { line = 9, character = 0 } } },
+    })
+    t.eq(#entries, 3)
+    t.eq(entries[1].name, "M")
+    t.eq(entries[1].kind, "Module")
+    t.eq(entries[1].depth, 0)
+    t.eq(entries[2].name, "run")
+    t.eq(entries[2].depth, 1)
+    t.eq(entries[2].line, 4)
+    t.eq(entries[2].character, 2)
+    t.eq(entries[3].name, "helper")
+  end)
+
+  t.it("accepts flat symbol information and drops incomplete entries", function()
+    local entries = symbols.flatten({
+      { name = "f", kind = 12, location = { uri = "file:///x.lua",
+        range = { start = { line = 3, character = 1 } } } },
+      { name = "no range" },
+      { kind = 5, range = { start = { line = 1, character = 0 } } },
+    })
+    t.eq(#entries, 1)
+    t.eq(entries[1].name, "f")
+    t.eq(entries[1].line, 3)
+    t.eq(entries[1].kind, "Function")
+  end)
+
+  t.it("labels an entry with indentation, kind and 1-based line", function()
+    t.eq(symbols.label({ name = "x", kind = "Field", depth = 1, line = 4 }),
+      "  x  (Field, line 5)")
+  end)
+
+  t.it("tolerates a nil result", function()
+    t.eq(#symbols.flatten(nil), 0)
+  end)
+end)
+
 t.describe("studio keybindings", function()
   local keys = require("studio.keys")
   t.it("normalizes chords in a fixed modifier order", function()
