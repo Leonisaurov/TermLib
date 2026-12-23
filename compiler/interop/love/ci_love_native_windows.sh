@@ -64,9 +64,15 @@ compiler/interop/love/audit_love_native_windows.sh "$BUILD/dist" "$GAME"
 LOVEC=$(find "$BUILD" -maxdepth 3 -type f -name lovec.exe -not -path '*/CMakeFiles/*' | head -1)
 if [ -n "$LOVEC" ]; then
   LOVEC_OUT="$(cd "$BUILD" && pwd)/lovec.out"
-  cp "$LOVEC" "$BUILD/dist/lovec.exe"
+  # The same DLLs the PowerShell run gets, including the Mesa driver: without
+  # it the engine only sees GDI's OpenGL 1.1 and the message is about the
+  # machine, not about the game.
+  DIAG="$(cd "$BUILD" && pwd)/run-diag"
+  rm -rf "$DIAG"; cp -a "$BUILD/dist" "$DIAG"
+  if [ -d "$BUILD/driver" ]; then cp "$BUILD"/driver/*.dll "$DIAG"/ 2>/dev/null || true; fi
+  cp "$LOVEC" "$DIAG/lovec.exe"
   (
-    cd "$BUILD/dist"
+    cd "$DIAG"
     echo "--- lovec --version"
     timeout -k 5 20 ./lovec.exe --version 2>&1 || echo "(exit $?)"
     echo "--- lovec game under gdb"
@@ -77,7 +83,6 @@ if [ -n "$LOVEC" ]; then
       timeout -k 5 20 ./lovec.exe game 2>&1 || echo "(exit $?)"
     fi
   ) > "$LOVEC_OUT" 2>&1 || true
-  rm -f "$BUILD/dist/lovec.exe"
   echo "--- lovec diagnostic (console build, not shipped):"
   head -120 "$LOVEC_OUT"
 fi
