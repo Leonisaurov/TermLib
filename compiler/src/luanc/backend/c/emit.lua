@@ -273,7 +273,11 @@ local function emit_function(fn, out, opts)
         end
       end
       if instr.dst then origin[instr.dst] = nil end
-      if op == "MOVE" then
+      if op == "LOADK" and instr.from then
+        -- A folded MOVE: the constant replaced the value, but the register
+        -- it came from still names it for error details.
+        origin[instr.dst] = pick(instr.from)
+      elseif op == "MOVE" then
         origin[instr.dst] = pick(instr.src)
       elseif op == "GETFIELD" then
         local k = const_str(instr.k)

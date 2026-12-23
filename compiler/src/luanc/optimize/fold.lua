@@ -61,6 +61,9 @@ local function fold_block(fn, block)
       if k then
         instr.op = "LOADK"
         instr.k = k
+        -- Keep the source register for debug names: the value is a
+        -- constant, but the register it came from still names the local.
+        instr.from = instr.src
         instr.src = nil
         const[instr.dst] = k
         changed = true
