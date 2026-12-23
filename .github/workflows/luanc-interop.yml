@@ -247,7 +247,7 @@ jobs:
           CORPUS_NAME: locas-ants
           # Repeated L3 runs under GC stress after the functional L3 test:
           # intermittent multithreading failures must show up in CI.
-          LOVE_NATIVE_STRESS: "8"
+          LOVE_NATIVE_STRESS: "100"
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"

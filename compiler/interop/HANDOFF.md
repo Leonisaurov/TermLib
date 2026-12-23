@@ -235,7 +235,7 @@ package directory is now excluded), and `love.library_path` could put the
 packaged libraries before the build's own.  The CI LOVE job exercises the same
 `love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
 
-### GC race in threaded states (I5, root cause found)
+### GC race in threaded states (I5: the SDK list race fixed)
 
 Reproduced locally with the L3 fixture under `LUANC_GCSTRESS=50`: a run dies
 with `lua: attempt to call a string value`.  Three real missing roots were
@@ -265,7 +265,15 @@ script passes (three native runs with restart, conventional LOVE reference
 agreeing, AOT audit).
 
 The three root fixes are still runtime-owner material for review; the list
-race was the SDK's.  Reproduce the stress run with:
+race was the SDK's.  An adversarial review (critico, static) agreed the lock
+covers every access with no deadlock, and asked for three things, now done:
+the CI stress loop runs 100 L3 processes (each booting twice) instead of 8,
+so the old rate (~1 in 8) would show with probability ~1; the invariant the
+lock depends on (one OS thread enters a state at a time) is documented in
+`lnc_api.c`; and the causal attribution below is stated as supported by the
+diagnostic, not proven - the lock removes a real race and the failure no
+longer reproduces, which is not the same as a proof that it was the only
+one.  Reproduce the stress run with:
 
     cmake -S <love-src> -B <build> -DLUANC_AOT_SOURCE=<l3 registry>
     LUANC_GCSTRESS=50 HOME=$(mktemp -d) timeout 300 <build>/love <empty game dir>

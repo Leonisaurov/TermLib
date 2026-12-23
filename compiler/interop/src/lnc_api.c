@@ -33,7 +33,13 @@
 /* LOVE runs every thread state on its own OS thread while the entry lists
  * below are process-wide: every access is serialized.  Holding the lock
  * never re-enters the collector (the runtime's GC does not touch these
- * lists), so a GC step cannot deadlock against a list operation. */
+ * lists), so a GC step cannot deadlock against a list operation.
+ *
+ * Invariant the rest relies on: a lnc_state (and its lua_State) is entered
+ * by one OS thread at a time - LOVE gives every thread its own state.  So
+ * the lifetime of a lua_State and S->rootblocks belong to the owning
+ * thread; only the lists below are shared, and they are the only thing the
+ * lock protects. */
 #if defined(_WIN32)
 #include <windows.h>
 static SRWLOCK lnc_sdk_lock = SRWLOCK_INIT;

@@ -40,6 +40,18 @@ public static class LoveNativeWin32
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
 }
@@ -76,7 +88,7 @@ $env:APPDATA = $appdata
 $env:ALSOFT_DRIVERS = "null"
 # Safety net: the game always ends (and writes its log) even if no key is
 # ever delivered; the checks below still require the posted keys to arrive.
-$env:LOVE_NATIVE_AUTO_FRAMES = "1800"
+$env:LOVE_NATIVE_AUTO_FRAMES = "300"
 # The CI machine has no GPU: use the Mesa software rasterizer if the job
 # provided it (the package itself ships no driver).
 $env:GALLIUM_DRIVER = "llvmpipe"
@@ -115,19 +127,31 @@ try {
   Start-Sleep -Seconds 3
   $hwnd = Get-GameWindow
   if ($hwnd -eq [IntPtr]::Zero) { throw "the game window disappeared" }
-  Write-Host "window: $hwnd"
+  $title = New-Object System.Text.StringBuilder 256
+  [void][LoveNativeWin32]::GetWindowText($hwnd, $title, 256)
+  Write-Host "window: $hwnd title: '$title'"
 
   # SDL drops key events while no window has keyboard focus, and a service
-  # session has no foreground window: claim it explicitly.
+  # session has no foreground window.  SetFocus only works for windows of
+  # the calling thread's message queue, so attach to the game's queue for
+  # the duration of the focus change (the documented cross-thread way).
   [void][LoveNativeWin32]::ShowWindow($hwnd, 5)
-  [void][LoveNativeWin32]::SetForegroundWindow($hwnd)
+  $gameThread = [LoveNativeWin32]::GetWindowThreadProcessId($hwnd, [IntPtr]::Zero)
+  $thisThread = [LoveNativeWin32]::GetCurrentThreadId()
+  [void][LoveNativeWin32]::AttachThreadInput($thisThread, $gameThread, $true)
+  $foreground = [LoveNativeWin32]::SetForegroundWindow($hwnd)
   [void][LoveNativeWin32]::SetFocus($hwnd)
+  [void][LoveNativeWin32]::AttachThreadInput($thisThread, $gameThread, $false)
+  # Belt and braces: the activation messages SDL reacts to.
+  [void][LoveNativeWin32]::PostMessage($hwnd, 0x0006, [IntPtr]1, [IntPtr]0) # WM_ACTIVATE, WA_ACTIVE
+  [void][LoveNativeWin32]::PostMessage($hwnd, 0x0007, [IntPtr]0, [IntPtr]0) # WM_SETFOCUS
+  Write-Host "foreground: $foreground (game thread $gameThread, this $thisThread)"
   Start-Sleep -Seconds 1
 
   foreach ($vk in @(0x27, 0x27, 0x27, 0x50)) { Send-Key $hwnd $vk }
 
   # Escape can be lost like any other key: repeat it while the process lives.
-  $deadline = (Get-Date).AddSeconds(60)
+  $deadline = (Get-Date).AddSeconds(120)
   while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
     Send-Key $hwnd 0x1B
     [void]$process.WaitForExit(3000)
@@ -136,6 +160,8 @@ try {
     $early = Get-ChildItem -Path $appdata -Recurse -Filter run.log -ErrorAction SilentlyContinue |
       Select-Object -First 1
     if ($early) { Write-Host "run.log at timeout: $(Get-Content -Raw $early.FullName)" }
+    Get-Process -Id $process.Id -ErrorAction SilentlyContinue |
+      ForEach-Object { Write-Host "window title: '$($_.MainWindowTitle)'" }
     throw "the game did not exit after Escape"
   }
   if ($process.ExitCode -ne 0) { throw "the game exited with $($process.ExitCode)" }
