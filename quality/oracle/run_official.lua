@@ -156,7 +156,9 @@ local function probe_source(path, dir, name)
 end
 
 local function detail_limit()
-  return opts.probe and 4000 or 240
+  -- The probe's trail is the only record of a failing checkmessage: the
+  -- last find failure before the crash names it.  Keep enough of it.
+  return opts.probe and 16000 or 240
 end
 
 -- Wall clock with sub-second resolution: os.clock() in the host process
@@ -242,6 +244,32 @@ local function record(entry)
   print(string.format("%-14s %-18s %s", entry.status, entry.file, entry.detail or ""))
 end
 
+-- Lines the official suite prints that cannot match between two runs:
+-- random seeds (seeded from the clock) and benchmark timings.  They are
+-- normalized only to *classify* a difference; any other differing line
+-- still reports PASS_STDOUT_DIFF.
+local NONDET = {
+  { pat = "^random seeds: %d+, %d+$", what = "random seeds" },
+  { pat = "^sorting %d+ random elements in [%d.]+ msec%.$", what = "sorting time" },
+}
+local function normalize_nondet(text)
+  local kept, kinds = {}, {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    for _, rule in ipairs(NONDET) do
+      if line:match(rule.pat) then
+        kinds[rule.what] = true
+        line = "<nondeterministic: " .. rule.what .. ">"
+        break
+      end
+    end
+    kept[#kept + 1] = line
+  end
+  local list = {}
+  for k in pairs(kinds) do list[#list + 1] = k end
+  table.sort(list)
+  return table.concat(kept, "\n"), list
+end
+
 for _, name in ipairs(files) do
   local path = suite .. "/" .. name .. ".lua"
   if not io.open(path, "r") then
@@ -279,9 +307,16 @@ for _, name in ipairs(files) do
           record({ file = name, status = "FAIL",
             detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, detail_limit()) })
         elseif out ~= ref_out then
-          local line, r, g = lab.first_diff(ref_out, out)
-          record({ file = name, status = "PASS_STDOUT_DIFF",
-            detail = string.format("line %d ref=%q got=%q", line or 0, r or "", g or "") })
+          local nref, kinds = normalize_nondet(ref_out)
+          local nout = normalize_nondet(out)
+          if nref == nout and #kinds > 0 then
+            record({ file = name, status = "PASS_NONDET_TEXT",
+              detail = "nondeterministic text only: " .. table.concat(kinds, ", ") })
+          else
+            local line, r, g = lab.first_diff(ref_out, out)
+            record({ file = name, status = "PASS_STDOUT_DIFF",
+              detail = string.format("line %d ref=%q got=%q", line or 0, r or "", g or "") })
+          end
         else
           record({ file = name, status = "PASS" })
         end
@@ -293,7 +328,7 @@ end
 local summary = { total = #results, pass = 0, skip = 0, failed = 0, by_status = {} }
 for _, r in ipairs(results) do
   summary.by_status[r.status] = (summary.by_status[r.status] or 0) + 1
-  if r.status == "PASS" then summary.pass = summary.pass + 1
+  if r.status == "PASS" or r.status == "PASS_NONDET_TEXT" then summary.pass = summary.pass + 1
   elseif r.status == "SKIP" then summary.skip = summary.skip + 1
   else summary.failed = summary.failed + 1 end
 end
