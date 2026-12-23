@@ -1,0 +1,34 @@
+Q8 deep/all campaign - run 51402348472 (tag quality-all-8, lab be76995)
+
+Pins: product dede078, LuaNC 8c9ed1e, Interop recorded 9e300d8.
+Official suite, both modes, 32 files each (heavy excluded), level -O1.
+
+Acceptance gate (deep): REJECTED, 4 blocking
+  XPASS  corpus-standard.json: 4
+  XPASS  repro-standard.json: 3
+  XPASS  official-standard.json: 3
+  XPASS  official-all-strict.json: 3
+  XPASS  official-all-dynamic.json: 5
+  BLOCK  official-standard.json: 3 NEW official-suite results
+  BLOCK  official-all-strict.json: 5 NEW (full, strict AOT)
+  BLOCK  official-all-dynamic.json: 7 NEW (full, Native Dynamic)
+  BLOCK  campaign failed: luanc-pty-studio (exit 1)
+
+Official matrix (exact partition, XPASS is a subset of PASS):
+  strict:  10 PASS (3 XPASS) + 5 SKIP + 11 KNOWN + 5 NEW + 1 EXCLUDED = 32
+  dynamic: 16 PASS (5 XPASS) + 5 SKIP +  3 KNOWN + 7 NEW + 1 EXCLUDED = 32
+
+Other deep results:
+  TermLib suite            green (termlib-suite.status 0)
+  corpus standard          100 checks: 92 ok, 0 NEW, 8 known, 4 fixed
+  corpus Native Dynamic    8 checks: 7 ok, 0 NEW, 1 known
+  QA-003 50x per level     3 checks, 3 pass (green this campaign)
+  fuzz valid               200 runs, 0 failed
+  fuzz invalid             50 runs, 0 failed
+  Native artifact audit    17/17
+  Security audit           15/15
+  LuaMake audit (Xmake)    12/12
+  PTY audit (product apps) 12/12
+  LuaNC PTY apps           notes, files, monitor, dbexplorer, logviewer PASS;
+                           studio FAIL (start text never rendered, QA-026)
+  Native Dynamic cache/ABI status 0 (PASS; new step in this round)

@@ -12,6 +12,7 @@ that may have moved. `PINS` holds the same pins in short form.
 | TermLib G11-Final | `5bb169d` | TermLib + LuaNC | G11 checkpoint inside the integration branch |
 | Integration G13 (tip at Q3.0) | `f2c28b7` | TermLib + LuaNC + LuaMake | `integration/g10-luanc`, 2026-12-22 |
 | LuaNC G7 (last consolidated) | `beba6cf` | LuaNC | last fully green `luanc` CI on `feat/lua-native-compiler` |
+| LuaNC G11 | `8c9ed1e` | LuaNC | checkpoint evaluated at Q8; last fully green is `ab920b2` |
 | LuaNC (tip at Q3.0) | `b712999` | LuaNC | `feat/lua-native-compiler`, exploratory |
 | Interop I4 | `83f0636` | LuaNC + SDK | `feat/luanc-interop`, I4 published (multi-state AOT registry) |
 | LuaNC G5 | `34a754e` | LuaNC | previous checkpoint, kept for regression comparison |
@@ -189,3 +190,33 @@ archived as `q6-evidence/OFFICIAL_MATRIX-592640c.md`, and the G10 raw reports
 are `official-all-strict-44af33c.json` and `official-all-dynamic-44af33c.json`.
 No Interop campaign ran: `ed0cfbe` has red mandatory CI (`luanc-interop`
 51241565286, `matrix` 51241565315).
+
+## Q8.0 reconciliation (2026-12-23)
+
+Observed before the Q8 campaigns (`git fetch`, `gh run view`, each workflow's
+own runs); the full evidence is `reports/q8-evidence/checkpoints-q8.txt`.
+
+| Component | Checkpoint | Candidate? | Evidence |
+| --- | --- | --- | --- |
+| Quality Lab | `7fcfb53` | yes (this branch) | Q7 report, critic round 3 APROBAR |
+| LuaNC G11 | `8c9ed1e` | yes, evaluated as itself | its `luanc` run 51379916800: 13 jobs success + macOS cancelled + 2 skipped by design; the run is red only for macOS, which the lab cannot verify. Last fully green checkpoint `ab920b2` (run 51310743211, 14 jobs). No code identity between the two: the range changes the C emitter and the runtime sources |
+| Integration G13 | `dede078` | yes, unchanged | Q6: `matrix` and `G10 integration` green |
+| Interop | `e2a904b` | **not yet** | `matrix` 51398845325 failed, `luanc-interop` 51398845327 in progress at check time; `9e300d8` stays the last green checkpoint |
+
+The Q8 pins are `dede078` / `8c9ed1e` / `9e300d8` (Interop recorded only until
+its mandatory CI is green).
+
+## Q8 campaign record (2026-12-23)
+
+| Profile | Pin file (sha256) | Product | LuaNC | Interop | Run |
+| --- | --- | --- | --- | --- | --- |
+| deep/all | `deep.pin` | `dede078` | `8c9ed1e` | `9e300d8` | 51402348472 |
+| asan (focused) | `g11.pin` | - | `8c9ed1e` | - | 51402411535 |
+| bench A/B/C (focused) | `deep.pin` | - | `ff212b4`, `44af33c`, `8c9ed1e` | - | 51403391100 |
+
+The Q7 historical reports keep their own pins (`dede078` / `44af33c` /
+`9e300d8`); nothing in this round overwrites them. The Q7 official matrix is
+archived as `q7-evidence/OFFICIAL_MATRIX-44af33c.md`, and the G11 raw reports
+are `official-all-strict-8c9ed1e.json` and `official-all-dynamic-8c9ed1e.json`.
+No Interop campaign ran: `e2a904b` has red mandatory CI (`matrix`
+51398845325).

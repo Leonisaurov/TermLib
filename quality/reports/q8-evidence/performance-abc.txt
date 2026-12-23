@@ -1,0 +1,36 @@
+Q8.3 A/B/C compile cost - run 51403391100 (one job, same runner)
+Host: AMD EPYC 9V45 96-Core Processor, 4 cores (ubuntu-latest)
+Instrument: GNU time around the LuaNC CLI on the fixed 25-file corpus,
+3 samples per file and level, medians. Raw: compile-cost-G{8,10,11}-*.{json,md}
+in this directory.
+
+| Condition | Level/mode | G8 ff212b4 | G10 44af33c | G11 8c9ed1e |
+| --- | --- | --- | --- | --- |
+| cold        | O0 strict  | 0.57 | 0.63 | 0.71 |
+| cold        | O1 strict  | 1.41 | 1.58 | 1.71 |
+| cold        | O2 strict  | 2.32 | 2.66 | 2.78 |
+| cold        | O1 dynamic | 1.48 | 1.61 | 1.75 |
+| warm        | O1 strict  | 1.41 (no cache) | 1.59 (no cache) | 0.12 |
+| no_cache    | O1 strict  | - | - | 1.64 |
+| incremental | O1 strict  | 1.43 (no cache) | 1.64 (no cache) | 0.13 |
+| cold RSS MB | O1 strict  | 67.6 | 73.5 | 73.8 |
+| warm RSS MB | O1 strict  | 67.6 | 73.5 | 11.5 |
+| cold size KB| O1 strict  | 200.4 | 240.6 | 247.2 |
+
+Cache files before the measured samples: 0 at G8, 0 at G10, 5 at G11.
+So G8/G10 have no object-cache reuse (their warm rows are cold recompiles)
+and no warm-vs-cold comparison across revisions is made.
+
+Cold deltas G11 vs G8: O0 +25%, O1 +21%, O2 +20%, dynamic +18%; RSS +9%,
+artifact +23%. G11 vs G10 at O1 strict: +8%.
+
+Owner claim (01_values.lua, O1 strict, medians):
+  owner: cold 1679 ms, warm 152 ms, --no-cache 1564 ms
+  lab:   cold 1570 ms, warm 110 ms, --no-cache 1480 ms  (G11, independent machine)
+Reproduced in direction and magnitude; the 4.3x stage claim is not measurable
+with this end-to-end instrument.
+
+Runtime of the programs at G11 (deep run 51402348472, perf.md, LuaNC O1 / PUC):
+startup 1.00, fib 1.50, tables 1.06, strings 1.00, patterns 0.67, gc 1.07
+(ms medians of 7 samples after 2 warm-ups - coarse for small values; G8/G10
+runtime numbers are from another machine and are not compared).

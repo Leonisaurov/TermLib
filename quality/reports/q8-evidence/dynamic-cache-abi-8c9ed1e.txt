@@ -1,0 +1,21 @@
+Q8.4 Native Dynamic and ABI at G11 8c9ed1e
+
+Static identity (the pinned tree):
+  compiler/src/luanc/backend/c/emit.lua:14          M.DYNABI = "luanc-dynamic-5"
+  compiler/src/luanc/backend/c/runtime/luanc_rt.c:2608  #define LNC_DYNABI "luanc-dynamic-5"
+  compiler/src/luanc/backend/c/runtime/luanc_rt.c:3004  a module is rejected when
+      its abi() string differs from LNC_DYNABI
+Migration: DYNABI 4 at G8 ff212b4 and G10 44af33c; 5 at G11 8c9ed1e.
+
+Executed:
+  - compiler/tests/run_dynamic_cache_tests.lua at 8c9ed1e, in the Q8 deep run
+    (run 51402348472): luanc-dynamic-cache.status = 0 (PASS). It covers cache
+    identity (compiler command content, runtime signature, ABI, codegen
+    flags), full content-hash verification before loading, private cache
+    directory, and concurrent/interrupted builds.
+  - Native artifact audit (same run): 17/17.
+  - Native Dynamic differential corpus (same run): 8 checks, 7 ok, 0 NEW.
+  - Dynamic-mode official suite: 16 PASS (5 XPASS) of 32 (matrix above).
+Relocated distribution and auto-compilation are product-side (g11 profile);
+the product pin is unchanged, so Q6's green native distribution stands and
+no g11 campaign is repeated.

@@ -1,0 +1,26 @@
+Q8.0 reconciliation (2026-12-23, observed before the Q8 campaigns)
+
+Quality Lab     7fcfb53 (round start), be76995 (Q8 prep), c686832 (bench probe fix)
+LuaNC G11       8c9ed1e6b109d801f9e9228e45bcd7825d93e01c
+                (also the tip of origin/feat/lua-native-compiler at pin time;
+                 pinned by commit, a campaign never follows the tip)
+Last fully       ab920b225b352d25dc08bc844cc4325cb02cf3d1
+green LuaNC      luanc run 51310743211: 14 jobs success + 2 skipped by design
+                 (benchmarks on demand, diagnostics)
+8c9ed1e's own    luanc run 51379916800: 13 jobs success + macOS (clang)
+luanc run        cancelled + 2 skipped by design; the run concludes failure
+                 only for macOS, a platform this lab cannot verify (Linux
+                 x86-64 only). Every Linux-verifiable job is green.
+Code identity    NO: ab920b2 is an ancestor of 8c9ed1e, but the range changes
+                 compiler/src/luanc/backend/c/emit.lua, runtime/luanc_co.c,
+                 luanc_lib.c, luanc_rt.c and luanc_rt.h, plus tests. The lab
+                 evaluates 8c9ed1e itself.
+Integration G13  dede078df9005a6876ebf2bcb820b4779af10253 (unchanged since Q6;
+                 no product campaign is repeated)
+Interop          candidate e2a904b (feat/luanc-interop); matrix 51398845325
+                 FAILED and luanc-interop 51398845327 in progress at check
+                 time -> not a green checkpoint. 9e300d8 stays the last green
+                 (interop run 50963497801) and no interop campaign runs.
+Platforms        verified by the lab: Linux x86-64 (ubuntu-latest) only.
+                 macOS, Windows, ARM64 and Bionic are the owner's CI, never
+                 this lab's evidence.

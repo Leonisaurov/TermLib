@@ -1,4 +1,211 @@
-# Acceptance matrix and publication report (Q7)
+# Acceptance matrix and publication report (Q8)
+
+Independent acceptance of the integrated alpha candidate, per component. A
+green CI of another agent is a candidate signal, never an acceptance. The Q7
+report below is kept as the historical baseline.
+
+## Q8 pins
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | current branch (`c686832` at the campaigns; round start `7fcfb53`) | this branch |
+| TermLib / LuaMake (G13) | `dede078` | consolidated checkpoint, unchanged since Q6 |
+| LuaNC (G11) | `8c9ed1e` | candidate checkpoint: its own `luanc` run is red only for cancelled macOS |
+| Interop | `9e300d8` | last green checkpoint; the candidate `e2a904b` has red mandatory CI |
+
+Q8.0 reconciliation (`q8-evidence/checkpoints-q8.txt`): `8c9ed1e`'s `luanc` run
+51379916800 is 13 jobs success + macOS (clang) cancelled + 2 skipped by design
+(benchmarks on demand, diagnostics). The run concludes failure only for macOS,
+a platform this lab cannot verify (it runs Linux x86-64). The last fully green
+checkpoint is `ab920b2` (run 51310743211, 14 jobs success). `ab920b2` is an
+ancestor of `8c9ed1e`, but the range changes the C emitter and the runtime
+sources: there is **no code identity**, so the lab evaluates `8c9ed1e` itself.
+Product `dede078` is unchanged (no product campaign repeated). Interop
+`e2a904b`: `matrix` 51398845325 failed and `luanc-interop` was in progress at
+pin time - not a green checkpoint, so no interop campaign runs.
+
+## Q8 campaigns
+
+| Campaign | Run | Result |
+| --- | --- | --- |
+| deep: official suite both modes, fuzz, benchmarks, six apps, Xmake, dynamic cache | 51402348472 | gate rejected: 4 blocking |
+| ASan/UBSan focused on `coroutine`, `calls`, `pm`, `nextvar` | 51402411535 | no sanitizer error; 2 XPASS |
+| A/B/C compile cost: G8 `ff212b4`, G10 `44af33c`, G11 `8c9ed1e`, one job | 51403391100 | G11 warm cache 14x at O1; the cold gap is not reduced |
+
+Deep gate: `official-standard` 3 NEW, `official-all-strict` 5 NEW,
+`official-all-dynamic` 7 NEW, `luanc-pty-studio` failed. XPASS:
+corpus-standard (4), repro (3), official-standard (3), strict (3),
+dynamic (5).
+
+## Q8.1 Findings revalidation
+
+| QA | State at G11 `8c9ed1e` | Evidence |
+| --- | --- | --- |
+| QA-023 `closure.lua` time | **CORRECTED with executed evidence** | `closure` passes in both modes (XPASS over a TIMEOUT baseline); a regression reopens it |
+| QA-003 `wrap` error object | **OPEN, not closed**: the 50x run is green and `06_coroutines` passes its four checks, but it flipped at G9 | nondeterministic by the lab's own records |
+| QA-026 native Studio PTY | **OPEN**: `start text 'Studio' never rendered`; the other five apps pass | repeated at G10 and G11 |
+| QA-031 null `memcpy` | **UBSan-clean again; executed confirmation still partial** | ASan run 51402411535: `pm` stops at `:211` (missing `load`) before the fixed path, `nextvar` passes |
+| QA-032 `ipairs` overflow | **CORRECTED and confirmed by execution**: `nextvar` passes in both modes | keeps its mandatory regression |
+| QA-033 table use-after-free | **NOT RE-EXECUTED**: no green Interop checkpoint | owner ASan job green at `249a03a` |
+| QA-035 `coroutine` segfault | **NOT CLOSED**: 0 crashes at G10/G11, `coroutine` passes both modes and ASan | 3 crashes at G9; one clean campaign is not proof for an intermittent crash |
+| QA-036 `calls` segfault | **NOT CLOSED**: strict KNOWN at `:80`, dynamic TIMEOUT (NEW) | no crash reproduced, intermittent |
+
+Mandatory regressions stay active: QA-025, QA-028 and QA-032 pass; QA-029 does
+not crash (strict `utf8` stays at the AOT boundary `:32`, dynamic `utf8` now
+passes).
+
+## Q8.2 Official conformance at G11
+
+| Round | Pin | strict | dynamic |
+| --- | --- | --- | --- |
+| Q4 | `ff212b4` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 18 known, 1 NEW |
+| Q6 | `592640c` | 6 pass, 5 skip, 15 known, 5 NEW | 9 pass, 5 skip, 10 known, 7 NEW, 2 XPASS |
+| Q7 | `44af33c` | 7 pass, 5 skip, 13 known, 6 NEW, 1 XPASS | 11 pass, 5 skip, 5 known, 10 NEW, 1 XPASS |
+| **Q8** | `8c9ed1e` | **10 pass, 5 skip, 11 known, 5 NEW, 3 XPASS** | **16 pass, 5 skip, 3 known, 7 NEW, 5 XPASS** |
+
+**Exact partition** (`OFFICIAL_MATRIX.md`, raw `official-all-*-8c9ed1e.json`):
+XPASS is a subset of PASS, never an extra category. Strict: 10 PASS
+(3 XPASS) + 5 SKIP + 11 KNOWN + 5 NEW + 1 EXCLUDED = 32. Dynamic: 16 PASS
+(5 XPASS) + 5 SKIP + 3 KNOWN + 7 NEW + 1 EXCLUDED = 32.
+
+Classification:
+
+- **Fully passed in both modes (10)**: `api`, `bwcoercion`, `closure` (XPASS),
+  `code`, `coroutine` (XPASS), `gengc`, `nextvar` (XPASS), `tpack`, `tracegc`,
+  `vararg`.
+- **Pass in dynamic only (6)**: `bitwise` (AOT contract), `goto`, `literals`
+  (XPASS), `pm`, `strings` (XPASS), `utf8`.
+- **Fails in every mode (6)**: `cstack`, `db`, `errors`, `math` (dynamic
+  PASS_STDOUT_DIFF), `sort` (dynamic PASS_STDOUT_DIFF), `verybig`.
+- **Timeout (4)**: `calls` (dynamic), `constructs` (dynamic), `gc` (dynamic),
+  `locals` (dynamic; in strict `locals` fails at the AOT boundary `:95`).
+- **Environment SKIP (5)**: `attrib`, `big`, `events`, `files`, `main`.
+  **Excluded**: `heavy`.
+
+NEW triage: strict `cstack:108`, `db:44`, `errors:46`, `locals:95` (AOT
+boundary), `sort:297` (`load`); dynamic `calls` TIMEOUT, `locals` TIMEOUT,
+`cstack:108`, `db:44`, `errors:30`, `math` PASS_STDOUT_DIFF (the random-seeds
+line), `sort` PASS_STDOUT_DIFF (the msec line). Most are deeper signatures of
+already-known files. `math` and `sort` in dynamic are **presentation
+differences** (nondeterministic text: random seeds, timing), not semantic
+errors; they stay listed as NEW until the owner triages them.
+
+**Owner comparison.** The owner's G11 block claims 12 files passed in its
+selection (`bitwise`, `bwcoercion`, `closure`, `coroutine`, `events`, `goto`,
+`literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort`
+pass with a nondeterministic-text difference), 2 skip, `errors` at `:30`, and
+`calls`/`constructs`/`gc`/`locals` TIMEOUT. The lab corroborates that set in
+**dynamic** mode; in strict, `bitwise`, `goto`, `pm`, `strings` and `utf8` stay
+at the AOT contract, which the owner's selection does not distinguish.
+`events` is SKIP in the lab because the PUC oracle cannot run it here (it
+segfaults in dynamic mode, it fails an assertion in strict): a **denominator
+difference**, not a product result. `errors` at `:30` matches the lab's
+dynamic run (strict fails later, at `:46`). The lab's independent 32-file
+corpus also adds passing files the owner does not run: `api`, `code`,
+`gengc`, `tpack`, `tracegc`.
+
+## Q8.3 Performance
+
+A/B/C in **one job on the same runner** (AMD EPYC 9V45, 4 cores), GNU time
+around the LuaNC CLI on the fixed 25-file corpus, 3 samples per file and
+level, medians (`q8-evidence/compile-cost-G{8,10,11}-*.{json,md}`). Conditions
+are measured separately, never compared across: cold (fresh cache per
+sample), warm (primed cache), no_cache (`--no-cache`; the flag exists only at
+G11), incremental (primed cache, one changed line).
+
+| Condition | Level/mode | G8 `ff212b4` | G10 `44af33c` | G11 `8c9ed1e` | G11 vs G8 |
+| --- | --- | --- | --- | --- | --- |
+| cold | O0 strict | 0.57 | 0.63 | 0.71 | **+25%** |
+| cold | O1 strict | 1.41 | 1.58 | 1.71 | **+21%** |
+| cold | O2 strict | 2.32 | 2.66 | 2.78 | **+20%** |
+| cold | O1 dynamic | 1.48 | 1.61 | 1.75 | **+18%** |
+| warm | O1 strict | 1.41 (no cache) | 1.59 (no cache) | **0.12** | |
+| no_cache | O1 strict | - | - | 1.64 | |
+| incremental | O1 strict | 1.43 (no cache) | 1.64 (no cache) | 0.13 | |
+| cold RSS | O1 strict, MB | 67.6 | 73.5 | 73.8 | +9% |
+| warm RSS | O1 strict, MB | 67.6 | 73.5 | 11.5 | |
+| cold size | O1 strict, KB | 200.4 | 240.6 | 247.2 | +23% |
+
+- **The warm-cache gain is real at G11 and only there.** Cache files before
+  the measured samples: 5 at G11, **0 at G8 and G10** - their "warm" rows are
+  cold recompiles and are never read as warm. At G11 the per-file median falls
+  from 1.71 s to 0.12 s at O1 (14x; 23x at O2; workload 42.4 -> 3.0 s) and peak
+  RSS from 73.8 to 11.5 MB. `no_cache` (1.64 s) stays at the cold cost, so the
+  gain is the object cache, not a side effect.
+- **Incremental rebuild**: with a primed cache and one changed line, 0.13 s at
+  O1 against 1.71 s cold: the module is rebuilt and the runtime objects are
+  reused.
+- **It does not reduce the cold gap.** Cold G11 is still 18-25% slower than G8
+  (Q7 measured 16-17% on another machine; this same-runner A/B is the
+  authoritative number) and slower than G10 at every level (O1 strict +8%).
+  The cold cost per generation has not gone down.
+- **Owner claim on `01_values`** (cold 1679 ms, warm 152 ms, `--no-cache`
+  1564 ms): **REPRODUCED in direction and magnitude at G11** - cold 1570 ms,
+  warm 110 ms, no_cache 1480 ms (medians, same instrument, independent
+  machine). The 4.3x stage claim remains the owner's instrument's (NO
+  VERIFICADO by this lab).
+- **Runtime of the programs** (`perf.md` at G11, LuaNC O1 / PUC medians):
+  startup 1.00, fib 1.50, tables 1.06, strings 1.00, patterns 0.67, gc 1.07.
+  They are millisecond medians (7 samples after 2 warm-ups), so small values
+  make the ratios coarse; G8/G10 runtime numbers come from another machine and
+  are not compared here.
+
+## Q8.4 Native Dynamic and ABI (DYNABI 5)
+
+- **Identity**: `DYNABI` is `luanc-dynamic-5` (`emit.lua:14`,
+  `luanc_rt.c:2608`); the runtime rejects a module whose ABI string differs
+  (`luanc_rt.c:3004`). G8 and G10 were `luanc-dynamic-4`, so the bump is inside
+  the G11 range (`q8-evidence/dynamic-cache-abi-8c9ed1e.txt`).
+- **Executed**: `run_dynamic_cache_tests.lua` PASS in the deep run (status 0:
+  cache identity, full content hash before loading, private cache directory,
+  concurrent and interrupted builds); native artifact audit 17/17; Native
+  Dynamic corpus 7 ok, 0 NEW; dynamic official suite 16 PASS.
+- **Relocated distribution / auto-compilation**: product-side. The product pin
+  is unchanged, so Q6's green native distribution stands and no g11 campaign
+  is repeated.
+- **Timeouts**: `calls`/`locals` dynamic TIMEOUT are not attributed to external
+  compilation without measurement; the owner documents a per-chunk compile
+  cost. The strict/dynamic separation is kept in every table above.
+
+## Q8.5 TermLib and Interop
+
+- **TermLib / LuaMake**: no new product candidate (`dede078` unchanged), so no
+  product campaign is repeated; the Q6 verdicts and conditions stand
+  (QA-020 launcher probe, QA-021 Studio popup). The Q8 deep run re-ran the
+  product suite (green), the product PTY audit (12/12), the native audit
+  (17/17), the security audit (15/15) and the LuaMake audit with Xmake
+  (12/12) at the same pin.
+- **Interop**: `e2a904b` is not a green checkpoint (`matrix` 51398845325
+  failed), so no campaign runs and QA-033/034 are not re-executed; `9e300d8`
+  remains the last green. LOVE Native stays at Q6's evidence (L1/L2 pass,
+  L3 fails in both harnesses). The G11 evaluation is not delayed by Interop.
+
+## Q8.6 Independent verdicts
+
+| # | Component | Verdict | Reason |
+| --- | --- | --- | --- |
+| 1 | TermLib conventional | **APROBAR** | unchanged candidate; product suite and PTY audit green again |
+| 2 | LuaMake conventional | **APROBAR** | Xmake differential 12/12 at the same pin |
+| 3 | Studio | **APROBAR CON CONDICIONES** | QA-021 documented; owner confirmation pending (the E2E was not re-run in Q8: the pin is unchanged) |
+| 4 | LuaMake native launcher | **RECHAZAR** | QA-020, no fix published at `dede078` |
+| 5 | TermLib Native distribution | **APROBAR** | Q6 native distribution green; not re-run (unchanged pin) |
+| 6 | LuaNC experimental | **RECHAZAR** - cannot leave the rejected state | the official suite improved (10 files fully passing both modes) and no crash reproduced, but 5 NEW strict and 7 NEW dynamic results remain, `calls`/`locals` time out, QA-026 fails and QA-035/036 are not closed |
+| 7 | Interop SDK | **NO VERIFICADO** in Q8 | no green checkpoint; the Q4 approval stays historical |
+| 8 | LOVE Native | **RECHAZAR como experimental** | last evidence: L3 fails in both harnesses; no new checkpoint |
+
+**Conventional alpha** (TermLib + LuaMake + Studio): **APROBAR CON CONDICIONES**
+(QA-021). **Ecosystem as a whole**: **RECHAZAR** - LuaNC still fails part of
+the official suite and the launcher still invokes an interpreter.
+
+**Answer to the priority question**: LuaNC G11 **cannot** leave the rejected
+state. It made real progress (`closure`, `coroutine` and `nextvar` now pass in
+both modes - 10 files fully pass; 16 of 32 pass in dynamic) and no crash
+reproduced, but the official suite still has NEW results and timeouts,
+QA-026 fails, and QA-035/036 stay open as intermittent.
+
+---
+
+# Q7 report (historical)
 
 Independent acceptance of the integrated alpha candidate, per component. A
 green CI of another agent is a candidate signal, never an acceptance. The Q6

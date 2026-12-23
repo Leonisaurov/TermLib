@@ -8,7 +8,9 @@
 # Q6 (deep run 51002685106 at G9 592640c): dynamic:goto and dynamic:pm now
 # pass (XPASS) and are promoted to mandatory - a regression reopens them.
 dynamic:calls	FAIL	fail:calls:162
-dynamic:closure	TIMEOUT	timeout
+# dynamic:closure (QA-023) and dynamic:nextvar (QA-032) pass at G11 8c9ed1e
+# (Q8 deep run 51402348472, XPASS): promoted to mandatory, a regression
+# reopens them.
 dynamic:constructs	TIMEOUT	timeout
 dynamic:coroutine	FAIL	fail:coroutine:238
 dynamic:cstack	FAIL	fail:cstack:24
@@ -18,7 +20,6 @@ dynamic:gc	TIMEOUT	timeout
 dynamic:literals	FAIL	fail:literals:83
 dynamic:locals	FAIL	fail:locals:74
 dynamic:math	FAIL	fail:math:47
-dynamic:nextvar	FAIL	fail:nextvar:8
 dynamic:sort	FAIL	fail:sort:16
 dynamic:strings	FAIL	fail:strings:15
 dynamic:verybig	FAIL	registers

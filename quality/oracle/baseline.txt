@@ -5,7 +5,9 @@
 # after re-verifying, never to make a red run green.
 bitwise	COMPILE_ERROR	module:bit32
 calls	FAIL	fail:calls:80
-closure	TIMEOUT	timeout
+# closure (QA-023) and nextvar (QA-032) pass at G11 8c9ed1e (Q8 deep run
+# 51402348472, XPASS) after executed revalidation: promoted to mandatory, a
+# regression reopens them.
 constructs	FAIL	fail:constructs:75
 coroutine	FAIL	fail:coroutine:238
 cstack	FAIL	fail:cstack:24
@@ -16,7 +18,6 @@ goto	FAIL	fail:goto:8
 literals	FAIL	fail:literals:9
 locals	FAIL	fail:locals:74
 math	FAIL	fail:math:288
-nextvar	FAIL	fail:nextvar:8
 pm	FAIL	fail:pm:211
 sort	FAIL	fail:sort:16
 # Strict AOT boundary: strings.lua:201 loads a chunk built at run time, which

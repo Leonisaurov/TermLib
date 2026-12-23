@@ -1,5 +1,38 @@
 # Handoff
 
+## Q8 round (2026-12-23, UTC)
+
+Mission: verify LuaNC G11's progress, revalidate the pending findings and decide whether the compiler can leave its rejected verdict. **The Q8 report and verdicts are at the top of `ACCEPTANCE.md`**; Q7 below it is historical.
+
+Pins: LuaNC G11 `8c9ed1e` (its own `luanc` run 51379916800 is red only for cancelled macOS - a platform the lab cannot verify; the last fully green checkpoint is `ab920b2`, run 51310743211, and there is **no code identity** between them), product `dede078` (unchanged - no product campaign repeated), Interop recorded at `9e300d8` (the candidate `e2a904b` has red mandatory CI: `matrix` 51398845325 failed).
+
+### Campaigns (all in GitHub Actions)
+
+- **deep/all** 51402348472 at G11: official suite both modes, fuzz, benchmarks, six apps, Xmake, Native Dynamic cache/ABI. Gate rejected: `official-standard` 3 NEW, 5 NEW strict, 7 NEW dynamic, `luanc-pty-studio`.
+- **asan** 51402411535 on official `coroutine`, `calls`, `pm`, `nextvar`: no sanitizer error (2 XPASS).
+- **bench A/B/C** 51403391100: G8, G10 and G11 in one job, cold/warm/no-cache/incremental.
+
+### What the round established
+
+- **Official suite**: strict 10 PASS (3 XPASS) + 5 SKIP + 11 KNOWN + 5 NEW; dynamic 16 PASS (5 XPASS) + 5 SKIP + 3 KNOWN + 7 NEW (1 excluded each). 10 files fully pass in both modes (`api`, `bwcoercion`, `closure`, `code`, `coroutine`, `gengc`, `nextvar`, `tpack`, `tracegc`, `vararg`).
+- **QA-023 corrected** with executed evidence (`closure` passes both modes, XPASS); **QA-032 confirmed by execution** (`nextvar` passes; promoted to mandatory).
+- **QA-035/036 not closed**: intermittent; `coroutine` passes both modes and ASan, `calls` is a dynamic TIMEOUT. **QA-003 not closed**: the 50x run is green and the corpus passes, but it flipped at G9.
+- **QA-026 still fails** (Studio native PTY, start text never rendered); the other five apps pass.
+- **QA-031**: UBSan clean again, executed confirmation still partial (`pm` stops at `:211`).
+- **Native Dynamic/ABI**: DYNABI 5, the dynamic cache tests pass, artifact audit 17/17, dynamic corpus 0 NEW.
+- **Performance** (A/B/C, one runner): at G11 the object cache cuts a warm compile from 1.71 s to 0.12 s at O1 (14x; RSS 73.8 -> 11.5 MB) and an incremental rebuild costs 0.13 s; G8/G10 have no cache reuse (0 cache files, warm = cold). The cold gap is **not** reduced: G11 is 18-25% slower than G8 and slower than G10 at every level. The owner's `01_values` claim (cold 1679 / warm 152 / no-cache 1564 ms) is reproduced at G11 (1570 / 110 / 1480 ms).
+- **Interop**: not evaluated (no green checkpoint).
+
+### Verdicts (short)
+
+TermLib conventional APROBAR; LuaMake conventional APROBAR; Studio APROBAR CON CONDICIONES (QA-021); native launcher RECHAZAR (QA-020); TermLib Native distribution APROBAR; LuaNC experimental RECHAZAR (cannot leave the state); Interop SDK NO VERIFICADO this round; LOVE Native RECHAZAR as experimental. Conventional alpha APROBAR CON CONDICIONES; ecosystem RECHAZAR.
+
+### Next moves
+
+1. LuaNC owner: triage the NEW official results (mostly deeper signatures; `math`/`sort` dynamic are nondeterministic-text differences), close QA-026, and keep hunting QA-035/036 with GC-stress or valgrind of `coroutine`/`calls`; `calls`/`locals` dynamic timeouts need a measurement of the per-chunk compile cost.
+2. Product owner: the launcher probe (QA-020); Studio owner: QA-021 timing.
+3. Interop owner: publish a green mandatory CI checkpoint; then the interop campaign and QA-033/034 re-execution run.
+
 ## Q7 round (2026-12-22, UTC)
 
 Mission: verify LuaNC G10's fixes independently and update the verdicts of components with new consolidated candidates. **The Q7 report and verdicts are at the top of `ACCEPTANCE.md`**; Q6 below it is historical.
