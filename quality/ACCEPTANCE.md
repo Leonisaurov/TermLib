@@ -18,7 +18,8 @@ G10 identity (`q7-evidence/checkpoints-q7.txt`): `44af33c` is documentation only
 success + 2 skipped by design: *benchmarks (on demand)*, *diagnostics*). At
 `44af33c` the `luanc` run 51240217383 was cancelled and `matrix` 51240217357 is
 green, so the checkpoint is pinned by code identity, not by its own green run.
-The LuaNC branch tip (`4fb3dbb`) is later and is never followed by a campaign.
+The LuaNC branch tip is later than the checkpoint and moved during this
+round; a campaign never follows it.
 
 ## Q7 campaigns
 
@@ -53,7 +54,7 @@ dynamic now **passes**).
 
 | Round | Pin | strict | dynamic |
 | --- | --- | --- | --- |
-| Q3 | `b712999` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 9 known, 10 NEW |
+| Q3 | `b712999` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 9 known, 10 NEW, 1 XPASS |
 | Q4 | `ff212b4` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 18 known, 1 NEW |
 | Q6 | `592640c` | 6 pass, 5 skip, 15 known, 5 NEW | 9 pass, 5 skip, 10 known, 7 NEW, 2 XPASS |
 | **Q7** | `44af33c` | **7 pass, 5 skip, 13 known, 6 NEW, 1 XPASS** | **11 pass, 5 skip, 5 known, 10 NEW, 1 XPASS** |
@@ -80,10 +81,11 @@ Classification (`OFFICIAL_MATRIX.md`, raw `official-all-*-44af33c.json`):
 
 The owner's seven files, revalidated: `bitwise` (dynamic), `bwcoercion`,
 `goto` (dynamic), `pm` (dynamic), `utf8` (dynamic), `vararg` pass as claimed;
-`events` is SKIP in the lab because the PUC oracle itself segfaults on it here -
-a **denominator difference**, not a product result. `tpack` passes in both
+`events` is SKIP in the lab because the PUC oracle cannot run it here (it
+segfaults in dynamic mode, it fails an assertion in strict) - a **denominator
+difference**, not a product result. `tpack` passes in both
 modes. The lab's selection is the full 32-file `--all` run in both modes; the
-owner's list is the 21-file default, so files like `api`, `code`, `db`,
+owner's list has 21 entries, so files like `api`, `code`, `db`,
 `cstack`, `gengc` and `tracegc` have no owner counterpart.
 
 Debug front: the official `db` file now fails at `:33` (was `:16` at G9), so the
@@ -111,15 +113,17 @@ the same machine**.
 - **Types 4.3x faster: NO VERIFICADO.** The lab's instrument is end-to-end and
   cannot isolate a compiler stage; the claim is the owner's instrument's.
 - **Total -24%: NO REPRODUCIDO.** On the corpus the G10 compile is 16-17%
-  slower at O0/O1/O2 (5-8 samples per file, tight min/max), with 7% more peak
-  RSS and 17-20% larger artifacts, which the C compiler also pays for.
+  slower at O0/O1/O2 (3 samples per file and level; the direction holds for
+  24-25 of 25 files in strict and 23 of 25 in dynamic), with 7% more peak
+  RSS and 17-24% larger artifacts, which the C compiler also pays for.
 - **Retained memory -50%: NO REPRODUCIDO** by the lab's proxy (peak RSS is 7%
   higher, not 50% lower); it is a different quantity from "retained after a
   collection".
 - **Generated code**: the LuaNC/PUC ratio at O1 (each run on its own machine)
   is roughly neutral: fib 1.14 -> 1.20, gc 1.09 -> 1.07, tables 1.09 -> 1.06,
   patterns 1.00 -> 0.67, startup and strings 1.00. The two runs had different
-  CPUs, so only the large change (`patterns`) is meaningful.
+  CPUs, so no change is attributed to the engine; `patterns` (1.00 -> 0.67)
+  is the only one worth re-measuring.
 - **Native Dynamic cost**: at G10 the dynamic O1 compile (1.65 s) is at the
   strict O1 cost (1.69 s) on the same machine; at G8 it was 10% over strict.
   The run-time per-chunk compile cost is what the owner documents for the
@@ -156,7 +160,7 @@ Windows distribution) is re-run.
 | --- | --- | --- | --- |
 | 1 | TermLib conventional | **APROBAR** | unchanged candidate; Q6 evidence stands, product suite and PTY audit green again in Q7 |
 | 2 | LuaMake conventional | **APROBAR** | four modalities 22/22 and the Xmake differential 12/12 stand (unchanged pin; deep audit 12/12 again) |
-| 3 | Studio | **APROBAR CON CONDICIONES** | QA-021 documented; owner confirmation pending |
+| 3 | Studio | **APROBAR CON CONDICIONES** | QA-021 documented; owner confirmation pending (the E2E was not re-run in Q7: the pin is unchanged) |
 | 4 | LuaMake native launcher | **RECHAZAR** | QA-020, no fix published at `dede078` |
 | 5 | TermLib Native distribution | **APROBAR** | Q6 native distribution green; not re-run (unchanged pin) |
 | 6 | LuaNC experimental | **RECHAZAR** - cannot leave the rejected state | no crash this round, but 6/10 NEW official results, QA-026, QA-023, QA-003, and QA-035/036 not closed |

@@ -89,11 +89,6 @@ for _, cfg in ipairs(configs) do
   }
 end
 
-lab.writefile(opts.json, json.encode({
-  pin = lab.pins(), host = { cpu = host_cpu, cores = host_cores },
-  samples = opts.samples, files = #files, results = results,
-}) .. "\n")
-
 local function cpu_model()
   local f = io.open("/proc/cpuinfo")
   if not f then return "unknown CPU" end
@@ -114,6 +109,11 @@ local function cpu_count()
 end
 local host_cpu = cpu_model()
 local host_cores = cpu_count()
+
+lab.writefile(opts.json, json.encode({
+  pin = lab.pins(), host = { cpu = host_cpu, cores = host_cores },
+  samples = opts.samples, files = #files, results = results,
+}) .. "\n")
 
 local md = {
   "# Compile-cost probe (independent)",

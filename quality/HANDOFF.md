@@ -8,7 +8,7 @@ Pins: LuaNC G10 `44af33c` (documentation over `3e482c5`, whose `luanc` run 51235
 
 ### Campaigns (all in GitHub Actions)
 
-- **deep** 51243955030 at G10: official suite both modes, fuzz, benchmarks, six apps, Xmake. Gate rejected: 6 NEW strict, 10 NEW dynamic, `luanc-pty-studio`.
+- **deep** 51243955030 at G10: official suite both modes, fuzz, benchmarks, six apps, Xmake. Gate rejected: `official-standard` 4 NEW, 6 NEW strict, 10 NEW dynamic, `luanc-pty-studio`.
 - **asan** 51243970396 on official `coroutine` and `calls`: no crash (known `:238` / `:80`).
 - **bench A/B** 51248876549: G8 and G10 measured in one job on the same machine.
 
@@ -18,7 +18,7 @@ Pins: LuaNC G10 `44af33c` (documentation over `3e482c5`, whose `luanc` run 51235
 - **No crashes** in this campaign (G9 had `coroutine` in both modes and `calls` in dynamic); QA-035/036 are intermittent and **not closed**.
 - **QA-031/032**: fixed in the source and no longer reported by UBSan; QA-031's exact path is not re-executed (`pm` stops at `:211`).
 - **Still open**: QA-026 (Studio PTY), QA-023 (closure timeout), QA-003 (50x green, corpus flips).
-- **Performance**: on the same machine G10 compiles the corpus 16-17% slower with 7% more peak RSS and 17-20% larger artifacts; the owner's 4.3x / -24% / -50% claims are not reproduced by the lab's end-to-end instrument (the stage claim is not measurable with it).
+- **Performance**: on the same machine G10 compiles the corpus 16-17% slower with 7% more peak RSS and 17-24% larger artifacts; the owner's 4.3x / -24% / -50% claims are not reproduced by the lab's end-to-end instrument (the stage claim is not measurable with it).
 
 ### Verdicts (short)
 

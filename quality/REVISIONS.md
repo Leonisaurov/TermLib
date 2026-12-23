@@ -170,9 +170,10 @@ workflow's own runs):
 | Integration G13 | `dede078` | yes, unchanged | Q6: `matrix` and `G10 integration` green |
 | Interop | `ed0cfbe` | **not yet** | its `luanc-interop` 51241565286 and `matrix` 51241565315 were in progress at pin time; `9e300d8` stays the last green checkpoint |
 
-The LuaNC branch tip is `4fb3dbb`, later than the checkpoint; a campaign
-never follows it. The Q7 pins are `dede078` / `44af33c` / `9e300d8`
-(Interop recorded only until its mandatory CI is green).
+The LuaNC branch tip (observed `4fb3dbb` at Q7.0) is later than the
+checkpoint and moved during the round; a campaign never follows it. The Q7
+pins are `dede078` / `44af33c` / `9e300d8` (Interop recorded only until its
+mandatory CI is green).
 
 ## Q7 campaign record (2026-12-22)
 
