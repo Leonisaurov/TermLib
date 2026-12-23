@@ -10,7 +10,7 @@ below is kept as the historical baseline.
 | --- | --- | --- |
 | Quality Lab | current branch (round start `4421e36`) | this branch |
 | TermLib / LuaMake (G14) | `2c4f2f8` | consolidated candidate: its own CI is green (`matrix` 51403043356, `G10 integration` 51403043423, `luanc` 51403057095) |
-| LuaNC integrated | `ab920b2` | G11 checkpoint (DYNABI **4**), the revision the product tree carries |
+| LuaNC integrated | `ab920b2` | G11 checkpoint (DYNABI **4**); the product tree carries its merge `d560842` (`ab920b2` + 3 integration patches), not a byte-identical copy |
 | LuaNC independent | `b29a86f` | candidate: `matrix` 51435304769 green, `luanc` 51435304513 completed red (was in progress at pin check) |
 | Interop | `9e300d8` | last green checkpoint; `610c40a` has red CI (`luanc-interop` 51435812952, `matrix` 51435813002) |
 
@@ -39,8 +39,8 @@ candidate.
 | Item | Executed result | Evidence |
 | --- | --- | --- |
 | TermLib conventional suite | **PASS**: `730 passed, 0 failed, 0 skipped` (includes `test_objcache`, `test_luanc_backend`, `test_studio`) | g11 run, `termlib-suite.status` 0 |
-| Inherited findings (`quality/repro/run.lua`) | **PASS**: 60 checks, 57 pass, 3 XPASS, 0 known, 0 new | g11 run, `repro-standard.json` |
-| LuaMake conventional + dependency resolution | **PASS**: g11 audit 11 pass, 1 skip (Xmake absent); deep run 51447124846 with Xmake 3.1.3: 12/12 | `luamake-audit.md`, `luamake-deep.md` |
+| Inherited findings (`quality/repro/run.lua`) | **PASS**: 60 checks, 57 pass, 3 XPASS, 0 known, 0 new | g11 run, `q9-evidence/repro-standard-51442144114.json` |
+| LuaMake conventional + dependency resolution | **PASS**: g11 audit 11 pass, 1 skip (Xmake absent); deep run 51447124846 with Xmake 3.1.3: 12/12 | `q9-evidence/luamake-audit-51442144114.md`, `q9-evidence/luamake-deep-51447124846.md` |
 | Four native contract modalities | **PASS**: 22/22 with interpreters masked | contract output |
 | Launcher without interpreters (**QA-020**) | **FAIL, persists**: launcher probe exit 99, "a Lua interpreter was invoked: build/native/no-lua/lua5.4" | `g11-native-contract.status` 1 |
 | Native distribution install/relocate/upgrade/uninstall | **PASS** | `g11-native-distribution.status` 0 |
@@ -49,9 +49,9 @@ candidate.
 | Studio native PTY (**QA-026**) | **Not reproduced** with G14's harness: Studio starts and its full scenario passes. The harness now identifies it by the Files panel instead of a product title, so this is a pass of the updated assertion, not of the old one | `g11-pty-studio.status` 0 |
 | Persistent backend selection / symbol navigation | covered by the product suite (`test_luanc_backend`, `test_studio`), green | TermLib suite |
 | Real terminals, bounded soaks | **PASS** | `g11-terminals`, `g11-soak*` statuses |
-| Product PTY audit, native audit, security audit | 12/12, 17/17, 15/15 | audit reports |
-| Integrated corpus `04_meta` | 1 ok, 12 fixed | `corpus-integrated.md` |
-| Official sample (21 files, strict) at `ab920b2` | 4 pass, 3 skip, 10 known, **4 NEW**, 0 XPASS | `official-standard.md` |
+| Product PTY audit, native audit, security audit | 12/12, 17/17, 15/15 | `q9-evidence/pty-audit-51442144114.md`, `q9-evidence/native-audit-51442144114.md`, `q9-evidence/security-audit-51442144114.md` |
+| Integrated corpus `04_meta` | 1 ok, 12 fixed | `q9-evidence/corpus-integrated-51442144114.md` |
+| Official sample (21 files, strict) at `ab920b2` | 4 pass, 3 skip, 10 known, **4 NEW**, 0 XPASS | `q9-evidence/official-standard-51442144114.md` |
 
 The 4 NEW of the strict sample are `coroutine` (`:307`), `errors` (`:46`),
 `locals` (`:95`, AOT boundary) and `sort` (`:297`, `load`). `coroutine` fails
@@ -105,9 +105,10 @@ use `2c4f2f8`'s own `compiler/tests/pty_apps.py`.
   finds its own compiler next to the executable (the integration patch) and
   the relocated distribution works.
 - **Cache identity and invalidation**: the dynamic cache/ABI tests pass at
-  `ab920b2` (deep run 51447124846, `luanc-dynamic-cache.status` 0: identity,
-  full content hash, private directory, concurrent and interrupted builds);
-  the integrated corpus and the product suite pass.
+  `ab920b2` (deep run 51447124846,
+  `q9-evidence/luanc-dynamic-cache-51447124846.status` 0: identity, full
+  content hash, private directory, concurrent and interrupted builds); the
+  integrated corpus and the product suite pass.
 - **Studio native PTY**: the deep run with `ab920b2`'s older harness still
   fails the `Studio` start text, while the g11 run with G14's harness passes
   the same app: the difference is the harness marker, now on the Files panel.
@@ -144,7 +145,7 @@ product's dynamic `require` without a manifest). Studio's TUI is not executed.
 - **Compiler identity**: the artifact records `pin.product = 2c4f2f8` and
   `pin.luanc = ""` because buildbench materializes no separate LuaNC tree; the
   probe invokes `$PRODUCT_ROOT/compiler/tools/luanc.lua`
-  (`quality/perf/build_cache.lua:69`), i.e. the product's own `compiler/`
+  (`quality/perf/build_cache.lua:71`), i.e. the product's own `compiler/`
   subtree (`d560842` = `ab920b2` + 3 integration patches), not the pin
   `ab920b2` used by the official matrix.
 - Limits: 2 samples; medians only; a different runner from the Q8 A/B, so the
