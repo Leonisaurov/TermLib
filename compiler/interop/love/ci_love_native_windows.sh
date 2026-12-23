@@ -92,47 +92,30 @@ if [ -n "$LOVEC" ]; then
     HOME="$DIAG/home" timeout -k 5 120 ./lovec.exe game 2>&1 || echo "(exit $?)"
     echo "--- run.log"
     find home -name run.log -exec cat {} \; 2>/dev/null || true
-    # A minimal WGL program next to the same DLLs: if it hangs or fails, Mesa
-    # is the problem, not the engine; its last printed step names the place.
-    echo "--- GL probe with the Mesa driver"
-    gcc -O0 -o "$DIAG/glprobe.exe" "$REPO_ABS/compiler/interop/love/gl_probe.c" -lopengl32 -lgdi32 -luser32 \
-      || echo "(glprobe build failed)"
+    # The game renders; does the process end?  A timeout kills it before a
+    # trace, so watch it and attach to the still-running process.
+    echo "--- lovec exit test (llvmpipe, LP_NUM_THREADS=0, 120 frames)"
     (
       export GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0
-      export ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
-      timeout -k 5 30 ./glprobe.exe 2>&1 || echo "(probe exit $?)"
-    ) || echo "(probe section exit $?)"
-
-    echo "--- lovec progress trace (llvmpipe)"
-    cat > "$DIAG/trace.gdb" <<'GDBEOF'
-set pagination off
-set breakpoint pending on
-break SDL_GL_CreateContext
-commands
-silent
-printf "TRACE SDL_GL_CreateContext\n"
-continue
-end
-break wglCreateContextAttribsARB
-commands
-silent
-printf "TRACE wglCreateContextAttribsARB\n"
-continue
-end
-break wglMakeCurrent
-commands
-silent
-printf "TRACE wglMakeCurrent\n"
-continue
-end
-run
-GDBEOF
-    (
-      export GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0
-      export ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
-      HOME="$DIAG/home" timeout -k 5 60 gdb -batch -x "$DIAG/trace.gdb" --args ./lovec.exe game 2>&1 \
-        | grep -E "TRACE|SIG|exited" | head -20
-    ) || echo "(trace exit $?)"
+      export ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy LOVE_NATIVE_AUTO_FRAMES=120
+      HOME="$DIAG/home" ./lovec.exe game > "$DIAG/exit-run.out" 2>&1 &
+      LPID=$!
+      WAITED=0
+      while kill -0 "$LPID" 2>/dev/null && [ "$WAITED" -lt 20 ]; do sleep 1; WAITED=$((WAITED+1)); done
+      if kill -0 "$LPID" 2>/dev/null; then
+        WINPID=$(ps -W | awk -v p="$LPID" '$1 == p { print $4; exit }')
+        echo "still alive after ${WAITED}s (windows pid $WINPID)"
+        if [ -n "$WINPID" ] && command -v gdb > /dev/null 2>&1; then
+          timeout -k 5 60 gdb -batch -p "$WINPID" -ex "set pagination off" \
+            -ex "bt 30" 2>&1 | tail -45
+        fi
+        kill "$LPID" 2>/dev/null || true
+      else
+        wait "$LPID"; echo "exited with $?"
+      fi
+      echo "--- output"
+      cat "$DIAG/exit-run.out"
+    )
   ) > "$LOVEC_OUT" 2>&1 || true
   echo "--- lovec diagnostic (console build, not shipped):"
   head -120 "$LOVEC_OUT"
