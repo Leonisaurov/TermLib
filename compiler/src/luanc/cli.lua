@@ -325,7 +325,8 @@ function M.main(argv, env)
   profile.record("startup", profile.now())
   local cmd = argv[1] or "help"
   if cmd == "version" or cmd == "--version" then
-    io.write("luanc " .. driver.VERSION .. "\n")
+    io.write("luanc " .. driver.VERSION .. " (native dynamic abi "
+      .. require("luanc.backend.c.emit").DYNABI .. ")\n")
     return 0
   elseif cmd == "help" or cmd == "--help" or cmd == "-h" then
     io.write(usage(), "\n")

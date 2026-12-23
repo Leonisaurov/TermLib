@@ -68,12 +68,60 @@ Rules agreed for these:
   `collectgarbage`); the public header is part of the runtime signature and
   `DYNABI` moved to `luanc-dynamic-4`, so a module built before the change
   is refused instead of mixing layouts.
+- G11 changed the internal layout of `lnc_state` again (the shared depth
+  counter of nested resumes) and `DYNABI` moved to `luanc-dynamic-5`.
 - Every runtime export a dynamic module can call is covered by the runtime
   signature hash, and the dynamic cache refuses a module built by another
   runtime or ABI (already tested in `run_dynamic_cache_tests.lua`).
 - A C extension is a plain shared object exporting `lnc_*` functions; a
   Lua module is the `lnc_dyn*` interface. Static libraries are the same
   objects linked into the executable (D-015).
+
+### Runtime compatibility and artifact invalidation (DYNABI 5)
+
+The runtime has exactly **one implementation**:
+`compiler/src/luanc/backend/c/runtime/*.c|h` in this branch. Every
+consumer - the installed CLI and SDK, Interop's modules, LÖVE, the
+Quality Lab's builds - must take it from a LuaNC build; nobody vendors or
+patches a private copy. A consumer that needs a runtime change asks for
+it here (LuaNC owns runtime internals, see the table below).
+
+Two strings identify a build:
+
+| String | Where | What it covers |
+| --- | --- | --- |
+| `DYNABI` (`luanc-dynamic-5`) | `emit.lua` and `luanc_rt.c` | the frozen ABI: `lnc_value` layout, tag values, `lnc_cfn` signature, `lnc_state`/`lnc_frame` layout |
+| `LNC_RUNTIME_SIG` | generated from the runtime exports | every `lnc_*` symbol and prototype a module may call |
+
+A host and a module are compatible only when **both** match. The check is
+made at load time, before any code runs: `lnc_dynabi()` and
+`lnc_dynruntime()` are compared with the host's values and a mismatch is
+refused with `incompatible native module ABI` or `the native module was
+built with a different LuaNC runtime than this host`.
+
+Artifacts are invalidated by identity, never by timestamp:
+
+- **Dynamic module cache** (`$XDG_CACHE_HOME/luanc/dynamic`): the key
+  hashes the chunk source and rendered chunk id, `DYNABI`, the runtime
+  signature, the compiler command *and the content of the compiler binary*,
+  the C compiler name, `LUANC_CFLAGS`/`LUANC_OPTIMIZE`, the platform and the
+  architecture. Each entry is published atomically (module first,
+  checksum after) and re-verified by its full content hash on use, so an
+  interrupted or concurrent publish is rejected as incomplete. A compiler
+  upgrade therefore cannot reuse modules it did not produce.
+- **Object cache** (runtime and generated units): objects are keyed by the
+  content of the sources and flags that produced them; a runtime edit
+  rebuilds them.
+- **Installed SDK/distribution**: the ABI string is printed by
+  `luanc version` (`abi ...`) and recorded in the distribution manifest;
+  the main agent updates the installed SDK only from a published
+  checkpoint, never by copying individual runtime files.
+
+To move the ABI: a `D-###` decision, bump `DYNABI` in both places, update
+this page and `decisions.md`, run the dynamic-cache contract tests, and
+announce the new string in the checkpoint handoff. Modules built against an
+older string keep working only with a host of that same string; mixing
+them is refused, never silently reconciled.
 
 ## 3. Quality Lab regression intake
 
