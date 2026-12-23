@@ -122,6 +122,7 @@ struct lnc_frame {
   int ncells;          /* static size of cells (n may grow past it) */
   int tbc_base;        /* first entry in S->tbc belonging to this frame */
   const char *callwhere; /* source position of the call that created it */
+  const char *currentline; /* source position of the call it is executing */
   lnc_closure *cl;     /* the function running in this frame */
   /* How the function was called ("f", "field"): recovered by codegen from
    * the call site's register and reported by debug.getinfo 'n'. */

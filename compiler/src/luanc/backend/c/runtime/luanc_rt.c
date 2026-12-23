@@ -1175,12 +1175,16 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->ncells = ncells;
   fr->tbc_base = S->ntbc;
   fr->callwhere = S->where;
+  fr->currentline = NULL;
   fr->cl = NULL;
   fr->name = S->callname;
   fr->namewhat = S->callwhat;
   S->callname = NULL;
   S->callwhat = NULL;
   fr->prev = S->frames;
+  /* While this frame runs, the one below it is suspended in this call:
+   * that call is its current line (debug.getinfo 'l' of outer levels). */
+  if (fr->prev) fr->prev->currentline = S->where;
   S->frames = fr;
 }
 

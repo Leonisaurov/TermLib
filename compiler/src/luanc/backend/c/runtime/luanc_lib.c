@@ -2615,12 +2615,15 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
         cl = fr->cl;
         fname = fr->name;
         fwhat = fr->namewhat ? fr->namewhat : "";
+        /* The line a frame is executing: its own position for the running
+         * frame, the call it is suspended in for the frames below. */
+        const char *pos = fr->currentline ? fr->currentline : fr->callwhere;
         if (!cl) {
           currentline = -1;  /* a C function has no current line */
         } else if (th && th != S->current) {
-          currentline = where_line(level <= 1 ? th->st.where : fr->callwhere);
+          currentline = where_line(level <= 1 ? th->st.where : pos);
         } else {
-          currentline = where_line(level == 1 ? S->where : fr->callwhere);
+          currentline = where_line(level == 1 ? S->where : pos);
         }
         is_main = cl && cl->linedefined == 0;
       }
