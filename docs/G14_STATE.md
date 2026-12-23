@@ -12,7 +12,7 @@ newest consolidated checkpoint is used, never an agent's moving tip.
 | --- | --- | --- | --- | --- | --- |
 | LuaNC | `feat/lua-native-compiler` | `270a4c0` (G12) | **`978df44`** - last fully green | `978df44`: luanc 51424255080 + matrix 51424255103 green; tip `270a4c0`: luanc 51445695528 red, matrix green | consolidated, merged (`4805c45`); the tip is not chased |
 | Interop | `feat/luanc-interop` | `e2a904b` | none green at observation | tip runs queued/in progress; earlier tips red | experimental candidate, not incorporated |
-| Quality Lab | `feat/quality-lab` | `7fcfb53` (Q7) | **Q7** consolidated | Q8 in preparation | independent gate |
+| Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | **Q9** consolidated | independent gate; Q9 pinned G14 `2c4f2f8` (verified) and LuaNC `ab920b2`; Q10 would pin this round |
 | TermLib | `integration/g10-luanc` | this branch | G13 as the integration base | CI per head | integration base |
 
 Validated checkpoints and candidates are different things: `978df44` (and Q9,
@@ -64,13 +64,21 @@ experimental candidates, and a tip whose own CI is red is not a checkpoint.
 
 Done: persistent conventional/LuaNC backend choice (`18b2ce5`), compiler
 diagnostics with `file:line` (existing), build/run/cancel (existing), symbols
-outline of the current file (`4f1caf6`, palette `symbols`, 4 unit tests).
+outline of the current file (`4f1caf6`, palette `symbols`, 4 unit tests),
+LOVE Native project discovery (`d15b7ab`: `love.project.lua` or
+`set_framework("love")` announced at startup, palette `love-check`; 3 tests).
 
-Pending: LOVE Native project discovery (needs G14.2), a build progress
-indicator beyond the output panel title, and the advanced search roadmap
-items. `tests/studio_e2e.py` covers the PTY flow; the palette, the backend
-toggle and the symbols outline are unit-tested only, and QA-021's
-context-dependent assertion stays in the E2E.
+QA-020 attribution (Q9): the lab job exports `LUA=lua5.4` globally, and the
+launcher's documented first line honors `$LUA`. The contract probe inherited
+it and exercised the override instead of the artifact's default; it now runs
+the no-interpreter case with `env -u LUA` and checks the override separately.
+
+Pending: a real LOVE build/run/package through the LuaMake interface (G14.2;
+Interop has the implementation, its branch has no green checkpoint yet), a
+build progress indicator beyond the output panel title, and the advanced
+search roadmap items. `tests/studio_e2e.py` covers the PTY flow; the palette,
+the backend toggle, the symbols outline and LOVE discovery are unit-tested
+only, and QA-021's context-dependent assertion stays in the E2E.
 
 ## G14.4 - Xmake compatibility
 

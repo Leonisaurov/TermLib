@@ -102,7 +102,12 @@ contract("native, interpreters masked", "PATH=" .. T.shquote(shims) .. ":\"$PATH
 
 -- The Lua launcher of a binary target, executed directly, must run with no
 -- interpreter when the build was made by a native LuaMake: it re-executes
--- that binary (--run-script) instead of probing PATH.
+-- that binary (--run-script) instead of probing PATH. The probe unsets LUA:
+-- an explicit LUA is the documented override for a user or harness that
+-- wants to force an interpreter, and a CI job that exports it globally
+-- (Quality Lab does) would otherwise make this check press the override
+-- instead of testing the artifact's default. The override itself is checked
+-- right after.
 local probe = outdir .. "/launcher-probe"
 T.run("mkdir -p " .. T.shquote(probe))
 T.writefile(probe .. "/xmake.lua",
@@ -110,15 +115,28 @@ T.writefile(probe .. "/xmake.lua",
 T.writefile(probe .. "/main.lua", 'print("launcher-ok")\n')
 local probe_built = T.run("cd " .. T.shquote(probe) .. " && " .. T.shquote(native) .. " -P . build hello")
 local probe_code, probe_out, probe_err = T.capture(
-  "cd " .. T.shquote(probe) .. " && PATH=" .. T.shquote(shims) .. ":\"$PATH\" ./build/bin/hello",
+  "cd " .. T.shquote(probe) .. " && env -u LUA PATH=" .. T.shquote(shims) .. ":\"$PATH\" ./build/bin/hello",
   outdir .. "/launcher-probe.out", outdir .. "/launcher-probe.err", outdir .. "/launcher-probe.code")
 if probe_built and tonumber(probe_code) == 0 and (probe_out or ""):find("launcher-ok", 1, true) then
-  print("launcher probe (no interpreter): PASS")
+  print("launcher probe (no interpreter, LUA unset): PASS")
 else
   failures = failures + 1
-  print("launcher probe (no interpreter): FAIL (exit " .. tostring(probe_code) .. ")")
+  print("launcher probe (no interpreter, LUA unset): FAIL (exit " .. tostring(probe_code) .. ")")
   print("  out: " .. tostring(probe_out))
   print("  err: " .. tostring(probe_err))
+end
+-- Documented override: with LUA set, the launcher must use that interpreter
+-- (it is how a harness or a user forces one), so the shim is invoked.
+local ov_code, _, ov_err = T.capture(
+  "cd " .. T.shquote(probe) .. " && PATH=" .. T.shquote(shims) .. ":\"$PATH\" LUA=lua5.4 ./build/bin/hello",
+  outdir .. "/launcher-override.out", outdir .. "/launcher-override.err", outdir .. "/launcher-override.code")
+if probe_built and tonumber(ov_code) == 99
+  and (ov_err or ""):find("a Lua interpreter was invoked", 1, true) then
+  print("launcher override (LUA honored): PASS")
+else
+  failures = failures + 1
+  print("launcher override (LUA honored): FAIL (exit " .. tostring(ov_code) .. ")")
+  print("  err: " .. tostring(ov_err))
 end
 
 if failures > 0 then
