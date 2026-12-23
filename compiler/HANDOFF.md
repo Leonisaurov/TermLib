@@ -33,15 +33,51 @@ Read this first if you continue the work in a new session.
 
 ## G11 continuation
 
-- Open official-suite files and their root causes are in `docs/CONFORMANCE.md`;
-  the diagnostic format (`chunkid:line:` without column/stage) is the main
-  shared blocker, the rest are isolated runtime details.
-- Native Dynamic compile cost (G11.3): each `load()` miss runs three shell
-  layers and two `cc` invocations; the load path does not enable the object
-  cache; the `.so` cache is keyed by chunk content, so unique chunks never
-  reuse it. There is no phase instrumentation yet: measure before any
-  structural change. The `-Bsymbolic` link, per-load environments, closure
-  independence, ABI/runtime checks and atomic publishing are invariants.
+- Official suite (verified run 51276229853 at `c4d6dbb`): 11 pass plus 2
+  skipped because the reference fails them. Passing: bitwise, bwcoercion,
+  closure, events, goto, literals, nextvar, pm, strings, utf8, vararg
+  (sort passes with a timing-text difference). Still failing: `coroutine`
+  (an uncaught resume of a dead coroutine after a caught yield-across-C
+  error), `errors` (`:30`), and the TIMEOUTs: `calls` (binary chunks: the
+  AOT boundary, no bytecode loader), `constructs`/`gc`/`locals` (cost of
+  native compilation per `load()`).
+- Native Dynamic cost, measured with `LUANC_DYNPROFILE` (runs
+  51271049050 and 51283049918): 120-172 ms per `load()` miss (the spread is
+  runner load). `cc` plus link are ~60-66 ms of wall time, compiler
+  startup 3-4 ms of CPU, frontend + lowering + optimization below 0.6 ms;
+  the rest is process, shell and I/O waits. Options measured and not
+  adopted: the native frontend (A/B 176.5 vs 164.1 ms per load: the
+  natively compiled compiler spends more CPU in emission than the
+  interpreter), `-O0` modules (155.5 ms, -5%, but the loaded code runs
+  slower) and one cc invocation for compile+link (66 vs 61 ms: reverted).
+  `compiler/tools/dynprofile.lua` aggregates a log; the diagnostics job
+  runs the synthetic and official profiles with `[dynprofile]`.
+- The `.so` cache is keyed by chunk content, so unique chunks never reuse
+  it; gc/locals/constructs stay cost-bound (constructs alone generates
+  thousands of distinct chunks). The `-Bsymbolic` link, per-load
+  environments, closure independence, ABI/runtime checks and atomic
+  publishing are invariants.
+
+## Compile cost (independent A/B, Quality Lab Q7)
+
+The lab measured G10 compiling the 25-file corpus 16-17% slower than G8
+(strict, O0-O2) with 7% more peak RSS and 17-24% larger binaries. Local
+attribution (same corpus, `--emit=c`, no C compiler):
+
+- IR instructions: 13709 -> 13836 (+0.9%): the frontend stages did not
+  regress.
+- Generated C: 1332 KB -> 1955 KB (+47%), almost all debug
+  instrumentation: hooks 192 KB, `S->varinfo` 166 KB, local names 82 KB,
+  call names 63 KB, upvalue names 39 KB, source positions +54 KB.
+- Runtime C sources: +13%, and every `luanc compile` rebuilt them: the
+  CLI compile path did not use the object cache (only `run` did), and the
+  runtime is ~80% of the C handed to `cc`. `compile` now enables the
+  object cache (`--no-cache` disables it, the load() path keeps it off),
+  and a single-unit program also goes through `build_units` when the cache
+  is on (it used one combined cc invocation and bypassed the cache):
+  `test_cache` checks the routing with a stubbed `os.execute` (6 cc calls
+  cold, 1 warm), and the benchmarks job times cold/warm/no-cache CLI
+  compiles.
 
 ## Where things are
 

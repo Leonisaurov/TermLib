@@ -66,6 +66,20 @@ The diagnostics job (`run_official.lua --probe` with per-file isolation,
 the adaptive line ladder and bounded valgrind runs) is the tool for the
 remaining official files; its outputs are uploaded as an artifact.
 
+## G11 block (in progress; official matrix verified at c4d6dbb)
+
+| Front | Result |
+| --- | --- |
+| QA-031/032 | still CORREGIDO in the source; the lab's executed confirmation of QA-031 stays partial (Q7) |
+| QA-035/036 | NOT CLOSED: no crash in the G10/G11 campaigns, but the lab keeps them open for one clean campaign (they are intermittent) |
+| QA-003, QA-023, QA-026 | still open (Q7): QA-023's `closure.lua` now passes the official run after the weak-table scrub; the QA stays open until the lab revalidates |
+| Official suite (c4d6dbb) | **11 pass** (`bitwise`, `bwcoercion`, `closure`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `sort` passes with a timing-text difference); 2 skip (the reference fails `attrib`, `files`); `coroutine` and `errors` fail; `calls` (AOT boundary: bytecode loading), `constructs`, `gc`, `locals` TIMEOUT (cost of native compilation per load) |
+| load() messages | the dynamic loader compiles the chunk as written and reports errors against the original source in the reference format (`chunkid:line: message near token`); the compiler keeps its detailed format for the CLI |
+| Error details | names follow the active local at the instruction (live ranges), method lookups report  method 'x', and a C function reports its own line, not a stale one from the function that returned |
+| C frames | pcall/xpcall expose their C frame to __close handlers even when called in tail position |
+| math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
+| Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache |
+
 ## Last campaign (CI run 50936296155, pin b712999)
 
 | Front | Result |

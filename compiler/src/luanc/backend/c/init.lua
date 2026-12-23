@@ -15,11 +15,13 @@ function M.compile(lowered, opts)
   end
   local units = emit.units(lowered, opts)
   local result
-  if #units > 1 or opts.dynamic then
+  if #units > 1 or opts.dynamic or opts.cache or opts.cache_objects then
     -- separate compilation: one cached object per module (and the shared
-    -- object of a Native Dynamic module)
+    -- object of a Native Dynamic module); with the cache enabled the
+    -- runtime objects are reused across invocations
     result = build.build_units(units, opts)
   else
+    -- one cc invocation for the whole program: the fastest cold build
     result = build.build(units[1].code, opts)
   end
   result.ir = lowered
