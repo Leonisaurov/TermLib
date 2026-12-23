@@ -11,9 +11,11 @@
 --   termlib  kind "tool": `bin/luamake build termlib` with no native step -
 --            the build tool itself (project load, dependency graph, bundle).
 --   hello    kind "compile": the product's LuaNC compiling examples/hello.lua
---            (`luanc compile --root <product>`), a small program.
+--            in Native Dynamic (`luanc compile --aot=dynamic`, two roots).
 --   studio   kind "compile": the same for studio/main.lua. Studio's TUI cannot
---            be executed here, so only the compiler path is measured.
+--            be executed here, so only the compiler path is measured. Dynamic
+--            is the mode the apps run in; strict AOT cannot resolve the
+--            product's dynamic require(...) without a manifest.
 --
 -- Why this shape: in G14 every LuaMake target is Lua, so LuaMake's own
 -- object cache has no C object to cache; the object cache G14 uses as its
@@ -124,7 +126,9 @@ local function run_once(target, condition, luanc_cache, log)
     lab.mkdirp(work .. "/out")
     local extra = (condition == "no_cache") and " --no-cache" or ""
     -- Two roots: the project root and src/ (the product's add_includedirs).
-    cmd = ("env PATH=%s:$PATH CC_LOG=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' lua5.4 %s compile %s --root %s --root %s -O1 --aot=strict -o %s%s"):format(
+    -- Native Dynamic: the mode the apps run in; strict AOT cannot resolve the
+    -- product's dynamic require(...) without a manifest.
+    cmd = ("env PATH=%s:$PATH CC_LOG=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' lua5.4 %s compile %s --root %s --root %s -O1 --aot=dynamic -o %s%s"):format(
       shim, lab.shquote(log), lab.shquote(luanc_cache), luanc,
       lab.shquote(opts.product .. "/" .. (s.entry or "")), lab.shquote(opts.product),
       lab.shquote(opts.product .. "/src"), lab.shquote(out), extra)
