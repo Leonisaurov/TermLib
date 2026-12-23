@@ -2569,7 +2569,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-4"
+#define LNC_DYNABI "luanc-dynamic-5"
 
 /* Content signature of the runtime this host carries (set by build.lua from
  * the runtime sources); dynamic modules export theirs and must match. */

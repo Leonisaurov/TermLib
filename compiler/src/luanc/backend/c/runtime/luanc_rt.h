@@ -350,6 +350,10 @@ struct lnc_state {
    * void* so the layout is identical whether or not the loader is
    * compiled in (a loaded module shares this header). */
   void *dynmods;
+  /* Nested resumes in flight, shared by every thread: the reference's
+   * nCcalls limit makes an infinite recursion of coroutines raise "C
+   * stack overflow" (each thread has its own C stack here). */
+  int resume_depth;
 };
 
 /* Values ------------------------------------------------------------- */

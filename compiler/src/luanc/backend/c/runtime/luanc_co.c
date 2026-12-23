@@ -605,6 +605,15 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
     if (outcap > 0) out[0] = lnc_newstr_c(S, "cannot resume non-suspended coroutine");
     return -1;
   }
+  /* The reference's C-call limit (nCcalls) is shared by every coroutine, so
+   * an infinite recursion of resumes fails with "C stack overflow".  Here
+   * each thread has its own C stack, so the depth is counted in the shared
+   * state instead. */
+  if (S->resume_depth >= 200) {
+    if (outcap > 0) out[0] = lnc_newstr_c(S, "C stack overflow");
+    return -1;
+  }
+  S->resume_depth++;
   /* Copy the arguments while the caller is still the running thread: they
    * live on its stack and must cross into the thread's heap buffer before
    * any switch (and any allocation) can invalidate that reasoning. */
@@ -634,6 +643,7 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
   lnc_ctx_switch(cur, co);
   lnc_thread_load(S, cur);
   S->frames = rfr.prev;  /* running again: drop the synthetic C frame */
+  S->resume_depth--;
   if (co->failed) {
     if (outcap > 0) out[0] = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
     return -1;

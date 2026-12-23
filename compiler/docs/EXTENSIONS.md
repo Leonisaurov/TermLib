@@ -26,7 +26,7 @@ Owners:
   `lnc_register_module`.
 - Userdata: `lnc_file` (`FILE*`) is the only userdata type today, with a
   metatable for its methods and `__gc`/`__close`.
-- Native Dynamic ABI (`luanc-dynamic-4`): a shared module exports
+- Native Dynamic ABI (`luanc-dynamic-5`): a shared module exports
   `lnc_dynabi()`, `lnc_dynruntime()`, `lnc_dyninit()` and `lnc_dynopen()`;
   the host executable exports the runtime symbols. Modules are linked with
   `-Bsymbolic`.

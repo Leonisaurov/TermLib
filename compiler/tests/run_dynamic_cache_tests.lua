@@ -345,7 +345,7 @@ if buildok then
   T.run("mkdir -p " .. T.shquote(abiroot))
   T.run("cp -a " .. T.shquote(here .. "/..") .. "/src " .. T.shquote(abiroot .. "/src"))
   T.run("mkdir -p " .. T.shquote(abiroot .. "/tools") .. " && cp " .. T.shquote(cli) .. " " .. T.shquote(abiroot .. "/tools/luanc.lua"))
-  T.run("sed -i 's/luanc-dynamic-4/luanc-dynamic-x/' " .. T.shquote(abiroot .. "/src/luanc/backend/c/emit.lua"))
+  T.run("sed -i 's/luanc-dynamic-5/luanc-dynamic-x/' " .. T.shquote(abiroot .. "/src/luanc/backend/c/emit.lua"))
   local c13, o13, _, n13 = run_host("abi-mismatch", {
     cache = workdir .. "/cache-abi-mismatch",
     inner = string.format("%s %s \"$@\"", T.shquote(refexe), T.shquote(abiroot .. "/tools/luanc.lua")),
