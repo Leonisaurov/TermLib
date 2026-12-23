@@ -84,10 +84,22 @@ if [ -n "$LOVEC" ]; then
     HOME="$DIAG/home" timeout -k 5 120 ./lovec.exe game 2>&1 || echo "(exit $?)"
     echo "--- run.log"
     find home -name run.log -exec cat {} \; 2>/dev/null || true
-    echo "--- lovec game under gdb (only if the plain run failed)"
+    echo "--- lovec attach backtrace (a hang cannot be traced from a killed run)"
     if command -v gdb > /dev/null 2>&1; then
-      timeout -k 5 90 gdb -batch -ex "set pagination off" -ex run -ex "thread apply all bt" \
-        --args ./lovec.exe game 2>&1 | tail -40 || echo "(gdb exit $?)"
+      HOME="$DIAG/home" ./lovec.exe game > "$DIAG/attach.out" 2>&1 &
+      LPID=$!
+      sleep 40
+      WINPID=$(ps -W | awk -v p="$LPID" '$1 == p { print $4; exit }')
+      if [ -n "$WINPID" ]; then
+        timeout -k 5 60 gdb -batch -p "$WINPID" -ex "set pagination off" \
+          -ex "thread apply all bt" 2>&1 | tail -120 || echo "(gdb exit $?)"
+      else
+        echo "(no Windows pid for $LPID)"
+        ps -W | grep -i lovec | head -3 || true
+      fi
+      kill "$LPID" 2>/dev/null || true
+      echo "--- attach stdout"
+      head -10 "$DIAG/attach.out" 2>/dev/null || true
     fi
   ) > "$LOVEC_OUT" 2>&1 || true
   echo "--- lovec diagnostic (console build, not shipped):"
