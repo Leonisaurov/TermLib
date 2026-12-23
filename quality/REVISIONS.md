@@ -173,3 +173,18 @@ workflow's own runs):
 The LuaNC branch tip is `4fb3dbb`, later than the checkpoint; a campaign
 never follows it. The Q7 pins are `dede078` / `44af33c` / `9e300d8`
 (Interop recorded only until its mandatory CI is green).
+
+## Q7 campaign record (2026-12-22)
+
+| Profile | Pin file (sha256) | Product | LuaNC | Interop | Run |
+| --- | --- | --- | --- | --- | --- |
+| deep | `deep.pin` (`8a51dbf195c4`) | `dede078` | `44af33c` | `9e300d8` | 51243955030 |
+| asan (focused) | `g11.pin` (`ae500883c1d9`) | - | `44af33c` | - | 51243970396 |
+| bench A/B (focused) | `deep.pin` (`8a51dbf195c4`) | - | `ff212b4` and `44af33c` | - | 51248876549 |
+
+The Q6 historical reports keep their own pins (`dede078` / `592640c` /
+`9e300d8`); nothing in this round overwrites them. The Q6 official matrix is
+archived as `q6-evidence/OFFICIAL_MATRIX-592640c.md`, and the G10 raw reports
+are `official-all-strict-44af33c.json` and `official-all-dynamic-44af33c.json`.
+No Interop campaign ran: `ed0cfbe` has red mandatory CI (`luanc-interop`
+51241565286, `matrix` 51241565315).

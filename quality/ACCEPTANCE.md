@@ -1,4 +1,180 @@
-# Acceptance matrix and publication report (Q6)
+# Acceptance matrix and publication report (Q7)
+
+Independent acceptance of the integrated alpha candidate, per component. A
+green CI of another agent is a candidate signal, never an acceptance. The Q6
+report below is kept as the historical baseline.
+
+## Q7 pins
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | `188567e` (round start `965afbd`) | this branch |
+| TermLib / LuaMake (G13) | `dede078` | consolidated checkpoint, unchanged since Q6 |
+| LuaNC (G10) | `44af33c` | consolidated checkpoint (documentation over the green `3e482c5`) |
+| Interop | `9e300d8` | last green checkpoint; the tip `ed0cfbe` is red and not pinned |
+
+G10 identity (`q7-evidence/checkpoints-q7.txt`): `44af33c` is documentation only
+(3 files, +33/-5) over `3e482c5`, whose `luanc` run 51235301197 is green (14 jobs
+success + 2 skipped by design: *benchmarks (on demand)*, *diagnostics*). At
+`44af33c` the `luanc` run 51240217383 was cancelled and `matrix` 51240217357 is
+green, so the checkpoint is pinned by code identity, not by its own green run.
+The LuaNC branch tip (`4fb3dbb`) is later and is never followed by a campaign.
+
+## Q7 campaigns
+
+| Campaign | Run | Result |
+| --- | --- | --- |
+| deep: official suite both modes, fuzz, benchmarks, six apps, Xmake | 51243955030 | gate rejected: 4 blocking |
+| ASan/UBSan focused on official `coroutine`, `calls` | 51243970396 | no crash: known `coroutine:238`, `calls:80` |
+| A/B compile-cost probe, G8 and G10 in one job | 51248876549 | G10 is slower on this workload |
+
+Deep gate: `official-standard` 4 NEW, `official-all-strict` 6 NEW,
+`official-all-dynamic` 10 NEW, `luanc-pty-studio` failed. XPASS: corpus
+`06_coroutines` (4), repro QA-003 (3), official `tpack` in both modes.
+
+## Q7.1 LuaNC G10 revalidation
+
+| QA | State at G10 `44af33c` | Evidence |
+| --- | --- | --- |
+| QA-031 null `memcpy` | **CORRECTED IN THE SOURCE**, UBSan no longer reports it | `buf_add` returns before `memcpy` when `n == 0`; the sanitized `pm` run now stops at `pm:211` (missing `load`) before that path, so the executed confirmation is partial |
+| QA-032 `ipairs` overflow | **CORRECTED IN THE SOURCE**, UBSan no longer reports it | the increment is unsigned (`(uint64_t)i + 1u`); `nextvar` now fails later, at `:488` |
+| QA-033 table use-after-free | **NOT RE-EXECUTED** | Interop front: the tip is red, no campaign; the owner's ASan job was green at `249a03a` (`7c5a79e`) |
+| QA-035 coroutine segfault | **NOT CLOSED**: 0 crashes at G10 (1 campaign, both modes), 3 crashes at G9 | one clean campaign is not proof for an intermittent crash |
+| QA-036 calls segfault | **NOT CLOSED**: 0 crashes at G10; `calls` dynamic is now TIMEOUT | same |
+| QA-003 `wrap` error object | **OPEN**: the 50x run was green, but the corpus `06_coroutines` XPASSed here and failed at G9 | nondeterministic by the lab's own records |
+| QA-023 `closure.lua` time | **OPEN**: `closure` TIMEOUT (>120 s) in both modes | no measurable progress |
+| QA-026 native Studio PTY | **OPEN**: `start text 'Studio' never rendered`; the other five apps pass | owner LuaNC |
+
+Mandatory regressions: QA-025 passes (dynamic corpus, no entry left), QA-028
+passes, QA-029 no longer crashes (strict `utf8` stops at the AOT boundary `:32`,
+dynamic now **passes**).
+
+## Q7.2 Official conformance at G10
+
+| Round | Pin | strict | dynamic |
+| --- | --- | --- | --- |
+| Q3 | `b712999` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 9 known, 10 NEW |
+| Q4 | `ff212b4` | 6 pass, 5 skip, 19 known, 1 NEW | 7 pass, 5 skip, 18 known, 1 NEW |
+| Q6 | `592640c` | 6 pass, 5 skip, 15 known, 5 NEW | 9 pass, 5 skip, 10 known, 7 NEW, 2 XPASS |
+| **Q7** | `44af33c` | **7 pass, 5 skip, 13 known, 6 NEW, 1 XPASS** | **11 pass, 5 skip, 5 known, 10 NEW, 1 XPASS** |
+
+Classification (`OFFICIAL_MATRIX.md`, raw `official-all-*-44af33c.json`):
+
+- **Complete in both modes (7)**: `api`, `bwcoercion`, `code`, `gengc`,
+  `tpack` (XPASS, promoted), `tracegc`, `vararg`.
+- **Pass in dynamic only (4)**: `bitwise` (AOT contract), `goto`, `pm`,
+  `utf8` - all real dynamic passes now.
+- **Crashes**: none in this campaign (G9 had `coroutine` in both modes and
+  `calls` in dynamic).
+- **Incompatible with the strict contract**: `constructs`, `math`, `verybig`
+  (KNOWN) and `utf8` (KNOWN, the `load()` boundary).
+- **Timeout**: `closure` (both), `gc` (dynamic), `calls` and `locals`
+  (dynamic; the owner documents the per-chunk compile cost).
+- **Moved deeper, still failing (NEW signature)**: `db` (`:16` -> `:33`),
+  `errors` (`:20` -> `:21`/`:40`), `nextvar` (`:456` -> `:488`), `sort`
+  (`:16` -> `:98`), `math` dynamic (`:47` -> `:418`), `strings` dynamic
+  (`:15` -> `:407`), `constructs` dynamic, `cstack` (`:108`), `locals` strict
+  (now the AOT boundary at `:95`).
+- **Environment SKIP (5)**: `attrib`, `big`, `events`, `files`, `main`.
+  **Excluded**: `heavy`.
+
+The owner's seven files, revalidated: `bitwise` (dynamic), `bwcoercion`,
+`goto` (dynamic), `pm` (dynamic), `utf8` (dynamic), `vararg` pass as claimed;
+`events` is SKIP in the lab because the PUC oracle itself segfaults on it here -
+a **denominator difference**, not a product result. `tpack` passes in both
+modes. The lab's selection is the full 32-file `--all` run in both modes; the
+owner's list is the 21-file default, so files like `api`, `code`, `db`,
+`cstack`, `gengc` and `tracegc` have no owner counterpart.
+
+Debug front: the official `db` file now fails at `:33` (was `:16` at G9), so the
+debug tests progress further but still fail; the individual hook kinds are not
+isolated by the official file, and the owner's per-hook evidence is its own,
+not the lab's.
+
+## Q7.3 Performance
+
+The owner's numbers come from `benchmarks/profile.lua` (the compiler compiling
+itself), interpreted vs native, at `bf0c08d`: types 136.8/204.9 -> 31.5/46.9 ms
+(4.3x), total 438.4/739.7 -> 330.8/529.9 ms (-24%), and 1473 KB retained after a
+collection instead of 2943 KB. The lab's instrument is independent: GNU time
+around the LuaNC CLI on the fixed 25-file corpus, measuring wall seconds and
+peak RSS of the whole compile (CLI + gcc), with both revisions in **one job on
+the same machine**.
+
+| Mode | Level | G8 median s | G10 median s | Delta | G8 RSS MB | G10 RSS MB | G8 size KB | G10 size KB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| strict | O0 | 0.56 | 0.65 | **+16%** | 50.9 | 55.3 | 256.2 | 300.7 |
+| strict | O1 | 1.44 | 1.69 | **+17%** | 67.6 | 72.3 | 200.4 | 240.6 |
+| strict | O2 | 2.45 | 2.85 | **+16%** | 78.9 | 84.4 | 208.4 | 258.0 |
+| dynamic | O1 | 1.59 | 1.65 | +4% | 68.3 | 72.8 | 216.9 | 257.1 |
+
+- **Types 4.3x faster: NO VERIFICADO.** The lab's instrument is end-to-end and
+  cannot isolate a compiler stage; the claim is the owner's instrument's.
+- **Total -24%: NO REPRODUCIDO.** On the corpus the G10 compile is 16-17%
+  slower at O0/O1/O2 (5-8 samples per file, tight min/max), with 7% more peak
+  RSS and 17-20% larger artifacts, which the C compiler also pays for.
+- **Retained memory -50%: NO REPRODUCIDO** by the lab's proxy (peak RSS is 7%
+  higher, not 50% lower); it is a different quantity from "retained after a
+  collection".
+- **Generated code**: the LuaNC/PUC ratio at O1 (each run on its own machine)
+  is roughly neutral: fib 1.14 -> 1.20, gc 1.09 -> 1.07, tables 1.09 -> 1.06,
+  patterns 1.00 -> 0.67, startup and strings 1.00. The two runs had different
+  CPUs, so only the large change (`patterns`) is meaningful.
+- **Native Dynamic cost**: at G10 the dynamic O1 compile (1.65 s) is at the
+  strict O1 cost (1.69 s) on the same machine; at G8 it was 10% over strict.
+  The run-time per-chunk compile cost is what the owner documents for the
+  dynamic timeouts (`calls`, `locals`, `gc`, `constructs`).
+
+The owner may still be right about the stage it measured; the lab cannot
+generalize a stage improvement into an overall speedup, and on the corpus the
+overall cost did not improve.
+
+## Q7.4 TermLib and LuaMake
+
+No new product candidate: `dede078` is unchanged since Q6, so no product
+campaign is repeated (`matrix` and `G10 integration` remain green there). The
+Q6 acceptance and its conditions stand: QA-020 (launcher probe, exit 99) and
+QA-021 (Studio popup in the g11 job) remain open, and QA-028/QA-030 remain
+mandatory. The Q7 deep run re-ran the product suite and the PTY audit at the
+same pin (both green), but not the g11 campaign.
+
+## Q7.5 Interop and LOVE Native
+
+Not evaluated this round. The Interop tip `ed0cfbe` is not a checkpoint:
+`luanc-interop` 51241565286 and `matrix` 51241565315 are red. No campaign runs
+and QA-033/QA-034 are not re-executed (QA-034 is fixed in the source, QA-033 was
+green in the owner's ASan job at `249a03a`). The last lab evidence for LOVE
+Native stays Q6's: L1/L2 pass, L3 fails in both the lab and the owner's job.
+When a green Interop checkpoint exists, the full list (SDK installed and
+relocated, multi-state, lazy AOT pools, LOVE L1-L4, threads and channels,
+external game corpus, audio/video, LuaMake init/build/run/package, Linux and
+Windows distribution) is re-run.
+
+## Q7.6 Independent verdicts
+
+| # | Component | Verdict | Reason |
+| --- | --- | --- | --- |
+| 1 | TermLib conventional | **APROBAR** | unchanged candidate; Q6 evidence stands, product suite and PTY audit green again in Q7 |
+| 2 | LuaMake conventional | **APROBAR** | four modalities 22/22 and the Xmake differential 12/12 stand (unchanged pin; deep audit 12/12 again) |
+| 3 | Studio | **APROBAR CON CONDICIONES** | QA-021 documented; owner confirmation pending |
+| 4 | LuaMake native launcher | **RECHAZAR** | QA-020, no fix published at `dede078` |
+| 5 | TermLib Native distribution | **APROBAR** | Q6 native distribution green; not re-run (unchanged pin) |
+| 6 | LuaNC experimental | **RECHAZAR** - cannot leave the rejected state | no crash this round, but 6/10 NEW official results, QA-026, QA-023, QA-003, and QA-035/036 not closed |
+| 7 | Interop SDK | **NO VERIFICADO** in Q7 | the tip is red; the Q4 approval stays historical |
+| 8 | LOVE Native | **RECHAZAR como experimental** | last evidence: L3 fails in both harnesses; no new checkpoint |
+
+**Conventional alpha** (TermLib + LuaMake + Studio): **APROBAR CON CONDICIONES**
+(QA-021). **Ecosystem as a whole**: **RECHAZAR** - LuaNC still fails the official
+suite and the launcher still invokes an interpreter.
+
+**Answer to the priority question**: LuaNC G10 **cannot** leave the rejected
+state: it fixed several findings and stopped crashing in this campaign, but it
+has open critical/intermittent items and no complete official file set close to
+the reference.
+
+---
+
+# Q6 report (historical)
 
 Independent acceptance of the integrated alpha candidate of TermLib, LuaMake,
 LuaNC and Interop, decided **per component**. A green CI of another agent is a

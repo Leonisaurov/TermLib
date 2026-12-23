@@ -1,5 +1,35 @@
 # Handoff
 
+## Q7 round (2026-12-22, UTC)
+
+Mission: verify LuaNC G10's fixes independently and update the verdicts of components with new consolidated candidates. **The Q7 report and verdicts are at the top of `ACCEPTANCE.md`**; Q6 below it is historical.
+
+Pins: LuaNC G10 `44af33c` (documentation over `3e482c5`, whose `luanc` run 51235301197 is green; its own `luanc` was cancelled, so it is pinned by code identity), product `dede078` (unchanged - no product campaign repeated), Interop recorded at `9e300d8` (the tip `ed0cfbe` is red).
+
+### Campaigns (all in GitHub Actions)
+
+- **deep** 51243955030 at G10: official suite both modes, fuzz, benchmarks, six apps, Xmake. Gate rejected: 6 NEW strict, 10 NEW dynamic, `luanc-pty-studio`.
+- **asan** 51243970396 on official `coroutine` and `calls`: no crash (known `:238` / `:80`).
+- **bench A/B** 51248876549: G8 and G10 measured in one job on the same machine.
+
+### What the round established
+
+- **tpack passes in both modes** (XPASS, promoted); dynamic `utf8` passes; dynamic full passes 9 -> 11.
+- **No crashes** in this campaign (G9 had `coroutine` in both modes and `calls` in dynamic); QA-035/036 are intermittent and **not closed**.
+- **QA-031/032**: fixed in the source and no longer reported by UBSan; QA-031's exact path is not re-executed (`pm` stops at `:211`).
+- **Still open**: QA-026 (Studio PTY), QA-023 (closure timeout), QA-003 (50x green, corpus flips).
+- **Performance**: on the same machine G10 compiles the corpus 16-17% slower with 7% more peak RSS and 17-20% larger artifacts; the owner's 4.3x / -24% / -50% claims are not reproduced by the lab's end-to-end instrument (the stage claim is not measurable with it).
+
+### Verdicts (short)
+
+TermLib conventional APROBAR; LuaMake conventional APROBAR; Studio APROBAR CON CONDICIONES (QA-021); native launcher RECHAZAR (QA-020); TermLib Native distribution APROBAR; LuaNC experimental RECHAZAR (cannot leave the state); Interop SDK NO VERIFICADO this round; LOVE Native RECHAZAR as experimental. Conventional alpha APROBAR CON CONDICIONES; ecosystem RECHAZAR.
+
+### Next moves
+
+1. LuaNC owner: close QA-026 and QA-023; keep hunting QA-035/036 (GC-stress or valgrind of `coroutine`/`calls`); confirm QA-031's pattern path executes clean.
+2. Product owner: the launcher probe (QA-020); Studio owner: QA-021 timing.
+3. Interop owner: publish a green mandatory CI checkpoint; then the full interop/LOVE campaign runs and QA-033/034 are re-executed.
+
 ## Q6 round (2026-12-22, UTC)
 
 Mission: evaluate the new consolidated candidates (G13 `dede078`, LuaNC G9

@@ -23,7 +23,6 @@ sort	FAIL	fail:sort:16
 # the strict contract refuses (load returns nil). Native Dynamic has its own
 # baseline file (baseline-dynamic.txt) and is the comparison.
 strings	FAIL	fail:strings:201
-tpack	FAIL	fail:tpack:41
 # utf8: QA-029's stack smash is corrected at G9 (Q6 deep run 51002685106);
 # utf8.lua:32 loads a chunk built at run time, so strict now stops at the same
 # AOT contract boundary as strings (dynamic runs it and fails later, at :178).

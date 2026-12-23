@@ -1,0 +1,12 @@
+# Focused ASan/UBSan on official coroutine and calls at G10 - Quality Lab run 51243970396
+# Official Lua 5.4.9 suite adapted to LuaNC
+
+- Pins: product `16fb765`, LuaNC `44af33c`; oracle `lua5.4`; level -O1; mode strict
+- Suite: `lua-5.4.9-tests` (MIT, fetched, hash-verified, never edited)
+- Result: **2 files, 0 pass, 0 skip, 2 known, 0 NEW, 0 XPASS**
+- By category: semantics=1, stdlib-missing=1
+
+| Verdict | Status | Category | File | Detail |
+| --- | --- | --- | --- | --- |
+| KNOWN | FAIL | semantics | `coroutine` | exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/coroutine.lua:238: attempt to index a nil value (local 'f') |
+| KNOWN | FAIL | stdlib-missing | `calls` | exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/calls.lua:80: attempt to call a nil value (global 'load') |

@@ -21,5 +21,4 @@ dynamic:math	FAIL	fail:math:47
 dynamic:nextvar	FAIL	fail:nextvar:8
 dynamic:sort	FAIL	fail:sort:16
 dynamic:strings	FAIL	fail:strings:15
-dynamic:tpack	FAIL	fail:tpack:41
 dynamic:verybig	FAIL	registers

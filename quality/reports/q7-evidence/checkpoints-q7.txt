@@ -1,0 +1,24 @@
+# Q7.0 checkpoints - observed 2026-12-22 (UTC), commands and their output
+
+## G10 44af33c: documentation over 3e482c5
+44af33c docs(luanc): G10 consolidation - conformance block, handoff and limitations
+ compiler/HANDOFF.md          | 10 ++++++++--
+ compiler/docs/CONFORMANCE.md | 21 +++++++++++++++++++++
+ compiler/docs/limitations.md |  7 ++++---
+ 3 files changed, 33 insertions(+), 5 deletions(-)
+
+## G10 code run 51235301197 at 3e482c5
+headSha=3e482c5 conclusion=success
+benchmarks (on demand)	skipped
+diagnostics (official probe, ladder, valgrind)	skipped
+
+## 44af33c own runs
+51240217357	matrix	completed	success
+51240217383	luanc	completed	cancelled
+
+## Interop ed0cfbe runs
+51241565286	luanc-interop	completed	failure
+51241565315	matrix	completed	failure
+
+## LuaNC branch tip (never followed by a campaign)
+1903686bee1d38651fc660ed6098dd23422212a4	refs/heads/feat/lua-native-compiler
