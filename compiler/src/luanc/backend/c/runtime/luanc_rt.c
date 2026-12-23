@@ -2836,7 +2836,8 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
      * Errors come back in the reference's format, against the original
      * source. */
     char qsrc[1400], qout[1400], qerr[1400], qname[600], cmd[4600], errfile[1200];
-    char literal[600];
+    char literal[600], optflag[16] = "";
+    const char *optlevel = getenv("LUANC_OPTIMIZE");
     int st;
     lnc_mkdirs(dir);
     snprintf(tmpsrc, sizeof tmpsrc, "%s/tmp-%ld-%016llx.lua", dir,
@@ -2854,9 +2855,12 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     /* '=' makes the already-rendered chunk id a literal name. */
     snprintf(literal, sizeof literal, "=%s", chunkid);
     lnc_shquote(qname, sizeof qname, literal);
+    /* The optimization level is part of the cache key: honor it here too
+     * (the same variable selects the level of the test runners). */
+    if (optlevel && *optlevel) snprintf(optflag, sizeof optflag, " -O%s", optlevel);
     snprintf(cmd, sizeof cmd,
-      "%s compile %s --aot=dynamic --emit=dynamic --load-chunk --chunkname %s -o %s 2> %s",
-      compiler, qsrc, qname, qout, qerr);
+      "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      compiler, qsrc, optflag, qname, qout, qerr);
     t0 = lnc_now_us();
     st = system(cmd);
     lnc_dynstat("compile", chunkid, lnc_now_us() - t0, st == 0 ? "ok=1" : "ok=0");

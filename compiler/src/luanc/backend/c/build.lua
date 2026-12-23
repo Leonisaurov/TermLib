@@ -133,6 +133,23 @@ function M.build_units(units, opts)
   -- Shared objects (Native Dynamic modules) are position independent and
   -- carry no runtime: the host already has the only copy.
   local extra = opts.shared and "-fPIC" or ""
+  -- A Native Dynamic module has one unit and the load path never uses the
+  -- object cache: compile and link in a single cc invocation.
+  if opts.shared and #units == 1 then
+    local src = dir .. "/unit0.c"
+    write_file(src, units[1].code)
+    local cmd = string.format(
+      "%s %s %s -fPIC -shared -Wl,-Bsymbolic -I%s -o %s %s -lm",
+      cc, opt, cflags, shquote(runtime), shquote(output), shquote(src))
+    local lf = io.open(dir .. "/link.sh", "wb")
+    if lf then lf:write(cmd, "\n") lf:close() end
+    local ok, code = run(cmd, "link")
+    if not ok then
+      error("C link failed (exit " .. tostring(code) .. ")\n  command: " .. cmd, 0)
+    end
+    if not opts.keep then run("rm -rf " .. shquote(dir)) end
+    return { stage = "exe", path = output, build_dir = opts.keep and dir or nil }
+  end
   for i, u in ipairs(units) do
     local src = dir .. "/unit" .. (i - 1) .. ".c"
     write_file(src, u.code)

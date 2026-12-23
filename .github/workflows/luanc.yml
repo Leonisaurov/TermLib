@@ -336,6 +336,10 @@ jobs:
           LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth-native.log DYNPROFILE_N=20 LUANC_BIN=/tmp/luanc-native-cli \
             lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
           lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth-native.log | tee build/quality/dynprofile-synth-native.txt
+          # A/B: modules compiled at -O0 (LUANC_OPTIMIZE is part of the key).
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth-O0.log DYNPROFILE_N=20 LUANC_OPTIMIZE=0 \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth-O0.log | tee build/quality/dynprofile-synth-O0.txt
           # Official gc.lua: thousands of unique loads.  It still times out;
           # the samples gathered up to the timeout are the measurement.
           LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-gc.log \
