@@ -74,6 +74,14 @@ copy_deps() {
 }
 copy_deps "$EXE"
 
+# SDL2 on MSYS2 is sdl2-compat: it implements the SDL2 API on top of SDL3 and
+# loads SDL3.dll at run time, which no import table shows.
+if [ -n "${seen[SDL2.dll]:-}" ] && [ -f "$MINGW/bin/SDL3.dll" ]; then
+  seen[SDL3.dll]=1
+  cp "$MINGW/bin/SDL3.dll" "$OUT/"
+  copy_deps "$MINGW/bin/SDL3.dll"
+fi
+
 # Game data: assets only.  A Lua file here would mean the game was not
 # compiled ahead of time.
 (
