@@ -208,7 +208,7 @@ local function emit_function(fn, out, opts)
   local function setwhere(instr)
     if instr.line and instr.line ~= lastline then
       lastline = instr.line
-      w(string.format("  S->where = %s;", cstring(fn.source:gsub("^@", "") .. ":" .. instr.line)))
+      w(string.format("  S->where = %s;", cstring(fn.source:gsub("^[@=]", "") .. ":" .. instr.line)))
       -- A name tracked for the previous instruction must not leak into an
       -- error raised by this one.
       w("  S->varinfo = NULL;")
@@ -649,9 +649,9 @@ local function emit_unit(lowered, fns, index, units, opts)
     -- Native Dynamic module entry (G4.3): the host executable exports the
     -- runtime symbols, so this shared object only builds closures on the
     -- host state - one heap, one GC, one globals table.  The entry convention
-    -- is the loader's: the compiled chunk is `function(_ENV) return
-    -- function(...) <chunk> end end`, so calling it with the environment
-    -- returns the loaded chunk.
+    -- is the loader's: the source is compiled as `local _ENV = ... return
+    -- function(...) <chunk> end` (--load-chunk in the CLI), so calling it
+    -- with the environment returns the loaded chunk.
     w('const char *lnc_dynabi(void) { return "' .. M.DYNABI .. '"; }')
     w('const char *lnc_dynruntime(void) { return "' .. M.runtime_signature() .. '"; }')
     w("")

@@ -47,6 +47,14 @@ local function is_space(b)
 end
 local function is_newline(b) return b == 10 or b == 13 end
 
+-- How the reference shows a stray byte: printable symbols in quotes, any
+-- other byte as '<\N>' (luaX_token2str).
+local function symbol_error_text(c)
+  local b = c:byte()
+  if b and b >= 32 and b < 127 then return "'" .. c .. "'" end
+  return "'<\\" .. tostring(b) .. ">'"
+end
+
 local function utf8_encode(x)
   if x < 0x80 then return string.char(x) end
   local out = {}
@@ -186,7 +194,8 @@ function Lexer:read_long(level, after, startline, is_comment)
   while true do
     if self.pos > self.n then
       local what = is_comment and "long comment" or "long string"
-      self:error_at(startline, 1,
+      -- The reference reports at the line where EOF was reached.
+      self:error_at(self.line, 1,
         "unfinished " .. what .. " (starting at line " .. startline .. ") near <eof>")
     end
     local b = string.byte(self.src, self.pos)
@@ -214,7 +223,6 @@ function Lexer:read_long(level, after, startline, is_comment)
 end
 
 function Lexer:read_string(delim)
-  local startline = self.line
   local start = self.pos
   self.pos = self.pos + 1
   local out = {}
@@ -225,11 +233,12 @@ function Lexer:read_string(delim)
   -- message even when it was not consumed).
   local function fail(msg, stop)
     local text = self.src:sub(start, stop or self.pos)
-    self:error_at(startline, 1, msg .. " near '" .. text .. "'")
+    -- The reference reports at the line reached so far, not the start.
+    self:error_at(self.line, 1, msg .. " near '" .. text .. "'")
   end
   while true do
     if self.pos > self.n then
-      self:error_at(startline, 1, "unfinished string near <eof>")
+      self:error_at(self.line, 1, "unfinished string near <eof>")
     end
     local c = self.src:sub(self.pos, self.pos)
     if c == delim then
@@ -239,7 +248,7 @@ function Lexer:read_string(delim)
       self.pos = self.pos + 1
       local e = self.src:sub(self.pos, self.pos)
       if e == "" then
-        self:error_at(startline, 1, "unfinished string near <eof>")
+        self:error_at(self.line, 1, "unfinished string near <eof>")
       elseif escapes[e] then
         out[#out + 1] = escapes[e]
         self.pos = self.pos + 1
@@ -268,14 +277,14 @@ function Lexer:read_string(delim)
       elseif e == "u" then
         self.pos = self.pos + 1
         if self.src:sub(self.pos, self.pos) ~= "{" then
-          fail("missing '{' in \\u{xxxx}")
+          fail("missing '{'")
         end
         self.pos = self.pos + 1
         local hex = self.src:match("^(%x+)", self.pos) or ""
         if hex == "" then fail("hexadecimal digit expected") end
         self.pos = self.pos + #hex
         if self.src:sub(self.pos, self.pos) ~= "}" then
-          fail("missing '}' in \\u{xxxx}")
+          fail("missing '}'")
         end
         self.pos = self.pos + 1
         -- Lua allows at most 8 hex digits; the value must fit 31 bits.
@@ -298,7 +307,7 @@ function Lexer:read_string(delim)
         out[#out + 1] = string.char(v)
         self.pos = self.pos + #digits
       else
-        fail("invalid escape sequence '\\" .. e .. "'")
+        fail("invalid escape sequence")
       end
     elseif is_newline(string.byte(c)) then
       -- literal newline inside a short string is an error in Lua
@@ -342,6 +351,13 @@ function Lexer:read_numeral()
     else
       break
     end
+  end
+  -- A numeral touching a letter is malformed, and the letter is part of the
+  -- token in the message (llex.c read_numeral).
+  local nb = string.byte(self.src, self.pos)
+  if nb and is_alpha(nb) then
+    out[#out + 1] = self.src:sub(self.pos, self.pos)
+    self.pos = self.pos + 1
   end
   local text = table.concat(out)
   local parsed = parse_number(text)
@@ -406,12 +422,16 @@ function Lexer:next()
     return { tag = "number", value = num, line = line, col = col, pos = pos }
   elseif c == '"' or c == "'" then
     local value = self:read_string(c)
-    return { tag = "string", value = value, line = line, col = col, pos = pos }
+    -- The raw source text (delimiters included), like the reference lexer
+    -- buffer: syntax errors show it verbatim.
+    return { tag = "string", value = value, raw = self.src:sub(pos, self.pos - 1),
+             line = line, col = col, pos = pos }
   elseif c == "[" then
     local level, after = self:long_bracket_level()
     if level then
       local value = self:read_long(level, after, line, false)
-      return { tag = "string", value = value, line = line, col = col, pos = pos, long = true }
+      return { tag = "string", value = value, raw = self.src:sub(pos, self.pos - 1),
+               line = line, col = col, pos = pos, long = true }
     end
     self.pos = self.pos + 1
     return { tag = "[", line = line, col = col, pos = pos }
@@ -430,7 +450,10 @@ function Lexer:next()
       self.pos = self.pos + 1
       return { tag = c, line = line, col = col, pos = pos }
     end
-    self:error_here("unexpected symbol near '" .. c .. "'")
+    -- Any other byte is a single-byte token, like the reference lexer: the
+    -- parser reports it (the message escapes non-printable ones).
+    self.pos = self.pos + 1
+    return { tag = c, line = line, col = col, pos = pos }
   end
 end
 
@@ -456,5 +479,6 @@ function M.tokenize(src, chunkname)
 end
 
 M.Lexer = Lexer
+M.symbol_error_text = symbol_error_text
 
 return M

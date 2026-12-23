@@ -717,7 +717,7 @@ end
 
 function Lowering:lower_break(stat)
   local loop = self.loops[#self.loops]
-  if not loop then self:error(stat, "break outside a loop") end
+  if not loop then self:error(stat, "break outside a loop at line " .. tostring(stat.line)) end
   if #self.close_stack > loop.close_base then
     self:emit("CLOSE", { level = loop.close_base })
   end
@@ -737,7 +737,7 @@ function Lowering:leave_label_scope()
     local parent = self.label_scopes[#self.label_scopes]
     if not parent then
       local g = list[1]
-      self:error(g.ast, "no visible label '" .. name .. "' for goto")
+      self:error(g.ast, "no visible label '" .. name .. "' for <goto> at line " .. tostring(g.ast.line))
     end
     for _, g in ipairs(list) do
       -- Leaving a block drops the locals it declared: the reference
@@ -763,15 +763,17 @@ function Lowering:lower_label(stat, is_last)
   -- The reference searches every active label of the function, not only
   -- the current block (a label of an enclosing scope is still visible).
   for i = #self.label_scopes, 1, -1 do
-    if self.label_scopes[i].labels[stat.name] then
-      self:error(stat, "label '" .. stat.name .. "' already defined")
+    local prev = self.label_scopes[i].labels[stat.name]
+    if prev then
+      self:error(stat, "label '" .. stat.name .. "' already defined on line " .. tostring(prev.line))
     end
   end
   local block = self:new_block()
   if self.current then self:emit("JMP", { target = block }) end
   self:start(block)
   local count = is_last and self.block_entry_count or self.local_count
-  local rec = { block = block, count = count, name = stat.name, close_count = #self.close_stack }
+  local rec = { block = block, count = count, name = stat.name, line = stat.line,
+                close_count = #self.close_stack }
   scope.labels[stat.name] = rec
   local list = scope.pending[stat.name]
   if list then

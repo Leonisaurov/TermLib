@@ -68,6 +68,8 @@ local function parse_args(argv, start)
         opts.roots[#opts.roots + 1] = val
       elseif key == "--chunkname" then
         opts.chunkname = val
+      elseif key == "--message-style" then
+        opts.message_style = val
       else
         return nil, "unknown option '" .. key .. "'"
       end
@@ -86,6 +88,8 @@ local function parse_args(argv, start)
       opts.explain = true
     elseif a == "--keep" then
       opts.keep = true
+    elseif a == "--load-chunk" then
+      opts.load_chunk = true
     elseif a:match("^%-O%d$") then
       opts.optimize = tonumber(a:sub(3))
     elseif a == "--dump-ast" then
@@ -199,12 +203,43 @@ local function run_program(opts)
   return 1
 end
 
+-- The Native Dynamic loader compiles a `load` chunk: the source is compiled
+-- as a function body (the entry convention of the C backend), but an error
+-- must be reported against the original source in the reference's message
+-- format (`chunkid:line: message near token`), so `--load-chunk` implies
+-- the reference style.
+local LOAD_PRE = "local _ENV = ... return function(...) "
+local LOAD_POST = "\nend\n"
+
+local function wrap_load(source)
+  if source:sub(1, 1) == "#" then source = "-" .. source:sub(2) end
+  return LOAD_PRE .. source .. LOAD_POST
+end
+
+local run_source
+
 local function run(opts)
   local source, err = read_file(opts.input)
   if not source then fail(err) end
   -- --chunkname overrides the default "@input file" (a Native Dynamic module
   -- passes the load() chunk name so error positions match the reference).
   local chunkname = opts.chunkname or ("@" .. opts.input)
+  if opts.load_chunk then
+    diagnostics.set_style("reference")
+    local ok, cerr = pcall(run_source, wrap_load(source), opts, chunkname)
+    if ok then return end
+    -- The wrapper changes the token context of a lexical error (an
+    -- unfinished string sees the wrapper's trailing lines): when the
+    -- original has its own diagnostic, that one is the reference message.
+    local ok2, err2 = pcall(driver.parse, source, chunkname)
+    if not ok2 and diagnostics.is(err2) then error(err2, 0) end
+    error(cerr, 0)
+  end
+  if opts.message_style == "reference" then diagnostics.set_style("reference") end
+  return run_source(source, opts, chunkname)
+end
+
+function run_source(source, opts, chunkname)
   local emit = opts.emit
   local root = opts.roots or dirname(opts.input)
   opts.read_module = make_module_reader(root)
@@ -287,7 +322,10 @@ function M.main(argv, env)
     local ok, cerr = pcall(run, opts)
     if not ok then
       if diagnostics.is(cerr) then
-        io.stderr:write("luanc: " .. tostring(cerr) .. "\n")
+        -- The reference style is what load() returns: the bare message,
+        -- with no compiler prefix.
+        local prefix = diagnostics.style == "reference" and "" or "luanc: "
+        io.stderr:write(prefix .. tostring(cerr) .. "\n")
         return 1
       end
       io.stderr:write("luanc: " .. tostring(cerr) .. "\n")

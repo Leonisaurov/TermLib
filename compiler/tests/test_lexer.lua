@@ -84,7 +84,7 @@ H.test("lexer: errors", function()
   H.fails(function() lexer.tokenize('"\\300"') end, "decimal escape too large")
   H.fails(function() lexer.tokenize('"\\xZZ"') end, "hexadecimal digit expected")
   H.fails(function() lexer.tokenize('"\\u{110000000}"') end, "UTF%-8 value too large")
-  H.fails(function() lexer.tokenize("$") end, "unexpected symbol")
+  H.eq(lexer.tokenize("$")[1].tag, "$")  -- any byte is a token; the parser reports it
 end)
 
 H.test("lexer: positions", function()

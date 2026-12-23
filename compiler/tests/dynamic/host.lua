@@ -20,6 +20,14 @@ print(pcall(function() return run("error('boom')") end))
 local bad = "return +"
 local f, msg = load(bad)
 print(f == nil, type(msg))
+-- the message is the reference's: chunkid:line: text near token
+local function errmsg(s) local g, e = load(s); return e end
+print(errmsg("x ="))
+print(errmsg("local a = {4\n\n"))
+print(errmsg("return 'alo"))
+print(errmsg("for >> do end"))
+print(errmsg("local x <const> = 1; x = 2"))
+print(errmsg("a\1a = 1"))
 -- the standard library is reachable through the shared globals
 print(run("return string.rep('a' .. 'b', 3)"))
 -- a chunk that creates and keeps tables (GC of dynamically loaded code)

@@ -2665,23 +2665,40 @@ static void lnc_shquote(char *dst, size_t cap, const char *s) {
  * stripped, anything else becomes [string "first line..."] truncated like
  * luaO_chunkid.  Used as the compiled chunk's chunk name. */
 static void lnc_chunkid(char *dst, size_t cap, const char *src, size_t len, const char *name) {
-  if (name && name[0] == '=') { snprintf(dst, cap, "%s", name + 1); return; }
-  if (name && name[0] == '@') { snprintf(dst, cap, "%s", name + 1); return; }
-  {
-    const char *text = name ? name : src;
-    size_t tlen = name ? strlen(name) : len;
-    size_t max = cap > 20 ? cap - 13 : 0;
-    char tmp[512];
-    size_t i, n = 0;
-    if (max > sizeof(tmp) - 4) max = sizeof(tmp) - 4;
-    for (i = 0; i < tlen && text[i] != '\n'; i++) {}
-    if (i > max) i = max;
-    memcpy(tmp, text, i);
-    n = i;
-    if (i < tlen) { memcpy(tmp + n, "...", 3); n += 3; }
-    tmp[n] = '\0';
-    snprintf(dst, cap, "[string \"%s\"]", tmp);
+  /* luaO_chunkid with LUA_IDSIZE 60: '=name' is the name, '@file' the path
+   * (tail-kept), anything else a [string "..."] of the first line.  Mirrors
+   * chunkid() in compiler/src/luanc/frontend/diagnostics.lua. */
+  const char *source = name ? name : src;
+  size_t srclen = name ? strlen(name) : len;
+  size_t idsize = cap < 60 ? cap : 60;
+  size_t n = 0;
+  if (idsize > 16 && srclen > 0 && source[0] == '=') {
+    source++; srclen--;
+    n = srclen <= idsize - 1 ? srclen : idsize - 1;
+    memcpy(dst, source, n);
+  } else if (idsize > 16 && srclen > 0 && source[0] == '@') {
+    source++; srclen--;
+    if (srclen <= idsize - 1) { n = srclen; memcpy(dst, source, n); }
+    else {
+      size_t keep = idsize - 4;
+      memcpy(dst, "...", 3);
+      memcpy(dst + 3, source + srclen - keep, keep);
+      n = 3 + keep;
+    }
+  } else {
+    const char *nl = srclen ? (const char *)memchr(source, '\n', srclen) : NULL;
+    size_t room = idsize > 15 ? idsize - 15 : 1;
+    size_t t = nl ? (size_t)(nl - source) : srclen;
+    int trunc = nl != NULL || t >= room;
+    if (t > room) t = room;
+    memcpy(dst, "[string \"", 9);
+    memcpy(dst + 9, source, t);
+    n = 9 + t;
+    if (trunc) { memcpy(dst + n, "...", 3); n += 3; }
+    memcpy(dst + n, "\"]", 2);
+    n += 2;
   }
+  dst[n < cap ? n : cap - 1] = '\0';
 }
 #endif
 
@@ -2781,47 +2798,36 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   free(want);
 
   if (!valid) {
-    char *wrapper;
-    size_t wlen, n = 0;
-    /* The entry convention (emit.lua): the main chunk receives the
-     * environment and returns the loaded function, whose own varargs are
-     * exactly the caller's.  _ENV is captured (named _ENV) rather than
-     * copied, so debug.getupvalue exposes it as upvalue 1 like the
-     * reference; the cell belongs to this load call, so an assignment to
-     * _ENV inside the chunk cannot reach the caller. */
-    const char *pre = "local _ENV = ... return function(...) ";
-    const char *post = "\nend\n";
+    /* The compiler receives the chunk as written and wraps it itself
+     * (--load-chunk): the entry convention is the loader's, the main
+     * chunk receives the environment and returns the loaded function,
+     * whose own varargs are exactly the caller's.  _ENV is captured
+     * (named _ENV) rather than copied, so debug.getupvalue exposes it as
+     * upvalue 1 like the reference; the cell belongs to this load call,
+     * so an assignment to _ENV inside the chunk cannot reach the caller.
+     * Errors come back in the reference's format, against the original
+     * source. */
     char qsrc[1400], qout[1400], qerr[1400], qname[600], cmd[4600], errfile[1200];
+    char literal[600];
     int st;
     lnc_mkdirs(dir);
-    wrapper = (char *)malloc(src->len + strlen(pre) + strlen(post) + 1);
-    if (!wrapper) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
-    memcpy(wrapper, pre, strlen(pre)); n = strlen(pre);
-    if (src->len && src->data[0] == '#') {
-      /* a shebang line becomes a comment: line numbers are preserved */
-      wrapper[n++] = '-';
-      memcpy(wrapper + n, src->data + 1, src->len - 1); n += src->len - 1;
-    } else {
-      memcpy(wrapper + n, src->data, src->len); n += src->len;
-    }
-    memcpy(wrapper + n, post, strlen(post)); n += strlen(post);
-    wlen = n;
     snprintf(tmpsrc, sizeof tmpsrc, "%s/tmp-%ld-%016llx.lua", dir,
       (long)getpid(), (unsigned long long)key);
     snprintf(tmpso, sizeof tmpso, "%s/tmp-%ld-%016llx.so", dir,
       (long)getpid(), (unsigned long long)key);
     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
-    if (!lnc_writeall(tmpsrc, wrapper, wlen)) {
-      free(wrapper);
+    if (!lnc_writeall(tmpsrc, src->data, src->len)) {
       *err = lnc_newstr_c(S, "cannot write the chunk for native compilation");
       return lnc_nilv();
     }
-    free(wrapper);
     lnc_shquote(qsrc, sizeof qsrc, tmpsrc);
     lnc_shquote(qout, sizeof qout, tmpso);
     lnc_shquote(qerr, sizeof qerr, errfile);
-    lnc_shquote(qname, sizeof qname, chunkid);
-    snprintf(cmd, sizeof cmd, "%s compile %s --aot=dynamic --emit=dynamic --chunkname %s -o %s 2> %s",
+    /* '=' makes the already-rendered chunk id a literal name. */
+    snprintf(literal, sizeof literal, "=%s", chunkid);
+    lnc_shquote(qname, sizeof qname, literal);
+    snprintf(cmd, sizeof cmd,
+      "%s compile %s --aot=dynamic --emit=dynamic --load-chunk --chunkname %s -o %s 2> %s",
       compiler, qsrc, qname, qout, qerr);
     st = system(cmd);
     remove(tmpsrc);
@@ -2830,7 +2836,10 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       remove(tmpso);
       remove(errfile);
       if (msg) {
-        *err = lnc_newstr_c(S, msg);
+        size_t mlen = wantlen;
+        /* load() returns a single line: drop the trailing newline */
+        while (mlen > 0 && (msg[mlen - 1] == '\n' || msg[mlen - 1] == '\r')) mlen--;
+        *err = lnc_newstr(S, msg, mlen);
         free(msg);
       } else {
         *err = lnc_newstr_c(S, "native compilation of the chunk failed");

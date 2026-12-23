@@ -8,6 +8,16 @@
 
 local M = {}
 
+-- Message style.  "detailed" (default) is the compiler's own format,
+-- file:line:col: stage: message.  "reference" renders file:line: message,
+-- the format Lua 5.4 returns from load() for syntax and semantic errors;
+-- the Native Dynamic loader selects it so programs see reference messages.
+M.style = "detailed"
+
+function M.set_style(style)
+  M.style = style or "detailed"
+end
+
 -- How the reference shows a chunk name (luaO_chunkid): '=name' is the name
 -- itself, '@file' the file path (tail-truncated when long) and anything
 -- else is a string chunk: [string "..."].
@@ -15,14 +25,25 @@ local IDSIZE = 60
 local function chunkid(source)
   source = source or "?"
   local first = source:sub(1, 1)
-  if first == "=" then return source:sub(2) end
+  if first == "=" then
+    local name = source:sub(2)
+    if #name <= IDSIZE - 1 then return name end
+    return name:sub(1, IDSIZE - 1)
+  end
   if first == "@" then
     local name = source:sub(2)
-    if #name > IDSIZE then return "..." .. name:sub(-(IDSIZE - 3)) end
-    return name
+    if #name <= IDSIZE - 1 then return name end
+    return "..." .. name:sub(-(IDSIZE - 4))
   end
-  local text = source:gsub("\n.*", "")   -- only the first line
-  if #text > IDSIZE - 15 then text = text:sub(1, IDSIZE - 15) .. "..." end
+  -- A string chunk: the first line, truncated to leave room for the
+  -- [string "..."] wrapper; a newline always shows as "...".
+  local nl = source:find("\n", 1, true)
+  local text = nl and source:sub(1, nl - 1) or source
+  local room = IDSIZE - 15        -- prefix 9 + "..." 3 + suffix 2 + NUL 1
+  if nl or #text >= room then
+    if #text > room then text = text:sub(1, room) end
+    return '[string "' .. text .. '..."]'
+  end
   return '[string "' .. text .. '"]'
 end
 
@@ -31,7 +52,10 @@ local mt = {
     local where = chunkid(d.file)
     if d.line then
       where = where .. ":" .. tostring(d.line)
-      if d.col then where = where .. ":" .. tostring(d.col) end
+      if d.col and M.style ~= "reference" then where = where .. ":" .. tostring(d.col) end
+    end
+    if M.style == "reference" then
+      return where .. ": " .. d.message
     end
     return where .. ": " .. (d.stage or "error") .. ": " .. d.message
   end,
