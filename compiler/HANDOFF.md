@@ -31,6 +31,36 @@ Read this first if you continue the work in a new session.
   is run 50946865094 (1.26x PUC total, 2.0x LuaJIT at -O1); re-run to
   measure the optimization.
 
+## G12 continuation
+
+- ABI: `DYNABI` is `luanc-dynamic-5` (G11 changed `lnc_state`: the shared
+  depth counter of nested resumes).  `luanc version` prints it and
+  `docs/EXTENSIONS.md` has the compatibility and artifact-invalidation
+  contract: a host and a module must agree on `DYNABI` and on the runtime
+  signature, and the dynamic cache key covers both plus the compiler
+  binary's content.  Interop's branch was at `luanc-dynamic-4`: it must
+  rebase onto this runtime, never keep a private copy.  The repository has
+  exactly one runtime implementation
+  (`compiler/src/luanc/backend/c/runtime/`); other checkouts are branches
+  of it, not forks.
+- Multithread stability: the runtime had four process-wide mutable
+  statics.  The PRNG state and the warn flag now live in each state's
+  registry (like the reference's `global_State`), and the coroutine boot
+  pointer and the live C-stack counter are thread local, so two OS threads
+  with their own states share nothing.  `warn` is off until `warn("@on")`,
+  like the reference.
+- Update procedure for the main agent and the installed SDK:
+  1. pin a commit of this branch (never a branch name);
+  2. build the distribution with `compiler/tools/dist.lua` and install it
+     into the prefix (the tarball carries `abi <DYNABI>` in its manifest);
+  3. check `luanc version` prints the expected ABI;
+  4. run `compiler/tests/run_dynamic_cache_tests.lua` against it;
+  5. rebase Interop onto the same commit: runtime sources come from the
+     pin, and its campaigns are re-run after the rebase.
+- Compile-time A/B: `compiler/tools/bench_compile.py` measures cold, warm,
+  incremental and no-cache with wall time, child peak RSS and artifact
+  size; the benchmarks job runs it on the corpus for G8, G10 and G12.
+
 ## G11 continuation
 
 - Last fully green checkpoint (every job, macOS included): run 51310743211
