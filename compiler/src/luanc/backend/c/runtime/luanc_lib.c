@@ -1983,6 +1983,27 @@ static lnc_value lnc_readsource(lnc_state *S, lnc_value path)
   return result;
 }
 
+/* loadfile skips a leading '#' line (luaL_loadfilex): the line is blanked,
+ * keeping the line count.  Returns `src` unchanged when there is no
+ * shebang. */
+static lnc_value lnc_strip_shebang(lnc_state *S, lnc_value src) {
+  lnc_str *s = (lnc_str *)src.u.gc;
+  size_t i;
+  char *buf;
+  lnc_value out;
+  if (src.tag != LNC_TSTR || s->len == 0 || s->data[0] != '#') return src;
+  for (i = 0; i < s->len && s->data[i] != '\n'; i++) {}
+  buf = (char *)malloc(s->len);
+  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  memcpy(buf, s->data, s->len);
+  memset(buf, ' ', i);
+  lnc_pushroot(S, src);
+  out = lnc_newstr(S, buf, s->len);
+  lnc_poproot(S);
+  free(buf);
+  return out;
+}
+
 static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
   lnc_value path = lnc_arg(args, nargs, 1);
@@ -2008,7 +2029,8 @@ static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     vals[1] = lnc_newstr_c(S, "cannot open file");
     return lnc_return(out, outcap, vals, 2);
   }
-  vals[0] = lnc_load_dynamic(S, vals[0], lnc_arg(args, nargs, 1), env, &err);
+  vals[0] = lnc_load_dynamic(S, lnc_strip_shebang(S, vals[0]),
+    lnc_arg(args, nargs, 1), env, &err);
   if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);
   vals[1] = err;
   return lnc_return(out, outcap, vals, 2);
@@ -2019,7 +2041,18 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
   lnc_value path = lnc_arg(args, nargs, 1);
   lnc_value env = lnc_arg(args, nargs, 2);
   lnc_value err = lnc_nilv();
-  lnc_value f = lnc_load_dynamic(S, lnc_readsource(S, path), path, env, &err);
+  lnc_value src = lnc_readsource(S, path);
+  lnc_value f;
+  if (src.tag != LNC_TSTR) {
+    /* The reference reports the open failure instead of loading nothing. */
+    char msg[300];
+    if (path.tag == LNC_TSTR)
+      snprintf(msg, sizeof msg, "cannot open %s", ((lnc_str *)path.u.gc)->data);
+    else
+      snprintf(msg, sizeof msg, "cannot read stdin");
+    lnc_error(S, lnc_newstr_c(S, msg));
+  }
+  f = lnc_load_dynamic(S, lnc_strip_shebang(S, src), path, env, &err);
   lnc_value spare[1];
   lnc_value *base = outcap >= 1 ? out : spare;
   int n;

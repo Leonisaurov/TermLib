@@ -216,7 +216,6 @@ local LOAD_PRE = "local _ENV = ... return function(...) "
 local LOAD_POST = "\nend\n"
 
 local function wrap_load(source)
-  if source:sub(1, 1) == "#" then source = "-" .. source:sub(2) end
   return LOAD_PRE .. source .. LOAD_POST
 end
 
