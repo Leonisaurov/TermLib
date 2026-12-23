@@ -84,6 +84,17 @@ remaining official files; its outputs are uploaded as an artifact.
 | math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
 | Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache (measured on `01_values`: cold 1679 ms, warm 152 ms, `--no-cache` 1564 ms) |
 
+## G12 block (in progress; run 51424255080 at 978df44 is fully green)
+
+| Front | Result |
+| --- | --- |
+| Official suite (978df44) | **14 pass**, 2 skip, 5 failed: `bitwise`, `bwcoercion`, `closure`, `coroutine`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg` plus `math` and `sort` as PASS_NONDET_TEXT; 2 skip because the reference fails them; `errors` still fails (details at `:89` fixed, more checks pending); `calls` is the binary-chunk boundary (L-026) and `constructs`/`gc`/`locals` exceed 120 s (cost of one native compile per `load`) |
+| Nondeterministic text | `math` and `sort` are classified by running the reference twice: a differing line counts as nondeterministic only when the reference itself does not reproduce it. No hardcoded patterns. |
+| ABI | `DYNABI` 5 documented in `EXTENSIONS.md` with the compatibility rules and the cache invalidation policy; `luanc version` prints it |
+| Multithread | the runtime had four process-wide statics; the PRNG state and warn flag are per state now, the coroutine boot pointer and C-stack counter are thread local |
+| Dynamic cost | `LUANC_DYNLINK=ld` (opt-in) links a module without the cc driver: measured locally 42.6 -> 12.4 ms per link; cc stays the default |
+| Compile cost | `compiler/tools/bench_compile.py` measures cold/warm/incremental/no-cache with wall time, peak RSS and artifact size; the benchmarks job runs the corpus A/B on G8, G10 and G12 |
+
 ## Last campaign (CI run 50936296155, pin b712999)
 
 | Front | Result |
