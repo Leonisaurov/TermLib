@@ -72,6 +72,9 @@ exec REAL "$@"
   os.execute("chmod +x " .. lab.shquote(shim .. "/" .. name))
 end
 for _, name in ipairs({ "cc", "gcc", "clang" }) do make_shim(name) end
+-- The native backend resolves `luanc` on PATH: expose the product's compiler.
+lab.writefile(shim .. "/luanc", "#!/bin/sh\nexec lua5.4 " .. opts.product .. "/compiler/tools/luanc.lua \"$@\"\n")
+os.execute("chmod +x " .. lab.shquote(shim .. "/luanc"))
 
 local function stats(values)
   table.sort(values)
@@ -102,7 +105,7 @@ end
 
 -- One build; returns seconds, peak RSS, artifact KB and C invocations.
 local function build_once(target, cache_dir, luanc_cache, log, extra)
-  local cmd = ("env PATH=%s:$PATH CC_LOG=%s LUAMAKE_OBJCACHE_DIR=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' %s bin/luamake %s build %s"):format(
+  local cmd = ("env PATH=%s:$PATH CC_LOG=%s LUAMAKE_OBJCACHE_DIR=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' %s bin/luamake --lua-backend=luanc %s build %s"):format(
     shim, lab.shquote(log), lab.shquote(cache_dir), lab.shquote(luanc_cache),
     lab.host_lua, extra or "", target)
   local rc, out, err = lab.exec(cmd, { cwd = opts.product, timeout = opts.timeout })
