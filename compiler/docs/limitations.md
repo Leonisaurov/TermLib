@@ -63,13 +63,18 @@ evidence.
   error object; a failing `__close` replaces the error and the remaining
   variables are closed with the new one. The entry is kept for numbering
   continuity.
-- **L-010** Runtime error messages lack the reference's variable details
-  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`).
-  `debug.traceback` and `debug.getinfo(level, "S"/"l")` exist (file and
-  line of every native frame); function and variable *names* are not
-  recovered yet.  Argument errors raised by C library functions also carry
-  the caller's source location (the reference prints none for a C
-  function) and name the library function rather than the caller's `'?'`.
+- **L-010** Runtime error messages carry variable details
+  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(method 'm')`,
+  `(upvalue 'u')`) from a register-origin pass over the lowered code, with
+  each local's live range (a reused slot keeps the name of the scope that
+  is active at the instruction).  Residual differences: for an arithmetic
+  error the reference names the operand that is not a number, while the
+  emitter can only prefer a statically known name, so when the optimizer
+  folds away the read that carried the name the reported operand can
+  differ (5 of the 94 `checkmessage` cases of the official `errors.lua`).
+  Argument errors raised by C library functions also carry the caller's
+  source location (the reference prints none for a C function) and name
+  the library function rather than the caller's `'?'`.
 - **L-011** Debug information is carried per function (source, line,
   upvalue names, register names), so `debug.getinfo`, `traceback`,
   `getupvalue`/`setupvalue` and `getlocal`/`setlocal` work on real frames,
