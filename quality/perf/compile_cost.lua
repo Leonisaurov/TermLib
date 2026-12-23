@@ -15,6 +15,7 @@
 --   warm         the cache is primed once with the same file, then the samples
 --                reuse it (the runtime and module objects are hits).
 --   no_cache     `--no-cache`: the CLI reuses nothing, cache directory aside.
+--                Skipped (not faked) on revisions whose CLI lacks the flag.
 --   incremental  the cache is primed on the original file, then a copy with one
 --                changed line is compiled: the module object misses and the
 --                runtime objects hit (a rebuild after a source change).
@@ -76,6 +77,25 @@ local configs = {
 
 local work = lab.workdir("compile-cost")
 local cache_root = work .. "/cache"
+local luanc_root = os.getenv("LUANC_ROOT") or "."
+
+-- A revision only has the conditions its CLI implements: --no-cache appears
+-- at G11, so at older revisions the condition is skipped, not faked.
+local function cli_has(flag)
+  local f = io.open(luanc_root .. "/compiler/src/luanc/cli.lua", "r")
+  if not f then return false end
+  local text = f:read("a")
+  f:close()
+  return text:find(flag, 1, true) ~= nil
+end
+local has_no_cache = cli_has("--no-cache")
+
+local function cache_files(dir)
+  local pipe = io.popen("find " .. lab.shquote(dir) .. " -type f 2>/dev/null | wc -l")
+  local n = pipe and tonumber((pipe:read("a") or ""):match("%d+")) or 0
+  if pipe then pipe:close() end
+  return n
+end
 
 local function reset_dir(path)
   -- Only ever a path this probe built under the lab workdir (CI scratch).
@@ -113,21 +133,26 @@ local function changed_copy(file)
   return copy
 end
 
--- samples of one file under one condition; returns a list of measures.
+-- samples of one file under one condition; returns the measures and the
+-- cache content before the measured samples (0 = nothing could be reused,
+-- so the condition is not warm whatever the timings say).
 local function sample_file(file, cfg, condition, index)
   local tag = ("%s/%s/O%d-%s/%d"):format(condition, opts.label, cfg.level, cfg.mode, index)
   local cache = cache_root .. "/" .. tag
   local outdir = work .. "/out/" .. tag
   local measures = {}
+  local primed = 0
   local extra = (condition == "no_cache") and "--no-cache" or nil
   if condition == "cold" then
     for s = 1, opts.samples do
-      reset_dir(cache .. "/s" .. s)
-      measures[#measures + 1] = measure(file, cfg, outdir, cache .. "/s" .. s, extra)
+      local d = cache .. "/s" .. s
+      reset_dir(d)
+      measures[#measures + 1] = measure(file, cfg, outdir, d, extra)
     end
   elseif condition == "warm" then
     reset_dir(cache)
     measure(file, cfg, outdir, cache)  -- prime, not measured
+    primed = cache_files(cache)
     for _ = 1, opts.samples do measures[#measures + 1] = measure(file, cfg, outdir, cache) end
   elseif condition == "no_cache" then
     reset_dir(cache)
@@ -135,12 +160,13 @@ local function sample_file(file, cfg, condition, index)
   elseif condition == "incremental" then
     reset_dir(cache)
     measure(file, cfg, outdir, cache)  -- prime the runtime objects
+    primed = cache_files(cache)
     local copy = changed_copy(file)
     for _ = 1, opts.samples do measures[#measures + 1] = measure(copy, cfg, outdir, cache) end
   else
     error("unknown condition " .. condition)
   end
-  return measures
+  return measures, primed
 end
 
 local function aggregate(list)
@@ -157,11 +183,13 @@ end
 local function workload(condition, cfg)
   local all = {}
   local per_file = {}
+  local primed_min = math.huge
   for _, file in ipairs(files) do
-    local ms = sample_file(file, cfg, condition, 1)
+    local ms, primed = sample_file(file, cfg, condition, 1)
     for _, m in ipairs(ms) do all[#all + 1] = m end
     local agg = aggregate(ms)
     per_file[#per_file + 1] = { file = file:match("([^/]+)$"), seconds = agg.seconds }
+    if primed < primed_min then primed_min = primed end
   end
   local agg = aggregate(all)
   local total = 0
@@ -169,6 +197,8 @@ local function workload(condition, cfg)
   return {
     condition = condition, level = cfg.level, mode = cfg.mode,
     seconds = agg.seconds, rss_kb = agg.rss_kb, exe_bytes = agg.exe_bytes,
+    -- least cache content before the measured samples: 0 = nothing reused
+    cache_files_before_samples_min = (primed_min == math.huge) and 0 or primed_min,
     total_median_seconds = total, per_file = per_file,
   }
 end
@@ -177,7 +207,8 @@ local results = {}
 for ci, cfg in ipairs(configs) do
   local conditions = { "cold" }
   if opts.extended_configs == "all" or ci == 2 then
-    conditions = { "cold", "warm", "no_cache", "incremental" }
+    conditions = { "cold", "warm", "incremental" }
+    if has_no_cache then table.insert(conditions, 3, "no_cache") end
   end
   for _, condition in ipairs(conditions) do
     io.stderr:write(("probe %s %s O%d %s\n"):format(opts.label, condition, cfg.level, cfg.mode))
@@ -193,9 +224,13 @@ if claim_probe then
   claim_probe:close()
   local cfg = { level = 1, mode = "strict" }
   owner = { file = "01_values.lua" }
-  for _, condition in ipairs({ "cold", "warm", "no_cache" }) do
-    local ms = sample_file(claim_file, cfg, condition, 2)
-    owner[condition] = aggregate(ms)
+  local claim_conditions = { "cold", "warm" }
+  if has_no_cache then claim_conditions[#claim_conditions + 1] = "no_cache" end
+  for _, condition in ipairs(claim_conditions) do
+    local ms, primed = sample_file(claim_file, cfg, condition, 2)
+    local agg = aggregate(ms)
+    agg.cache_files_before_samples = primed
+    owner[condition] = agg
   end
 else
   owner = { file = "01_values.lua", status = "SKIP: not in the pinned tree" }
@@ -244,22 +279,27 @@ local md = {
   "  (primed cache), no_cache (`--no-cache`), incremental (primed cache, one",
   "  changed line). Never compare a warm number against a cold one.",
   "",
-  "| Condition | Mode | Level | Median s | Min s | Max s | Median RSS MB | Median size KB | Workload s |",
-  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| Condition | Mode | Level | Median s | Min s | Max s | Median RSS MB | Median size KB | Workload s | Cache files |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 }
 for _, r in ipairs(results) do
-  md[#md + 1] = string.format("| %s | %s | O%d | %.2f | %.2f | %.2f | %.1f | %.1f | %.1f |",
+  md[#md + 1] = string.format("| %s | %s | O%d | %.2f | %.2f | %.2f | %.1f | %.1f | %.1f | %d |",
     r.condition, r.mode, r.level, r.seconds.median, r.seconds.min, r.seconds.max,
-    r.rss_kb.median / 1024, r.exe_bytes.median / 1024, r.total_median_seconds)
+    r.rss_kb.median / 1024, r.exe_bytes.median / 1024, r.total_median_seconds,
+    r.cache_files_before_samples_min)
 end
 md[#md + 1] = ""
 if owner.status then
   md[#md + 1] = "- Owner claim (`01_values.lua`): " .. owner.status
 else
-  md[#md + 1] = string.format(
-    "- Owner claim (`01_values.lua`, O1 strict): cold %.0f ms, warm %.0f ms, no_cache %.0f ms (medians)",
-    owner.cold.seconds.median * 1000, owner.warm.seconds.median * 1000,
-    owner.no_cache.seconds.median * 1000)
+  local parts = {}
+  for _, condition in ipairs({ "cold", "warm", "no_cache" }) do
+    if owner[condition] then
+      parts[#parts + 1] = string.format("%s %.0f ms (cache files %d)", condition,
+        owner[condition].seconds.median * 1000, owner[condition].cache_files_before_samples)
+    end
+  end
+  md[#md + 1] = "- Owner claim (`01_values.lua`, O1 strict, medians): " .. table.concat(parts, ", ")
 end
 lab.writefile(opts.md, table.concat(md, "\n") .. "\n")
 print(table.concat(md, "\n"))
