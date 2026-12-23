@@ -217,7 +217,7 @@ jobs:
     # corpus.  Every output is uploaded, so a lost runner log does not lose
     # the data.
     name: diagnostics (official probe, ladder, valgrind)
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]') || contains(github.event.head_commit.message, '[profile]') || contains(github.event.head_commit.message, '[valgrind]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]') || contains(github.event.head_commit.message, '[profile]') || contains(github.event.head_commit.message, '[valgrind]') || contains(github.event.head_commit.message, '[dynprofile]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -312,6 +312,30 @@ jobs:
           lua quality/oracle/run_official.lua --profile --level=1 --mode=dynamic --files=closure,constructs,gc,locals \
             --profile-timeout=8 \
             --json=build/quality/official-profile.json --md=build/quality/official-profile.md
+      - name: Native Dynamic compile-cost profile (G11.3)
+        # Measures where a load() miss spends its time (runtime phases plus
+        # the compiler's phases and the C toolchain) instead of guessing.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dynprofile]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          rm -f build/quality/dynprofile-*.log
+          # Synthetic: N unique chunks, then the same ones cached.
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth.log DYNPROFILE_N=20 \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth.log | tee build/quality/dynprofile-synth.txt
+          # Official gc.lua: thousands of unique loads.  It still times out;
+          # the samples gathered up to the timeout are the measurement.
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-gc.log \
+            timeout 180 lua quality/oracle/run_official.lua --level=1 --mode=dynamic --timeout=120 --files=gc \
+              --json=build/quality/official-dynprofile-gc.json --md=build/quality/official-dynprofile-gc.md || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-gc.log | tee build/quality/dynprofile-gc.txt
       - name: Diagnostics reports
         if: always()
         uses: actions/upload-artifact@v4

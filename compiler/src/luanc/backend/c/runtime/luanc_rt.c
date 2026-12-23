@@ -2701,6 +2701,28 @@ static void lnc_chunkid(char *dst, size_t cap, const char *src, size_t len, cons
 }
 #endif
 
+#ifdef LNC_DYNAMIC
+/* Phase timing for the Native Dynamic loader, enabled by LUANC_DYNPROFILE
+ * (a file that receives one line per phase).  Wall time: a miss waits for
+ * the compiler subprocess, so CPU time would hide most of the cost. */
+static double lnc_now_us(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
+}
+
+static void lnc_dynstat(const char *phase, const char *key, double us, const char *extra) {
+  const char *path = getenv("LUANC_DYNPROFILE");
+  FILE *fp;
+  if (!path || !*path) return;
+  fp = fopen(path, "a");
+  if (!fp) return;
+  fprintf(fp, "dyn phase=%s us=%.0f key=%s%s%s\n", phase, us, key,
+          extra && *extra ? " " : "", extra ? extra : "");
+  fclose(fp);
+}
+#endif
+
 lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_value env, lnc_value *err) {
   *err = lnc_nilv();
 #ifndef LNC_DYNAMIC
@@ -2717,6 +2739,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   char *so = NULL, *want = NULL;
   size_t solen = 0, wantlen = 0;
   int valid = 0, fresh = 0;
+  double t0;
   lnc_dynmod *mod;
   void *handle = NULL;
 
@@ -2785,6 +2808,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
 
   /* A cached module is used only if its full content hash matches the one
    * recorded when it was published (no magic-number-only checks). */
+  t0 = lnc_now_us();
   so = lnc_readall(sopath, &solen);
   want = lnc_readall(hashpath, &wantlen);
   if (so && want) {
@@ -2795,6 +2819,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
   free(so);
   free(want);
+  lnc_dynstat("cache", chunkid, lnc_now_us() - t0, valid ? "hit=1" : "hit=0");
 
   if (!valid) {
     /* The compiler receives the chunk as written and wraps it itself
@@ -2828,7 +2853,9 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     snprintf(cmd, sizeof cmd,
       "%s compile %s --aot=dynamic --emit=dynamic --load-chunk --chunkname %s -o %s 2> %s",
       compiler, qsrc, qname, qout, qerr);
+    t0 = lnc_now_us();
     st = system(cmd);
+    lnc_dynstat("compile", chunkid, lnc_now_us() - t0, st == 0 ? "ok=1" : "ok=0");
     remove(tmpsrc);
     if (st != 0) {
       char *msg = lnc_readall(errfile, &wantlen);
@@ -2891,7 +2918,9 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
   if (!handle) {
     const char *(*abi)(void);
+    t0 = lnc_now_us();
     handle = dlopen(sopath, RTLD_NOW | RTLD_LOCAL);
+    lnc_dynstat("dlopen", chunkid, lnc_now_us() - t0, handle ? "ok=1" : "ok=0");
     if (!handle) {
       const char *dlerr = dlerror();
       *err = lnc_newstr_c(S, dlerr ? dlerr : "cannot load the native module");
@@ -2936,9 +2965,14 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       return lnc_nilv();
     }
     if (env.tag == LNC_TNIL) env = lnc_tablev(S->globals);
-    if (openfn(S, env, &result) != 0 || result.tag != LNC_TFUNC) {
-      *err = lnc_newstr_c(S, "the native module did not produce a function");
-      return lnc_nilv();
+    t0 = lnc_now_us();
+    {
+      int ost = openfn(S, env, &result);
+      lnc_dynstat("open", chunkid, lnc_now_us() - t0, ost == 0 ? "ok=1" : "ok=0");
+      if (ost != 0 || result.tag != LNC_TFUNC) {
+        *err = lnc_newstr_c(S, "the native module did not produce a function");
+        return lnc_nilv();
+      }
     }
     (void)fresh;
     return result;
