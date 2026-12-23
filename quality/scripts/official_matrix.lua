@@ -111,8 +111,8 @@ if #reports > 1 then
     out[#out + 1] = ""
   end
   block("Fully passed in every mode", groups.complete)
-  block("Passes only with Native Dynamic (strict AOT contract incompatible)", groups.dynamic_only,
-    "The AOT contract rejects these files; Native Dynamic runs them. Not a strict pass.")
+  block("Passes only with Native Dynamic (strict mode does not pass them)", groups.dynamic_only,
+    "Native Dynamic runs these files and strict does not (the AOT contract rejects a run-time chunk, or a module is missing); not a strict pass.")
   block("Passes in strict AOT but fails in Native Dynamic", groups.dynamic_regression,
     "A dynamic-mode regression: the chunk loader path fails where ahead-of-time code works.")
   block("Fails in every mode", groups.fails)

@@ -30,9 +30,11 @@ artifact +23%. G11 vs G10 at O1 strict: +8%.
 Reproduced in direction (warm ~14x faster); magnitudes differ (warm -28%),
 so only the direction is claimed. The 4.3x stage claim is not measurable with
 this end-to-end instrument.
-NOTE: the raw compile-cost-*.md files head this line as "Owner claim" because
-the probe printed its own medians under that label; the values there are the
-lab's, and the owner's figures are the ones above.
+NOTE: the raw compile-cost-*.md files head this line as "Owner claim" and the
+JSON key is `owner_claim`, because the probe printed its own medians under that
+label; the values there are the lab's, and the owner's figures are the ones
+above. The probe's label is corrected from now on, the raw artifacts are not
+edited.
 
 Runtime of the programs at G11 (deep run 51402348472, perf.md, LuaNC O1 / PUC):
 startup 1.00, fib 1.50, tables 1.06, strings 1.00, patterns 0.67, gc 1.07

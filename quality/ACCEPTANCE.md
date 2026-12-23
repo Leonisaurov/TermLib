@@ -102,8 +102,9 @@ selection (`bitwise`, `bwcoercion`, `closure`, `coroutine`, `events`, `goto`,
 `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort`
 pass with a nondeterministic-text difference), 2 skip, `errors` at `:30`, and
 `calls`/`constructs`/`gc`/`locals` TIMEOUT. The lab corroborates that set in
-**dynamic** mode; in strict, `bitwise`, `goto`, `pm`, `strings` and `utf8` stay
-at the AOT contract, which the owner's selection does not distinguish.
+**dynamic** mode; in strict, `goto`, `pm`, `strings` and `utf8` stay at the AOT
+contract and `bitwise` fails on the missing `bit32` module, distinctions the
+owner's selection does not make.
 `events` is SKIP in the lab because the PUC oracle cannot run it here (it
 segfaults in both modes in this round): a **denominator difference**, not a
 product result. `errors` at `:30` matches the lab's

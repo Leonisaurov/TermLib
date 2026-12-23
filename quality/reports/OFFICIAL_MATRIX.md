@@ -21,9 +21,9 @@
 | `tracegc` | PASS | PASS |
 | `vararg` | PASS | PASS |
 
-## Passes only with Native Dynamic (strict AOT contract incompatible) (6)
+## Passes only with Native Dynamic (strict mode does not pass them) (6)
 
-The AOT contract rejects these files; Native Dynamic runs them. Not a strict pass.
+Native Dynamic runs these files and strict does not (the AOT contract rejects a run-time chunk, or a module is missing); not a strict pass.
 
 | File | strict | dynamic |
 | --- | --- | --- |
