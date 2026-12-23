@@ -61,8 +61,19 @@ LOVEC=$(find "$BUILD" -maxdepth 3 -type f -name lovec.exe -not -path '*/CMakeFil
 if [ -n "$LOVEC" ]; then
   LOVEC_OUT="$(cd "$BUILD" && pwd)/lovec.out"
   cp "$LOVEC" "$BUILD/dist/lovec.exe"
-  ( cd "$BUILD/dist" && timeout -k 5 20 ./lovec.exe game > "$LOVEC_OUT" 2>&1 ) || true
+  (
+    cd "$BUILD/dist"
+    echo "--- lovec --version"
+    timeout -k 5 20 ./lovec.exe --version 2>&1 || echo "(exit $?)"
+    echo "--- lovec game under gdb"
+    if command -v gdb > /dev/null 2>&1; then
+      timeout -k 5 90 gdb -batch -ex "set pagination off" -ex run -ex "thread apply all bt" \
+        --args ./lovec.exe game 2>&1 || echo "(gdb exit $?)"
+    else
+      timeout -k 5 20 ./lovec.exe game 2>&1 || echo "(exit $?)"
+    fi
+  ) > "$LOVEC_OUT" 2>&1 || true
   rm -f "$BUILD/dist/lovec.exe"
   echo "--- lovec diagnostic (console build, not shipped):"
-  head -40 "$LOVEC_OUT"
+  head -120 "$LOVEC_OUT"
 fi
