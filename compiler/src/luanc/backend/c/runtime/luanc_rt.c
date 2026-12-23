@@ -2420,13 +2420,21 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   int oldnny = S->nny;
   int oldinhook = S->inhook;
   int oldhooktail = S->hooktail;
+  /* The handler is not an argument of the protected call: it is saved
+   * before the arguments are shifted down (PUC rotates it below f).  It is
+   * read before setjmp, so it survives a longjmp. */
+  lnc_value handler = (nargs >= 2) ? args[1] : lnc_nilv();
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
   }
+  if (nargs < 2) {
+    lnc_runtime_error(S, "bad argument #2 to 'xpcall' (function expected, got no value)");
+  }
   if (setjmp(jb) == 0) {
-    int n;
+    int n, i;
     S->errjmp = &jb;
-    n = lnc_call(S, args, nargs - 1, -1);
+    for (i = 1; i < nargs - 1; i++) args[i] = args[i + 1];
+    n = lnc_call(S, args, nargs - 2, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
     /* out may alias args (the C API does exactly that): shift the results up
@@ -2440,7 +2448,6 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
     int n = 0;
-    lnc_value handler = args[1];
     lnc_value err = S->error_value;
     S->frames = oldframes;
     S->stacktop = oldtop;
