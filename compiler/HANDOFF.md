@@ -12,8 +12,14 @@ Read this first if you continue the work in a new session.
   diagnostic format of run-time chunk errors.
 - Debug hooks exist since G10 (`f176420` + `3042f5b`): line, count,
   call, return and tail call events, per-thread; `debug.getinfo/getlocal/
-  setlocal` accept a thread, and `yield` materializes a synthetic C frame
-  so levels number like PUC. Granularity differences are in L-011.
+  setlocal` accept a thread, and `yield`/`resume` materialize synthetic C
+  frames so levels number like PUC. Call-site names come from the
+  lowering. Granularity differences are in L-011.
+- Official suite at `3e482c5`: 7 files pass plus tpack; the remaining ones
+  are listed in `docs/CONFORMANCE.md` (G10 block). `run_official.lua
+  --profile` locates a slow file by bisection and `--probe` prints the
+  failing statement with its line; both run in the on-demand diagnostics
+  job, whose output is an artifact.
 - CI triggers: `workflow_dispatch` runs the probe (`run_official.lua
   --probe` on an instrumented copy, stderr only), the valgrind corpus and
   the benchmark campaign. A push whose message contains `[probe]`,

@@ -45,6 +45,27 @@ files whose remaining failures are documented format differences of
 run-time chunk error messages (`:line:col: stage:` vs the reference's
 `:line:`), hooks and debug-on-suspended-thread.
 
+## G10 block (verified run 51235301197, HEAD 3e482c5, all jobs success)
+
+| Front | Result |
+| --- | --- |
+| QA-031 `buf_add` null destination | CORREGIDO: a zero-length add returns before `memcpy`; empty captures covered by `29_qa_findings` |
+| QA-032 `ipairs` counter | CORREGIDO: the increment uses unsigned arithmetic like `luaL_intop`; regression at `math.maxinteger` |
+| QA-033 table use-after-free | ATRIBUIDO to the `debug.getinfo` UAF fixed in 57b5bb5 (the reported trace matches); the Quality Lab must revalidate at this pin |
+| QA-003 `wrap` error object | PARCIAL: the deterministic reproducer (a call with no result slots) is fixed and valgrind found two corruptions, both fixed: the tail buffer overflowed along a `__call` chain and `pcall` popped an uninitialised frame when no Lua frame was below. Valgrind on the coroutine corpora reports 0 errors. Not declared fixed (intermittent) |
+| QA-023 `closure.lua` | one real bug found: `kv` tables were treated as ephemerons, so a value with a live integer key was never cleared (the infinite weak loop). Fixed, `19_weak` covers the three weak modes - but `closure.lua` still exceeds 120 s, so it is not resolved |
+| Debug hooks | `sethook`/`gethook` with `c`/`r`/`l` masks and count, per thread; events emitted from AOT code. Differences: C functions emit no call/return events and the count hook ticks at line changes and jumps, not per instruction |
+| Thread debug | `getinfo`/`getlocal`/`setlocal` accept a thread; synthetic C frames for `yield` and `resume` make levels number like the reference |
+| Call-site names | `getinfo 'n'` recovers local, field, method and global names from the lowering; upvalue and tail calls stay unnamed like the reference |
+| Variable details (L-010) | type errors carry `(local 'x')`, `(field 'x')`, ... from a register-origin pass |
+| GC roots | the running closure of a frame is marked; fresh keys/values are rooted across insertions (`debug.getinfo`, `rawset`) |
+| Official suite (3e482c5) | **7 pass** (`bitwise`, `bwcoercion`, `events`, `goto`, `pm`, `utf8`, `vararg`) plus `tpack` in its own run; 2 skip because the reference fails them (`attrib`, `files`); 12 fail: `calls`, `closure`, `gc`, `locals` TIMEOUT; `constructs`, `coroutine`, `errors`, `literals`, `math`, `nextvar`, `sort`, `strings` |
+| Dynamic-load cost | `gc` and `locals` timeouts are dominated by thousands of `load()` calls, each a subprocess compile in dynamic mode (documented limit, not a hang) |
+
+The diagnostics job (`run_official.lua --probe` with per-file isolation,
+the adaptive line ladder and bounded valgrind runs) is the tool for the
+remaining official files; its outputs are uploaded as an artifact.
+
 ## Last campaign (CI run 50936296155, pin b712999)
 
 | Front | Result |

@@ -79,9 +79,10 @@ evidence.
   source-line change, the count hook ticks at line changes and loop
   jumps (not per instruction), C functions emit no call/return events (the
   AOT runtime has no frame for them), and a hook may yield where the
-  reference would sometimes refuse. `debug.getinfo` does not recover
-  call-site names (`name`/`namewhat` are nil/"") and hooks do not expose
-  varargs through `getlocal`.
+  reference would sometimes refuse. `debug.getinfo 'n'` recovers the
+  call-site name for local, field, method and global calls (upvalue and
+  tail calls are unnamed like the reference); hooks do not expose varargs
+  through `getlocal`, and `debug.traceback` does not accept a thread.
 - **L-012** `#t` returns a valid border but can differ from the reference
   for tables with holes (the Lua specification allows any border).
 - **L-013** (resolved) String library functions coerce numbers to strings
