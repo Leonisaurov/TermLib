@@ -33,6 +33,14 @@ for f in "$EXE" "$ENGINE" "$DIST"/*.dll; do
 done
 echo "ok   no Lua interpreter DLL is imported"
 
+# ... and none is shipped next to it (an unused interpreter is still one).
+for f in "$DIST"/*.dll; do
+  case "$(basename "$f")" in
+    lua*|*luajit*) fail "the package ships a Lua interpreter: $(basename "$f")" ;;
+  esac
+done
+echo "ok   no Lua interpreter DLL is shipped"
+
 # 3. No PUC Lua VM or LuaJIT symbols in the engine.
 if nm "$ENGINE" 2>/dev/null | grep -E ' (luaV_|luaD_|luaU_|luaJIT_|lj_)'; then
   fail "the engine contains Lua VM/LuaJIT symbols"
