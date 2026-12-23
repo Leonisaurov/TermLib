@@ -91,7 +91,18 @@ if [ -n "$LOVEC" ]; then
     HOME="$DIAG/home" timeout -k 5 120 ./lovec.exe game 2>&1 || echo "(exit $?)"
     echo "--- run.log"
     find home -name run.log -exec cat {} \; 2>/dev/null || true
-    echo "--- lovec progress trace (which driver gets past the GL context)"
+    # A minimal WGL program next to the same DLLs: if it hangs or fails, Mesa
+    # is the problem, not the engine; its last printed step names the place.
+    echo "--- GL probe with the Mesa driver"
+    gcc -O0 -o "$DIAG/glprobe.exe" compiler/interop/love/gl_probe.c -lopengl32 -lgdi32 -luser32 \
+      || echo "(glprobe build failed)"
+    (
+      export GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0
+      export ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
+      timeout -k 5 30 ./glprobe.exe 2>&1 || echo "(probe exit $?)"
+    ) || echo "(probe section exit $?)"
+
+    echo "--- lovec progress trace (llvmpipe)"
     cat > "$DIAG/trace.gdb" <<'GDBEOF'
 set pagination off
 set breakpoint pending on
@@ -101,10 +112,10 @@ silent
 printf "TRACE SDL_GL_CreateContext\n"
 continue
 end
-break wglCreateContext
+break wglCreateContextAttribsARB
 commands
 silent
-printf "TRACE wglCreateContext\n"
+printf "TRACE wglCreateContextAttribsARB\n"
 continue
 end
 break wglMakeCurrent
@@ -115,19 +126,12 @@ continue
 end
 run
 GDBEOF
-    trace_run() {
-      local label=$1; shift
-      echo "--- trace: $label"
-      (
-        export "$@"
-        HOME="$DIAG/home" timeout -k 5 45 gdb -batch -x "$DIAG/trace.gdb" --args ./lovec.exe game 2>&1 \
-          | grep -E "TRACE|SIG|exited" | head -20
-      ) || echo "(trace exit $?)"
-    }
-    trace_run "llvmpipe, one thread" GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0 MESA_LOADER_DRIVER_OVERRIDE=llvmpipe ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
-    trace_run "llvmpipe, threaded" GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
-    trace_run "d3d12 on WARP" GALLIUM_DRIVER=d3d12 LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
-    trace_run "softpipe" GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
+    (
+      export GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0
+      export ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
+      HOME="$DIAG/home" timeout -k 5 60 gdb -batch -x "$DIAG/trace.gdb" --args ./lovec.exe game 2>&1 \
+        | grep -E "TRACE|SIG|exited" | head -20
+    ) || echo "(trace exit $?)"
   ) > "$LOVEC_OUT" 2>&1 || true
   echo "--- lovec diagnostic (console build, not shipped):"
   head -120 "$LOVEC_OUT"
