@@ -1323,13 +1323,26 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       continue;
     }
     cl = (lnc_closure *)f.u.gc;
-    if (cl->is_c) { S->hooktail = 0; S->callname = NULL; S->callwhat = NULL; }
-    if (cl->is_c == 1) {
-      n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
-    } else if (cl->is_c == 2) {
-      n = cl->f.cfnup(S, cl, base + 1, nargs, outbase, outcap);
-    } else {
-      n = cl->f.lfn(S, cl, base + 1, nargs, outbase, outcap);
+    {
+      /* A C function emits call/return hook events like the reference
+       * (Lua functions do it in their own prologue and return sites).  A
+       * tail call already reported its tail event: it is not a new call. */
+      int hooked = 0;
+      if (cl->is_c) {
+        int tail = S->hooktail;
+        S->hooktail = 0;
+        S->callname = NULL;
+        S->callwhat = NULL;
+        if (!tail && S->hookmask) { lnc_hook_call(S); hooked = 1; }
+      }
+      if (cl->is_c == 1) {
+        n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
+      } else if (cl->is_c == 2) {
+        n = cl->f.cfnup(S, cl, base + 1, nargs, outbase, outcap);
+      } else {
+        n = cl->f.lfn(S, cl, base + 1, nargs, outbase, outcap);
+      }
+      if (hooked) lnc_hook_return(S);
       if (n == -1) {
         base = S->tailbuf;
         nargs = S->tailn - 1;
