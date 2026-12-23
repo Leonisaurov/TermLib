@@ -56,6 +56,9 @@ on:
       luanc_ref_b:
         description: "Second LuaNC revision for the focused compile-cost probe (bench; empty = only luanc_ref)"
         default: ""
+      luanc_ref_c:
+        description: "Third LuaNC revision for the focused compile-cost probe (bench; empty = only A and B)"
+        default: ""
       official_all:
         description: "Run every file of the official suite (deep)"
         type: boolean
@@ -243,6 +246,12 @@ jobs:
         run: |
           lua5.4 quality/native/audit.lua \
             --json="$CI_REPORTS/native-audit.json" --md="$CI_REPORTS/native-audit.md"
+
+      - name: Native Dynamic module cache and ABI (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          TMPDIR="$RUNNER_TEMP" quality/scripts/record.sh luanc-dynamic-cache \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
 
       - name: Security audit
         if: steps.rev.outputs.profile != 'quick'
@@ -746,7 +755,7 @@ jobs:
     name: Compile-cost probe (focused)
     if: github.event.inputs.profile == 'bench'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       LUA: lua5.4
       HOST_LUA: lua5.4
@@ -770,24 +779,34 @@ jobs:
           set +a
           a="${{ github.event.inputs.luanc_ref }}"; a=${a:-$LUANC_REF}
           b="${{ github.event.inputs.luanc_ref_b }}"
+          c="${{ github.event.inputs.luanc_ref_c }}"
           sh quality/scripts/setup.sh "$a" quality/.work/luanc-a
           if [ -n "$b" ]; then sh quality/scripts/setup.sh "$b" quality/.work/luanc-b; fi
+          if [ -n "$c" ]; then sh quality/scripts/setup.sh "$c" quality/.work/luanc-c; fi
           echo "LUANC_A=$GITHUB_WORKSPACE/quality/.work/luanc-a" >> "$GITHUB_ENV"
           echo "LUANC_B=$GITHUB_WORKSPACE/quality/.work/luanc-b" >> "$GITHUB_ENV"
+          echo "LUANC_C=$GITHUB_WORKSPACE/quality/.work/luanc-c" >> "$GITHUB_ENV"
           mkdir -p quality/.work/reports
 
       - name: Compile-cost probe (A)
         run: |
-          LUANC_ROOT="$LUANC_A" lua5.4 quality/perf/compile_cost.lua --samples=3 \
+          LUANC_ROOT="$LUANC_A" lua5.4 quality/perf/compile_cost.lua --samples=3 --label=A \
             --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-a.json" \
             --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-a.md"
 
       - name: Compile-cost probe (B)
         if: github.event.inputs.luanc_ref_b != ''
         run: |
-          LUANC_ROOT="$LUANC_B" lua5.4 quality/perf/compile_cost.lua --samples=3 \
+          LUANC_ROOT="$LUANC_B" lua5.4 quality/perf/compile_cost.lua --samples=3 --label=B \
             --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-b.json" \
             --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-b.md"
+
+      - name: Compile-cost probe (C)
+        if: github.event.inputs.luanc_ref_c != ''
+        run: |
+          LUANC_ROOT="$LUANC_C" lua5.4 quality/perf/compile_cost.lua --samples=3 --label=C \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-c.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-c.md"
 
       - name: Upload the report
         if: always()

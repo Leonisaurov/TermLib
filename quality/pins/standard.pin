@@ -1,7 +1,9 @@
-# Q7 standard campaign pin (G10 revalidation).
+# Q8 standard campaign pin (G11 revalidation).
 # See deep.pin for the checkpoint evidence: product dede078 (unchanged),
-# LuaNC G10 44af33c (docs over the green 3e482c5), Interop recorded at the
-# last green checkpoint 9e300d8 (the tip ed0cfbe had CI in progress).
+# LuaNC G11 8c9ed1e (its own luanc run red only for cancelled macOS; the last
+# fully green checkpoint is ab920b2 and there is no code identity between
+# them), Interop recorded at the last green checkpoint 9e300d8 (e2a904b's
+# mandatory CI was still running at pin time).
 PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=44af33c59a5f1b2f80507e6140f370fdce86038b
+LUANC_REF=8c9ed1e6b109d801f9e9228e45bcd7825d93e01c
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

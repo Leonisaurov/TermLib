@@ -1,14 +1,16 @@
-# Q7 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
-# Observed 2026-12-22:
+# Q8 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
+# Observed 2026-12-23:
 #   Integration G13 dede078: unchanged (matrix and G10 integration green).
-#   LuaNC G10 44af33c: documentation consolidation over 3e482c5, whose luanc
-#   run 51235301197 is green (14 jobs success + 2 skipped by design); the
-#   44af33c luanc run 51240217383 was cancelled and matrix 51240217357 is
-#   green. Pinned by code identity, not by its own green run.
-#   Interop tip ed0cfbe: its CI was still in progress at pin time; the last
-#   green checkpoint 9e300d8 is recorded and no interop test runs here.
+#   LuaNC G11 8c9ed1e: its luanc run 51379916800 is 13 jobs success + macOS
+#   cancelled + 2 skipped by design (benchmarks on demand, diagnostics), so the
+#   run concludes failure only for the unverifiable macOS platform. The last
+#   fully green checkpoint is ab920b2 (run 51310743211, 14 jobs success).
+#   There is no code identity between ab920b2 and 8c9ed1e: the range changes
+#   the C emitter and the runtime sources, so the lab evaluates 8c9ed1e itself.
+#   Interop e2a904b: its luanc-interop/matrix runs were queued at pin time; the
+#   last green checkpoint 9e300d8 is recorded and no interop test runs here.
 PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=44af33c59a5f1b2f80507e6140f370fdce86038b
+LUANC_REF=8c9ed1e6b109d801f9e9228e45bcd7825d93e01c
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e
 # strict = AOT contract enforced; dynamic = Native Dynamic (run-time chunks).
 OFFICIAL_MODES="strict dynamic"

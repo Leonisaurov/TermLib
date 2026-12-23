@@ -1,7 +1,8 @@
-# Q7 integrated-product campaign pin (TermLib + LuaMake + LuaNC + Interop).
+# Q8 integrated-product campaign pin (TermLib + LuaMake + LuaNC + Interop).
 # Product = the consolidated G13 integration tip dede078, unchanged since Q6
-# (no product campaign is repeated without a new candidate). LuaNC = G10
-# 44af33c; see deep.pin for the checkpoint evidence.
+# (no product campaign is repeated without a new candidate). LuaNC = G11
+# 8c9ed1e; see deep.pin for the checkpoint evidence. No g11 campaign is
+# planned in Q8 unless a new product candidate exists.
 PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=44af33c59a5f1b2f80507e6140f370fdce86038b
+LUANC_REF=8c9ed1e6b109d801f9e9228e45bcd7825d93e01c
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

@@ -3,13 +3,29 @@
 -- (quality/harness/lab.lua, opts.measure), so it is independent of the
 -- compiler's own profiling instrumentation.
 --
--- usage: lua5.4 quality/perf/compile_cost.lua [--samples=N] [--json=PATH] [--md=PATH]
+-- usage: lua5.4 quality/perf/compile_cost.lua [--samples=N] [--label=NAME]
+--          [--json=PATH] [--md=PATH] [--extended-configs=all|first]
 --
 -- Workload: every file of quality/corpus/valid (the lab's corpus, identical at
--- every pin), compiled at -O0/-O1/-O2 strict and -O1 dynamic. Reported per
--- level/mode: median, min and max of the compile seconds and of the peak RSS,
--- the median artifact size and the sum of the per-file medians (the whole
--- workload cost).
+-- every pin), compiled at -O0/-O1/-O2 strict and -O1 dynamic.
+--
+-- Conditions (measured separately, never compared across conditions):
+--   cold         a fresh, empty object cache for every sample: nothing is
+--                reused (the runtime objects are rebuilt each time).
+--   warm         the cache is primed once with the same file, then the samples
+--                reuse it (the runtime and module objects are hits).
+--   no_cache     `--no-cache`: the CLI reuses nothing, cache directory aside.
+--   incremental  the cache is primed on the original file, then a copy with one
+--                changed line is compiled: the module object misses and the
+--                runtime objects hit (a rebuild after a source change).
+--
+-- Additionally the owner's claim is measured on 01_values.lua
+-- (compiler/tests/differential/01_values.lua of the pinned tree) in cold,
+-- warm and no-cache, with the same instrument.
+--
+-- The probe runs in GitHub Actions only (the lab never compiles on the
+-- developer host). It wipes only its own cache directory under the lab
+-- workdir between samples.
 
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 package.path = here .. "/../harness/?.lua;" .. package.path
@@ -17,9 +33,11 @@ package.path = here .. "/../harness/?.lua;" .. package.path
 local lab = require("lab")
 local json = require("json")
 
-local opts = { samples = 3 }
+local opts = { samples = 3, label = "A", extended_configs = "all" }
 for _, a in ipairs(arg or {}) do
   if a:match("^%-%-samples=(%d+)$") then opts.samples = tonumber(a:match("=(%d+)$"))
+  elseif a:match("^%-%-label=") then opts.label = a:sub(9)
+  elseif a:match("^%-%-extended%-configs=") then opts.extended_configs = a:sub(21)
   elseif a:match("^%-%-json=") then opts.json = a:sub(8)
   elseif a:match("^%-%-md=") then opts.md = a:sub(6)
   else error("unknown option " .. a) end
@@ -56,37 +74,131 @@ local configs = {
   { level = 1, mode = "dynamic" },
 }
 
-local outdir = lab.workdir("compile-cost")
-local results = {}
-for _, cfg in ipairs(configs) do
-  local secs, rss, sizes, per_file = {}, {}, {}, {}
-  for _, file in ipairs(files) do
-    local file_secs = {}
-    for _ = 1, opts.samples do
-      local exe, err, measure = lab.compile(file, {
-        level = cfg.level, mode = cfg.mode, outdir = outdir, measure = true,
-      })
-      if not exe then error(("%s O%d %s: %s"):format(file, cfg.level, cfg.mode, err or "?")) end
-      if not measure then error("no measurement for " .. file) end
-      secs[#secs + 1] = measure.seconds
-      rss[#rss + 1] = measure.rss_kb
-      file_secs[#file_secs + 1] = measure.seconds
-      local _, stat_out = lab.exec("stat -c %s " .. lab.shquote(exe))
-      sizes[#sizes + 1] = tonumber((stat_out or ""):match("%d+") or "0")
+local work = lab.workdir("compile-cost")
+local cache_root = work .. "/cache"
+
+local function reset_dir(path)
+  -- Only ever a path this probe built under the lab workdir (CI scratch).
+  lab.mkdirp(path)
+  os.execute("rm -rf " .. lab.shquote(path))
+  lab.mkdirp(path)
+end
+
+-- One measured compile; returns measure {seconds, rss_kb} and artifact bytes.
+local function measure(file, cfg, outdir, cache_dir, extra)
+  local env = "LUANC_CACHE=" .. lab.shquote(cache_dir)
+  local exe, err, measure = lab.compile(file, {
+    level = cfg.level, mode = cfg.mode, outdir = outdir, measure = true,
+    env = env, extra = extra,
+  })
+  if not exe then error(("%s O%d %s: %s"):format(file, cfg.level, cfg.mode, err or "?")) end
+  if not measure then error("no measurement for " .. file) end
+  local _, stat_out = lab.exec("stat -c %s " .. lab.shquote(exe))
+  measure.exe_bytes = tonumber((stat_out or ""):match("%d+") or "0")
+  return measure
+end
+
+-- Changed copy of a corpus file: one line appended, so the module content
+-- differs while the chunk name still identifies the program.
+local inc_dir = work .. "/incremental-src"
+lab.mkdirp(inc_dir)
+local function changed_copy(file)
+  local src = assert(io.open(file, "rb"))
+  local text = src:read("a")
+  src:close()
+  local copy = inc_dir .. "/" .. (file:match("([^/\\]+)$") or "prog.lua")
+  local out = assert(io.open(copy, "wb"))
+  out:write(text, "\n-- incremental probe: one changed line\n")
+  out:close()
+  return copy
+end
+
+-- samples of one file under one condition; returns a list of measures.
+local function sample_file(file, cfg, condition, index)
+  local tag = ("%s/%s/O%d-%s/%d"):format(condition, opts.label, cfg.level, cfg.mode, index)
+  local cache = cache_root .. "/" .. tag
+  local outdir = work .. "/out/" .. tag
+  local measures = {}
+  local extra = (condition == "no_cache") and "--no-cache" or nil
+  if condition == "cold" then
+    for s = 1, opts.samples do
+      reset_dir(cache .. "/s" .. s)
+      measures[#measures + 1] = measure(file, cfg, outdir, cache .. "/s" .. s, extra)
     end
-    per_file[#per_file + 1] = {
-      file = file:match("([^/]+)$"),
-      seconds = stats(file_secs),
-    }
+  elseif condition == "warm" then
+    reset_dir(cache)
+    measure(file, cfg, outdir, cache)  -- prime, not measured
+    for _ = 1, opts.samples do measures[#measures + 1] = measure(file, cfg, outdir, cache) end
+  elseif condition == "no_cache" then
+    reset_dir(cache)
+    for _ = 1, opts.samples do measures[#measures + 1] = measure(file, cfg, outdir, cache, extra) end
+  elseif condition == "incremental" then
+    reset_dir(cache)
+    measure(file, cfg, outdir, cache)  -- prime the runtime objects
+    local copy = changed_copy(file)
+    for _ = 1, opts.samples do measures[#measures + 1] = measure(copy, cfg, outdir, cache) end
+  else
+    error("unknown condition " .. condition)
   end
+  return measures
+end
+
+local function aggregate(list)
+  local secs, rss, sizes = {}, {}, {}
+  for _, m in ipairs(list) do
+    secs[#secs + 1] = m.seconds
+    rss[#rss + 1] = m.rss_kb
+    sizes[#sizes + 1] = m.exe_bytes
+  end
+  return { seconds = stats(secs), rss_kb = stats(rss), exe_bytes = stats(sizes) }
+end
+
+-- The full workload for one condition and config, with the per-file medians.
+local function workload(condition, cfg)
+  local all = {}
+  local per_file = {}
+  for _, file in ipairs(files) do
+    local ms = sample_file(file, cfg, condition, 1)
+    for _, m in ipairs(ms) do all[#all + 1] = m end
+    local agg = aggregate(ms)
+    per_file[#per_file + 1] = { file = file:match("([^/]+)$"), seconds = agg.seconds }
+  end
+  local agg = aggregate(all)
   local total = 0
   for _, f in ipairs(per_file) do total = total + f.seconds.median end
-  results[#results + 1] = {
-    level = cfg.level, mode = cfg.mode,
-    seconds = stats(secs), rss_kb = stats(rss), exe_bytes = stats(sizes),
-    total_median_seconds = total,
-    per_file = per_file,
+  return {
+    condition = condition, level = cfg.level, mode = cfg.mode,
+    seconds = agg.seconds, rss_kb = agg.rss_kb, exe_bytes = agg.exe_bytes,
+    total_median_seconds = total, per_file = per_file,
   }
+end
+
+local results = {}
+for ci, cfg in ipairs(configs) do
+  local conditions = { "cold" }
+  if opts.extended_configs == "all" or ci == 2 then
+    conditions = { "cold", "warm", "no_cache", "incremental" }
+  end
+  for _, condition in ipairs(conditions) do
+    io.stderr:write(("probe %s %s O%d %s\n"):format(opts.label, condition, cfg.level, cfg.mode))
+    results[#results + 1] = workload(condition, cfg)
+  end
+end
+
+-- The owner's claim, on the pinned tree's own file.
+local owner = nil
+local claim_file = (os.getenv("LUANC_ROOT") or "") .. "/compiler/tests/differential/01_values.lua"
+local claim_probe = io.open(claim_file, "r")
+if claim_probe then
+  claim_probe:close()
+  local cfg = { level = 1, mode = "strict" }
+  owner = { file = "01_values.lua" }
+  for _, condition in ipairs({ "cold", "warm", "no_cache" }) do
+    local ms = sample_file(claim_file, cfg, condition, 2)
+    owner[condition] = aggregate(ms)
+  end
+else
+  owner = { file = "01_values.lua", status = "SKIP: not in the pinned tree" }
 end
 
 local function cpu_model()
@@ -110,27 +222,44 @@ end
 local host_cpu = cpu_model()
 local host_cores = cpu_count()
 
+local revision = "unknown"
+local rf = io.open((os.getenv("LUANC_ROOT") or "") .. "/.quality-ref", "r")
+if rf then revision = (rf:read("a") or ""):gsub("%s+$", ""); rf:close() end
+
 lab.writefile(opts.json, json.encode({
-  pin = lab.pins(), host = { cpu = host_cpu, cores = host_cores },
-  samples = opts.samples, files = #files, results = results,
+  pin = lab.pins(), label = opts.label, luanc = revision,
+  host = { cpu = host_cpu, cores = host_cores },
+  samples = opts.samples, files = #files, results = results, owner_claim = owner,
 }) .. "\n")
 
 local md = {
   "# Compile-cost probe (independent)",
   "",
-  string.format("- Pins: product `%s`, LuaNC `%s`; %d corpus files, %d samples each",
-    lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7), #files, opts.samples),
+  string.format("- Pins: product `%s`; LuaNC `%s` (%s); %d corpus files, %d samples each",
+    lab.pins().product:sub(1, 7), revision:sub(1, 7), opts.label, #files, opts.samples),
   string.format("- Host: %s, %d cores", host_cpu, host_cores),
   "- Instrument: GNU time around the LuaNC CLI (wall seconds and peak RSS of",
   "  the CLI plus the C compiler it spawns); medians over all samples.",
+  "  Conditions are measured separately: cold (fresh cache per sample), warm",
+  "  (primed cache), no_cache (`--no-cache`), incremental (primed cache, one",
+  "  changed line). Never compare a warm number against a cold one.",
   "",
-  "| Mode | Level | Median s | Min s | Max s | Median RSS MB | Median size KB | Workload s |",
-  "| --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| Condition | Mode | Level | Median s | Min s | Max s | Median RSS MB | Median size KB | Workload s |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 }
 for _, r in ipairs(results) do
-  md[#md + 1] = string.format("| %s | O%d | %.2f | %.2f | %.2f | %.1f | %.1f | %.1f |",
-    r.mode, r.level, r.seconds.median, r.seconds.min, r.seconds.max,
+  md[#md + 1] = string.format("| %s | %s | O%d | %.2f | %.2f | %.2f | %.1f | %.1f | %.1f |",
+    r.condition, r.mode, r.level, r.seconds.median, r.seconds.min, r.seconds.max,
     r.rss_kb.median / 1024, r.exe_bytes.median / 1024, r.total_median_seconds)
+end
+md[#md + 1] = ""
+if owner.status then
+  md[#md + 1] = "- Owner claim (`01_values.lua`): " .. owner.status
+else
+  md[#md + 1] = string.format(
+    "- Owner claim (`01_values.lua`, O1 strict): cold %.0f ms, warm %.0f ms, no_cache %.0f ms (medians)",
+    owner.cold.seconds.median * 1000, owner.warm.seconds.median * 1000,
+    owner.no_cache.seconds.median * 1000)
 end
 lab.writefile(opts.md, table.concat(md, "\n") .. "\n")
 print(table.concat(md, "\n"))
