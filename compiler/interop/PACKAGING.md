@@ -99,8 +99,12 @@ The engine is the same authentic LÖVE source (pinned 11.5 commit, the same
 patch set), built with MinGW-w64 against the SDK.  On Windows `liblove` is a
 DLL, so the AOT registry is compiled into the DLL (an executable cannot
 export symbols back to a DLL without an extra import library); on the other
-platforms it stays in the executable.  `love.exe` carries the game, the
-registry carries no Lua source, and the game directory ships assets only.
+platforms it stays in the executable.  The DLL exports its whole symbol set
+there: PE has no interposition like ELF, and a static copy of the SDK in the
+executable would mean two runtimes with separate globals (the fiber entry
+reading a different `lnc_boot` than the resume that started it).  `love.exe`
+carries the game, the registry carries no Lua source, and the game directory
+ships assets only.
 
 The distribution directory contains:
 
