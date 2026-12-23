@@ -387,6 +387,18 @@ when that run is green.  The runtime gained one portability guard for it:
 Windows' pclose returns the exit code itself, so the POSIX wait macros get
 a fallback there (`luanc_lib.c`).
 
+Two Windows-specific causes were found and fixed on the way:
+- MSYS2's SDL2 is sdl2-compat: it loads SDL3.dll at run time, which the
+  import table does not show, so it is now copied explicitly.
+- PE has no symbol interposition.  love.exe uses the Lua C API
+  (luaL_newstate) and liblove only exported lnc_aot_setup, so the linker
+  pulled a *second* copy of the SDK from the static library into the
+  executable: two sets of runtime globals, and the fiber entry read a
+  different `lnc_boot` than the resume that started it (segfault at
+  `lnc_co_entry`, `co->S`).  liblove now exports all its symbols on
+  Windows, so the executable uses the one runtime in the DLL.  ELF hid
+  this because interposition makes the copies one.
+
 ### D-016 under repeated runs
 
 The L3 stress loop (`LOVE_NATIVE_STRESS`, 8 runs under `LUANC_GCSTRESS=50`
