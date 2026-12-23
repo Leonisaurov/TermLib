@@ -233,3 +233,4 @@ Then the G7 record below.
    (D-015).
 6. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and
    commit small verified steps.
+- Probe: the remaining official `errors` failure is located with `[probe]`; its detail lists the failing `checkmessage`.
