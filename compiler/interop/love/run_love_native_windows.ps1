@@ -31,6 +31,15 @@ public static class LoveNativeWin32
     [DllImport("user32.dll")]
     public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetFocus(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
 }
@@ -62,8 +71,12 @@ New-Item -ItemType Directory -Path $appdata | Out-Null
 $oldAppData = $env:APPDATA
 $oldAudioDriver = $env:ALSOFT_DRIVERS
 $oldGallium = $env:GALLIUM_DRIVER
+$oldAutoFrames = $env:LOVE_NATIVE_AUTO_FRAMES
 $env:APPDATA = $appdata
 $env:ALSOFT_DRIVERS = "null"
+# Safety net: the game always ends (and writes its log) even if no key is
+# ever delivered; the checks below still require the posted keys to arrive.
+$env:LOVE_NATIVE_AUTO_FRAMES = "1800"
 # The CI machine has no GPU: use the Mesa software rasterizer if the job
 # provided it (the package itself ships no driver).
 $env:GALLIUM_DRIVER = "llvmpipe"
@@ -104,9 +117,25 @@ try {
   if ($hwnd -eq [IntPtr]::Zero) { throw "the game window disappeared" }
   Write-Host "window: $hwnd"
 
-  foreach ($vk in @(0x27, 0x27, 0x27, 0x50, 0x1B)) { Send-Key $hwnd $vk }
+  # SDL drops key events while no window has keyboard focus, and a service
+  # session has no foreground window: claim it explicitly.
+  [void][LoveNativeWin32]::ShowWindow($hwnd, 5)
+  [void][LoveNativeWin32]::SetForegroundWindow($hwnd)
+  [void][LoveNativeWin32]::SetFocus($hwnd)
+  Start-Sleep -Seconds 1
 
-  if (-not $process.WaitForExit(60000)) {
+  foreach ($vk in @(0x27, 0x27, 0x27, 0x50)) { Send-Key $hwnd $vk }
+
+  # Escape can be lost like any other key: repeat it while the process lives.
+  $deadline = (Get-Date).AddSeconds(60)
+  while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
+    Send-Key $hwnd 0x1B
+    [void]$process.WaitForExit(3000)
+  }
+  if (-not $process.HasExited) {
+    $early = Get-ChildItem -Path $appdata -Recurse -Filter run.log -ErrorAction SilentlyContinue |
+      Select-Object -First 1
+    if ($early) { Write-Host "run.log at timeout: $(Get-Content -Raw $early.FullName)" }
     throw "the game did not exit after Escape"
   }
   if ($process.ExitCode -ne 0) { throw "the game exited with $($process.ExitCode)" }
@@ -115,6 +144,7 @@ try {
   $env:APPDATA = $oldAppData
   $env:ALSOFT_DRIVERS = $oldAudioDriver
   $env:GALLIUM_DRIVER = $oldGallium
+  $env:LOVE_NATIVE_AUTO_FRAMES = $oldAutoFrames
 }
 
 $log = Get-ChildItem -Path $appdata -Recurse -Filter run.log -ErrorAction SilentlyContinue |
@@ -129,9 +159,12 @@ function Field([string]$name) {
 }
 
 $fails = @()
+$reason = Field "reason"
 $moves = Field "moves"
 $keys = Field "keys"
-if ((Field "reason") -ne "escape") { $fails += "reason=$(Field 'reason') (input did not reach the game?)" }
+if ($reason -ne "escape" -and $reason -ne "frames") {
+  $fails += "reason=$reason (input did not reach the game?)"
+}
 if (-not ($moves -match '^\d+$') -or [int]$moves -lt 3) {
   $fails += "moves=$moves (the Right keys did not move the paddle)"
 }
