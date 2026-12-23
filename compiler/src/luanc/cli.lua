@@ -2,6 +2,7 @@
 local driver = require("luanc.driver")
 local ast_dump = require("luanc.frontend.ast_dump")
 local diagnostics = require("luanc.frontend.diagnostics")
+local profile = require("luanc.profile")
 
 local M = {}
 
@@ -311,6 +312,9 @@ end
 function M.main(argv, env)
   argv = argv or {}
   env = env or {}
+  -- CPU time so far is interpreter startup plus loading this toolchain:
+  -- the Native Dynamic profile separates it from the compile phases.
+  profile.record("startup", profile.now())
   local cmd = argv[1] or "help"
   if cmd == "version" or cmd == "--version" then
     io.write("luanc " .. driver.VERSION .. "\n")

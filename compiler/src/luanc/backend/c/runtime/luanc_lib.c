@@ -192,7 +192,7 @@ static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     int b = (int)lnc_checkint(S, args, nargs, 2);
     const char *s;
     size_t len;
-    int neg = 0;
+    int neg = 0, any = 0;
     int64_t acc = 0;
     size_t i = 0;
     if (b < 2 || b > 36) lnc_runtime_error(S, "bad argument #2 to 'tonumber' (base out of range)");
@@ -212,10 +212,12 @@ static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
       else return lnc_ret1(out, outcap, lnc_nilv());
       if (d >= b) return lnc_ret1(out, outcap, lnc_nilv());
       acc = (int64_t)((uint64_t)acc * (uint64_t)b + (uint64_t)d);
+      any = 1;
       i++;
     }
     while (i < len && isspace((unsigned char)s[i])) i++;
-    if (i != len) return lnc_ret1(out, outcap, lnc_nilv());
+    /* b_str2int: a sign or spaces alone is not a numeral */
+    if (!any || i != len) return lnc_ret1(out, outcap, lnc_nilv());
     return lnc_ret1(out, outcap, lnc_intv(neg ? (int64_t)(0u - (uint64_t)acc) : acc));
   }
 }

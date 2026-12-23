@@ -1190,6 +1190,10 @@ void lnc_popframe(lnc_state *S, lnc_frame *fr) {
   /* Normal exits close their variables explicitly; anything left here
    * belongs to a frame that is gone and must not leak into later calls. */
   if (S->ntbc > fr->tbc_base) S->ntbc = fr->tbc_base;
+  /* Back to the caller's current line: a C function called next reports
+   * its own position, not the last line of the function that returned
+   * (assert(f()) used to blame a line inside f). */
+  S->where = fr->callwhere;
 }
 
 lnc_value *lnc_stack_alloc(lnc_state *S, int n) {
