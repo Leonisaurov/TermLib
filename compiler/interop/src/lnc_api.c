@@ -30,6 +30,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* LOVE runs every thread state on its own OS thread while the entry lists
+ * below are process-wide: every access is serialized.  Holding the lock
+ * never re-enters the collector (the runtime's GC does not touch these
+ * lists), so a GC step cannot deadlock against a list operation. */
+#if defined(_WIN32)
+#include <windows.h>
+static SRWLOCK lnc_sdk_lock = SRWLOCK_INIT;
+static void lnc_sdk_lock_enter(void) { AcquireSRWLockExclusive(&lnc_sdk_lock); }
+static void lnc_sdk_lock_leave(void) { ReleaseSRWLockExclusive(&lnc_sdk_lock); }
+#else
+#include <pthread.h>
+static pthread_mutex_t lnc_sdk_lock = PTHREAD_MUTEX_INITIALIZER;
+static void lnc_sdk_lock_enter(void) { pthread_mutex_lock(&lnc_sdk_lock); }
+static void lnc_sdk_lock_leave(void) { pthread_mutex_unlock(&lnc_sdk_lock); }
+#endif
+
 struct lua_State {
   lnc_state *S;
   lnc_thread *co;          /* thread this state represents (main if ismain) */
@@ -101,25 +117,31 @@ static lnc_aotentry *lnc_aot_entries;
 
 static lnc_aot_open_fn lnc_aot_for(lnc_state *S) {
   lnc_aotentry *e;
-  for (e = lnc_aot_entries; e; e = e->next) if (e->S == S) return e->fn;
-  return NULL;
+  lnc_aot_open_fn fn = NULL;
+  lnc_sdk_lock_enter();
+  for (e = lnc_aot_entries; e; e = e->next) if (e->S == S) { fn = e->fn; break; }
+  lnc_sdk_lock_leave();
+  return fn;
 }
 
 void lnc_sdk_set_aot_open(lua_State *L, lnc_aot_open_fn fn) {
   lnc_aotentry *e;
+  lnc_sdk_lock_enter();
   for (e = lnc_aot_entries; e; e = e->next)
-    if (e->S == L->S) { e->fn = fn; return; }
+    if (e->S == L->S) { e->fn = fn; lnc_sdk_lock_leave(); return; }
   e = (lnc_aotentry *)malloc(sizeof(*e));
   if (!e) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
   e->S = L->S;
   e->fn = fn;
   e->next = lnc_aot_entries;
   lnc_aot_entries = e;
+  lnc_sdk_lock_leave();
 }
 
 static void lnc_sdk_drop_state(lnc_state *S) {
   lnc_aotentry **pe;
   lnc_apithread **pt;
+  lnc_sdk_lock_enter();
   for (pe = &lnc_aot_entries; *pe;) {
     lnc_aotentry *e = *pe;
     if (e->S == S) { *pe = e->next; free(e); } else pe = &e->next;
@@ -136,6 +158,7 @@ static void lnc_sdk_drop_state(lnc_state *S) {
       pt = &t->next;
     }
   }
+  lnc_sdk_lock_leave();
 }
 
 int lnc_sdk_push_aot(lua_State *L, const char *name) {
@@ -306,6 +329,7 @@ lua_State *lnc_interop_state(struct lnc_state *St) {
  * the same address would inherit the old stack. */
 void lnc_interop_thread_freed(lnc_state *S, lnc_thread *t) {
   lnc_apithread **pt;
+  lnc_sdk_lock_enter();
   for (pt = &lnc_apithreads; *pt; pt = &(*pt)->next) {
     lnc_apithread *e = *pt;
     if (e->S == S && e->co == t) {
@@ -314,9 +338,11 @@ void lnc_interop_thread_freed(lnc_state *S, lnc_thread *t) {
       free(e->L->stk);
       free(e->L);
       free(e);
+      lnc_sdk_lock_leave();
       return;
     }
   }
+  lnc_sdk_lock_leave();
 }
 
 static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
@@ -324,8 +350,9 @@ static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
   lua_State *L;
   int i;
   if (!co || co == S->mainthread) return lnc_interop_state(S);
+  lnc_sdk_lock_enter();
   for (t = lnc_apithreads; t; t = t->next)
-    if (t->S == S && t->co == co) return t->L;
+    if (t->S == S && t->co == co) { L = t->L; lnc_sdk_lock_leave(); return L; }
   L = (lua_State *)calloc(1, sizeof(lua_State));
   if (!L) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
   L->S = S;
@@ -343,6 +370,7 @@ static lua_State *lnc_api_thread_state(lnc_state *S, lnc_thread *co) {
   t->L = L;
   t->next = lnc_apithreads;
   lnc_apithreads = t;
+  lnc_sdk_lock_leave();
   return L;
 }
 

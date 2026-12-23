@@ -235,35 +235,47 @@ package directory is now excluded), and `love.library_path` could put the
 packaged libraries before the build's own.  The CI LOVE job exercises the same
 `love_native_build.sh`; `LUAMAKE_LOVE.md` records the acceptance state.
 
-### GC race in threaded states (I5, fixed - for the runtime owner to review)
+### GC race in threaded states (I5, root cause found)
 
-A GC race in threaded states, reproduced locally with the L3 fixture under
-`LUANC_GCSTRESS=50`: a run died with `lua: attempt to call a string value`
-(a slot that should hold a function held a collected string; the diagnostic
-build printed an old error message as the string).  Root cause: the running
-closure was not a GC root - frames mark their registers and cells but not
-`fr->cl` - in the current thread's frames *and* in `lnc_markthread` for
-every other thread.  Both are marked now (`lnc_rt.c`), and it was not
-specific to the lazy pools (eager pools failed too).  A third missing root:
-the `xpcall` message handler was shifted out of the rooted argument array and
-held only in a C local across the (yielding) call; it is rooted now.
-Measured rates under GC stress still fluctuate (0/20, 0/20, then 3/24 after
-the third fix), so the race is **not proven fixed**: the fixes are correct
-roots, but a CI L3 run can still die with the same message.  It is a runtime
-owner item and the LOVE job may stay red until it is found.  Reproduce:
+Reproduced locally with the L3 fixture under `LUANC_GCSTRESS=50`: a run dies
+with `lua: attempt to call a string value`.  Three real missing roots were
+fixed on the way (`lnc_rt.c`): the running closure `fr->cl` in the current
+thread's frames, the same in `lnc_markthread` for every other thread, and
+the `xpcall` message handler held only in a C local across the protected
+call.  They were correct fixes but the failure came back (0/20, 0/20, then
+3/24 under GC stress).
+
+The residual race is in the **SDK**, not the core runtime: `lnc_api.c` keeps
+two process-wide lists (`lnc_aot_entries`, the per-state AOT registry
+bridge, and `lnc_apithreads`, the API state of each coroutine) and every
+`love.thread` state runs on its own OS thread, so unsynchronized
+set/drop/push operations lost entries.  A lost entry makes
+`lnc_sdk_push_aot` fail, `luax_runwrapper` falls back to
+`luaL_loadbuffer`, and its error string is then called as a chunk - exactly
+the observed message (the diagnostic build showed `set_aot_open state=X`
+followed later by `push_aot failed: state=X has_open=0` for
+`script:Data.lua`).
+
+Fixed with one mutex around every access to both lists (pthread mutex on
+POSIX, SRWLOCK on Windows); the lock is never held across a call that can
+run the collector (`open` is called outside it), so it cannot deadlock
+against a GC step.  Evidence after the fix: 24/24 L3 runs under
+`LUANC_GCSTRESS=50` (it failed about one in eight before) and the full L3
+script passes (three native runs with restart, conventional LOVE reference
+agreeing, AOT audit).
+
+The three root fixes are still runtime-owner material for review; the list
+race was the SDK's.  Reproduce the stress run with:
 
     cmake -S <love-src> -B <build> -DLUANC_AOT_SOURCE=<l3 registry>
     LUANC_GCSTRESS=50 HOME=$(mktemp -d) timeout 300 <build>/love <empty game dir>
 
-One more root is likely missing from the mark phase; ASan on the runtime did
-not catch the read (it happens in uninstrumented generated code), so the next
-step is instrumenting the generated unit too.
-
 ### CI state (I5)
 
 The LOVE Native job on `3c57b36` (run 51017017571) passed L1 and L2 and
-failed in L3 native run 2 with the GC race above.  Every other job of the
-matrix is green; the LOVE job stays red until the race is found.
+failed in L3 native run 2 with the race above.  Every other job of the
+matrix is green.  The list race is fixed; the run of the next checkpoint
+decides the LOVE job.
 
 Run **50974525321** on `f618c79` had six green jobs and two failures, both
 fixed with a cause:
