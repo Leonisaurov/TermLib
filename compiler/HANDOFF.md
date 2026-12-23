@@ -33,14 +33,18 @@ Read this first if you continue the work in a new session.
 
 ## G11 continuation
 
-- Official suite (verified run 51276229853 at `c4d6dbb`): 11 pass plus 2
-  skipped because the reference fails them. Passing: bitwise, bwcoercion,
+- Official suite (verified run 51310743211 at `ab920b2`): 11 pass plus 2
+  skipped because the reference fails them.  Passing: bitwise, bwcoercion,
   closure, events, goto, literals, nextvar, pm, strings, utf8, vararg
-  (sort passes with a timing-text difference). Still failing: `coroutine`
-  (an uncaught resume of a dead coroutine after a caught yield-across-C
-  error), `errors` (`:30`), and the TIMEOUTs: `calls` (binary chunks: the
-  AOT boundary, no bytecode loader), `constructs`/`gc`/`locals` (cost of
-  native compilation per `load()`).
+  (math and sort pass with a nondeterministic-text difference).  Still
+  failing: `coroutine` (`:307`: the error object of a `pcall` nested in
+  `xpcall` is lost; xpcall used to pass its handler as an argument and that
+  is fixed), `errors` (`:30`: the remaining variable-detail cases, L-010),
+  and the TIMEOUTs: `calls` (binary chunks: the AOT boundary, no bytecode
+  loader), `constructs`/`gc`/`locals` (cost of native compilation per
+  `load()`); `closure` passed after the weak-table scrub.
+- `compiler/tests/probe/yield_across_c.lua` isolates nested yields through
+  pcall/xpcall; the diagnostics job runs it with `[corodetail]`.
 - Native Dynamic cost, measured with `LUANC_DYNPROFILE` (runs
   51271049050 and 51283049918): 120-172 ms per `load()` miss (the spread is
   runner load). `cc` plus link are ~60-66 ms of wall time, compiler
