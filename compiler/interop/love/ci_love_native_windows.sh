@@ -34,8 +34,12 @@ MINGW_WIN=$(cygpath -m "$MINGW")
 
 # LOVE 11.5 declares cmake_minimum_required(3.1) and CMake 4 refuses
 # compatibility below 3.5; the documented policy floor restores it.
+# -g keeps line information in the optimized build: the Windows crash trace
+# needs a line, not just a function name.
 cmake -S "$LOVE_SRC_WIN" -B "$BUILD_WIN" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS="-g" \
+  -DCMAKE_CXX_FLAGS="-g" \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_SKIP_RPATH=ON \
   -DLOVE_JIT=OFF \
