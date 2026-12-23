@@ -1,4 +1,148 @@
-# Acceptance matrix and publication report (Q8)
+# Acceptance matrix and publication report (Q9)
+
+Independent acceptance of the integrated candidate G14, per component. A green
+CI of another agent is a candidate signal, never an acceptance. The Q8 report
+below is kept as the historical baseline.
+
+## Q9 pins
+
+| Component | Commit | Category |
+| --- | --- | --- |
+| Quality Lab | current branch (round start `4421e36`) | this branch |
+| TermLib / LuaMake (G14) | `2c4f2f8` | consolidated candidate: its own CI is green (`matrix` 51403043356, `G10 integration` 51403043423, `luanc` 51403057095) |
+| LuaNC integrated | `ab920b2` | G11 checkpoint (DYNABI **4**), the revision the product tree carries |
+| LuaNC independent | `b29a86f` | candidate, CI pending (`luanc` 51435304513 in progress; `matrix` 51435304769 green) |
+| Interop | `9e300d8` | last green checkpoint; `610c40a` has red CI (`luanc-interop` 51435812952, `matrix` 51435813002) |
+
+Q9.0 reconciliation (`q9-evidence/checkpoints-q9.txt`): the product G14 tree is
+`2c4f2f8` on `integration/g10-luanc` with every workflow green. Its compiler
+subtree is **not byte-identical to `ab920b2`**: the tree hash equals the merge
+`d560842` ("merge(luanc): G11 verified checkpoint ab920b2"), which adds three
+integration patches (runtime/compiler discovery next to the executable in
+`emit.lua` and `luanc_rt.c`, and `pty_apps.py`). And the integrated runtime is
+**DYNABI 4**, not 5 (`emit.lua:14`, `luanc_rt.c:2549`): `luanc-dynamic-5`
+appears only at `8c9ed1e` on the independent branch. The two are never
+conflated: the integrated compiler is what ships; the independent one is a
+candidate.
+
+## Q9 campaigns
+
+| Campaign | Run | Result |
+| --- | --- | --- |
+| g11: product G14 integrated campaign (+ product-harness PTY apps) | 51442144114 | gate rejected: `g11-native-contract`, `g11-studio-e2e` |
+| deep: official suite, PTY, cache/ABI, audits at the integrated pins | 51447124846 | pending |
+| buildbench: build tool and compiler cache on the product tree | 51448539744 | PASS: compiler cache 14-16x |
+| ASan focused on `cstack` (integrated compiler) | 51447125010 | runner shutdown: `cstack` is not measurable at `ab920b2` |
+
+## Q9.1 G14 acceptance
+
+| Item | Executed result | Evidence |
+| --- | --- | --- |
+| TermLib conventional suite | **PASS**: 60 checks, 57 pass, 3 XPASS, 0 known, 0 new (includes `test_objcache`, `test_luanc_backend`, `test_studio`) | g11 run, `termlib-suite.status` 0 |
+| LuaMake conventional + dependency resolution | **PASS**: audit 11 pass, 1 skip (Xmake absent in this profile; the deep run covers it) | `luamake-audit.md` |
+| Four native contract modalities | **PASS**: 22/22 with interpreters masked | contract output |
+| Launcher without interpreters (**QA-020**) | **FAIL, persists**: launcher probe exit 99, "a Lua interpreter was invoked: build/native/no-lua/lua5.4" | `g11-native-contract.status` 1 |
+| Native distribution install/relocate/upgrade/uninstall | **PASS** | `g11-native-distribution.status` 0 |
+| Six native apps in PTY | **PASS**, all six including Studio | `g11-pty-*.status` 0 |
+| Studio conventional E2E (**QA-021**) | **FAIL, persists**: 3/3 attempts, each "completion dialog opened" | `g11-studio-e2e*.status` 1 |
+| Studio native PTY (**QA-026**) | **Not reproduced** with G14's harness: Studio starts and its full scenario passes. The harness now identifies it by the Files panel instead of a product title, so this is a pass of the updated assertion, not of the old one | `g11-pty-studio.status` 0 |
+| Persistent backend selection / symbol navigation | covered by the product suite (`test_luanc_backend`, `test_studio`), green | TermLib suite |
+| Real terminals, bounded soaks | **PASS** | `g11-terminals`, `g11-soak*` statuses |
+| Product PTY audit, native audit, security audit | 12/12, 17/17, 15/15 | audit reports |
+| Integrated corpus `04_meta` | 1 ok, 12 fixed | `corpus-integrated.md` |
+| Official sample (21 files, strict) at `ab920b2` | 4 pass, 3 skip, 10 known, **4 NEW**, 0 XPASS | `official-standard.md` |
+
+The 4 NEW of the strict sample are `coroutine` (`:307`), `errors` (`:46`),
+`locals` (`:95`, AOT boundary) and `sort` (`:297`, `load`). `coroutine` fails
+here while it passed at `8c9ed1e` (Q8): the integrated checkpoint is older
+than the independent branch. The full 32-file matrix of both modes is added
+from the deep campaign (51447124846).
+
+## Q9.2 DYNABI convergence
+
+- **Runtime identity**: the integrated tree is internally coherent at
+  DYNABI 4 (`emit.lua:14`, `luanc_rt.c:2549`); the cache key hashes the ABI
+  string (`luanc_rt.c:2822`) and a module whose ABI differs is refused
+  (`luanc_rt.c:2976`). DYNABI 5 is not in the product - the migration belongs
+  to the independent branch (`8c9ed1e`, `b29a86f`).
+- **After install and relocate**: `g11-native-distribution` passes (restore,
+  relocate, use, uninstall), which is the real convergence test: the runtime
+  finds its own compiler next to the executable (the integration patch) and
+  the relocated distribution works.
+- **Cache identity and invalidation**: the dynamic cache tests run in the deep
+  campaign at `ab920b2` (pending); the integrated corpus and the product suite
+  pass.
+
+## Q9.3 Integrated performance (LuaMake and Studio)
+
+`buildbench` run 51448539744 on one runner, 2 samples per condition, medians;
+artifact `q9-evidence/build-cache-51448539744.{json,md}`. `termlib` is the
+build tool only; `hello` and `studio` are the product's LuaNC compiling an
+entry in Native Dynamic (the mode the apps run in; strict cannot resolve the
+product's dynamic `require` without a manifest). Studio's TUI is not executed.
+
+| Target | Condition | s | RSS MB | C invocations |
+| --- | --- | --- | --- | --- |
+| termlib (tool) | cold / warm / incremental / no_cache | 0.03 / 0.03 / 0.03 / 0.04 | 7.4 | 0 |
+| hello (compile) | cold | 17.04 | 159.6 | 36 |
+| hello (compile) | warm | **1.09** | 76.7 | 1 |
+| hello (compile) | incremental | 1.06 | 76.7 | 1 |
+| hello (compile) | no_cache | 16.97 | 159.5 | 36 |
+| studio (compile) | cold | 44.52 | 287.9 | 75 |
+| studio (compile) | warm | **3.24** | 192.5 | 1 |
+| studio (compile) | incremental | 3.26 | 191.6 | 1 |
+| studio (compile) | no_cache | 43.34 | 288.1 | 75 |
+
+- **The object cache is the whole benefit of the compiler path**: 15.6x on
+  `hello` and 13.7x on `studio` warm, with the C compiler invocations falling
+  from 36/75 to 1; `no_cache` stays at the cold cost. A one-module change
+  keeps the warm cost (the runtime objects are reused).
+- **The build tool itself is negligible here** (0.03 s, 0 C invocations): in
+  G14 every LuaMake target is Lua, so LuaMake's own object cache has no C
+  object to cache. The two numbers are reported separately, never mixed.
+- Limits: 2 samples; medians only; a different runner from the Q8 A/B, so the
+  absolute seconds are not compared with Q8's.
+
+## Q9.4 LuaNC G12
+
+No consolidated G12 checkpoint exists. `b29a86f` (the independent tip) has its
+`luanc` run in progress at check time; the last completed LuaNC CI runs were
+`1a6b3d5` (`luanc` and `matrix` green) and `978df44`. No G12 campaign is run
+and Q9 does not wait for it. The approved regressions stay: `closure` and
+`nextvar` were promoted to mandatory in Q8 and remain in the baselines.
+
+## Q9.5 Interop and LOVE Native
+
+`610c40a` does not have green mandatory CI (`luanc-interop` 51435812952 and
+`matrix` 51435813002 are red), so no campaign runs and QA-033/QA-034 are not
+re-executed. LOVE Native stays at Q6's evidence (L1/L2 pass, L3 fails in both
+harnesses). The SDK verdict is not repeated without a green checkpoint.
+
+## Q9.6 Independent verdicts
+
+| # | Component | Verdict | Reason |
+| --- | --- | --- | --- |
+| 1 | TermLib conventional | **APROBAR** | product suite 60 checks green at `2c4f2f8` |
+| 2 | LuaMake conventional | **APROBAR** | audit green (11 pass, 1 skip without Xmake); dependency resolution exercised |
+| 3 | Studio conventional | **APROBAR CON CONDICIONES** | QA-021 persists: the completion dialog fails 3/3 in the lab |
+| 4 | Native launcher | **RECHAZAR** | QA-020 persists at G14: the probe invokes an interpreter (exit 99) |
+| 5 | TermLib Native | **APROBAR** | install/relocate/upgrade/uninstall green |
+| 6 | LuaNC AOT strict | **RECHAZAR** | the strict suite still fails many files (4 NEW in the 21-file sample at `ab920b2`; the full matrix is added from the deep run) |
+| 7 | Native Dynamic | **RECHAZAR** | it runs more files than strict but still fails part of the suite; the full matrix is added from the deep run |
+| 8 | Interop SDK | **NO VERIFICADO** in Q9 | no green checkpoint |
+| 9 | LOVE Native | **RECHAZAR como experimental** | last evidence: L3 fails in both harnesses |
+| 10 | Conventional alpha | **APROBAR CON CONDICIONES** | TermLib + LuaMake + Studio green except QA-021 |
+| 11 | Integrated ecosystem | **RECHAZAR** | LuaNC and the native launcher are still rejected, and Interop is unverified |
+
+**Verdict on G14**: the product integration is accepted for the conventional
+alpha (TermLib, LuaMake, Studio with QA-021). It does not bring LuaNC out of
+its rejected state, and it does not fix the native launcher. **The approval of
+this report is not the approval of the product**: the report is the evidence,
+each component keeps its own verdict.
+
+---
+
+# Q8 report (historical)
 
 Independent acceptance of the integrated alpha candidate, per component. A
 green CI of another agent is a candidate signal, never an acceptance. The Q7

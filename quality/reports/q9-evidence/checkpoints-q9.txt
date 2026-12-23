@@ -1,0 +1,27 @@
+Q9.0 reconciliation (2026-12-23, observed before the Q9 campaigns)
+
+Product G14         2c4f2f8cb4fb903bd4c922a3cf81c177c1b53ec1
+                    (origin/integration/g10-luanc). Owner CI green: matrix
+                    51403043356, G10 integration 51403043423, luanc
+                    51403057095, its own Quality lab 51403057238.
+Integrated compiler The product tree's compiler/ subtree hash equals the merge
+                    d560842 ("merge(luanc): G11 verified checkpoint ab920b2"),
+                    i.e. ab920b2 + 3 integration patches (emit.lua runtime
+                    search, luanc_rt.c compiler next to the executable,
+                    pty_apps.py). NOT byte-identical to ab920b2.
+Integrated DYNABI   luanc-dynamic-4 (emit.lua:14, luanc_rt.c:2549) - NOT 5.
+                    luanc-dynamic-5 appears only at 8c9ed1e on the
+                    independent branch.
+Independent LuaNC   b29a86fdc623220d6c5f3bba55540a80a535cbcc; luanc 51435304513
+                    in progress at check; matrix 51435304769 green; DYNABI 5.
+Last fully green    ab920b225b352d25dc08bc844cc4325cb02cf3d1 (luanc 51310743211:
+LuaNC checkpoint    14 jobs success + 2 skipped by design).
+Interop             610c40a1da3519cae2aa315114adb13eeb53e8b3; luanc-interop
+                    51435812952 RED, matrix 51435813002 RED; 9e300d8 is the
+                    last green checkpoint.
+Platforms           the lab verifies Linux x86-64 only; macOS, Windows, ARM64
+                    and Bionic are the owner's CI, never this lab's evidence.
+cstack at ab920b2   not measurable: the runner receives a shutdown signal
+                    (resource run-away) while the official cstack file runs
+                    (deep runs 51442143927, 51444870199; ASan 51447125010);
+                    at 8c9ed1e it failed normally at :108 (Q8).
