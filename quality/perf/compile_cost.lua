@@ -71,8 +71,8 @@ for _, cfg in ipairs(configs) do
       secs[#secs + 1] = measure.seconds
       rss[#rss + 1] = measure.rss_kb
       file_secs[#file_secs + 1] = measure.seconds
-      local st = lab.exec("stat -c %s " .. lab.shquote(exe))
-      sizes[#sizes + 1] = tonumber(st:match("%d+") or "0")
+      local _, stat_out = lab.exec("stat -c %s " .. lab.shquote(exe))
+      sizes[#sizes + 1] = tonumber((stat_out or ""):match("%d+") or "0")
     end
     per_file[#per_file + 1] = {
       file = file:match("([^/]+)$"),
