@@ -11,20 +11,20 @@ DIST=${1:?distribution directory}
 GAME=${2:?game directory (for the source-text marker)}
 
 EXE="$DIST/love.exe"
-ENGINE="$DIST/liblove.dll"
+# MinGW names the engine DLL after its target: libliblove.dll.
+ENGINE=$(find "$DIST" -maxdepth 1 -name '*liblove*.dll' | head -1)
 [ -f "$EXE" ] || { echo "audit: no love.exe in $DIST" >&2; exit 1; }
-[ -f "$ENGINE" ] || ENGINE=$(find "$DIST" -maxdepth 1 -name 'liblove*.dll' | head -1)
 [ -f "$ENGINE" ] || { echo "audit: no liblove DLL in $DIST" >&2; exit 1; }
 
 fails=0
 fail() { echo "FAIL $*" >&2; fails=$((fails + 1)); }
 
 # 1. A real PE executable.
-if file "$EXE" | grep -q "PE32+"; then
-  echo "ok   love.exe is a PE32+ executable"
-else
-  fail "love.exe is not a PE32+ executable: $(file "$EXE")"
-fi
+EXE_TYPE=$(file "$EXE")
+case "$EXE_TYPE" in
+  *"PE32+"*) echo "ok   love.exe is a PE32+ executable" ;;
+  *) fail "love.exe is not a PE32+ executable: $EXE_TYPE" ;;
+esac
 
 # 2. No Lua interpreter or LuaJIT is linked (the SDK provides the C API).
 for f in "$EXE" "$ENGINE" "$DIST"/*.dll; do
@@ -55,8 +55,11 @@ else
 fi
 
 # 6. The AOT functions are machine code in the engine, not a data blob.
+# grep -c reads all input: grep -q in a pipe would close it early and
+# pipefail would turn the SIGPIPE into a false failure.
 n=$(objdump -t "$ENGINE" 2>/dev/null | grep -c 'lnc_unit_' || true)
-if [ "$n" -gt 0 ] && objdump -t "$ENGINE" 2>/dev/null | grep -q 'lnc_aot_open'; then
+named=$(objdump -t "$ENGINE" 2>/dev/null | grep -c 'lnc_aot_open' || true)
+if [ "$n" -gt 0 ] && [ "$named" -gt 0 ]; then
   echo "ok   $n AOT unit symbols and the registry entry are in the engine"
 else
   fail "the AOT registry is not in the engine ($n unit symbols)"

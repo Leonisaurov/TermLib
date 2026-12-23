@@ -16,6 +16,8 @@
 # <driver-extra-dir>, when given, receives the Mesa software OpenGL driver
 # for the CI run - it is never part of the distribution.
 set -euo pipefail
+# A silent exit is useless in CI: say where it stopped.
+trap 'echo "package: failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 EXE=${1:?love executable}
 BUILD=${2:?build directory}
@@ -60,10 +62,13 @@ copy_deps() {
     if [ -z "$path" ] && [ -f "$MINGW/bin/$name" ]; then path="$MINGW/bin/$name"; fi
     [ -n "$path" ] || continue
     cp "$path" "$OUT/"
+    pkg=""
     if command -v pacman > /dev/null 2>&1; then
-      pkg=$(pacman -Qo "$path" 2>/dev/null | sed -n 's/.* is owned by \([^ ]*\) .*/\1/p')
-      [ -n "$pkg" ] && packages[$pkg]=1
+      # Not every file is owned by a package (liblove is ours): a failed
+      # query is "no package", not a script error.
+      pkg=$(pacman -Qo "$path" 2>/dev/null | sed -n 's/.* is owned by \([^ ]*\) .*/\1/p') || pkg=""
     fi
+    if [ -n "$pkg" ]; then packages[$pkg]=1; fi
     copy_deps "$path"
   done < <(objdump -p "$file" | sed -n 's/^[[:space:]]*DLL Name: //p')
 }
