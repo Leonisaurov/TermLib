@@ -86,6 +86,7 @@ New-Item -ItemType Directory -Path $appdata | Out-Null
 $oldAppData = $env:APPDATA
 $oldAudioDriver = $env:ALSOFT_DRIVERS
 $oldGallium = $env:GALLIUM_DRIVER
+$oldLpThreads = $env:LP_NUM_THREADS
 $oldAutoFrames = $env:LOVE_NATIVE_AUTO_FRAMES
 $env:APPDATA = $appdata
 $env:ALSOFT_DRIVERS = "null"
@@ -95,6 +96,7 @@ $env:LOVE_NATIVE_AUTO_FRAMES = "300"
 # The CI machine has no GPU: use the Mesa software rasterizer if the job
 # provided it (the package itself ships no driver).
 $env:GALLIUM_DRIVER = "llvmpipe"
+$env:LP_NUM_THREADS = "0"
 
 $process = $null
 try {
@@ -185,6 +187,7 @@ try {
   $env:APPDATA = $oldAppData
   $env:ALSOFT_DRIVERS = $oldAudioDriver
   $env:GALLIUM_DRIVER = $oldGallium
+  $env:LP_NUM_THREADS = $oldLpThreads
   $env:LOVE_NATIVE_AUTO_FRAMES = $oldAutoFrames
 }
 

@@ -78,6 +78,9 @@ if [ -n "$LOVEC" ]; then
     # The software rasterizer, the same choice the PowerShell run makes.
     export GALLIUM_DRIVER=llvmpipe
     export LIBGL_ALWAYS_SOFTWARE=1
+    # One rasterizer thread: a thread-pool stall would be a llvmpipe
+    # problem, not a reason to keep the game waiting.
+    export LP_NUM_THREADS=0
     # A runner has no audio device either: do not let a device open block the
     # trace before the graphics.
     export ALSOFT_DRIVERS=null
@@ -88,28 +91,10 @@ if [ -n "$LOVEC" ]; then
     HOME="$DIAG/home" timeout -k 5 120 ./lovec.exe game 2>&1 || echo "(exit $?)"
     echo "--- run.log"
     find home -name run.log -exec cat {} \; 2>/dev/null || true
-    echo "--- lovec progress trace (where the boot stops)"
+    echo "--- lovec progress trace (which driver gets past the GL context)"
     cat > "$DIAG/trace.gdb" <<'GDBEOF'
 set pagination off
 set breakpoint pending on
-break main
-commands
-silent
-printf "TRACE main\n"
-continue
-end
-break luaL_newstate
-commands
-silent
-printf "TRACE luaL_newstate\n"
-continue
-end
-break SDL_CreateWindow
-commands
-silent
-printf "TRACE SDL_CreateWindow\n"
-continue
-end
 break SDL_GL_CreateContext
 commands
 silent
@@ -130,27 +115,19 @@ continue
 end
 run
 GDBEOF
-    HOME="$DIAG/home" timeout -k 5 90 gdb -batch -x "$DIAG/trace.gdb" --args ./lovec.exe game 2>&1 \
-      | grep -E "TRACE|SIG|exited" | head -60 || echo "(trace exit $?)"
-    echo "--- lovec attach backtrace (a hang cannot be traced from a killed run)"
-    if command -v gdb > /dev/null 2>&1; then
-      HOME="$DIAG/home" ./lovec.exe game > "$DIAG/attach.out" 2>&1 &
-      LPID=$!
-      sleep 40
-      WINPID=$(ps -W | awk -v p="$LPID" '$1 == p { print $4; exit }')
-      if [ -n "$WINPID" ]; then
-        # The main thread first: with 20+ threads and 'bt full' the dump can
-        # outlast the timeout before reaching it.
-        timeout -k 5 180 gdb -batch -p "$WINPID" -ex "set pagination off" \
-          -ex "bt 40" -ex "info sharedlibrary" -ex "thread apply all bt" 2>&1 || echo "(gdb exit $?)"
-      else
-        echo "(no Windows pid for $LPID)"
-        ps -W | grep -i lovec | head -3 || true
-      fi
-      kill "$LPID" 2>/dev/null || true
-      echo "--- attach stdout"
-      head -10 "$DIAG/attach.out" 2>/dev/null || true
-    fi
+    trace_run() {
+      local label=$1; shift
+      echo "--- trace: $label"
+      (
+        export "$@"
+        HOME="$DIAG/home" timeout -k 5 45 gdb -batch -x "$DIAG/trace.gdb" --args ./lovec.exe game 2>&1 \
+          | grep -E "TRACE|SIG|exited" | head -20
+      ) || echo "(trace exit $?)"
+    }
+    trace_run "llvmpipe, one thread" GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0 MESA_LOADER_DRIVER_OVERRIDE=llvmpipe ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
+    trace_run "llvmpipe, threaded" GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
+    trace_run "d3d12 on WARP" GALLIUM_DRIVER=d3d12 LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
+    trace_run "softpipe" GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
   ) > "$LOVEC_OUT" 2>&1 || true
   echo "--- lovec diagnostic (console build, not shipped):"
   head -120 "$LOVEC_OUT"
