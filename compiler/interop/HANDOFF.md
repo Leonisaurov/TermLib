@@ -272,6 +272,14 @@ race was the SDK's.  Reproduce the stress run with:
 
 ### CI state (I5)
 
+Run **51245312991** on `bcf27bf` has the LOVE Native (Linux) job **green**:
+L1 (`input: 3 key moves, paddle 270.0 -> 439.4`), L2, L3 (threads, channels,
+thread errors and restart verified) and the new `L3 stress: 8 runs under GC
+stress passed`, plus corpus, video and joystick.  It is the first green LOVE
+run since the GC work, and it is the evidence that the multithreaded failure
+does not reproduce after the SDK list lock.  The Windows LOVE job of that
+run still failed (the AOT tool's `io.popen` on MSYS2, fixed after it).
+
 The LOVE Native job on `3c57b36` (run 51017017571) passed L1 and L2 and
 failed in L3 native run 2 with the race above.  Every other job of the
 matrix is green.  The list race is fixed; the run of the next checkpoint
