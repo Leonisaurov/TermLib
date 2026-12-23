@@ -32,6 +32,9 @@ MINGW_WIN=$(cygpath -m "$MINGW")
 
 cmake -S "$LOVE_SRC_WIN" -B "$BUILD_WIN" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
+  # LOVE 11.5 declares cmake_minimum_required(3.1) and CMake 4 refuses
+  # compatibility below 3.5; the documented policy floor restores it.
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_SKIP_RPATH=ON \
   -DLOVE_JIT=OFF \
   -DCMAKE_PREFIX_PATH="$MINGW_WIN" \

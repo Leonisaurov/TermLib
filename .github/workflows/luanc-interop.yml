@@ -308,6 +308,7 @@ jobs:
             mingw-w64-x86_64-mpg123
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-openal
+            mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-SDL2
             mingw-w64-x86_64-zlib
       - name: Pinned LOVE source
