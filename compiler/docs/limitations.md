@@ -71,9 +71,9 @@ evidence.
   error the reference names the operand that is not a number, while the
   emitter can only prefer a statically known name, so when the optimizer
   folds away the read that carried the name the reported operand can
-  differ (3 of the 94 `checkmessage` cases of the official `errors.lua`;
-  a folded MOVE keeps its source as a name hint, the rest need origin
-  propagation across blocks).
+  differ (1 of the 94 `checkmessage` cases of the official `errors.lua`:
+  `aaa*BB` names `aaa` where the reference names `BB`, because only the
+  runtime knows which operand is not a number).
   Argument errors raised by C library functions also carry the caller's
   source location (the reference prints none for a C function) and name
   the library function rather than the caller's `'?'`.

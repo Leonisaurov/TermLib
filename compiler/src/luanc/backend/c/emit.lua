@@ -225,8 +225,11 @@ local function emit_function(fn, out, opts)
     local c = fn.consts and fn.consts[k]
     return c and c.kind == "str" and c.value or nil
   end
+  -- One origin map per function: a register keeps its name across block
+  -- boundaries (the reference resolves names per instruction, not per block).
+  local origin = {}
   local function block_varinfos(instrs)
-    local origin, map = {}, {}
+    local map = {}
     local current_seq
     -- A slot's name at an instruction: the innermost declaration whose live
     -- range contains it.  Slots are reused by later scopes, so the last
