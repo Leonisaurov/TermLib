@@ -78,6 +78,10 @@ if [ -n "$LOVEC" ]; then
     # The software rasterizer, the same choice the PowerShell run makes.
     export GALLIUM_DRIVER=llvmpipe
     export LIBGL_ALWAYS_SOFTWARE=1
+    # A runner has no audio device either: do not let a device open block the
+    # trace before the graphics.
+    export ALSOFT_DRIVERS=null
+    export SDL_AUDIODRIVER=dummy
     export LOVE_NATIVE_AUTO_FRAMES=120
     echo "--- lovec game (llvmpipe, 120 frames, HOME=$DIAG/home)"
     mkdir -p home
@@ -94,7 +98,7 @@ if [ -n "$LOVEC" ]; then
         # The main thread first: with 20+ threads and 'bt full' the dump can
         # outlast the timeout before reaching it.
         timeout -k 5 180 gdb -batch -p "$WINPID" -ex "set pagination off" \
-          -ex "bt 40" -ex "thread apply all bt" 2>&1 || echo "(gdb exit $?)"
+          -ex "bt 40" -ex "info sharedlibrary" -ex "thread apply all bt" 2>&1 || echo "(gdb exit $?)"
       else
         echo "(no Windows pid for $LPID)"
         ps -W | grep -i lovec | head -3 || true
