@@ -75,12 +75,19 @@ if [ -n "$LOVEC" ]; then
     cd "$DIAG"
     echo "--- lovec --version"
     timeout -k 5 20 ./lovec.exe --version 2>&1 || echo "(exit $?)"
-    echo "--- lovec game under gdb"
+    # The software rasterizer, the same choice the PowerShell run makes.
+    export GALLIUM_DRIVER=llvmpipe
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export LOVE_NATIVE_AUTO_FRAMES=120
+    echo "--- lovec game (llvmpipe, 120 frames, HOME=$DIAG/home)"
+    mkdir -p home
+    HOME="$DIAG/home" timeout -k 5 120 ./lovec.exe game 2>&1 || echo "(exit $?)"
+    echo "--- run.log"
+    find home -name run.log -exec cat {} \; 2>/dev/null || true
+    echo "--- lovec game under gdb (only if the plain run failed)"
     if command -v gdb > /dev/null 2>&1; then
       timeout -k 5 90 gdb -batch -ex "set pagination off" -ex run -ex "thread apply all bt" \
-        --args ./lovec.exe game 2>&1 || echo "(gdb exit $?)"
-    else
-      timeout -k 5 20 ./lovec.exe game 2>&1 || echo "(exit $?)"
+        --args ./lovec.exe game 2>&1 | tail -40 || echo "(gdb exit $?)"
     fi
   ) > "$LOVEC_OUT" 2>&1 || true
   echo "--- lovec diagnostic (console build, not shipped):"

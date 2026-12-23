@@ -174,7 +174,9 @@ try {
       Select-Object -First 1
     if ($early) { Write-Host "run.log at timeout: $(Get-Content -Raw $early.FullName)" }
     Get-Process -Id $process.Id -ErrorAction SilentlyContinue |
-      ForEach-Object { Write-Host "window title: '$($_.MainWindowTitle)'" }
+      ForEach-Object {
+        Write-Host "window title: '$($_.MainWindowTitle)' cpu: $($_.TotalProcessorTime) threads: $($_.Threads.Count)"
+      }
     throw "the game did not exit after Escape"
   }
   if ($process.ExitCode -ne 0) { throw "the game exited with $($process.ExitCode)" }
