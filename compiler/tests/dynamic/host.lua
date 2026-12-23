@@ -51,7 +51,9 @@ print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
 -- loadfile skips a leading '#' line; load does not (like the reference)
-local spath = os.tmpname()
+-- a fixed path: a random one would be a new chunk name every run and the
+-- warm-cache check would recompile it
+local spath = (os.getenv("TMPDIR") or "/tmp") .. "/luanc-host-shebang.lua"
 local sf = assert(io.open(spath, "wb"))
 assert(sf:write("#!/usr/bin/env lua\nreturn 40 + 2\n"))
 assert(sf:close())

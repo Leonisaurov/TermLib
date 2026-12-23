@@ -126,10 +126,25 @@ else
     local refc, refo = T.capture(string.format("%s %s", ref, T.shquote(host)),
       workdir .. "/ref.out", workdir .. "/ref.err", workdir .. "/ref.code")
 
+    -- The first line where the reference and the native output differ.
+    local function first_diff(ref, got)
+      ref, got = ref or "", got or ""
+      local a, b = {}, {}
+      for l in (ref .. "\n"):gmatch("([^\n]*)\n") do a[#a + 1] = l end
+      for l in (got .. "\n"):gmatch("([^\n]*)\n") do b[#b + 1] = l end
+      for i = 1, math.max(#a, #b) do
+        if a[i] ~= b[i] then
+          return string.format("line %d:\n    ref: %s\n    got: %s", i,
+            string.format("%q", a[i] or "<missing>"), string.format("%q", b[i] or "<missing>"))
+        end
+      end
+      return "no differing line (length only)"
+    end
     local c1, o1 = run("cold")
     if c1 ~= refc or o1 ~= refo then
-      fail("dynamic output", string.format("exit %s/%s or output differs (stderr: %s)",
-        T.exit_label(refc), T.exit_label(c1), (T.readfile(workdir .. "/cold.err") or ""):gsub("\n", " | ")))
+      fail("dynamic output", string.format("exit %s/%s, %s (stderr: %s)",
+        T.exit_label(refc), T.exit_label(c1), first_diff(refo, o1),
+        (T.readfile(workdir .. "/cold.err") or ""):gsub("\n", " | ")))
     else
       ok("dynamic loads match the interpreter")
     end
