@@ -30,10 +30,10 @@ BUILD_WIN=$(cygpath -m "$BUILD")
 LOVE_SRC_WIN=$(cygpath -m "$LOVE_SRC")
 MINGW_WIN=$(cygpath -m "$MINGW")
 
+# LOVE 11.5 declares cmake_minimum_required(3.1) and CMake 4 refuses
+# compatibility below 3.5; the documented policy floor restores it.
 cmake -S "$LOVE_SRC_WIN" -B "$BUILD_WIN" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  # LOVE 11.5 declares cmake_minimum_required(3.1) and CMake 4 refuses
-  # compatibility below 3.5; the documented policy floor restores it.
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_SKIP_RPATH=ON \
   -DLOVE_JIT=OFF \
