@@ -140,7 +140,10 @@ evidence.
   binary mode, `local f = load; f(...)`, a shadowed `_ENV` without an
   explicit env, and `loadfile`/`dofile` resources.
   `string.dump` raises "unable to dump given function" because every
-  function is native.
+  function is native.  The official `calls.lua` loads binary chunks
+  (`load(string.dump(f))`): it cannot pass without a bytecode loader,
+  which the strict AOT contract excludes by design - a documented
+  boundary, not a bug.
 - **L-027** The table array part only grows through constructors and raw
   integer writes; `t[#t+1] = v` is correct but may use the hash part and
   be slower.
