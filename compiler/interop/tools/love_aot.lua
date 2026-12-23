@@ -177,14 +177,28 @@ end
 
 -- Sorted Lua files under a directory, relative to it.
 local function find_lua_files(root, exclude)
-  local files = {}
-  local p = io.popen('find ' .. shquote(root) .. ' -name "*.lua" -type f 2>/dev/null')
+  local files, lines = {}, {}
+  local cmd = 'find ' .. shquote(root) .. ' -name "*.lua" -type f 2>/dev/null'
+  local p = io.popen and io.popen(cmd)
   if p then
-    for line in p:lines() do
-      local rel = line:sub(#root + 2):gsub("^%./", "")
-      if not exclude[rel] then files[#files + 1] = rel end
-    end
+    for line in p:lines() do lines[#lines + 1] = line end
     p:close()
+  else
+    -- Some Windows Lua builds have no io.popen.  system() still runs the
+    -- MSYS shell there, so find writes to a temporary file and Lua reads it.
+    local tmp = os.tmpname()
+    if os.execute(cmd .. ' > ' .. shquote(tmp)) then
+      local f = io.open(tmp, "rb")
+      if f then
+        for line in f:read("a"):gmatch("[^\r\n]+") do lines[#lines + 1] = line end
+        f:close()
+      end
+    end
+    os.remove(tmp)
+  end
+  for _, line in ipairs(lines) do
+    local rel = line:sub(#root + 2):gsub("^%./", "")
+    if not exclude[rel] then files[#files + 1] = rel end
   end
   table.sort(files)
   return files
