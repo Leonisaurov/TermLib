@@ -1278,6 +1278,12 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   } else if (lnc_in_stack(S, outbase)) {
     /* All results: the shared stack is the bound, not the frame. */
     outcap = S->stacksize - (int)(outbase - S->stack);
+  } else if (S->tailbuf != NULL && outbase >= S->tailbuf &&
+             outbase < S->tailbuf + S->tailcap) {
+    /* A tail call stages its results in the tail buffer and the trampoline
+     * propagates them: the buffer is the bound (a frame-based bound here is
+     * garbage and dropped every result after a yield). */
+    outcap = (int)(S->tailbuf + S->tailcap - outbase);
   } else {
     lnc_frame *fr = S->frames;
     outcap = fr ? fr->n - (int)(outbase - fr->r) : 0;
