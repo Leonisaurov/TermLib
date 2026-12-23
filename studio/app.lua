@@ -92,6 +92,7 @@ function M.run(root_dir, project_dir)
   local settings = require("studio.settings")
   local saved = settings.load(settings.path(project_dir or root_dir))
   local backend = require("studio.backend")
+  local love_native = require("studio.love")
   -- Unsaved buffers survive a crash: recovered in memory, never written to
   -- disk without an explicit save.
   local drafts_mod = require("studio.drafts")
@@ -1084,6 +1085,7 @@ function M.run(root_dir, project_dir)
     { name = "lsp-definition", run = function() open_definition() end },
     { name = "lsp-references", run = function() open_references() end },
     { name = "symbols", run = function() open_symbols() end },
+    { name = "love-check", run = function() run_luamake("love check") end },
     { name = "lsp-restart", run = function() lsp_restart() end },
     { name = "luanc-backend", run = function() toggle_backend() end },
     { name = "git-status", run = function() open_git_status() end },
@@ -1465,6 +1467,11 @@ function M.run(root_dir, project_dir)
   end
   refresh_status()
   refresh_git()
+  local love_kind = love_native.detect(state.project)
+  if love_kind then
+    output:set_value("LOVE Native project detected (" .. love_kind
+      .. ", experimental). Palette: love-check.")
+  end
   app:run()
 
   -- keep the final unsaved buffers, then persist the session for the next start

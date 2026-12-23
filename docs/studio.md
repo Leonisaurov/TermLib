@@ -33,6 +33,9 @@ fix framework-level problems.
   with the session and toggles back to the plain Lua interpreter. The compiler
   is `$LUANC` or `bin/luanc` next to the LuaMake tree, and a missing one is
   reported, never silently skipped.
+- **LOVE Native discovery** (experimental, opt-in): a project with
+  `love.project.lua` or `set_framework("love")` is announced at startup, and
+  the palette `love-check` runs `luamake love check`.
 - **Git integration** (read-only, through the real `git` CLI): status panel
   with branch and per-file codes (Ctrl-U), diff of the current file with hunk
   navigation (Ctrl-D), file history and commit diffs (Ctrl-H). Tab titles show

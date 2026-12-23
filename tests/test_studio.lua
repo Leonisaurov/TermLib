@@ -285,6 +285,39 @@ t.describe("studio symbols", function()
   end)
 end)
 
+t.describe("studio love discovery", function()
+  local love = require("studio.love")
+  local util = require("luamake.util")
+  local ROOT = t.root or "."
+  local RUN_ID = tostring({}):match("0x(%x+)") or tostring(os.time())
+  local function fixture(name)
+    local dir = util.join(ROOT, "build/tests/studio-love/run-" .. RUN_ID, name)
+    util.remove_all(dir, ROOT)
+    util.mkdir_p(dir)
+    return dir
+  end
+
+  t.it("recognizes the versioned manifest", function()
+    local dir = fixture("manifest")
+    util.write_file(util.join(dir, "love.project.lua"), "return { format = 'luanc-love-project' }\n")
+    t.eq(love.detect(dir), "love.project.lua")
+  end)
+
+  t.it("recognizes the love framework in xmake.lua", function()
+    local dir = fixture("framework")
+    util.write_file(util.join(dir, "xmake.lua"), 'set_framework("love")\ntarget("game")\n')
+    t.eq(love.detect(dir), 'set_framework("love")')
+  end)
+
+  t.it("does not guess from a lone main.lua", function()
+    local dir = fixture("plain")
+    util.write_file(util.join(dir, "main.lua"), 'print("hello")\n')
+    util.write_file(util.join(dir, "xmake.lua"), 'target("hello")\n')
+    t.eq(love.detect(dir), nil)
+    t.eq(love.detect(util.join(dir, "missing")), nil)
+  end)
+end)
+
 t.describe("studio keybindings", function()
   local keys = require("studio.keys")
   t.it("normalizes chords in a fixed modifier order", function()
