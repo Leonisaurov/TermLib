@@ -40,7 +40,7 @@ candidate.
 | --- | --- | --- |
 | TermLib conventional suite | **PASS**: `730 passed, 0 failed, 0 skipped` (includes `test_objcache`, `test_luanc_backend`, `test_studio`) | g11 run, `termlib-suite.status` 0 |
 | Inherited findings (`quality/repro/run.lua`) | **PASS**: 60 checks, 57 pass, 3 XPASS, 0 known, 0 new | g11 run, `repro-standard.json` |
-| LuaMake conventional + dependency resolution | **PASS**: audit 11 pass, 1 skip (Xmake absent in this profile; the deep run covers it) | `luamake-audit.md` |
+| LuaMake conventional + dependency resolution | **PASS**: g11 audit 11 pass, 1 skip (Xmake absent); deep run 51447124846 with Xmake 3.1.3: 12/12 | `luamake-audit.md`, `luamake-deep.md` |
 | Four native contract modalities | **PASS**: 22/22 with interpreters masked | contract output |
 | Launcher without interpreters (**QA-020**) | **FAIL, persists**: launcher probe exit 99, "a Lua interpreter was invoked: build/native/no-lua/lua5.4" | `g11-native-contract.status` 1 |
 | Native distribution install/relocate/upgrade/uninstall | **PASS** | `g11-native-distribution.status` 0 |
