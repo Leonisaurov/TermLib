@@ -113,18 +113,18 @@ do
     if not f then io.stderr:write("PROBE load failed at ", where(), ": ", show(e), "\n") end
     return f, e
   end
-  -- a wrapped coroutine that raises: report the call site of the wrapper
-  -- (an uncaught error from wrap has no source position)
-  local base_wrap = coroutine.wrap
+  -- wrap as create+resume (same semantics, no pcall around the body, which
+  -- would break yields): report a call on a dead coroutine with its line
   coroutine.wrap = function (f)
-    local g = base_wrap(f)
+    local co = coroutine.create(f)
     return function (...)
-      local r = table.pack(base_pcall(g, ...))
-      if not r[1] then
-        io.stderr:write("PROBE wrap raised at ", where(), ": ", show(r[2]), "\n")
-        error(r[2], 0)
+      local line = (debug.getinfo(2, "l") or {}).currentline
+      if coroutine.status(co) == "dead" then
+        io.stderr:write("PROBE wrap call on a dead coroutine at line ", tostring(line), "\n")
       end
-      return table.unpack(r, 1, r.n)
+      local r = table.pack(coroutine.resume(co, ...))
+      if not r[1] then error(r[2], 0) end
+      return table.unpack(r, 2, r.n)
     end
   end
   -- checkerror() style helpers assert(string.find(err, msg)): when the find
