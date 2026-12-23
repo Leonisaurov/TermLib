@@ -73,10 +73,11 @@ remaining official files; its outputs are uploaded as an artifact.
 | QA-031/032 | still CORREGIDO in the source; the lab's executed confirmation of QA-031 stays partial (Q7) |
 | QA-035/036 | NOT CLOSED: no crash in the G10/G11 campaigns, but the lab keeps them open for one clean campaign (they are intermittent) |
 | QA-003, QA-023, QA-026 | still open (Q7): QA-023's `closure.lua` now passes the official run after the weak-table scrub; the QA stays open until the lab revalidates |
-| Official suite (7b48cf6) | **11 pass** (`bitwise`, `bwcoercion`, `closure`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort` pass with a nondeterministic-text difference); 2 skip (the reference fails `attrib`, `files`); `coroutine` and `errors` fail; `calls` (AOT boundary: bytecode loading), `constructs`, `gc`, `locals` TIMEOUT (cost of native compilation per load) |
+| Official suite (ab920b2) | **11 pass** (`bitwise`, `bwcoercion`, `closure`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort` pass with a nondeterministic-text difference); 2 skip (the reference fails `attrib`, `files`); `coroutine` fails at `:307` (the error object of a pcall nested in xpcall is lost) and `errors` at `:30` (the remaining variable-detail cases, L-010); `calls` (AOT boundary: bytecode loading), `constructs`, `gc`, `locals` TIMEOUT (cost of native compilation per load) |
 | load() messages | the dynamic loader compiles the chunk as written and reports errors against the original source in the reference format (`chunkid:line: message near token`); the compiler keeps its detailed format for the CLI |
 | Error details | names follow the active local at the instruction (live ranges), method lookups report  method 'x', and a C function reports its own line, not a stale one from the function that returned |
 | C frames | pcall/xpcall expose their C frame to __close handlers even when called in tail position |
+| xpcall | the message handler is not passed as an argument to the protected function (it was, so `xpcall(pcall, h, f)` never ran `f`) |
 | math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
 | Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache |
 
