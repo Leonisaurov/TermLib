@@ -10,32 +10,37 @@ newest consolidated checkpoint is used, never an agent's moving tip.
 
 | Front | Branch | Head observed | Consolidated revision | Own CI at observation | Category |
 | --- | --- | --- | --- | --- | --- |
-| LuaNC | `feat/lua-native-compiler` | `8c9ed1e` (G11) | **`ab920b2`** - last fully green | `ab920b2`: luanc 51310743211 + matrix 51310743105 green; tip `8c9ed1e`: luanc 51379916800 red, matrix green | consolidated, merged (`d560842`); the tip is not chased |
+| LuaNC | `feat/lua-native-compiler` | `270a4c0` (G12) | **`978df44`** - last fully green | `978df44`: luanc 51424255080 + matrix 51424255103 green; tip `270a4c0`: luanc 51445695528 red, matrix green | consolidated, merged (`4805c45`); the tip is not chased |
 | Interop | `feat/luanc-interop` | `e2a904b` | none green at observation | tip runs queued/in progress; earlier tips red | experimental candidate, not incorporated |
 | Quality Lab | `feat/quality-lab` | `7fcfb53` (Q7) | **Q7** consolidated | Q8 in preparation | independent gate |
 | TermLib | `integration/g10-luanc` | this branch | G13 as the integration base | CI per head | integration base |
 
-Validated checkpoints and candidates are different things: `ab920b2` and Q7
-are validated, the Interop tip and the post-`ab920b2` LuaNC work are
+Validated checkpoints and candidates are different things: `978df44` (and Q9,
+`2b18ee9`) are validated, the Interop tip and the post-`978df44` LuaNC work are
 experimental candidates, and a tip whose own CI is red is not a checkpoint.
 
-## G14.1 - Convergence with LuaNC G11
+## G14.1 - Convergence with LuaNC G12
 
-- Merged the consolidated G11 checkpoint `ab920b2` (DYNABI 5) as `d560842`.
-  One conflict, `luanc_rt.c`: G11 wraps loaded chunks in the compiler
-  (`--load-chunk`), so the local shebang handling is obsolete and the owner's
-  version wins; the local sibling-compiler discovery (`lnc_compiler_path`) is
-  kept.
+- Merged first the G11 checkpoint `ab920b2` (as `d560842`; one conflict in
+  `luanc_rt.c`: the owner's `--load-chunk` wrapping wins, the local
+  sibling-compiler discovery `lnc_compiler_path` is kept), then the G12
+  checkpoint `978df44` (as `4805c45`, clean).
+- `978df44` is the last fully green checkpoint (`luanc` 51424255080, matrix
+  51424255103). It carries the **DYNABI 5** contract: `luanc-dynamic-5` in both
+  `emit.lua` and `luanc_rt.c`, the runtime signature and the compiler content
+  in the dynamic cache key, the process-wide statics moved into the state or
+  made thread-local, the G10 debug hooks, the object cache and the compile-time
+  `bench_compile.py`. The cache/ABI proof (`run_dynamic_cache_tests.lua`)
+  rejects a module whose ABI string differs.
+- Q9 (Quality Lab `2b18ee9`) measured the G14 candidate at `2c4f2f8` with
+  DYNABI 4 and the cache benefit (15.6x `hello`, 13.7x `studio` warm);
+  `4805c45` moves the integrated compiler to DYNABI 5 and its CI decides.
 - The runtime and every module are rebuilt from the merged sources by the
-  native contract job (DYNABI 5 is compiled in, never mixed with an old
+  native contract job (the ABI is compiled in, never mixed with an old
   module).
-- Local evidence after the merge: TermLib suite 726/726; `luanc_rt.c` and
-  `luanc_lib.c` compile with `cc -fsyntax-only`; the full native contract
-  build was killed by the local memory guard at 2G, so it runs in GitHub
-  Actions (the restriction on heavy local compiles applies).
-- The compiler's object cache (G11) is the incremental lever: the contract and
-  application jobs reuse it inside a run; measuring the gain is a CI
-  experiment, not a local one.
+- Local evidence after the merge: TermLib suite 733/733; `luanc_rt.c`,
+  `luanc_lib.c` and `luanc_co.c` compile with `cc -fsyntax-only`; the full
+  native contract build is a CI job (the local memory guard stops it at 2G).
 
 ## G14.2 - Real LOVE Native integration
 
