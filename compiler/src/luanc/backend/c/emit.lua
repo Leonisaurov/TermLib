@@ -214,19 +214,128 @@ local function emit_function(fn, out, opts)
   w("  fr.cl = cl;")
   if fn.env_slot then w(string.format("  r[%d] = lnc_tablev(S->globals);", fn.env_slot)) end
 
+  -- Entry hook: a tail call already announced itself, so the callee must
+  -- not announce a call event again (the reference emits 'tail call').
+  w("  if (S->hooktail) S->hooktail = 0; else if (S->hookmask) lnc_hook_call(S);")
+
   local lastline = nil
   local function setwhere(instr)
     if instr.line and instr.line ~= lastline then
       lastline = instr.line
-      w(string.format("  S->where = %s;", cstring(fn.source:gsub("^@", "") .. ":" .. instr.line)))
+      w(string.format("  S->where = %s;", cstring(fn.source:gsub("^[@=]", "") .. ":" .. instr.line)))
+      -- A name tracked for the previous instruction must not leak into an
+      -- error raised by this one.
+      w("  S->varinfo = NULL;")
+      -- Line and count hooks fire when the current source line changes.
+      w(string.format("  if (S->hookmask) lnc_hook_line(S, %d);", instr.line))
     end
+  end
+
+  -- Names of the values in each register, for the variable detail of type
+  -- errors ("(field 'x')", L-010).  A linear approximation of the
+  -- reference's getobjname, tracked within a basic block and reset at
+  -- every block boundary.
+  local function const_str(k)
+    local c = fn.consts and fn.consts[k]
+    return c and c.kind == "str" and c.value or nil
+  end
+  local function block_varinfos(instrs)
+    local origin, map = {}, {}
+    local current_seq
+    -- A slot's name at an instruction: the innermost declaration whose live
+    -- range contains it.  Slots are reused by later scopes, so the last
+    -- declaration that used a slot is not necessarily the visible one.
+    local function slot_name_at(reg, seq)
+      local best
+      if seq then
+        for _, rg in ipairs(fn.local_ranges or {}) do
+          if rg.slot == reg and rg.start_seq <= seq and seq < (rg.end_seq or math.huge) then
+            if not best or rg.start_seq > best.start_seq then best = rg end
+          end
+        end
+      end
+      return best and best.name or nil
+    end
+    local function reg_origin(reg)
+      local o = origin[reg]
+      if o then return o.name, o.what end
+      local sn = slot_name_at(reg, current_seq) or (fn.slotnames and fn.slotnames[reg])
+      if sn and sn ~= "" then return sn, "local" end
+      return nil
+    end
+    -- the register a value ultimately came from (through moves)
+    local function reg_source(reg)
+      local o = origin[reg]
+      if o and o.src then return o.src end
+      return reg
+    end
+    local function pick(reg)
+      local name, what = reg_origin(reg)
+      return name and { name = name, what = what, src = reg_source(reg) } or nil
+    end
+    for idx, instr in ipairs(instrs) do
+      local op = instr.op
+      current_seq = instr.seq
+      if ir.may_fail(op) then
+        local regs = {}
+        for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
+          if instr[key] then regs[#regs + 1] = instr[key] end
+        end
+        for _, reg in ipairs(regs) do
+          local name, what = reg_origin(reg)
+          if name then map[idx] = what .. " '" .. name .. "'"; break end
+        end
+      end
+      if instr.dst then origin[instr.dst] = nil end
+      if op == "LOADK" and instr.from then
+        -- A folded MOVE: the constant replaced the value, but the register
+        -- it came from still names it for error details.
+        origin[instr.dst] = pick(instr.from)
+      elseif op == "MOVE" then
+        origin[instr.dst] = pick(instr.src)
+      elseif op == "GETFIELD" then
+        local k = const_str(instr.k)
+        -- A field of the real _ENV is a global (the main chunk keeps _ENV
+        -- in a register, nested functions in an upvalue; both trace to it).
+        -- A table field that happens to be called _ENV is not the
+        -- environment, and a method lookup is a method, not a field.
+        local oname, owhat = reg_origin(instr.obj)
+        local what
+        if oname == "_ENV" and owhat ~= "field" then what = "global"
+        elseif instr.method then what = "method"
+        else what = "field" end
+        origin[instr.dst] = k and { name = k, what = what, recv = reg_source(instr.obj) } or nil
+      elseif op == "GETTABUP" then
+        local k = const_str(instr.k)
+        local uv = fn.upvalues and fn.upvalues[instr.index]
+        origin[instr.dst] = k and { name = k, what = uv and uv.name == "_ENV" and "global" or "field" } or nil
+      elseif op == "GETUPVAL" then
+        local uv = fn.upvalues and fn.upvalues[instr.index]
+        origin[instr.dst] = uv and uv.name and { name = uv.name, what = "upvalue" } or nil
+      elseif op == "SELF" then
+        local k = const_str(instr.k)
+        origin[instr.dst] = k and { name = k, what = "method" } or nil
+        origin[instr.dst + 1] = pick(instr.obj)
+      elseif op == "NEWCELL" then
+        origin[instr.dst] = instr.src and pick(instr.src) or nil
+      elseif op == "GETCELL" then
+        origin[instr.dst] = pick(instr.cell)
+      elseif op == "SETCELL" then
+        origin[instr.cell] = pick(instr.src)
+      end
+    end
+    return map
   end
 
   for _, block in ipairs(fn.blocks) do
     w(string.format("L%d: ;", block.id))
-    for _, instr in ipairs(block.instrs) do
+    local varinfos = block_varinfos(block.instrs)
+    for idx, instr in ipairs(block.instrs) do
       local op = instr.op
-      if ir.may_fail(op) then setwhere(instr) end
+      setwhere(instr)
+      if varinfos[idx] then
+        w(string.format("  S->varinfo = %s;", cstring(varinfos[idx])))
+      end
       if op == "MOVE" then
         w(string.format("  r[%d] = r[%d];", instr.dst, instr.src))
       elseif op == "LOADK" then
@@ -268,6 +377,11 @@ local function emit_function(fn, out, opts)
         end
         w(string.format("    nc->source = %s; nc->linedefined = %d;",
           cstring(target.source or "?"), target.line or 0))
+        w(string.format("    nc->nparams = %d; nc->isvararg = %d;",
+          target.params or 0, target.is_vararg and 1 or 0))
+        if nup > 0 then w(string.format("    nc->upnames = lnc_upn%d;", instr.fid)) end
+        w(string.format("    nc->localnames = lnc_ln%d; nc->nslots = %d;",
+          instr.fid, target and target.nslots or 0))
         w(string.format("    r[%d] = lnc_closurev(nc); }", instr.dst))
       elseif ARITH_RT[op] then
         local spec = specialize and types.classify(instr) or nil
@@ -313,12 +427,19 @@ local function emit_function(fn, out, opts)
           setwhere(instr)
           w(string.format("  lnc_close_to(S, &fr, %d);", instr.close_to))
         end
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  goto L%d;", instr.target.id))
       elseif op == "JMPIF" then
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
       elseif op == "JMPIFNOT" then
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (!lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
       elseif op == "CALL" then
+        if instr.callname then
+          w(string.format("  S->callname = %s; S->callwhat = %s;",
+            cstring(instr.callname), cstring(instr.callwhat or "")))
+        end
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
           or string.format("top - %d - 1", instr.base)
         w(string.format("  { int n_ = lnc_call(S, &r[%d], %s, %d); (void)n_;", instr.base, nargs, instr.nres))
@@ -327,11 +448,16 @@ local function emit_function(fn, out, opts)
       elseif op == "TAILCALL" then
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
           or string.format("top - %d - 1", instr.base)
+        w("  if (S->hookmask) { lnc_hook_tail(S); S->hooktail = 1; }")
         w(string.format("  lnc_tailcall(S, &r[%d], %s);", instr.base, nargs))
+        -- The callee runs later, from the trampoline: it consumes
+        -- S->hooktail at its entry (or the trampoline does, for a C
+        -- function).  Clearing it here made the suppression dead code.
         w("  lnc_popframe(S, &fr);")
         w("  return -1;")
       elseif op == "RETURN" then
         local count = instr.n >= 0 and tostring(instr.n) or string.format("top - %d", instr.base)
+        w("  if (S->hookmask) lnc_hook_return(S);")
         -- Pop before copying: with all-results returns the destination
         -- window can extend over this frame's own register area.
         w("  lnc_popframe(S, &fr);")
@@ -344,6 +470,7 @@ local function emit_function(fn, out, opts)
       elseif op == "FORPREP" then
         w(string.format("  if (!lnc_forprep(S, &r[%d])) goto L%d;", instr.base, instr.target.id))
       elseif op == "FORLOOP" then
+        w("  if (S->hookmask) lnc_hook_count(S);")
         w(string.format("  if (lnc_fornext(S, &r[%d])) goto L%d;", instr.base, instr.target.id))
       elseif op == "SETLIST" then
         local count = instr.count >= 0 and tostring(instr.count) or string.format("top - %d", instr.base)
@@ -368,6 +495,7 @@ local function emit_function(fn, out, opts)
       end
     end
     if block.next and block.next.id ~= block.id + 1 then
+      w("  if (S->hookmask) lnc_hook_count(S);")
       w(string.format("  goto L%d;", block.next.id))
     end
   end
@@ -389,6 +517,25 @@ function M.emit(lowered, opts)
   w("#include <math.h>")
   w("")
   for _, fn in ipairs(lowered.functions) do w(sig(fn) .. ";") end
+  w("")
+  -- Upvalue names, for debug.getupvalue: one static array per function that
+  -- has upvalues (emitted before any definition that may create it).
+  for _, fn in ipairs(lowered.functions) do
+    if fn.upvalues and #fn.upvalues > 0 then
+      local names = {}
+      for i, uv in ipairs(fn.upvalues) do names[i] = cstring(uv.name or "") end
+      w(string.format("static const char *const lnc_upn%d[] = { %s };",
+        fn.id, table.concat(names, ", ")))
+    end
+  end
+  -- Register names, for debug.getlocal (NULL-terminated; one entry per slot).
+  for _, fn in ipairs(lowered.functions) do
+    local names = {}
+    for i = 0, (fn.nslots or 0) - 1 do names[i + 1] = cstring((fn.slotnames or {})[i] or "") end
+    names[#names + 1] = "NULL"
+    w(string.format("static const char *const lnc_ln%d[] = { %s };",
+      fn.id, table.concat(names, ", ")))
+  end
   w("")
   for _, fn in ipairs(lowered.functions) do
     if #fn.consts > 0 then
@@ -464,6 +611,43 @@ local function emit_unit(lowered, fns, index, units, opts)
   w("")
   for _, fn in ipairs(fns) do w(sig(fn) .. ";") end
   w("")
+  -- Upvalue and register names are per function.  In separate compilation a
+  -- CLOSURE of one unit can create a function of another, so the arrays have
+  -- external linkage: each unit defines its own functions' arrays and
+  -- declares the ones it references from elsewhere.
+  do
+    local in_unit = {}
+    for _, fn in ipairs(fns) do in_unit[fn.id] = true end
+    local referenced = {}
+    for _, fn in ipairs(fns) do
+      for _, block in ipairs(fn.blocks) do
+        for _, instr in ipairs(block.instrs) do
+          if instr.op == "CLOSURE" and not in_unit[instr.fid] then referenced[instr.fid] = true end
+        end
+      end
+    end
+    local ids = {}
+    for fid in pairs(referenced) do ids[#ids + 1] = fid end
+    table.sort(ids)
+    for _, fid in ipairs(ids) do
+      w(string.format("extern const char *const lnc_upn%d[];", fid))
+      w(string.format("extern const char *const lnc_ln%d[];", fid))
+    end
+    for _, fn in ipairs(fns) do
+      if fn.upvalues and #fn.upvalues > 0 then
+        local names = {}
+        for i, uv in ipairs(fn.upvalues) do names[i] = cstring(uv.name or "") end
+        w(string.format("const char *const lnc_upn%d[] = { %s };", fn.id, table.concat(names, ", ")))
+      end
+    end
+    for _, fn in ipairs(fns) do
+      local names = {}
+      for i = 0, (fn.nslots or 0) - 1 do names[i + 1] = cstring((fn.slotnames or {})[i] or "") end
+      names[#names + 1] = "NULL"
+      w(string.format("const char *const lnc_ln%d[] = { %s };", fn.id, table.concat(names, ", ")))
+    end
+    w("")
+  end
   for _, fn in ipairs(fns) do
     if #fn.consts > 0 then
       w(string.format("static lnc_value %s[%d];", kname(fn.id), #fn.consts + 1))
@@ -505,9 +689,9 @@ local function emit_unit(lowered, fns, index, units, opts)
     -- Native Dynamic module entry (G4.3): the host executable exports the
     -- runtime symbols, so this shared object only builds closures on the
     -- host state - one heap, one GC, one globals table.  The entry convention
-    -- is the loader's: the compiled chunk is `function(_ENV) return
-    -- function(...) <chunk> end end`, so calling it with the environment
-    -- returns the loaded chunk.
+    -- is the loader's: the source is compiled as `local _ENV = ... return
+    -- function(...) <chunk> end` (--load-chunk in the CLI), so calling it
+    -- with the environment returns the loaded chunk.
     w('const char *lnc_dynabi(void) { return "' .. M.DYNABI .. '"; }')
     w('const char *lnc_dynruntime(void) { return "' .. M.runtime_signature() .. '"; }')
     w("")

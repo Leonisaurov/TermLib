@@ -110,3 +110,29 @@ print("p", string.format("%p", 4), string.format("%p", true), string.format("%p"
 print("p bad", (pcall(string.format, "%3.1p", {})))
 print("utf8 len bounds", (pcall(utf8.len, "abc", 0, 2)), (pcall(utf8.len, "abc", 1, 4)))
 print("utf8 cp bounds", (pcall(utf8.codepoint, "abc", 4)), (pcall(utf8.codepoint, "abc", 1, 4)))
+
+-- QA-031: an empty capture is the first thing written to the pattern buffer
+-- (memcpy with a null destination and zero length was undefined behaviour).
+print("pm empty capture", ("abc"):match("(b*)"), ("abc"):match("(x*)"), ("abc"):gsub("(x*)", "[%1]"))
+
+-- QA-032: the ipairs counter wraps at math.maxinteger (luaL_intop uses
+-- unsigned arithmetic; a signed increment is undefined behaviour).
+local itmax, smax = ipairs({ [math.maxinteger] = "x" })
+local mk, mv = itmax(smax, math.maxinteger - 1)
+print("ipairs max", mk, mv)
+print("ipairs wrap", itmax(smax, math.maxinteger))
+
+-- table.concat at the integer limits: the loop must stop at the last index
+-- instead of wrapping past it (official strings.lua).
+local maxi, mini = math.maxinteger, math.mininteger
+print("concat max", table.concat({ [maxi] = "alo", [maxi - 1] = "y" }, "-", maxi - 1, maxi))
+print("concat empty range", table.concat({}, "x", maxi, mini))
+
+-- tonumber with a base skips any whitespace around the digits (official
+-- math.lua).
+for base = 2, 10 do
+  local i2 = base * base
+  local i10 = i2 * i2 * i2 * i2 * i2
+  assert(tonumber("\t10000000000\t", base) == i10)
+end
+print("tonumber bases ok")

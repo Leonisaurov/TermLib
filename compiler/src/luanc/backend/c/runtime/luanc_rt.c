@@ -162,6 +162,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
   lnc_tbc *tbc;
   lnc_value error_value;
   lnc_value *tailbuf, *temp_roots;
+  lnc_value hook;
 
   lnc_markvalue(S, t->entry);
   for (i = 0; i < t->nxfer; i++) lnc_markvalue(S, t->xfer[i]);
@@ -173,6 +174,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
     error_value = S->error_value;
     tailbuf = S->tailbuf; tailn = S->tailn;
     temp_roots = S->temp_roots; ntemp = S->ntemp;
+    hook = S->hook;
   } else {
     fr = t->st.frames;
     stack = t->st.stack; stacktop = t->st.stacktop;
@@ -180,10 +182,14 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
     error_value = t->st.error_value;
     tailbuf = t->st.tailbuf; tailn = t->st.tailn;
     temp_roots = t->st.temp_roots; ntemp = t->st.ntemp;
+    hook = t->st.hook;
   }
   for (i = 0; i < stacktop; i++) lnc_markvalue(S, stack[i]);
   for (; fr; fr = fr->prev) {
     for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
+    /* the running function's closure: after a tail call it may exist only
+     * here (AddressSanitizer caught debug.getinfo reading it) */
+    if (fr->cl) lnc_markobj(S, &fr->cl->hdr);
     if (fr->cells) {
       for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
     }
@@ -192,6 +198,7 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
   lnc_markvalue(S, error_value);
   for (i = 0; i < tailn; i++) lnc_markvalue(S, tailbuf[i]);
   for (i = 0; i < ntemp; i++) lnc_markvalue(S, temp_roots[i]);
+  lnc_markvalue(S, hook);
 }
 
 static void lnc_propagate(lnc_state *S) {
@@ -227,6 +234,7 @@ static void lnc_propagate(lnc_state *S) {
       case LNC_GCUPVAL: {
         lnc_upval *u = (lnc_upval *)o;
         lnc_markvalue(S, u->v);
+        lnc_markvalue(S, u->id);
         break;
       }
       case LNC_GCTHREAD:
@@ -247,8 +255,13 @@ static void lnc_converge_ephemerons(lnc_state *S) {
     changed = 0;
     for (i = 0; i < S->nweak; i++) {
       lnc_table *t = S->weaklist[i];
+      int w = lnc_table_weakness(t);
       int j;
-      if ((lnc_table_weakness(t) & 1) == 0) continue;
+      /* Ephemerons are tables with weak keys and strong values ('k').
+       * With weak values too ('kv') the reference puts the table in the
+       * all-weak list instead: its values are cleared even when the key
+       * (a number, say) is alive. */
+      if (w != 1) continue;
       for (j = 0; j < t->hcap; j++) {
         lnc_node *n = &t->nodes[j];
         if (n->dead || n->key.tag == LNC_TNIL) continue;
@@ -364,6 +377,10 @@ void lnc_fullgc(lnc_state *S) {
   if (S->current && S->current != S->mainthread) lnc_markobj(S, (lnc_gcobj *)S->current);
   lnc_markobj(S, (lnc_gcobj *)S->string_meta);
   lnc_markobj(S, (lnc_gcobj *)S->file_meta);
+  {
+    int i;
+    for (i = 0; i <= LNC_TTHREAD; i++) lnc_markobj(S, (lnc_gcobj *)S->type_meta[i]);
+  }
   lnc_markvalue(S, S->io_input);
   lnc_markvalue(S, S->io_output);
   lnc_markobj(S, (lnc_gcobj *)S->modules);
@@ -371,6 +388,7 @@ void lnc_fullgc(lnc_state *S) {
   lnc_markobj(S, (lnc_gcobj *)S->loading);
   for (fr = S->frames; fr; fr = fr->prev) {
     for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
+    if (fr->cl) lnc_markobj(S, &fr->cl->hdr);
     if (fr->cells) {
       for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
     }
@@ -1053,6 +1071,7 @@ lnc_upval *lnc_newupval(lnc_state *S, lnc_value v) {
   lnc_checkgc(S);
   u = (lnc_upval *)lnc_gcnew(S, LNC_GCUPVAL, sizeof(lnc_upval));
   u->v = v;
+  u->id = lnc_nilv();
   return u;
 }
 
@@ -1085,6 +1104,11 @@ lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   c->nup = nup;
   c->source = NULL;
   c->linedefined = 0;
+  c->upnames = NULL;
+  c->localnames = NULL;
+  c->nslots = 0;
+  c->nparams = 0;
+  c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1100,6 +1124,11 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup) {
   c->nup = nup;
   c->source = NULL;
   c->linedefined = 0;
+  c->upnames = NULL;
+  c->localnames = NULL;
+  c->nslots = 0;
+  c->nparams = 0;
+  c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1115,6 +1144,11 @@ lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup) {
   c->nup = nup;
   c->source = NULL;
   c->linedefined = 0;
+  c->upnames = NULL;
+  c->localnames = NULL;
+  c->nslots = 0;
+  c->nparams = 0;
+  c->isvararg = 1;  /* C functions receive any number of arguments */
   for (i = 0; i < nup; i++) c->upvals[i] = NULL;
   return lnc_closurev(c);
 }
@@ -1142,6 +1176,10 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->tbc_base = S->ntbc;
   fr->callwhere = S->where;
   fr->cl = NULL;
+  fr->name = S->callname;
+  fr->namewhat = S->callwhat;
+  S->callname = NULL;
+  S->callwhat = NULL;
   fr->prev = S->frames;
   S->frames = fr;
 }
@@ -1152,6 +1190,10 @@ void lnc_popframe(lnc_state *S, lnc_frame *fr) {
   /* Normal exits close their variables explicitly; anything left here
    * belongs to a frame that is gone and must not leak into later calls. */
   if (S->ntbc > fr->tbc_base) S->ntbc = fr->tbc_base;
+  /* Back to the caller's current line: a C function called next reports
+   * its own position, not the last line of the function that returned
+   * (assert(f()) used to blame a line inside f). */
+  S->where = fr->callwhere;
 }
 
 lnc_value *lnc_stack_alloc(lnc_state *S, int n) {
@@ -1204,8 +1246,10 @@ static void lnc_growtail(lnc_state *S, int need) {
 
 void lnc_tailcall(lnc_state *S, lnc_value *base, int nargs) {
   int i;
+  int fromtail = (base == S->tailbuf);
   /* One spare slot: the trampoline may insert a __call function. */
   lnc_growtail(S, nargs + 3);
+  if (fromtail) base = S->tailbuf;  /* realloc may have moved the buffer */
   for (i = 0; i <= nargs; i++) S->tailbuf[i] = base[i];
   S->tailn = nargs + 1;
 }
@@ -1246,9 +1290,16 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (f.tag != LNC_TFUNC) {
       lnc_value mm = lnc_metamethod(S, f, "__call");
       if (mm.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to call a %s value", lnc_typename(f));
+        lnc_runtime_error(S, "attempt to call a %s value%s", lnc_typename(f), lnc_varinfo(S));
       }
-      if (lnc_in_stack(S, base)) {
+      if (base == S->tailbuf) {
+        /* A __call chain over a tail call shifts one more value in on every
+        * link: grow the tail buffer (calls.lua builds a chain of 10000) and
+        * refresh the pointer. */
+        lnc_growtail(S, nargs + 4);
+        base = S->tailbuf;
+        S->tailn = nargs + 2;
+      } else if (lnc_in_stack(S, base)) {
         /* Reserve the extra argument slot for the __call shift. */
         int need = (int)(base - S->stack) + nargs + 2;
         lnc_frame *fr = S->frames;
@@ -1266,6 +1317,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       continue;
     }
     cl = (lnc_closure *)f.u.gc;
+    if (cl->is_c) { S->hooktail = 0; S->callname = NULL; S->callwhat = NULL; }
     if (cl->is_c == 1) {
       n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
     } else if (cl->is_c == 2) {
@@ -1310,6 +1362,13 @@ void lnc_error(lnc_state *S, lnc_value err) {
     else fprintf(stderr, "lua: (error object is a %s value)\n", lnc_typename(err));
   }
   exit(EXIT_FAILURE);
+}
+
+/* " (field 'x')" for the operand named by generated code, or "" */
+const char *lnc_varinfo(lnc_state *S) {
+  if (!S->varinfo) return "";
+  snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%s)", S->varinfo);
+  return S->varinfobuf;
 }
 
 void lnc_runtime_error(lnc_state *S, const char *fmt, ...) {
@@ -1372,7 +1431,13 @@ void lnc_setargs(lnc_state *S, int argc, char **argv) {
   }
   {
     const char *arg0 = getenv("LUANC_ARG0");
-    if (arg0 && *arg0) lnc_rawset(S, t, lnc_intv(0), lnc_newstr_c(S, arg0));
+    if (arg0 && *arg0) {
+      /* fresh string as the value: root it across the insertion */
+      lnc_value v = lnc_newstr_c(S, arg0);
+      lnc_pushroot(S, v);
+      lnc_rawset(S, t, lnc_intv(0), v);
+      lnc_poproot(S);
+    }
   }
   lnc_setglobal(S, "arg", t);
   lnc_poproot(S);
@@ -1520,11 +1585,28 @@ static lnc_value lnc_table_getcstr(lnc_table *t, const char *key) {
   }
 }
 
+/* The reference has one metatable per basic TYPE: integers and floats are
+ * both 'number' (luaT_typenames), so they share the entry. */
+static int lnc_meta_tag(int tag) {
+  return tag == LNC_TNUM ? LNC_TINT : tag;
+}
+
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v) {
   if (v.tag == LNC_TTABLE) return ((lnc_table *)v.u.gc)->metatable;
   if (v.tag == LNC_TSTR) return S->string_meta;
   if (v.tag == LNC_TFILE) return S->file_meta;
+  if (v.tag >= 0 && v.tag <= LNC_TTHREAD) return S->type_meta[lnc_meta_tag(v.tag)];
   return NULL;
+}
+
+/* debug.setmetatable: the metatable of any value.  Tables (and userdata)
+ * keep their own; every other type shares one metatable per type, like the
+ * reference's G(L)->mt[]. */
+void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt) {
+  if (v.tag == LNC_TTABLE) ((lnc_table *)v.u.gc)->metatable = mt;
+  else if (v.tag == LNC_TSTR) S->string_meta = mt;
+  else if (v.tag == LNC_TFILE) S->file_meta = mt;
+  else if (v.tag >= 0 && v.tag <= LNC_TTHREAD) S->type_meta[lnc_meta_tag(v.tag)] = mt;
 }
 
 lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event) {
@@ -1576,7 +1658,7 @@ lnc_value lnc_gettable(lnc_state *S, lnc_value tv, lnc_value kv) {
     } else {
       lnc_value h = lnc_metamethod(S, t, "__index");
       if (h.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to index a %s value", lnc_typename(t));
+        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
       }
       if (h.tag == LNC_TTABLE) { t = h; continue; }
       return lnc_call2(S, h, t, kv);
@@ -1610,7 +1692,7 @@ void lnc_settable(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
     } else {
       lnc_value h = lnc_metamethod(S, t, "__newindex");
       if (h.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to index a %s value", lnc_typename(t));
+        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
       }
       if (h.tag == LNC_TTABLE) { t = h; continue; }
       lnc_call3(S, h, t, kv, vv);
@@ -1664,7 +1746,7 @@ static int64_t lnc_imul(int64_t a, int64_t b) { return (int64_t)((uint64_t)a * (
 static int64_t lnc_ineg(int64_t a) { return (int64_t)(0u - (uint64_t)a); }
 
 static int64_t lnc_iidiv(lnc_state *S, int64_t a, int64_t b) {
-  if (b == 0) lnc_runtime_error(S, "attempt to perform 'n//0'");
+  if (b == 0) lnc_runtime_error(S, "attempt to divide by zero");
   if (b == -1) return lnc_ineg(a);
   {
     int64_t q = a / b;
@@ -1765,12 +1847,18 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
       lnc_value bad = a;
       if (isbit || op == LNC_A_BNOT) {
         int64_t tmp;
-        if (lnc_toint(a, &tmp)) bad = b;
-        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value", lnc_typename(bad));
+        /* A number without an exact integer value is its own error, as in
+         * the reference (luaG_tointerror). */
+        if (lnc_isnum(a) && !lnc_toint(a, &tmp))
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
+        if (op != LNC_A_BNOT && lnc_isnum(b) && !lnc_toint(b, &tmp))
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
+        if (lnc_isnum(a)) bad = b;
+        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
       } else {
         lnc_value tmp;
         if (lnc_tonumforarith(a, &tmp)) bad = b;
-        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value", lnc_typename(bad));
+        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
       }
     }
     /* Unary operators call the metamethod with the operand twice,
@@ -2222,6 +2310,8 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  int oldinhook = S->inhook;
+  int oldhooktail = S->hooktail;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
   }
@@ -2243,17 +2333,82 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   } else {
     int n = 0;
     lnc_value err = S->error_value;
+    lnc_frame cfr;
     S->frames = oldframes;
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
+    /* A hook that raised is the reason this caught error may exist: leave
+     * the flags as the protected code found them (a pcall inside a hook
+     * must stay inside it). */
+    S->inhook = oldinhook;
+    S->hooktail = oldhooktail;
+    S->callname = NULL;
+    S->callwhat = NULL;
+    /* The C function that owns the protected call is still on the C
+     * stack: expose it while the to-be-closed handlers run, so
+     * debug.getinfo from a __close sees a C frame like the reference.
+     * A tail-called pcall has no caller frame, but it is still a level
+     * (the reference counts every CallInfo): anchor it at the stack
+     * base, which only debug.getinfo reads. */
+    lnc_pushframe(S, &cfr, oldframes ? oldframes->r : S->stack, 0, NULL, 0);
+    cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
     lnc_unwind_tbc(S, oldtop, &err);
+    S->frames = cfr.prev;  /* pop without touching the stack */
     S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }
     return n;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Debug hooks                                                        */
+/* ------------------------------------------------------------------ */
+
+/* Calls the hook function with the event (and the line for line events).
+ * The hook runs on the caller's stack: a hook that yields suspends this C
+ * frame with the coroutine and continues when it is resumed.  `inhook`
+ * stops hooks from hooking themselves; a pcall that catches an error
+ * raised by a hook clears it (see lnc_pcall). */
+static void lnc_runhook(lnc_state *S, const char *event, int line, int hasline) {
+  lnc_value base[3];
+  if (S->inhook || S->hook.tag != LNC_TFUNC) return;
+  S->inhook = 1;
+  base[0] = S->hook;
+  base[1] = lnc_newstr_c(S, event);
+  base[2] = hasline ? lnc_intv(line) : lnc_nilv();
+  lnc_call(S, base, 2, 0);  /* the reference always passes (event, line) */
+  S->inhook = 0;
+}
+
+void lnc_hook_call(lnc_state *S) {
+  if (!(S->hookmask & LNC_HOOKCALL)) return;
+  lnc_runhook(S, "call", 0, 0);
+}
+
+void lnc_hook_return(lnc_state *S) {
+  if (!(S->hookmask & LNC_HOOKRET)) return;
+  lnc_runhook(S, "return", 0, 0);
+}
+
+void lnc_hook_tail(lnc_state *S) {
+  if (!(S->hookmask & LNC_HOOKCALL)) return;
+  lnc_runhook(S, "tail call", 0, 0);
+}
+
+void lnc_hook_count(lnc_state *S) {
+  if (S->inhook || !(S->hookmask & LNC_HOOKCOUNT)) return;
+  if (--S->hookcountleft > 0) return;
+  S->hookcountleft = S->hookcount;
+  lnc_runhook(S, "count", 0, 0);
+}
+
+void lnc_hook_line(lnc_state *S, int line) {
+  if (S->inhook) return;
+  lnc_hook_count(S);
+  if (S->hookmask & LNC_HOOKLINE) lnc_runhook(S, "line", line, 1);
 }
 
 int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -2263,13 +2418,23 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   int oldntemp = S->ntemp;
   int oldtop = S->stacktop;
   int oldnny = S->nny;
+  int oldinhook = S->inhook;
+  int oldhooktail = S->hooktail;
+  /* The handler is not an argument of the protected call: it is saved
+   * before the arguments are shifted down (PUC rotates it below f).  It is
+   * read before setjmp, so it survives a longjmp. */
+  lnc_value handler = (nargs >= 2) ? args[1] : lnc_nilv();
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'xpcall' (value expected)");
   }
+  if (nargs < 2) {
+    lnc_runtime_error(S, "bad argument #2 to 'xpcall' (function expected, got no value)");
+  }
   if (setjmp(jb) == 0) {
-    int n;
+    int n, i;
     S->errjmp = &jb;
-    n = lnc_call(S, args, nargs - 1, -1);
+    for (i = 1; i < nargs - 1; i++) args[i] = args[i + 1];
+    n = lnc_call(S, args, nargs - 2, -1);
     S->errjmp = olderr;
     S->nny = oldnny;
     /* out may alias args (the C API does exactly that): shift the results up
@@ -2283,23 +2448,52 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     return (n + 1 > outcap) ? outcap : n + 1;
   } else {
     int n = 0;
-    lnc_value handler = args[1];
     lnc_value err = S->error_value;
     S->frames = oldframes;
     S->stacktop = oldtop;
     S->errjmp = olderr;
     S->ntemp = oldntemp;
     S->nny = oldnny;
-    lnc_unwind_tbc(S, oldtop, &err);
-    S->error_value = err;
-    if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
-      lnc_value base[3];
-      base[0] = handler;
-      base[1] = err;
-      lnc_inctny(S);   /* the message handler cannot yield (reference rule) */
-      lnc_call(S, base, 1, 1);
-      lnc_dectny(S);
-      err = base[0];
+    /* A hook that raised is the reason this caught error may exist: leave
+     * the flags as the protected code found them (a pcall inside a hook
+     * must stay inside it). */
+    S->inhook = oldinhook;
+    S->hooktail = oldhooktail;
+    S->callname = NULL;
+    S->callwhat = NULL;
+    {
+      lnc_frame cfr;
+      /* Same as pcall: the C frame exists for the close handlers even
+       * when the call was in tail position. */
+      lnc_pushframe(S, &cfr, oldframes ? oldframes->r : S->stack, 0, NULL, 0);
+      cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
+      lnc_unwind_tbc(S, oldtop, &err);
+      S->error_value = err;
+      if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
+        lnc_value base[3];
+        jmp_buf hjb;
+        jmp_buf *hprev = S->errjmp;
+        lnc_frame *hframes = S->frames;
+        int htop = S->stacktop;
+        base[0] = handler;
+        base[1] = err;
+        lnc_inctny(S);   /* the message handler cannot yield (reference rule) */
+        if (setjmp(hjb) == 0) {
+          S->errjmp = &hjb;
+          lnc_call(S, base, 1, 1);
+          S->errjmp = hprev;
+          err = base[0];
+        } else {
+          /* An error inside the message handler: the reference reports
+           * "error in error handling" instead of propagating it. */
+          S->errjmp = hprev;
+          S->frames = hframes;
+          S->stacktop = htop;
+          err = lnc_newstr_c(S, "error in error handling");
+        }
+        lnc_dectny(S);
+      }
+      S->frames = cfr.prev;  /* pop without touching the stack */
     }
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }
@@ -2481,23 +2675,62 @@ static void lnc_shquote(char *dst, size_t cap, const char *s) {
  * stripped, anything else becomes [string "first line..."] truncated like
  * luaO_chunkid.  Used as the compiled chunk's chunk name. */
 static void lnc_chunkid(char *dst, size_t cap, const char *src, size_t len, const char *name) {
-  if (name && name[0] == '=') { snprintf(dst, cap, "%s", name + 1); return; }
-  if (name && name[0] == '@') { snprintf(dst, cap, "%s", name + 1); return; }
-  {
-    const char *text = name ? name : src;
-    size_t tlen = name ? strlen(name) : len;
-    size_t max = cap > 20 ? cap - 13 : 0;
-    char tmp[512];
-    size_t i, n = 0;
-    if (max > sizeof(tmp) - 4) max = sizeof(tmp) - 4;
-    for (i = 0; i < tlen && text[i] != '\n'; i++) {}
-    if (i > max) i = max;
-    memcpy(tmp, text, i);
-    n = i;
-    if (i < tlen) { memcpy(tmp + n, "...", 3); n += 3; }
-    tmp[n] = '\0';
-    snprintf(dst, cap, "[string \"%s\"]", tmp);
+  /* luaO_chunkid with LUA_IDSIZE 60: '=name' is the name, '@file' the path
+   * (tail-kept), anything else a [string "..."] of the first line.  Mirrors
+   * chunkid() in compiler/src/luanc/frontend/diagnostics.lua. */
+  const char *source = name ? name : src;
+  size_t srclen = name ? strlen(name) : len;
+  size_t idsize = cap < 60 ? cap : 60;
+  size_t n = 0;
+  if (idsize > 16 && srclen > 0 && source[0] == '=') {
+    source++; srclen--;
+    n = srclen <= idsize - 1 ? srclen : idsize - 1;
+    memcpy(dst, source, n);
+  } else if (idsize > 16 && srclen > 0 && source[0] == '@') {
+    source++; srclen--;
+    if (srclen <= idsize - 1) { n = srclen; memcpy(dst, source, n); }
+    else {
+      size_t keep = idsize - 4;
+      memcpy(dst, "...", 3);
+      memcpy(dst + 3, source + srclen - keep, keep);
+      n = 3 + keep;
+    }
+  } else {
+    const char *nl = srclen ? (const char *)memchr(source, '\n', srclen) : NULL;
+    size_t room = idsize > 15 ? idsize - 15 : 1;
+    size_t t = nl ? (size_t)(nl - source) : srclen;
+    int trunc = nl != NULL || t >= room;
+    if (t > room) t = room;
+    memcpy(dst, "[string \"", 9);
+    memcpy(dst + 9, source, t);
+    n = 9 + t;
+    if (trunc) { memcpy(dst + n, "...", 3); n += 3; }
+    memcpy(dst + n, "\"]", 2);
+    n += 2;
   }
+  dst[n < cap ? n : cap - 1] = '\0';
+}
+#endif
+
+#ifdef LNC_DYNAMIC
+/* Phase timing for the Native Dynamic loader, enabled by LUANC_DYNPROFILE
+ * (a file that receives one line per phase).  Wall time: a miss waits for
+ * the compiler subprocess, so CPU time would hide most of the cost. */
+static double lnc_now_us(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
+}
+
+static void lnc_dynstat(const char *phase, const char *key, double us, const char *extra) {
+  const char *path = getenv("LUANC_DYNPROFILE");
+  FILE *fp;
+  if (!path || !*path) return;
+  fp = fopen(path, "a");
+  if (!fp) return;
+  fprintf(fp, "dyn phase=%s us=%.0f key=%s%s%s\n", phase, us, key,
+          extra && *extra ? " " : "", extra ? extra : "");
+  fclose(fp);
 }
 #endif
 
@@ -2548,6 +2781,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   char *so = NULL, *want = NULL;
   size_t solen = 0, wantlen = 0;
   int valid = 0, fresh = 0;
+  double t0;
   lnc_dynmod *mod;
   void *handle = NULL;
 
@@ -2616,6 +2850,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
 
   /* A cached module is used only if its full content hash matches the one
    * recorded when it was published (no magic-number-only checks). */
+  t0 = lnc_now_us();
   so = lnc_readall(sopath, &solen);
   want = lnc_readall(hashpath, &wantlen);
   if (so && want) {
@@ -2626,61 +2861,57 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
   free(so);
   free(want);
+  lnc_dynstat("cache", chunkid, lnc_now_us() - t0, valid ? "hit=1" : "hit=0");
 
   if (!valid) {
-    char *wrapper;
-    size_t wlen, n = 0;
-    /* The entry convention (emit.lua): the main chunk receives the
-     * environment and returns the loaded function, whose own varargs are
-     * exactly the caller's. */
-    const char *pre = "local __e = ... return function(...) local _ENV = __e; ";
-    const char *post = "\nend\n";
+    /* The compiler receives the chunk as written and wraps it itself
+     * (--load-chunk): the entry convention is the loader's, the main
+     * chunk receives the environment and returns the loaded function,
+     * whose own varargs are exactly the caller's.  _ENV is captured
+     * (named _ENV) rather than copied, so debug.getupvalue exposes it as
+     * upvalue 1 like the reference; the cell belongs to this load call,
+     * so an assignment to _ENV inside the chunk cannot reach the caller.
+     * Errors come back in the reference's format, against the original
+     * source. */
     char qsrc[1400], qout[1400], qerr[1400], qname[600], cmd[4600], errfile[1200];
+    char literal[600], optflag[16] = "";
+    const char *optlevel = getenv("LUANC_OPTIMIZE");
     int st;
     lnc_mkdirs(dir);
-    wrapper = (char *)malloc(src->len + strlen(pre) + strlen(post) + 1);
-    if (!wrapper) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
-    memcpy(wrapper, pre, strlen(pre)); n = strlen(pre);
-    if (src->len && src->data[0] == '#') {
-      /* A shebang line becomes a comment of the same length: line numbers
-       * are preserved and the result stays valid Lua ("-#!" would not). */
-      size_t i = 0;
-      while (i < src->len && src->data[i] != '\n') {
-        wrapper[n++] = (i < 2) ? '-' : ' ';
-        i++;
-      }
-      if (i < src->len) wrapper[n++] = src->data[i++];
-      if (i < src->len) { memcpy(wrapper + n, src->data + i, src->len - i); n += src->len - i; }
-    } else {
-      memcpy(wrapper + n, src->data, src->len); n += src->len;
-    }
-    memcpy(wrapper + n, post, strlen(post)); n += strlen(post);
-    wlen = n;
     snprintf(tmpsrc, sizeof tmpsrc, "%s/tmp-%ld-%016llx.lua", dir,
       (long)getpid(), (unsigned long long)key);
     snprintf(tmpso, sizeof tmpso, "%s/tmp-%ld-%016llx.so", dir,
       (long)getpid(), (unsigned long long)key);
     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
-    if (!lnc_writeall(tmpsrc, wrapper, wlen)) {
-      free(wrapper);
+    if (!lnc_writeall(tmpsrc, src->data, src->len)) {
       *err = lnc_newstr_c(S, "cannot write the chunk for native compilation");
       return lnc_nilv();
     }
-    free(wrapper);
     lnc_shquote(qsrc, sizeof qsrc, tmpsrc);
     lnc_shquote(qout, sizeof qout, tmpso);
     lnc_shquote(qerr, sizeof qerr, errfile);
-    lnc_shquote(qname, sizeof qname, chunkid);
-    snprintf(cmd, sizeof cmd, "%s compile %s --aot=dynamic --emit=dynamic --chunkname %s -o %s 2> %s",
-      compiler, qsrc, qname, qout, qerr);
+    /* '=' makes the already-rendered chunk id a literal name. */
+    snprintf(literal, sizeof literal, "=%s", chunkid);
+    lnc_shquote(qname, sizeof qname, literal);
+    /* The optimization level is part of the cache key: honor it here too
+     * (the same variable selects the level of the test runners). */
+    if (optlevel && *optlevel) snprintf(optflag, sizeof optflag, " -O%s", optlevel);
+    snprintf(cmd, sizeof cmd,
+      "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      compiler, qsrc, optflag, qname, qout, qerr);
+    t0 = lnc_now_us();
     st = system(cmd);
+    lnc_dynstat("compile", chunkid, lnc_now_us() - t0, st == 0 ? "ok=1" : "ok=0");
     remove(tmpsrc);
     if (st != 0) {
       char *msg = lnc_readall(errfile, &wantlen);
       remove(tmpso);
       remove(errfile);
       if (msg) {
-        *err = lnc_newstr_c(S, msg);
+        size_t mlen = wantlen;
+        /* load() returns a single line: drop the trailing newline */
+        while (mlen > 0 && (msg[mlen - 1] == '\n' || msg[mlen - 1] == '\r')) mlen--;
+        *err = lnc_newstr(S, msg, mlen);
         free(msg);
       } else {
         *err = lnc_newstr_c(S, "native compilation of the chunk failed");
@@ -2733,7 +2964,9 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
   if (!handle) {
     const char *(*abi)(void);
+    t0 = lnc_now_us();
     handle = dlopen(sopath, RTLD_NOW | RTLD_LOCAL);
+    lnc_dynstat("dlopen", chunkid, lnc_now_us() - t0, handle ? "ok=1" : "ok=0");
     if (!handle) {
       const char *dlerr = dlerror();
       *err = lnc_newstr_c(S, dlerr ? dlerr : "cannot load the native module");
@@ -2778,9 +3011,14 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       return lnc_nilv();
     }
     if (env.tag == LNC_TNIL) env = lnc_tablev(S->globals);
-    if (openfn(S, env, &result) != 0 || result.tag != LNC_TFUNC) {
-      *err = lnc_newstr_c(S, "the native module did not produce a function");
-      return lnc_nilv();
+    t0 = lnc_now_us();
+    {
+      int ost = openfn(S, env, &result);
+      lnc_dynstat("open", chunkid, lnc_now_us() - t0, ost == 0 ? "ok=1" : "ok=0");
+      if (ost != 0 || result.tag != LNC_TFUNC) {
+        *err = lnc_newstr_c(S, "the native module did not produce a function");
+        return lnc_nilv();
+      }
     }
     (void)fresh;
     return result;

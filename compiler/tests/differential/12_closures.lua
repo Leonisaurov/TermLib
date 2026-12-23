@@ -53,3 +53,39 @@ local function outer()
   return middle()
 end
 print(outer()())
+-- debug.getupvalue/setupvalue expose the captured cell
+local x = 10
+local function f() return x end
+print(debug.getupvalue(f, 1))
+print(debug.getupvalue(f, 2))
+print(debug.setupvalue(f, 1, 42))
+print(f(), x)
+-- a chunk loaded without env has _ENV as its first upvalue, bound to _G
+local g = load("a = 3")
+local name, env = debug.getupvalue(g, 1)
+print(name, env == _G)
+-- debug.getinfo: source, arity and C functions
+local function arity(a, b, ...) end
+local i = debug.getinfo(arity, "Su")
+print(i.what, i.linedefined, i.nparams, i.isvararg, i.nups, i.currentline)
+local c = debug.getinfo(print, "S")
+print(c.what, c.linedefined, c.source)
+print(debug.getinfo(arity, "t").istailcall)
+print(debug.getinfo(arity).what)
+-- debug.getlocal/setlocal address registers by slot
+local function frames(a)
+  local b = a * 2
+  return debug.getlocal(1, 1), debug.getlocal(1, 2), debug.setlocal(1, 2, 77), b
+end
+print(frames(5))
+-- upvalue identity and join
+local a = 1
+local foo1 = function() return a end
+local foo2 = function() return a end
+print(debug.upvalueid(foo1, 1) == debug.upvalueid(foo2, 1))
+print(debug.upvalueid(foo1, 1) ~= nil, debug.upvalueid(foo1, 2))
+local b = 2
+local foo3 = function() return b end
+print(debug.upvalueid(foo1, 1) ~= debug.upvalueid(foo3, 1))
+debug.upvaluejoin(foo3, 1, foo1, 1)
+print(foo3(), b)

@@ -43,3 +43,10 @@ print(getmetatable(protected))
 local named = setmetatable({}, { __name = "Widget" })
 print((tostring(named):gsub("0x%x+", "0xADDR")))
 print(type(named))
+-- metatables on values of a basic type (debug.setmetatable)
+local tmt = { __index = function(a, b) return a + b end,
+              __len = function(x) return math.floor(x) end }
+debug.setmetatable(10, tmt)
+print(getmetatable(-2) == tmt, (10)[3], (10)["3"], #3.45)
+debug.setmetatable(10, nil)
+print(getmetatable(10))

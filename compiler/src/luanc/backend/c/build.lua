@@ -7,7 +7,17 @@ local function shquote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
-local function run(cmd)
+-- Runs a command.  With a phase (and LUANC_DYNPROFILE set) the wall time
+-- of the subprocess is appended to the profile log: cc's cost is not this
+-- process's CPU time, so os.clock cannot see it.
+local function run(cmd, phase)
+  local profile = os.getenv("LUANC_DYNPROFILE")
+  if phase and profile and profile ~= "" then
+    cmd = string.format(
+      't0=$(date +%%s%%N); %s; st=$?; t1=$(date +%%s%%N); ' ..
+      'echo "front phase=%s us=$(( (t1-t0)/1000 ))" >> %s; exit $st',
+      cmd, phase, shquote(profile))
+  end
   local ok, why, code = os.execute(cmd)
   local success = ok == true or ok == 0
   return success, code or why
@@ -89,7 +99,9 @@ function M.build_units(units, opts)
   -- A Native Dynamic host carries the loader and resolves loaded modules'
   -- symbols from itself, so it exports its runtime symbols.
   if opts.mode == "dynamic" then cflags = cflags .. " -DLNC_DYNAMIC=1" end
-  local cache = opts.cache and require("luanc.cache") or nil
+  -- The CLI enables the object cache for ordinary compiles (reusing the
+  -- runtime objects across invocations) without the whole-artifact cache.
+  local cache = (opts.cache or opts.cache_objects) and require("luanc.cache") or nil
   local rtsig = runtime_signature(runtime)
   local hdrsig = header_signature(runtime)
   local objects = {}
@@ -103,7 +115,7 @@ function M.build_units(units, opts)
     end
     local cmd = string.format("%s %s %s %s -I%s -c %s -o %s", cc, opt, extra or "",
       cflags, shquote(runtime), shquote(src), shquote(obj))
-    local ok, code = run(cmd)
+    local ok, code = run(cmd, "cc")
     if not ok then
       error("C compilation failed (exit " .. tostring(code) .. ")\n  command: " .. cmd ..
         "\n  source kept at: " .. src, 0)
@@ -149,7 +161,7 @@ function M.build_units(units, opts)
   -- be inspected exactly as it was executed.
   local lf = io.open(dir .. "/link.sh", "wb")
   if lf then lf:write(link, "\n") lf:close() end
-  local ok, code = run(link)
+  local ok, code = run(link, "link")
   if not ok then
     error("C link failed (exit " .. tostring(code) .. ")\n  command: " .. link, 0)
   end

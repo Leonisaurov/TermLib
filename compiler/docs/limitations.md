@@ -48,8 +48,12 @@ evidence.
   exists for statically resolved modules (NC4). `load`/`loadfile`/`dofile`
   exist but cannot execute code in strict mode (L-026). Dynamic builds
   also search `package.path` (from `LUA_PATH` or a default) when a module
-  is not compiled in, but `package.searchers` is not a customizable table
-  yet. The `debug` library has `getinfo` and `traceback` only.
+  is not compiled in. `package.searchers` is a real table that `require`
+  walks (preload, the Lua path in dynamic builds, and the C searchers that
+  only report candidates). The `debug` library has getinfo, traceback,
+  get/setmetatable, get/setupvalue, get/setlocal, upvalueid, upvaluejoin,
+  sethook and gethook (see L-011); `getuservalue` and `upvalueid` on C
+  closures are absent.
 - **L-008** (resolved) Weak tables (keys, values and ephemerons) and
   `__gc` finalizers (order, resurrection, weak interaction, close of the
   state, errors swallowed) are implemented.  The GC is precise
@@ -59,15 +63,33 @@ evidence.
   error object; a failing `__close` replaces the error and the remaining
   variables are closed with the new one. The entry is kept for numbering
   continuity.
-- **L-010** Runtime error messages lack the reference's variable details
-  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(constant 'k')`).
-  `debug.traceback` and `debug.getinfo(level, "S"/"l")` exist (file and
-  line of every native frame); function and variable *names* are not
-  recovered yet.  Argument errors raised by C library functions also carry
-  the caller's source location (the reference prints none for a C
-  function) and name the library function rather than the caller's `'?'`.
-- **L-011** No debug information in executables: no source maps, line hooks
-  or breakpoints.
+- **L-010** Runtime error messages carry variable details
+  (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(method 'm')`,
+  `(upvalue 'u')`) from a register-origin pass over the lowered code, with
+  each local's live range (a reused slot keeps the name of the scope that
+  is active at the instruction).  Residual differences: for an arithmetic
+  error the reference names the operand that is not a number, while the
+  emitter can only prefer a statically known name, so when the optimizer
+  folds away the read that carried the name the reported operand can
+  differ (3 of the 94 `checkmessage` cases of the official `errors.lua`;
+  a folded MOVE keeps its source as a name hint, the rest need origin
+  propagation across blocks).
+  Argument errors raised by C library functions also carry the caller's
+  source location (the reference prints none for a C function) and name
+  the library function rather than the caller's `'?'`.
+- **L-011** Debug information is carried per function (source, line,
+  upvalue names, register names), so `debug.getinfo`, `traceback`,
+  `getupvalue`/`setupvalue` and `getlocal`/`setlocal` work on real frames,
+  including on a *suspended thread* (a synthetic C frame represents
+  `yield`, so levels number like the reference). Line, count, call, return
+  and tail call hooks run from generated code: a line event fires per
+  source-line change, the count hook ticks at line changes and loop
+  jumps (not per instruction), C functions emit no call/return events (the
+  AOT runtime has no frame for them), and a hook may yield where the
+  reference would sometimes refuse. `debug.getinfo 'n'` recovers the
+  call-site name for local, field, method and global calls (upvalue and
+  tail calls are unnamed like the reference); hooks do not expose varargs
+  through `getlocal`, and `debug.traceback` does not accept a thread.
 - **L-012** `#t` returns a valid border but can differ from the reference
   for tables with holes (the Lua specification allows any border).
 - **L-013** (resolved) String library functions coerce numbers to strings
@@ -79,13 +101,15 @@ evidence.
   `close` is true (the default is false, so nothing runs), like the
   reference.  `<close>` variables of the running chunk are not unwound by
   `os.exit`, matching the reference.
-- **L-016** An error inside an `xpcall` message handler propagates to the
-  outer protected call instead of Lua's handler-retry behavior.
+- **L-016** (resolved) An error inside an `xpcall` message handler now
+  produces `error in error handling`, like the reference. The entry is
+  kept for numbering continuity.
 - **L-017** (resolved) `error(msg, level)` prefixes position information
   from the requested level (the caller by default), and `assert` reports
   the position too. The entry is kept for numbering continuity.
-- **L-018** Metatables only apply to tables and strings (no number,
-  boolean, function or nil metatables; no `debug.setmetatable`).
+- **L-018** (resolved) `debug.setmetatable`/`getmetatable` set a metatable
+  for values of any basic type (one per type, numbers share theirs), and
+  the operators honour them. The entry is kept for numbering continuity.
 - **L-019** `arg` has no negative indices; `arg[0]` is the executable
   path (`arg[-1]` etc. of the reference are absent).
 - **L-020** No userdata and no C modules (`package.loadlib`).

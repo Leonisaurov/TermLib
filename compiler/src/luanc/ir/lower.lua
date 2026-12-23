@@ -43,6 +43,10 @@ function Lowering:emit(op, fields)
   fields = fields or {}
   fields.op = op
   fields.line = fields.line or self.line
+  -- Emission order: lets consumers map an instruction back to the locals
+  -- that are in scope at that point (local_ranges).
+  fields.seq = self.seq
+  self.seq = self.seq + 1
   local block = self.current
   if not block then
     block = self:new_block()
@@ -140,16 +144,19 @@ function Lowering:read_name(node, dst)
   local b = node.binding
   if b.kind == "local" then
     local decl = b.decl
+    self.last_name, self.last_what = decl.name, "local"
     if decl.captured then
       self:emit("GETCELL", { dst = dst, cell = decl.slot })
     else
       self:emit("MOVE", { dst = dst, src = decl.slot })
     end
   elseif b.kind == "upval" then
+    self.last_name, self.last_what = b.name, "upvalue"
     self:emit("GETUPVAL", { dst = dst, index = b.index })
   else
     local env = self:alloc(1)
     local es = self:env_slot(b, env)
+    self.last_name, self.last_what = b.name, "global"
     self:emit("GETFIELD", { dst = dst, obj = es, k = self:const_string(b.name) })
   end
 end
@@ -179,6 +186,7 @@ function Lowering:lower_into(node, dst)
   if node.line then self.line = node.line end
   self.current_node = node
   local kind = node.kind
+  self.last_name, self.last_what = nil, nil
   if kind == "Nil" then
     self:emit("LOADK", { dst = dst, k = self:const({ kind = "nil" }) })
   elseif kind == "True" or kind == "False" then
@@ -198,6 +206,7 @@ function Lowering:lower_into(node, dst)
     local obj = self:lower_expr(node.obj)
     if node.key.kind == "String" then
       self:emit("GETFIELD", { dst = dst, obj = obj, k = self:const_string(node.key.value) })
+      self.last_name, self.last_what = node.key.value, "field"
     else
       local key = self:lower_expr(node.key)
       self:emit("GETTABLE", { dst = dst, obj = obj, key = key })
@@ -330,9 +339,14 @@ function Lowering:lower_call(node, base, nres, op)
   op = op or "CALL"
   local nargs = 0
   self:ensure_slots(base, 1)
+  local cname, cwhat
   if node.method then
     local obj = self:lower_expr(node.callee)
-    self:emit("GETFIELD", { dst = base, obj = obj, k = self:const_string(node.method) })
+    -- `method` marks the lookup so error details say method 'x', not
+    -- field 'x' (the reference's OP_SELF).
+    self:emit("GETFIELD", { dst = base, obj = obj, k = self:const_string(node.method),
+                            method = true })
+    cname, cwhat = node.method, "method"
     self:ensure_slots(base + 1, 1)
     self:emit("MOVE", { dst = base + 1, src = obj })
     nargs = 1
@@ -352,6 +366,7 @@ function Lowering:lower_call(node, base, nres, op)
     end
   else
     self:lower_into(node.callee, base)
+    cname, cwhat = self.last_name, self.last_what
     local argstart = base + 1
     self:ensure_slots(argstart, #node.args)
     for i, a in ipairs(node.args) do
@@ -369,7 +384,13 @@ function Lowering:lower_call(node, base, nres, op)
   end
   if nargs == -1 then self.irfn.needs_top = true end
   if nres == -1 and op == "CALL" then self.irfn.needs_top = true end
-  self:emit(op, { base = base, nargs = nargs, nres = nres })
+  local info = { base = base, nargs = nargs, nres = nres }
+  -- how debug.getinfo(1, "n") names the callee in its frame; a tail call
+  -- loses the name (its frame replaces this one), so only CALL carries it
+  if op == "CALL" and cname and cwhat ~= "upvalue" then
+    info.callname, info.callwhat = cname, cwhat
+  end
+  self:emit(op, info)
 end
 
 -- Lua's own table constructor flushes fields in batches (LFIELDS_PER_FLUSH,
@@ -459,7 +480,13 @@ end
 function Lowering:declare_local(spec)
   self.local_count = self.local_count + 1
   self.local_names[#self.local_names + 1] = spec.name
-  self.local_slots[#self.local_slots + 1] = { slot = spec.decl.slot, captured = spec.decl.captured }
+  -- The live range of the local in emission order: a slot can be reused by
+  -- a later declaration, and debug names must follow the scope, not the
+  -- last declaration that used the slot.
+  local range = { slot = spec.decl.slot, name = spec.name, start_seq = self.seq }
+  self.irfn.local_ranges[#self.irfn.local_ranges + 1] = range
+  self.local_slots[#self.local_slots + 1] =
+    { slot = spec.decl.slot, captured = spec.decl.captured, range = range }
   if spec.attrib == "close" then
     self.close_stack[#self.close_stack + 1] = { slot = spec.decl.slot, depth = #self.label_scopes }
   end
@@ -549,6 +576,7 @@ function Lowering:lower_if(stat)
     local nextb = self:new_block()
     self:emit("JMPIFNOT", { cond = cond, target = nextb })
     self:start(thenb)
+    self:scrub_temp(cond)
     self:lower_block(clause.block)
     if self.current then self:emit("JMP", { target = endb }) end
     self:start(nextb)
@@ -560,6 +588,16 @@ function Lowering:lower_if(stat)
   self:start(endb)
 end
 
+-- A dead temporary that still holds a reference keeps it reachable (the
+-- GC scans the whole static frame): clear it before a block that may
+-- allocate, or a weak table would never lose its value.  Locals live below
+-- temp_base and are never scrubbed.
+function Lowering:scrub_temp(reg)
+  if reg and reg >= self.temp_base then
+    self:emit("SCRUB", { base = reg, count = 1 })
+  end
+end
+
 function Lowering:lower_while(stat)
   local condb = self:new_block()
   local bodyb = self:new_block()
@@ -569,6 +607,7 @@ function Lowering:lower_while(stat)
   local cond = self:lower_expr(stat.cond)
   self:emit("JMPIFNOT", { cond = cond, target = exitb })
   self:start(bodyb)
+  self:scrub_temp(cond)
   self.loops[#self.loops + 1] = { breakb = exitb, close_base = #self.close_stack }
   self:lower_block(stat.block)
   self.loops[#self.loops] = nil
@@ -585,12 +624,13 @@ function Lowering:lower_repeat(stat)
   local entry = self:block_entry()
   local prev_entry_count = self.block_entry_count
   self.block_entry_count = entry.local_count
-  self:enter_label_scope()
-  self:lower_stats(stat.block.stats)
+  self:enter_label_scope(entry.local_count)
+  self:lower_stats(stat.block.stats, true)
   -- `until` is evaluated in the scope of the body.
   if self.current then
     local cond = self:lower_expr(stat.cond)
     self:emit("JMPIF", { cond = cond, target = exitb })
+    self:scrub_temp(cond)
     self:emit("JMP", { target = bodyb })
   end
   self:leave_label_scope()
@@ -703,7 +743,7 @@ end
 
 function Lowering:lower_break(stat)
   local loop = self.loops[#self.loops]
-  if not loop then self:error(stat, "break outside a loop") end
+  if not loop then self:error(stat, "break outside a loop at line " .. tostring(stat.line)) end
   if #self.close_stack > loop.close_base then
     self:emit("CLOSE", { level = loop.close_base })
   end
@@ -712,8 +752,9 @@ end
 
 -- goto/label ----------------------------------------------------------
 
-function Lowering:enter_label_scope()
-  self.label_scopes[#self.label_scopes + 1] = { labels = {}, pending = {} }
+function Lowering:enter_label_scope(entry_count)
+  self.label_scopes[#self.label_scopes + 1] =
+    { labels = {}, pending = {}, entry_count = entry_count or 0 }
 end
 
 function Lowering:leave_label_scope()
@@ -722,7 +763,12 @@ function Lowering:leave_label_scope()
     local parent = self.label_scopes[#self.label_scopes]
     if not parent then
       local g = list[1]
-      self:error(g.ast, "no visible label '" .. name .. "' for goto")
+      self:error(g.ast, "no visible label '" .. name .. "' for <goto> at line " .. tostring(g.ast.line))
+    end
+    for _, g in ipairs(list) do
+      -- Leaving a block drops the locals it declared: the reference
+      -- updates the pending goto's level the same way (movegotosout).
+      if g.count > scope.entry_count then g.count = scope.entry_count end
     end
     parent.pending[name] = parent.pending[name] or {}
     for _, g in ipairs(list) do parent.pending[name][#parent.pending[name] + 1] = g end
@@ -740,14 +786,20 @@ end
 
 function Lowering:lower_label(stat, is_last)
   local scope = self.label_scopes[#self.label_scopes]
-  if scope.labels[stat.name] then
-    self:error(stat, "label '" .. stat.name .. "' already defined")
+  -- The reference searches every active label of the function, not only
+  -- the current block (a label of an enclosing scope is still visible).
+  for i = #self.label_scopes, 1, -1 do
+    local prev = self.label_scopes[i].labels[stat.name]
+    if prev then
+      self:error(stat, "label '" .. stat.name .. "' already defined on line " .. tostring(prev.line))
+    end
   end
   local block = self:new_block()
   if self.current then self:emit("JMP", { target = block }) end
   self:start(block)
   local count = is_last and self.block_entry_count or self.local_count
-  local rec = { block = block, count = count, name = stat.name, close_count = #self.close_stack }
+  local rec = { block = block, count = count, name = stat.name, line = stat.line,
+                close_count = #self.close_stack }
   scope.labels[stat.name] = rec
   local list = scope.pending[stat.name]
   if list then
@@ -804,7 +856,11 @@ function Lowering:finish_block_scope(entry, top)
       self:emit("SCRUB", { base = rec.slot, count = 1 })
     end
   end
-  for i = #self.local_slots, entry.slot_count + 1, -1 do self.local_slots[i] = nil end
+  for i = #self.local_slots, entry.slot_count + 1, -1 do
+    local rec = self.local_slots[i]
+    if rec.range then rec.range.end_seq = self.seq end
+    self.local_slots[i] = nil
+  end
   self.local_count = entry.local_count
   for i = #self.local_names, entry.local_names + 1, -1 do self.local_names[i] = nil end
   self.temp_top = entry.temp_top
@@ -814,17 +870,20 @@ function Lowering:lower_block(block, top)
   local entry = self:block_entry()
   local prev_entry_count = self.block_entry_count
   self.block_entry_count = entry.local_count
-  self:enter_label_scope()
+  self:enter_label_scope(entry.local_count)
   self:lower_stats(block.stats)
   self:leave_label_scope()
   self:finish_block_scope(entry, top)
   self.block_entry_count = prev_entry_count
 end
 
-function Lowering:lower_stats(stats)
+function Lowering:lower_stats(stats, tail_visible)
   local n = #stats
   for i, stat in ipairs(stats) do
-    local is_last = true
+    -- A label at the end of a block is "last" (its locals are not yet in
+    -- scope for it), unless something follows the block that still sees
+    -- the block's locals (the `until` of a repeat).
+    local is_last = not tail_visible
     for j = i + 1, n do
       if stats[j].kind ~= "Label" then is_last = false; break end
     end
@@ -902,6 +961,8 @@ function Lowering:lower_function(fninfo)
   self.current = nil
   self.block_entry_count = 0
   self.line = fninfo.ast.line
+  self.seq = 0
+  self.irfn.local_ranges = {}
 
   for _, uv in ipairs(fninfo.upvalues) do
     if uv.from.kind == "local" then
@@ -915,6 +976,10 @@ function Lowering:lower_function(fninfo)
 
   for _, decl in ipairs(fninfo.locals) do
     if decl.captured then self.irfn.has_cells = true end
+    self.irfn.slotnames[decl.slot] = decl.name
+  end
+  for _, p in ipairs(fninfo.params) do
+    self.irfn.slotnames[p.slot] = p.name
   end
   if fninfo.env then self.irfn.env_slot = fninfo.env.slot end
 

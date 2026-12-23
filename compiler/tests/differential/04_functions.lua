@@ -32,3 +32,10 @@ local function outer()
   return inner(50)
 end
 print(outer())
+
+-- a long __call chain over a tail call shifts one value per link (the tail
+-- buffer must grow with the chain; calls.lua builds 10000 links)
+local function target(...) return select("#", ...) end
+local obj = target
+for i = 1, 200 do obj = setmetatable({}, { __call = obj }) end
+print("call chain", obj(1, 2, 3))

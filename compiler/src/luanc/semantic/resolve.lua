@@ -78,6 +78,17 @@ function Resolver:find_local(fn, name)
   return nil
 end
 
+-- The original declaration behind a binding, following the upvalue chain:
+-- an assignment to a captured <const>/<close> is as illegal as a direct one.
+local function root_decl(binding)
+  while binding do
+    if binding.kind == "local" then return binding.decl end
+    if binding.kind ~= "upval" then return nil end
+    binding = binding.upvalue and binding.upvalue.from
+  end
+  return nil
+end
+
 -- Finds a binding for `name` inside `fn`, capturing through the parent
 -- chain when needed.  Returns a binding in `fn`'s own terms.
 function Resolver:find_binding(fn, name)
@@ -247,8 +258,9 @@ function Resolver:resolve_stat(fn, stat)
   elseif kind == "Assign" then
     for _, target in ipairs(stat.targets) do
       self:resolve_expr(fn, target)
-      if target.kind == "Name" and target.binding.kind == "local" then
-        local attrib = target.binding.decl.attrib
+      if target.kind == "Name" and (target.binding.kind == "local" or target.binding.kind == "upval") then
+        local decl = root_decl(target.binding)
+        local attrib = decl and decl.attrib
         if attrib == "const" or attrib == "close" then
           self:error(target, "attempt to assign to const variable '" .. target.name .. "'")
         end

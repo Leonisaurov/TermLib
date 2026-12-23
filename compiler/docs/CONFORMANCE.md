@@ -17,6 +17,69 @@ Compatibility is **not** declared complete while any verified difference
 remains.  The exact commits of a campaign are always recorded in its
 report (`quality/`), never assumed from a branch name.
 
+## G9 block (verified run 50996388576, 14 jobs success + 1 skipped)
+
+| Front | Result |
+| --- | --- |
+| QA-029 `utf8.char` stack smash | CORREGIDO: one pass validates and sizes (4 bytes per argument), regression `16_io_utf8` |
+| QA-025 `load` environment | CORREGIDO: free names of an inlined chunk become `_ENV.name` with chunk-local scopes; the function declares its own `_ENV` |
+| QA-028 `ipairs`/`__index` | CORREGIDO (84fa711) with a differential regression |
+| QA-003 `wrap` error object | OPEN, intermittent: 200-round stress regression added; not declared fixed without a zero rate |
+| QA-023 `closure.lua` | OPEN: exceeds 300 s natively (probe run 50972189513); a performance lead for G9.7 |
+| QA-026 Studio PTY start text | harness timing; the PTY job is green in 50996388576 |
+| `debug` library | getinfo (function argument, level 0, `u`/`t`/`n`), traceback, get/setmetatable (per type, numbers share), get/setupvalue, get/setlocal, upvalueid/upvaluejoin; no hooks, no varargs in getlocal, no `name`/`namewhat` |
+| `package.searchers` | configurable table walked by `require` (preload, Lua path in dynamic builds, C searchers report candidates); `package.loadlib` stays with Interop |
+| `goto`/labels | repeated labels across scopes, level drop when leaving a block, label before `until` |
+| `<const>`/`<close>` upvalues | assignment rejected through the upvalue chain |
+| Lexer messages | token text (`near '...'`) for every official literals.lua case |
+| Arithmetic messages | `attempt to divide by zero`; `number has no integer representation` |
+| Chunk names in diagnostics | rendered like `luaO_chunkid` |
+| `xpcall` handler errors | `error in error handling` |
+| GC robustness | use-after-frees fixed in `debug.getinfo` under maximum stress; SETLIST/ephemeron fixes from G8 |
+| `types` pass | successors precomputed once, O(1) worklist, no per-instruction closure |
+| Separate compilation | name arrays have external linkage per unit |
+| `pairs`/`ipairs` arity | missing argument raises `value expected` |
+
+Still open: QA-003 (intermittent), `closure.lua` time, the official-suite
+files whose remaining failures are documented format differences of
+run-time chunk error messages (`:line:col: stage:` vs the reference's
+`:line:`), hooks and debug-on-suspended-thread.
+
+## G10 block (verified run 51235301197, HEAD 3e482c5, all jobs success)
+
+| Front | Result |
+| --- | --- |
+| QA-031 `buf_add` null destination | CORREGIDO: a zero-length add returns before `memcpy`; empty captures covered by `29_qa_findings` |
+| QA-032 `ipairs` counter | CORREGIDO: the increment uses unsigned arithmetic like `luaL_intop`; regression at `math.maxinteger` |
+| QA-033 table use-after-free | ATRIBUIDO to the `debug.getinfo` UAF fixed in 57b5bb5 (the reported trace matches); the Quality Lab must revalidate at this pin |
+| QA-003 `wrap` error object | PARCIAL: the deterministic reproducer (a call with no result slots) is fixed and valgrind found two corruptions, both fixed: the tail buffer overflowed along a `__call` chain and `pcall` popped an uninitialised frame when no Lua frame was below. Valgrind on the coroutine corpora reports 0 errors. Not declared fixed (intermittent) |
+| QA-023 `closure.lua` | one real bug found: `kv` tables were treated as ephemerons, so a value with a live integer key was never cleared (the infinite weak loop). Fixed, `19_weak` covers the three weak modes - but `closure.lua` still exceeds 120 s, so it is not resolved |
+| Debug hooks | `sethook`/`gethook` with `c`/`r`/`l` masks and count, per thread; events emitted from AOT code. Differences: C functions emit no call/return events and the count hook ticks at line changes and jumps, not per instruction |
+| Thread debug | `getinfo`/`getlocal`/`setlocal` accept a thread; synthetic C frames for `yield` and `resume` make levels number like the reference |
+| Call-site names | `getinfo 'n'` recovers local, field, method and global names from the lowering; upvalue and tail calls stay unnamed like the reference |
+| Variable details (L-010) | type errors carry `(local 'x')`, `(field 'x')`, ... from a register-origin pass |
+| GC roots | the running closure of a frame is marked; fresh keys/values are rooted across insertions (`debug.getinfo`, `rawset`) |
+| Official suite (3e482c5) | **7 pass** (`bitwise`, `bwcoercion`, `events`, `goto`, `pm`, `utf8`, `vararg`) plus `tpack` in its own run; 2 skip because the reference fails them (`attrib`, `files`); 12 fail: `calls`, `closure`, `gc`, `locals` TIMEOUT; `constructs`, `coroutine`, `errors`, `literals`, `math`, `nextvar`, `sort`, `strings` |
+| Dynamic-load cost | `gc` and `locals` timeouts are dominated by thousands of `load()` calls, each a subprocess compile in dynamic mode (documented limit, not a hang) |
+
+The diagnostics job (`run_official.lua --probe` with per-file isolation,
+the adaptive line ladder and bounded valgrind runs) is the tool for the
+remaining official files; its outputs are uploaded as an artifact.
+
+## G11 block (in progress; official matrix verified at c4d6dbb)
+
+| Front | Result |
+| --- | --- |
+| QA-031/032 | still CORREGIDO in the source; the lab's executed confirmation of QA-031 stays partial (Q7) |
+| QA-035/036 | NOT CLOSED: no crash in the G10/G11 campaigns, but the lab keeps them open for one clean campaign (they are intermittent) |
+| QA-003, QA-023, QA-026 | still open (Q7): QA-023's `closure.lua` now passes the official run after the weak-table scrub; the QA stays open until the lab revalidates |
+| Official suite (7b48cf6) | **11 pass** (`bitwise`, `bwcoercion`, `closure`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort` pass with a nondeterministic-text difference); 2 skip (the reference fails `attrib`, `files`); `coroutine` and `errors` fail; `calls` (AOT boundary: bytecode loading), `constructs`, `gc`, `locals` TIMEOUT (cost of native compilation per load) |
+| load() messages | the dynamic loader compiles the chunk as written and reports errors against the original source in the reference format (`chunkid:line: message near token`); the compiler keeps its detailed format for the CLI |
+| Error details | names follow the active local at the instruction (live ranges), method lookups report  method 'x', and a C function reports its own line, not a stale one from the function that returned |
+| C frames | pcall/xpcall expose their C frame to __close handlers even when called in tail position |
+| math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
+| Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache |
+
 ## Last campaign (CI run 50936296155, pin b712999)
 
 | Front | Result |

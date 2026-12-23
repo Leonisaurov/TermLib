@@ -4,6 +4,21 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
 what is verified today, not a promise.
 
+**G9 block verified** by CI run 50996388576 (14 jobs success + 1 skipped
+by design, HEAD 57b5bb5): the fixes listed in `docs/CONFORMANCE.md` under
+"G9 block" (utf8.char, load environments, gmatch init, tostring arity,
+goto/labels, const upvalues, debug library, package.searchers, lexer and
+arithmetic messages, chunk-name rendering, xpcall handler errors, GC
+use-after-frees, separate-compilation name arrays, the faster types pass).
+Still open: QA-003 (intermittent coroutine error object - its
+deterministic reproducer, a wrap whose call discards its results, now
+passes), `closure.lua` exceeding 300 s natively, and the official-suite
+differences caused by the documented diagnostic format.
+Debug hooks (line, count, call, return, tail call), `debug.getinfo/
+getlocal/setlocal` on suspended threads and `debug.upvalueid/upvaluejoin`
+landed after that run: validated by the green run on `5dd8f4a`
+(`51017353986`).
+
 ## What works today
 
 - Full Lua 5.4 syntax: lexer + parser + AST (all grammar constructs).
@@ -229,6 +244,18 @@ generated code executes dynamic operations through runtime helpers,
 while PUC's bytecode VM is highly tuned for exactly this mix.  The
 bottlenecks to attack, in order, are types, dce and parse.
 
+The `types` dataflow was rewritten in G9 (precomputed successors, an
+O(1) worklist and no per-instruction closure).  Measured again in CI
+(run 51003199374, commit bf0c08d, same workload): types 31.5/46.9 ms
+interpreted/native (was 136.8/204.9, 4.3x less on the interpreter),
+total 330.8/529.9 ms (was 438.4/739.7, 24% less), and the native
+process retains 1473KB after a collection instead of 2943KB.  On the
+benchmark corpus at -O1 the total went from 1693.6 to 1611.2 ms, driven
+by the compiler-running bench (`compile` 767.1 -> 591.9 ms); `closures`
+moved the other way (435.0 -> 534.5 ms) and is an open regression to
+profile, while the reference itself varies between runs (1346.7 vs
+1225.7 ms total), so the ratio is noisier than the per-bench times.
+
 The benchmarks job runs on demand: `workflow_dispatch` (once this
 workflow is on the default branch) or a push whose message contains
 `[bench]`.
@@ -264,9 +291,10 @@ workflow is on the default branch) or a push whose message contains
 ## Known gaps
 
 Summarized in `docs/limitations.md` (tracked entries). The most important
-for real projects: no `debug` library or stack traces, dynamic code
-loading is unavailable in strict mode by contract, and non-tail
-recursion depth is bounded by the C stack (a clean error, not a crash).
+for real projects: call-site names are not recovered in diagnostics or
+`debug.getinfo` (L-010/L-011), dynamic code loading is unavailable in
+strict mode by contract, and non-tail recursion depth is bounded by the C
+stack (a clean error, not a crash).
 
 ## Modes
 
@@ -285,7 +313,7 @@ recursion depth is bounded by the C stack (a clean error, not a crash).
    default branch (or a `[bench]` marker) before `workflow_dispatch`
    works.  Profile types, dce, parse, GC, calls, strings and coroutines
    there, never on the development host.
-3. Runtime tail: the full `debug` library and stack traces (L-011),
-   recursion depth (L-033), Windows validation.
+3. Runtime tail: call-site names in diagnostics and `debug.getinfo`
+   (L-010/L-011), recursion depth (L-033), Windows validation.
 4. Interop: userdata and C modules (D-015) through the SDK contract in
    `docs/EXTENSIONS.md`.

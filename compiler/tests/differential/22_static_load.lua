@@ -42,3 +42,12 @@ print(multi())
 -- <close> inside a loaded chunk
 local closed = load("local x <close> = setmetatable({}, {__close = function() print('closed') end}) return 'body'")
 print(closed())
+
+-- a loaded chunk exposes _ENV as its first upvalue, named _ENV (the
+-- official locals.lua checks this); the environment is the global table
+-- unless one is given
+local un, uv = debug.getupvalue(load("local t = 3; a = t"), 1)
+print("load upvalue", un, type(uv), uv == _G)
+local myenv = { marker = true }
+local en, ev = debug.getupvalue(load("x = 1", "c", "t", myenv), 1)
+print("load env", en, ev == myenv)

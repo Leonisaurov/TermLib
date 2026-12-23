@@ -44,16 +44,38 @@ local function node(kind, tok, fields)
   return fields
 end
 
+-- The reference's token rendering (luaX_token2str):
+--   * fixed tokens (keywords and symbols) are quoted: 'end', '(';
+--   * names, numerals and strings keep their raw source text in quotes;
+--   * <eof> and <name> are symbolic and unquoted;
+--   * a non-printable byte is shown as '<\N>'.
+local function token_error_text(text)
+  return "'" .. text .. "'"
+end
+
+local function symbol_text(tag)
+  return lexer.symbol_error_text(tag)
+end
+
 local function display(tok)
   if tok.tag == "eof" then return "<eof>" end
-  if tok.tag == "name" or lexer.KEYWORDS[tok.tag] then return tok.value end
-  if tok.tag == "number" then return tok.value.text end
+  if tok.tag == "name" then return token_error_text(tok.value) end
+  if lexer.KEYWORDS[tok.tag] then return token_error_text(tok.tag) end
+  if tok.tag == "number" then return token_error_text(tok.value.text) end
   if tok.tag == "string" then
-    local v = tok.value
-    if #v > 40 then v = v:sub(1, 40) .. "..." end
-    return v
+    -- The raw text includes the delimiters, like the reference buffer.
+    return token_error_text(tok.raw or tok.value)
   end
-  return tok.tag
+  return symbol_text(tok.tag)
+end
+
+-- The token name used by "X expected" messages (luaX_token2str without the
+-- literal-text case): '<name>', '<eof>', 'end', '}'.
+local function token_label(tag)
+  if tag == "eof" then return "<eof>" end
+  if tag == "name" then return "<name>" end
+  if lexer.KEYWORDS[tag] then return token_error_text(tag) end
+  return symbol_text(tag)
 end
 
 function M.new(tokens, chunkname)
@@ -83,15 +105,27 @@ end
 
 function Parser:error_near(tok, msg)
   diagnostics.raise("syntax", self.chunkname, tok.line, tok.col,
-    msg .. " near '" .. display(tok) .. "'")
+    msg .. " near " .. display(tok))
 end
 
 function Parser:expect(tag, extra)
   local tok = self:peek()
   if tok.tag ~= tag then
-    self:error_near(tok, "'" .. tag .. "' expected" .. (extra or ""))
+    self:error_near(tok, token_label(tag) .. " expected" .. (extra or ""))
   end
   return self:advance()
+end
+
+-- check_match of the reference: the "(to close X at line N)" complement is
+-- only added when the opening token is on another line.
+function Parser:expect_close(tag, open_tag, line)
+  local tok = self:peek()
+  if tok.tag == tag then return self:advance() end
+  if line == tok.line then
+    self:error_near(tok, token_label(tag) .. " expected")
+  end
+  self:error_near(tok, token_label(tag) .. " expected (to close " ..
+    token_label(open_tag) .. " at line " .. tostring(line) .. ")")
 end
 
 function Parser:enter()
@@ -109,7 +143,7 @@ end
 function Parser:chunk()
   local block = self:block()
   if not self:check("eof") then
-    self:error_near(self:peek(), "unexpected symbol")
+    self:expect("eof")
   end
   return node("Chunk", self.tokens[1], { block = block, source = self.chunkname })
 end
@@ -150,7 +184,7 @@ function Parser:statement()
   elseif tag == "do" then
     local start = self:advance()
     local b = self:block()
-    self:expect("end", " (to close 'do' at line " .. start.line .. ")")
+    self:expect_close("end", "do", start.line)
     return node("Do", start, { block = b })
   elseif tag == "for" then return self:forstat()
   elseif tag == "repeat" then return self:repeatstat()
@@ -185,7 +219,7 @@ function Parser:ifstat()
     self:advance()
     elseblock = self:block()
   end
-  self:expect("end", " (to close 'if' at line " .. start.line .. ")")
+  self:expect_close("end", "if", start.line)
   return node("If", start, { clauses = clauses, elseblock = elseblock })
 end
 
@@ -194,14 +228,14 @@ function Parser:whilestat()
   local cond = self:exp()
   self:expect("do")
   local b = self:block()
-  self:expect("end", " (to close 'while' at line " .. start.line .. ")")
+  self:expect_close("end", "while", start.line)
   return node("While", start, { cond = cond, block = b })
 end
 
 function Parser:repeatstat()
   local start = self:expect("repeat")
   local b = self:block()
-  self:expect("until")
+  self:expect_close("until", "repeat", start.line)
   local cond = self:exp()
   return node("Repeat", start, { block = b, cond = cond })
 end
@@ -218,21 +252,20 @@ function Parser:forstat()
     if self:accept(",") then e3 = self:exp() end
     self:expect("do")
     local b = self:block()
-    self:expect("end", " (to close 'for' at line " .. start.line .. ")")
+    self:expect_close("end", "for", start.line)
     return node("NumericFor", start, { name = name, exprs = { e1, e2, e3 }, block = b })
+  elseif not (self:check(",") or self:check("in")) then
+    self:error_near(self:peek(), "'=' or 'in' expected")
   end
   local names = { name }
   while self:accept(",") do
     names[#names + 1] = self:expect("name").value
   end
-  if not self:check("in") then
-    self:error_near(self:peek(), "'=' or 'in' expected")
-  end
-  self:advance()
+  self:expect("in")
   local exprs = self:explist()
   self:expect("do")
   local b = self:block()
-  self:expect("end", " (to close 'for' at line " .. start.line .. ")")
+  self:expect_close("end", "for", start.line)
   return node("GenericFor", start, { names = names, exprs = exprs, block = b })
 end
 
@@ -388,7 +421,7 @@ function Parser:simpleexp()
 end
 
 function Parser:funcbody(start)
-  self:expect("(")
+  local open = self:expect("(")
   local params, is_vararg = {}, false
   if not self:check(")") then
     repeat
@@ -396,13 +429,15 @@ function Parser:funcbody(start)
         self:advance()
         is_vararg = true
         break
+      elseif not self:check("name") then
+        self:error_near(self:peek(), "<name> or '...' expected")
       end
       params[#params + 1] = self:expect("name").value
     until not self:accept(",")
   end
-  self:expect(")")
+  self:expect_close(")", "(", open.line)
   local body = self:block()
-  self:expect("end", " (to close 'function' at line " .. start.line .. ")")
+  self:expect_close("end", "function", start.line)
   return node("Function", start, { params = params, is_vararg = is_vararg, body = body })
 end
 
@@ -427,7 +462,7 @@ function Parser:constructor()
     if not (self:check(",") or self:check(";")) then break end
     self:advance()
   end
-  self:expect("}")
+  self:expect_close("}", "{", start.line)
   return node("Table", start, { items = items })
 end
 
@@ -476,7 +511,7 @@ function Parser:funcargs()
     self:advance()
     local args = {}
     if not self:check(")") then args = self:explist() end
-    self:expect(")")
+    self:expect_close(")", "(", tok.line)
     return args
   elseif tok.tag == "{" then
     return { self:constructor() }
@@ -488,8 +523,8 @@ function Parser:funcargs()
 end
 
 -- Parse a complete chunk.
-function M.parse(source, chunkname)
-  local tokens = lexer.tokenize(source, chunkname)
+function M.parse(source, chunkname, opts)
+  local tokens = lexer.tokenize(source, chunkname, opts)
   local parser = M.new(tokens, chunkname)
   return parser:chunk()
 end

@@ -43,3 +43,12 @@ show("ult", math.ult(1, 2), math.ult(2, 1), math.ult(-1, 2), math.ult(2, -1),
 for _, bad in ipairs({ "sin", "cos", "tan", "asin", "acos", "atan", "exp", "log", "deg", "rad", "modf", "ult" }) do
   print("error " .. bad, (pcall(math[bad], "x")))  -- the message text is not contracted
 end
+
+-- math.random is xoshiro256** with the reference's seeding: a seeded
+-- sequence is bit-identical (official math.lua checks it too)
+math.randomseed(1007)
+print(math.random(0))
+print(math.random())
+math.randomseed(1, 2)
+print(math.random(10), math.random(5, 9), math.random(-3, 3))
+print(math.randomseed(42))

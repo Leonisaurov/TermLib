@@ -86,6 +86,7 @@ typedef int (*lnc_luafn)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
 struct lnc_upval {
   lnc_gcobj hdr;
   lnc_value v;
+  lnc_value id;   /* unique value for debug.upvalueid (created on demand) */
 };
 
 struct lnc_closure {
@@ -99,6 +100,11 @@ struct lnc_closure {
   int nup;
   const char *source;   /* chunk that defined it ("@path"); NULL for C functions */
   int linedefined;      /* line where the function starts, 0 when unknown */
+  const char **upnames; /* upvalue names for debug.getupvalue; NULL: none */
+  const char **localnames; /* register names for debug.getlocal; NULL: none */
+  int nslots;           /* static register count (debug.getlocal) */
+  int nparams;          /* declared parameters (debug.getinfo 'u') */
+  int isvararg;
   lnc_upval *upvals[1];
 };
 
@@ -117,6 +123,10 @@ struct lnc_frame {
   int tbc_base;        /* first entry in S->tbc belonging to this frame */
   const char *callwhere; /* source position of the call that created it */
   lnc_closure *cl;     /* the function running in this frame */
+  /* How the function was called ("f", "field"): recovered by codegen from
+   * the call site's register and reported by debug.getinfo 'n'. */
+  const char *name;
+  const char *namewhat;
   lnc_frame *prev;
 };
 
@@ -146,6 +156,18 @@ typedef struct lnc_threadstate {
   char *cstack_base;
   size_t cstack_limit;
   int nny;             /* non-yieldable depth (C-call boundaries) */
+  /* debug hooks: mask of LNC_HOOK*, the hook function, the count period
+   * and how many instructions are left before the next count event. */
+  int hookmask;
+  int hookcount;
+  int hookcountleft;
+  lnc_value hook;
+  int inhook;          /* running the hook itself: no re-entry */
+  int hooktail;        /* the next Lua entry is a tail call: no call event */
+  /* Name of the variable behind the operand of the instruction being
+   * executed ("field 'huge'"), set by generated code and appended to type
+   * errors; NULL when unknown.  A static C string, never a GC object. */
+  const char *varinfo;
 } lnc_threadstate;
 
 enum {
@@ -245,6 +267,9 @@ struct lnc_state {
   int exit_code;
   lnc_table *string_meta;
   lnc_table *file_meta;
+  /* Metatables set on values of a basic type with debug.setmetatable
+   * (indexed by tag; strings and files keep their dedicated fields). */
+  lnc_table *type_meta[LNC_TTHREAD + 1];
   lnc_value io_input;
   lnc_value io_output;
   lnc_table *modules;
@@ -287,6 +312,18 @@ struct lnc_state {
   char *cstack_base;
   size_t cstack_limit;
   int nny;                 /* non-yieldable depth */
+  /* debug hooks of the running thread (see lnc_threadstate) */
+  int hookmask;
+  int hookcount;
+  int hookcountleft;
+  lnc_value hook;
+  int inhook;
+  int hooktail;
+  const char *varinfo;
+  char varinfobuf[80];
+  /* pending call-site name for the next frame (see lnc_pushframe) */
+  const char *callname;
+  const char *callwhat;
   lnc_thread *current;     /* thread whose state is loaded above */
   lnc_thread *mainthread;
   /* Objects whose metatable has __gc and whose finalizer has not run
@@ -575,6 +612,24 @@ void lnc_close_to(lnc_state *S, lnc_frame *fr, int level);
 void lnc_unwind_tbc(lnc_state *S, int stacklevel, lnc_value *err);
 int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres);
 
+/* Debug hooks (debug.sethook) --------------------------------------- */
+
+#define LNC_HOOKCALL  1
+#define LNC_HOOKRET   2
+#define LNC_HOOKLINE  4
+#define LNC_HOOKCOUNT 8
+
+/* Emitted by generated code: a call event at function entry, a return
+ * event before returning (a tail call event instead for tail calls), and
+ * line/count events whenever the current source line changes or a loop
+ * jumps back.  Every entry point returns immediately when no hook is set,
+ * so the check in generated code is a single load and branch. */
+void lnc_hook_call(lnc_state *S);
+void lnc_hook_return(lnc_state *S);
+void lnc_hook_tail(lnc_state *S);
+void lnc_hook_line(lnc_state *S, int line);
+void lnc_hook_count(lnc_state *S);
+
 /* Threads and coroutines (D-013) ------------------------------------- */
 
 /* A thread is a GC object holding a suspended execution state: its own
@@ -607,6 +662,8 @@ void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn);
 
 void lnc_error(lnc_state *S, lnc_value err);
 void lnc_runtime_error(lnc_state *S, const char *fmt, ...);
+/* " (field 'x')" for the operand named by generated code, or "" */
+const char *lnc_varinfo(lnc_state *S);
 
 /* Helpers shared with the standard library --------------------------- */
 
@@ -620,6 +677,7 @@ lnc_table *lnc_newtable_raw(lnc_state *S);
 lnc_value lnc_newstr_c(lnc_state *S, const char *s);
 lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event);
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v);
+void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt);
 int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);

@@ -211,6 +211,165 @@ jobs:
             exit 1
           fi
 
+  diagnostics:
+    # On-demand detail, isolated from the delivery jobs: the official-suite
+    # probe, the closure.lua line ladder and valgrind on the coroutine
+    # corpus.  Every output is uploaded, so a lost runner log does not lose
+    # the data.
+    name: diagnostics (official probe, ladder, valgrind)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]') || contains(github.event.head_commit.message, '[profile]') || contains(github.event.head_commit.message, '[valgrind]') || contains(github.event.head_commit.message, '[dynprofile]') || contains(github.event.head_commit.message, '[corodetail]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Fetch the official suite
+        run: sh quality/oracle/fetch_official.sh
+      - name: Valgrind on the coroutine corpus
+        # Uninitialised memory is invisible to ASan; QA-003 (wrap losing the
+        # error object now and then) looks exactly like that.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[valgrind]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          sudo apt-get update && sudo apt-get install -y valgrind
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tests/differential/20_coroutines.lua \
+            --root compiler/src -o /tmp/valgrind-coroutines
+          valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+            --log-file=build/quality/valgrind-coroutines.log /tmp/valgrind-coroutines
+          cat build/quality/valgrind-coroutines.log
+          lua compiler/tools/luanc.lua compile compiler/tests/differential/37_coroutine_errors.lua \
+            --root compiler/src -o /tmp/valgrind-coroutine-errors
+          valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+            --log-file=build/quality/valgrind-coroutine-errors.log /tmp/valgrind-coroutine-errors
+          cat build/quality/valgrind-coroutine-errors.log
+      - name: Official suite probe (diagnostic detail)
+        # The same files, compiled from an instrumented copy (assert/pcall/
+        # load wrappers that only write to stderr): the suite and its
+        # expectations are untouched.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          # One process per file, bounded: a file that exhausts memory or
+          # dies must not take the runner (and every other file's output)
+          # with it.  4GB of address space is far above what a compile or a
+          # suite file needs.
+          ulimit -v 4000000 || true
+          for f in coroutine errors math constructs; do
+            echo "== probe $f"
+            timeout 240 lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic --timeout=120 --files=$f \
+              --json=build/quality/official-probe-$f.json --md=build/quality/official-probe-$f.md \
+              || echo "probe $f exit $?"
+          done
+      - name: Official crashing files under valgrind
+        # calls and coroutine die with signal 11 in the plain run; valgrind
+        # turns that into a report with the invalid access and its stack.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          sudo apt-get update && sudo apt-get install -y valgrind
+          mkdir -p build/quality
+          for f in calls coroutine; do
+            lua compiler/tools/luanc.lua compile quality/.work/official/lua-5.4.9-tests/$f.lua \
+              --root compiler/src --aot=dynamic -O1 -o /tmp/valgrind-$f || continue
+            ( cd quality/.work/official/lua-5.4.9-tests && \
+              timeout 600 valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+                --log-file=$GITHUB_WORKSPACE/build/quality/valgrind-$f.log /tmp/valgrind-$f ) || true
+            cat build/quality/valgrind-$f.log
+          done
+      - name: Official closure.lua profile (line ladder)
+        # QA-023: closure.lua is far slower natively than in the reference.
+        # The ladder runs prefixes of the file and prints the wall time of
+        # each, so the section where the cost explodes is located by
+        # measurement, not by guesswork.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[profile]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          lua quality/oracle/run_official.lua --profile --level=1 --mode=dynamic --files=closure,constructs,gc,locals \
+            --profile-timeout=8 \
+            --json=build/quality/official-profile.json --md=build/quality/official-profile.md
+      - name: Native Dynamic compile-cost profile (G11.3)
+        # Measures where a load() miss spends its time (runtime phases plus
+        # the compiler's phases and the C toolchain) instead of guessing.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dynprofile]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          rm -f build/quality/dynprofile-*.log
+          # Synthetic: N unique chunks, then the same ones cached.
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth.log DYNPROFILE_N=20 \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth.log | tee build/quality/dynprofile-synth.txt
+          # A/B: the same workload with the CLI compiled natively (no Lua
+          # startup and no module loading per load()).
+          lua compiler/tools/luanc.lua compile compiler/tools/luanc.lua --root compiler/src -o /tmp/luanc-native-cli
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth-native.log DYNPROFILE_N=20 LUANC_BIN=/tmp/luanc-native-cli \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth-native.log | tee build/quality/dynprofile-synth-native.txt
+          # A/B: modules compiled at -O0 (LUANC_OPTIMIZE is part of the key).
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth-O0.log DYNPROFILE_N=20 LUANC_OPTIMIZE=0 \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth-O0.log | tee build/quality/dynprofile-synth-O0.txt
+          # Official gc.lua: thousands of unique loads.  It still times out;
+          # the samples gathered up to the timeout are the measurement.
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-gc.log \
+            timeout 180 lua quality/oracle/run_official.lua --level=1 --mode=dynamic --timeout=120 --files=gc \
+              --json=build/quality/official-dynprofile-gc.json --md=build/quality/official-dynprofile-gc.md || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-gc.log | tee build/quality/dynprofile-gc.txt
+      - name: Yield-across-C detail (coroutine)
+        # Locates the first divergence from the reference in the nested
+        # yield-through-pcall/xpcall pattern: every step is printed.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[corodetail]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+        run: |
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tests/probe/yield_across_c.lua \
+            --root compiler/src --aot=dynamic -O1 -o /tmp/yield-across-c
+          timeout 60 /tmp/yield-across-c 2>&1 | tee build/quality/yield-across-c.txt
+          echo "--- reference ---"
+          lua compiler/tests/probe/yield_across_c.lua | tee build/quality/yield-across-c-ref.txt
+      - name: Diagnostics reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics
+          path: build/quality/
+          if-no-files-found: ignore
+
   sanitizers:
     name: ASan + UBSan differential
     runs-on: ubuntu-latest
@@ -420,6 +579,27 @@ jobs:
         env:
           LUA: lua
         run: lua compiler/benchmarks/run.lua --runs=3 --levels=0,1 > benchmark-report.md
+      - name: Object cache reuse across CLI invocations
+        # The runtime objects are the same for every compile: a warm cache
+        # must remove their cc work (only the unit and the link remain).
+        env:
+          CC: gcc
+        run: |
+          rm -rf /tmp/luanc-bench-cache
+          mkdir -p /tmp/bench
+          f=compiler/tests/differential/01_values.lua
+          {
+            for pass in cold warm; do
+              t0=$(date +%s%N)
+              LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src -o /tmp/bench/$pass
+              t1=$(date +%s%N)
+              echo "$pass: $(( (t1-t0)/1000000 )) ms"
+            done
+            t0=$(date +%s%N)
+            LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src --no-cache -o /tmp/bench/nocache
+            t1=$(date +%s%N)
+            echo "no-cache: $(( (t1-t0)/1000000 )) ms"
+          } | tee object-cache.txt
       - name: Per-stage profile (interpreted vs native)
         env:
           LUA: lua
@@ -437,6 +617,7 @@ jobs:
             benchmark-report.md
             stage-profile-interpreted.txt
             stage-profile-native.txt
+            object-cache.txt
           if-no-files-found: error
 
   # A second real operating system: executes the corpus on macOS (Mach-O,

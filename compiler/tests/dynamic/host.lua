@@ -20,6 +20,14 @@ print(pcall(function() return run("error('boom')") end))
 local bad = "return +"
 local f, msg = load(bad)
 print(f == nil, type(msg))
+-- the message is the reference's: chunkid:line: text near token
+local function errmsg(s) local g, e = load(s); return e end
+print(errmsg("x ="))
+print(errmsg("local a = {4\n\n"))
+print(errmsg("return 'alo"))
+print(errmsg("for >> do end"))
+print(errmsg("local x <const> = 1; x = 2"))
+print(errmsg("a\1a = 1"))
 -- the standard library is reachable through the shared globals
 print(run("return string.rep('a' .. 'b', 3)"))
 -- a chunk that creates and keeps tables (GC of dynamically loaded code)
@@ -42,3 +50,23 @@ print(load(function() return nil end)())
 print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
+-- loadfile skips a leading '#' line; load does not (like the reference)
+-- a fixed path: a random one would be a new chunk name every run and the
+-- warm-cache check would recompile it
+local spath = (os.getenv("TMPDIR") or "/tmp") .. "/luanc-host-shebang.lua"
+local sf = assert(io.open(spath, "wb"))
+assert(sf:write("#!/usr/bin/env lua\nreturn 40 + 2\n"))
+assert(sf:close())
+print(loadfile(spath)())
+print(load("#!/usr/bin/env lua\nreturn 1"))
+print(os.remove(spath))
+-- dofile of a missing file reports the open failure, never crashes
+local okd, errd = pcall(dofile, "/nonexistent/luanc-missing.lua")
+print(okd, tostring(errd):match("cannot open") ~= nil)
+-- package.searchers is the table require walks (G9.4)
+print(type(package.searchers), #package.searchers >= 2)
+local saved_searchers = package.searchers
+package.searchers = {}
+local ok_searcher, err_searcher = pcall(require, "definitely_missing_module")
+print(ok_searcher, (err_searcher or ""):match("not found") ~= nil)
+package.searchers = saved_searchers

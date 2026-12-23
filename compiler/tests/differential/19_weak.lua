@@ -136,3 +136,60 @@ local e5 = setmetatable({}, { __mode = "k" })
 do local k = {}; e5[k] = "value"; e5[k] = e5 end
 collectgarbage()
 print("eph self", next(e5) == nil)
+
+-- weak modes: 'kv' clears values even when the key is an integer; 'k' keeps
+-- a value whose integer key is alive (ephemeron); a dead table key clears
+-- its entry in 'k' mode
+local kv = { [1] = {} }
+setmetatable(kv, { __mode = "kv" })
+collectgarbage()
+print("kv cleared", kv[1] == nil)
+local k = { [1] = {} }
+setmetatable(k, { __mode = "k" })
+collectgarbage()
+print("k kept", k[1] ~= nil)
+local kk = { [{}] = 1 }
+setmetatable(kk, { __mode = "k" })
+collectgarbage()
+print("k dead key", next(kk) == nil)
+local v = { x = {} }
+setmetatable(v, { __mode = "v" })
+collectgarbage()
+print("v cleared", v.x == nil)
+
+-- closure.lua's pattern: a 'kv' entry whose value is only reachable from the
+-- weak table must disappear at some collection (bounded here so a bug shows
+-- as a printed false instead of a hang)
+local wl = { [1] = {} }
+setmetatable(wl, { __mode = "kv" })
+local wn = 0
+while wl[1] and wn < 100000 do
+  local s = wn .. wn
+  wn = wn + 1
+end
+print("weak loop alloc", wl[1] == nil, wn < 100000)
+
+-- the same with explicit collections: separates "the collector never runs"
+-- from "a collection does not clear the entry"
+local wl2 = { [1] = {} }
+setmetatable(wl2, { __mode = "kv" })
+local wn2 = 0
+while wl2[1] and wn2 < 100000 do
+  wn2 = wn2 + 1
+  local s = wn2 .. wn2
+  if wn2 % 100 == 0 then collectgarbage() end
+end
+print("weak loop collect", wl2[1] == nil, wn2 < 100000)
+
+-- a bare weak read as the loop condition: the value is the branch operand, so
+-- it must be scrubbed before the body allocates or the entry never clears
+-- (official closure.lua)
+local wl3 = { [1] = {} }
+setmetatable(wl3, { __mode = "kv" })
+local wn3 = 0
+while wl3[1] do
+  wn3 = wn3 + 1
+  local s = wn3 .. wn3
+  if wn3 > 100000 then break end
+end
+print("weak loop bare", wl3[1] == nil, wn3 < 100000)

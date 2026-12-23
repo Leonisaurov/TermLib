@@ -2,6 +2,83 @@
 
 Read this first if you continue the work in a new session.
 
+## G9 continuation (last verified run 50996388576, green)
+
+- The G9 block is listed in `docs/CONFORMANCE.md`; the open items are
+  QA-003 (intermittent `coroutine.wrap` error object; the stress lives in
+  `20_coroutines.lua` and `37_coroutine_errors.lua`), `closure.lua`
+  exceeding 300 s natively (`run_official.lua --profile` bisects it by
+  line), and the official-suite files that still fail on the documented
+  diagnostic format of run-time chunk errors.
+- Debug hooks exist since G10 (`f176420` + `3042f5b`): line, count,
+  call, return and tail call events, per-thread; `debug.getinfo/getlocal/
+  setlocal` accept a thread, and `yield`/`resume` materialize synthetic C
+  frames so levels number like PUC. Call-site names come from the
+  lowering. Granularity differences are in L-011.
+- Official suite at `3e482c5`: 7 files pass plus tpack; the remaining ones
+  are listed in `docs/CONFORMANCE.md` (G10 block). `run_official.lua
+  --profile` locates a slow file by bisection and `--probe` prints the
+  failing statement with its line; both run in the on-demand diagnostics
+  job, whose output is an artifact.
+- CI triggers: `workflow_dispatch` runs the probe (`run_official.lua
+  --probe` on an instrumented copy, stderr only), the valgrind corpus and
+  the benchmark campaign. A push whose message contains `[probe]`,
+  `[valgrind]` or `[bench]` runs the same steps. A push sent while a run
+  of the same concurrency group is being cancelled can be dropped: use
+  workflow_dispatch. A run that fails with zero jobs means the workflow
+  file was rejected (duplicate keys) - check with a strict YAML load.
+- Benchmarks: the last real campaign before the G9 `types` optimization
+  is run 50946865094 (1.26x PUC total, 2.0x LuaJIT at -O1); re-run to
+  measure the optimization.
+
+## G11 continuation
+
+- Official suite (verified run 51276229853 at `c4d6dbb`): 11 pass plus 2
+  skipped because the reference fails them. Passing: bitwise, bwcoercion,
+  closure, events, goto, literals, nextvar, pm, strings, utf8, vararg
+  (sort passes with a timing-text difference). Still failing: `coroutine`
+  (an uncaught resume of a dead coroutine after a caught yield-across-C
+  error), `errors` (`:30`), and the TIMEOUTs: `calls` (binary chunks: the
+  AOT boundary, no bytecode loader), `constructs`/`gc`/`locals` (cost of
+  native compilation per `load()`).
+- Native Dynamic cost, measured with `LUANC_DYNPROFILE` (runs
+  51271049050 and 51283049918): 120-172 ms per `load()` miss (the spread is
+  runner load). `cc` plus link are ~60-66 ms of wall time, compiler
+  startup 3-4 ms of CPU, frontend + lowering + optimization below 0.6 ms;
+  the rest is process, shell and I/O waits. Options measured and not
+  adopted: the native frontend (A/B 176.5 vs 164.1 ms per load: the
+  natively compiled compiler spends more CPU in emission than the
+  interpreter), `-O0` modules (155.5 ms, -5%, but the loaded code runs
+  slower) and one cc invocation for compile+link (66 vs 61 ms: reverted).
+  `compiler/tools/dynprofile.lua` aggregates a log; the diagnostics job
+  runs the synthetic and official profiles with `[dynprofile]`.
+- The `.so` cache is keyed by chunk content, so unique chunks never reuse
+  it; gc/locals/constructs stay cost-bound (constructs alone generates
+  thousands of distinct chunks). The `-Bsymbolic` link, per-load
+  environments, closure independence, ABI/runtime checks and atomic
+  publishing are invariants.
+
+## Compile cost (independent A/B, Quality Lab Q7)
+
+The lab measured G10 compiling the 25-file corpus 16-17% slower than G8
+(strict, O0-O2) with 7% more peak RSS and 17-24% larger binaries. Local
+attribution (same corpus, `--emit=c`, no C compiler):
+
+- IR instructions: 13709 -> 13836 (+0.9%): the frontend stages did not
+  regress.
+- Generated C: 1332 KB -> 1955 KB (+47%), almost all debug
+  instrumentation: hooks 192 KB, `S->varinfo` 166 KB, local names 82 KB,
+  call names 63 KB, upvalue names 39 KB, source positions +54 KB.
+- Runtime C sources: +13%, and every `luanc compile` rebuilt them: the
+  CLI compile path did not use the object cache (only `run` did), and the
+  runtime is ~80% of the C handed to `cc`. `compile` now enables the
+  object cache (`--no-cache` disables it, the load() path keeps it off),
+  and a single-unit program also goes through `build_units` when the cache
+  is on (it used one combined cc invocation and bypassed the cache):
+  `test_cache` checks the routing with a stubbed `os.execute` (6 cc calls
+  cold, 1 warm), and the benchmarks job times cold/warm/no-cache CLI
+  compiles.
+
 ## Where things are
 
 - Repository worktree: `../TermLib-luanc` (sibling of the main TermLib

@@ -29,7 +29,9 @@ local PURE = {
 function M.removable(instr, fn)
   -- Clearing a slot releases a reference the GC can observe (weak
   -- tables, memory): never remove nil stores even when the slot is dead.
-  if instr.op == "LOADNIL" then return false end
+  if instr.op == "LOADNIL" or instr.op == "SCRUB" or instr.op == "SCRUBCELL" then
+    return false
+  end
   if instr.op == "LOADK" then
     local c = fn and fn.consts[instr.k]
     return not (c and c.kind == "nil")

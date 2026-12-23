@@ -14,6 +14,7 @@ local fold = require("luanc.optimize.fold")
 local dce = require("luanc.optimize.dce")
 local diagnostics = require("luanc.frontend.diagnostics")
 local ast = require("luanc.frontend.ast")
+local profile = require("luanc.profile")
 
 local M = {}
 
@@ -139,6 +140,7 @@ function M.compile_project(entry_source, entry_name, opts)
     end
   end
   local qi = 1
+  local t_front = profile.now()
   while qi <= #queue do    local m = queue[qi]
     qi = qi + 1
     m.chunk = parser.parse(m.source, m.chunkname)
@@ -187,6 +189,8 @@ function M.compile_project(entry_source, entry_name, opts)
     end
   end
 
+  profile.record("frontend", profile.now() - t_front)
+
   local offset = 0
   for _, m in ipairs(modules) do
     m.offset = offset
@@ -231,6 +235,7 @@ function M.compile_project(entry_source, entry_name, opts)
   local all = {}
   local modinfo = {}
   local units = {}
+  local t_lower = profile.now()
   for _, m in ipairs(modules) do
     local lowered = lower.lower(m.resolved, { source = m.chunkname })
     for _, fn in ipairs(lowered.functions) do
@@ -261,6 +266,8 @@ function M.compile_project(entry_source, entry_name, opts)
     entry_id = 0,
     mode = mode,
   }
+  profile.record("lower", profile.now() - t_lower)
+  local t_opt = profile.now()
   local warnings = verify.verify_all(merged)
   local optimize = opts.optimize or 1
   if optimize > 0 then fold.run(merged) end
@@ -271,8 +278,9 @@ function M.compile_project(entry_source, entry_name, opts)
   end
   if optimize > 0 then dce.run(merged) end
   merged.warnings = warnings
+  profile.record("optimize", profile.now() - t_opt)
   if opts.backend then
-    local result = opts.backend(merged, opts)
+    local result = profile.span("backend", opts.backend, merged, opts)
     if cache and cachekey and result.stage == "exe" and result.path then
       cache.store(cachekey, result.path)
     end

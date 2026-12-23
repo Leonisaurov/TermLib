@@ -190,6 +190,13 @@ void lnc_thread_save(lnc_state *S) {
   st->cstack_base = S->cstack_base;
   st->cstack_limit = S->cstack_limit;
   st->nny = S->nny;
+  st->hookmask = S->hookmask;
+  st->hookcount = S->hookcount;
+  st->hookcountleft = S->hookcountleft;
+  st->hook = S->hook;
+  st->inhook = S->inhook;
+  st->hooktail = S->hooktail;
+  st->varinfo = S->varinfo;
 }
 
 void lnc_thread_load(lnc_state *S, lnc_thread *t) {
@@ -215,6 +222,13 @@ void lnc_thread_load(lnc_state *S, lnc_thread *t) {
   S->cstack_base = st->cstack_base;
   S->cstack_limit = st->cstack_limit;
   S->nny = st->nny;
+  S->hookmask = st->hookmask;
+  S->hookcount = st->hookcount;
+  S->hookcountleft = st->hookcountleft;
+  S->hook = st->hook;
+  S->inhook = st->inhook;
+  S->hooktail = st->hooktail;
+  S->varinfo = st->varinfo;
 }
 
 void lnc_inctny(lnc_state *S) { S->nny++; }
@@ -533,6 +547,10 @@ static void lnc_co_entry(void) {
     S->errjmp = NULL;
     S->frames = NULL;
     S->stacktop = 0;
+    /* a hook that raised leaves the guard set; the thread is dead but
+     * coroutine.close re-enters it to unwind <close> values */
+    S->inhook = 0;
+    S->hooktail = 0;
     lnc_xfer_set(co, &err, 1);
     co->failed = 1;
   }
@@ -565,6 +583,7 @@ static void lnc_co_entry(void) {
 
 int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_thread *cur = S->current;
+  lnc_frame rfr;  /* the C function resume on the resumer's stack */
   int i;
 
   if (co->status == LNC_CODEAD) {
@@ -579,6 +598,9 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
    * live on its stack and must cross into the thread's heap buffer before
    * any switch (and any allocation) can invalidate that reasoning. */
   if (co->started) lnc_xfer_set(co, args, nargs);
+  /* While `co` runs, the resumer is suspended inside the C function
+   * resume: the reference's debug.getinfo/getlocal number levels from it. */
+  lnc_pushframe(S, &rfr, S->stack, 0, NULL, 0);
   lnc_thread_save(S);
   lnc_thread_load(S, co);
   co->resumer = cur;
@@ -600,6 +622,7 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
   if (!co->started) lnc_boot = co;
   lnc_ctx_switch(cur, co);
   lnc_thread_load(S, cur);
+  S->frames = rfr.prev;  /* running again: drop the synthetic C frame */
   if (co->failed) {
     if (outcap > 0) out[0] = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
     return -1;
@@ -618,10 +641,19 @@ int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap) 
     lnc_error(S, lnc_newstr_c(S, "attempt to yield across a C-call boundary"));
   }
   lnc_xfer_set(co, vals, n);
-  lnc_thread_save(S);
-  co->status = LNC_COSUSPENDED;
-  co->resumer->status = LNC_CORUNNING;
-  lnc_ctx_switch(co, co->resumer);
+  {
+    /* In the reference the C function `yield` is on the stack while a
+     * thread is suspended here, so debug.getlocal/getinfo number levels
+     * from it.  A synthetic C frame represents it (no locals).  It lives
+     * on this C stack, which the suspension preserves. */
+    lnc_frame yfr;
+    lnc_pushframe(S, &yfr, S->stack, 0, NULL, 0);
+    lnc_thread_save(S);
+    co->status = LNC_COSUSPENDED;
+    co->resumer->status = LNC_CORUNNING;
+    lnc_ctx_switch(co, co->resumer);
+    S->frames = yfr.prev;  /* running again: drop the synthetic C frame */
+  }
   if (co->closing) {
     /* coroutine.close: unwind this thread on its own stack, then leave for
      * good.  The Lua code that called yield is never resumed. */
@@ -699,11 +731,22 @@ static int lib_co_yield(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 static int lib_co_wrap_call(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs,
                             lnc_value *out, int outcap) {
   lnc_thread *co = (lnc_thread *)cl->upvals[0]->v.u.gc;
-  int n = lnc_resume(S, co, args, nargs, out, outcap);
-  if (n < 0) {
-    lnc_error(S, outcap > 0 ? out[0] : lnc_nilv());
+  if (outcap <= 0) {
+    /* The call discards its results, but the error object still has to be
+     * raised: read it through a local window (a zero outcap used to lose
+     * it - QA-003). */
+    lnc_value err;
+    int n = lnc_resume(S, co, args, nargs, &err, 1);
+    if (n < 0) lnc_error(S, err);
+    return 0;
   }
-  return n;
+  {
+    int n = lnc_resume(S, co, args, nargs, out, outcap);
+    if (n < 0) {
+      lnc_error(S, out[0]);
+    }
+    return n;
+  }
 }
 
 static int lib_co_wrap(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
