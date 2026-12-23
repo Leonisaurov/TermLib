@@ -17,6 +17,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 
 #if defined(_WIN32)
 #  define LNC_WINDOWS 1
@@ -272,10 +273,15 @@ static char *lnc_alloc_cstack(size_t *usable, size_t *guard) {
   return p;
 }
 
+/* Live coroutine C stacks: a failed mmap reports how many are held, which
+ * separates a leak from a genuine limit. */
+static long lnc_cstacks_live = 0;
+
 static void lnc_free_cstack(lnc_thread *t) {
   if (t->cstack) {
     munmap(t->cstack, t->cstack_size);
     t->cstack = NULL;
+    if (lnc_cstacks_live > 0) lnc_cstacks_live--;
   }
 }
 
@@ -309,7 +315,12 @@ static void lnc_ctx_create(lnc_thread *t) {
   {
     size_t guard = 0;
     char *p = lnc_alloc_cstack(&size, &guard);
-    if (!p) { fprintf(stderr, "luanc: cannot allocate a coroutine stack\n"); exit(1); }
+    if (!p) {
+      fprintf(stderr, "luanc: cannot allocate a coroutine stack (%zu bytes, %ld live): %s\n",
+              size, lnc_cstacks_live, strerror(errno));
+      exit(1);
+    }
+    lnc_cstacks_live++;
     t->cstack = p;
     t->cstack_size = size + guard;
     t->st.cstack_limit = size / 5 * 4;
