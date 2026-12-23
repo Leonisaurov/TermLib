@@ -27,6 +27,14 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #endif
+/* Windows' pclose returns the exit code itself; the wait macros exist only
+ * with a POSIX wait status.  (system() on Windows does the same, but that
+ * path is only used on POSIX.) */
+#if !defined(WIFEXITED)
+#define WIFEXITED(st) 1
+#define WEXITSTATUS(st) (st)
+#define WTERMSIG(st) (st)
+#endif
 
 static int lnc_ret1(lnc_value *out, int outcap, lnc_value v) {
   if (outcap < 1) return 0;

@@ -105,16 +105,15 @@ DEADLINE=$((SECONDS + 240))
 while [ "$SECONDS" -lt "$DEADLINE" ]; do
   WID=$(xdotool search --name "LOVE Native" 2>/dev/null | head -1) || WID=""
   if [ -n "$WID" ]; then break; fi
+  # The title is set by love.load, so a slow boot has not set it yet: the
+  # application's window class is enough to drive the game.  The game's own
+  # run line is still the pass criterion - a hung game fails at the exit
+  # status below.
+  WID=$(xdotool search --class love 2>/dev/null | head -1) || WID=""
+  if [ -n "$WID" ]; then echo "window by class (title not set yet): $WID" >&2; break; fi
   if ! kill -0 "$GAME" 2>/dev/null; then break; fi
   sleep 1
 done
-if [ -z "$WID" ]; then
-  # The title is set by love.load, so a slow boot has not set it yet: fall
-  # back to the application's window class.  The game's own run line is still
-  # the pass criterion - a hung game fails at the exit status below.
-  WID=$(xdotool search --class love 2>/dev/null | head -1) || WID=""
-  [ -n "$WID" ] && echo "window without title yet, using class love: $WID" >&2
-fi
 if [ -z "$WID" ]; then
   echo "the game window never appeared (after ${SECONDS}s)" >&2
   dump_failure
@@ -135,13 +134,18 @@ focus_window() {
   return 1
 }
 focus_window "$WID"
-# Keys are delivered one at a time with a delay: a burst sent right after the
-# focus request can lose the first events (the test then reads moves=0..2 and
-# blames the game).  The test is "the keys reach the game", not "a burst is
-# delivered".
+# Let the game finish loading and settle: a key sent while love.load is still
+# creating the window can go to a window that is about to be replaced, and is
+# lost (the test then reads moves=0..2 and blames the game).  Re-find and
+# re-focus after the settle because the handle may have changed.
+sleep 3
+WID=$(xdotool search --class love 2>/dev/null | head -1) || WID=""
+[ -n "$WID" ] && focus_window "$WID"
+# Keys are delivered one at a time with a delay: the test is "the keys reach
+# the game", not "a burst is delivered".
 for k in Right Right Right p; do
-  xdotool key --clearmodifiers --delay 120 "$k"
-  sleep 0.3
+  xdotool key --clearmodifiers --delay 200 "$k"
+  sleep 0.5
 done
 sleep 1
 import -window root "$WORK/screen.png"

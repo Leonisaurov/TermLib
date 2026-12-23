@@ -277,6 +277,13 @@ failed in L3 native run 2 with the race above.  Every other job of the
 matrix is green.  The list race is fixed; the run of the next checkpoint
 decides the LOVE job.
 
+Run 51238860101 on `f137cab` (the list-race fix) failed in L1, not L3: the
+window was only found by class after the 240 s title deadline and one Right
+key of the burst was lost (`keys=4 moves=2`).  The harness now accepts the
+class as soon as it appears, waits 3 s for love.load, re-finds and re-focuses
+the window (setMode can replace it) and sends the keys with larger gaps.
+The pass criteria are unchanged.
+
 Run **50974525321** on `f618c79` had six green jobs and two failures, both
 fixed with a cause:
 - *LOVE Native*: `love_native_build.sh: Permission denied` (exit 126).  Git
@@ -352,6 +359,9 @@ runs it from a fresh directory with a fresh `APPDATA`.
   strict-AOT loader probe rejected, clean exit) plus the screenshot.
 
 The first run decides the job; nothing here is called supported before it.
+The runtime gained one portability guard for it: Windows' pclose returns the
+exit code itself, so the POSIX wait macros get a fallback there
+(`luanc_lib.c`).
 
 ### D-016 under repeated runs
 
