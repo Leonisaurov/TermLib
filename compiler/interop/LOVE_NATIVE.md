@@ -17,7 +17,11 @@ corpus (`corpus/README.md`) runs unmodified external games, and
 `examples/love_video` decodes an Ogg/Theora stream and reads the drawn
 pixels back, and `examples/love_joystick` sees SDL's virtual joystick (a test
 hook, since CI has no gamepad).  CI (`love-native` job) runs them; `HANDOFF.md` records the
-last result.  Heavy builds and graphical tests belong to GitHub Actions.
+last result.  The `love-native-windows` job builds the same engine under
+MSYS2/MinGW-w64, packages a Windows x86-64 distribution and runs it in a
+clean directory (`PACKAGING.md` section D); no platform is called supported
+before such a run exists.  Heavy builds and graphical tests belong to GitHub
+Actions.
 
 ## 1. Objective
 
@@ -157,8 +161,9 @@ and one automated test.
 
 ## 6. CI and graphical validation
 
-- **Build**: Linux x86-64 only at first (Megasource is the supported CMake
-  path); the build job is heavy and runs only in GitHub Actions.
+- **Build**: Linux x86-64 first (the `love-native` job), then Windows
+  x86-64 under MSYS2/MinGW-w64 (the `love-native-windows` job); both are
+  heavy and run only in GitHub Actions.
 - **Headless graphics**: `xvfb-run` + Mesa `llvmpipe` (software OpenGL) for
   the window/GL tests; `SDL_VIDEODRIVER=dummy` for logic-only tests.
 - **Automated graphics test**: the game renders a fixed frame, calls

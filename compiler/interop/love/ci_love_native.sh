@@ -197,6 +197,30 @@ compiler/interop/love/love_native_l2.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/
 # thread errors and the game restart, native and under conventional LOVE.
 compiler/interop/love/love_native_l3.sh "$BIN" "$LOVE_SRC" "$WORK/build" "$WORK/l3"
 
+# 9b. Repeated L3 runs under GC stress: the multithreaded runtime must not
+# fail intermittently (the history is in HANDOFF.md).  LOVE_NATIVE_STRESS is
+# the number of runs; 0 skips it for a short developer run.  Each process
+# boots twice (the game restarts itself), so this is 2x runs of thread
+# creation, channels, errors and teardown.
+STRESS=${LOVE_NATIVE_STRESS:-0}
+if [ "$STRESS" -gt 0 ]; then
+  L3GAME="$WORK/l3/gamedata-l3"
+  [ -d "$L3GAME" ] || { echo "no L3 game directory for the stress runs" >&2; exit 1; }
+  for i in $(seq 1 "$STRESS"); do
+    HS="$WORK/l3/stress-home-$i"
+    rm -rf "$HS"; mkdir -p "$HS"
+    HOME="$HS" LUANC_GCSTRESS=50 LOVE_NATIVE_AUTO_FRAMES=120 \
+      timeout -k 15 300 "$BIN" "$L3GAME" \
+      > "$WORK/l3/stress-$i.out" 2> "$WORK/l3/stress-$i.err" \
+      || { cat "$WORK/l3/stress-$i.err" >&2; echo "L3 stress run $i failed" >&2; exit 1; }
+    SLOG=$(find "$HS" -name run.log | head -1)
+    [ -n "$SLOG" ] || { echo "L3 stress run $i wrote no log" >&2; exit 1; }
+    grep -q "equal=true" "$SLOG" \
+      || { cat "$SLOG" >&2; echo "L3 stress run $i: the threaded result differs" >&2; exit 1; }
+  done
+  echo "LOVE Native L3 stress: $STRESS runs under GC stress passed"
+fi
+
 # 10. External corpus: an unmodified real game from the pinned list
 # (corpus/README.md), built and run with the same engine.  Opt-in through
 # CORPUS_DIR so a developer run stays short.

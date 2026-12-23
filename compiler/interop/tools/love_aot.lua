@@ -19,6 +19,9 @@
 --   lua5.4 compiler/interop/tools/love_aot.lua \
 --     --love <love source> --game <game dir> --out <love_aot.c>
 --
+-- --target-os and --target-arch override the manifest's target in the build
+-- identity (the same project built for another platform).
+--
 -- The manifest is the versioned, reproducible description of a LÖVE Native
 -- project (LUAMAKE_LOVE.md, LOVE_NATIVE.md).  The ad-hoc --game form compiles
 -- every *.lua under a directory and is kept for experiments.
@@ -58,6 +61,8 @@ do
     elseif a == "--manifest" then opts.manifest = arg[i + 1]; i = i + 2
     elseif a == "--out" then opts.out = arg[i + 1]; i = i + 2
     elseif a == "--print-meta" then opts.print_meta = true; i = i + 1
+    elseif a == "--target-os" then opts.target_os = arg[i + 1]; i = i + 2
+    elseif a == "--target-arch" then opts.target_arch = arg[i + 1]; i = i + 2
     else io.stderr:write("love_aot: unknown argument " .. tostring(a) .. "\n"); os.exit(1) end
   end
   if not opts.love or not opts.out then
@@ -465,10 +470,12 @@ local signature = require("luanc.backend.c.signature")
 local runtime_sig = signature.runtime(emit.runtime_dir, signature.SOURCES)
 local love_commit = manifest and manifest.engine.love_commit or "unspecified"
 local target = (manifest and manifest.target) or {}
+local target_os = opts.target_os or target.os or "host"
+local target_arch = opts.target_arch or target.arch or "host"
 local identity = string.format(
   "love-native %s love=%s commit=%s optimize=%d target=%s-%s compiler=%s%s",
   manifest and manifest.name or "ad-hoc", tree_version, love_commit, optimize,
-  target.os or "host", target.arch or "host", driver.VERSION,
+  target_os, target_arch, driver.VERSION,
   (manifest and manifest.identity) and (" " .. manifest.identity) or "")
 -- The runtime signature is a content hash of the runtime sources: it changes
 -- whenever the engine underneath changes.

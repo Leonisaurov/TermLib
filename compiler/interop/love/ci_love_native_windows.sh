@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# LOVE Native on Windows x86-64: build the authentic engine with the LuaNC SDK
+# and an AOT registry under MSYS2 (MINGW64), package the distribution and audit
+# it.  The packaged game is then run from a clean environment by
+# run_love_native_windows.ps1.
+#
+# usage (from the repository root, inside an MSYS2 MINGW64 shell):
+#   compiler/interop/love/ci_love_native_windows.sh <.work/love> <.work/build>
+set -euo pipefail
+
+LOVE_SRC=${1:?love source directory}
+BUILD=${2:?build directory}
+GAME=compiler/interop/examples/love_native
+LUA=${LUA:-lua}
+MINGW=${MINGW_PREFIX:-/mingw64}
+
+mkdir -p "$BUILD"
+
+# 1. AOT registry for the L1 fixture.  The identity names the real target, not
+# the one the manifest was written for.
+"$LUA" compiler/interop/tools/love_aot.lua \
+  --love "$LOVE_SRC" --manifest "$GAME/love.project.lua" \
+  --out "$BUILD/love_aot.c" --target-os windows --target-arch x86_64 \
+  --print-meta > "$BUILD/aot-meta.txt"
+
+# 2. Configure and build.  Native CMake and the MinGW compiler need
+# Windows-style paths; the MSYS2 shell works with POSIX ones.
+REPO_WIN=$(cygpath -m "$PWD")
+BUILD_WIN=$(cygpath -m "$BUILD")
+LOVE_SRC_WIN=$(cygpath -m "$LOVE_SRC")
+MINGW_WIN=$(cygpath -m "$MINGW")
+
+cmake -S "$LOVE_SRC_WIN" -B "$BUILD_WIN" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SKIP_RPATH=ON \
+  -DLOVE_JIT=OFF \
+  -DCMAKE_PREFIX_PATH="$MINGW_WIN" \
+  -DLUANC_SDK_DIR="$REPO_WIN/compiler/interop" \
+  -DLUANC_AOT_SOURCE="$BUILD_WIN/love_aot.c"
+cmake --build "$BUILD_WIN" -j"$(nproc)"
+
+EXE=$(find "$BUILD" -maxdepth 3 -type f -name love.exe -not -path '*/CMakeFiles/*' | head -1)
+[ -n "$EXE" ] || { echo "love: the build produced no love.exe in $BUILD" >&2; exit 1; }
+echo "executable: $EXE"
+
+# 3. Package and audit.  The Mesa driver goes to $BUILD/driver for the CI run
+# only, never into the distribution.
+compiler/interop/love/package_love_native_windows.sh \
+  "$EXE" "$BUILD" "$GAME" "$BUILD/dist" "$BUILD/aot-meta.txt" "$LOVE_SRC" "$BUILD/driver"
+compiler/interop/love/audit_love_native_windows.sh "$BUILD/dist" "$GAME"

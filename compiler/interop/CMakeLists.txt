@@ -34,4 +34,9 @@ target_include_directories(luanc
 # Native modules and AOT registries see the interop extension of the runtime.
 target_compile_definitions(luanc PUBLIC LNC_INTEROP=1)
 
-target_link_libraries(luanc PUBLIC m ${CMAKE_DL_LIBS})
+# libm is part of the C runtime on Windows (MSVC and MinGW): linking it by
+# name fails there, and the dynamic loader is only a library on ELF.
+target_link_libraries(luanc PUBLIC ${CMAKE_DL_LIBS})
+if(NOT WIN32)
+  target_link_libraries(luanc PUBLIC m)
+endif()

@@ -82,6 +82,18 @@ expect_failure enginemismatch 'manifest declares LÖVE 12.0' "$WORK/proj/enginem
 write "$WORK/proj/badsnippet.lua" "$(printf '%s' "$BASE" | sed 's|engine = { love = "11.5" }|engine = { love = "11.5", snippets = { "nosuch.lua" } }|')"
 expect_failure badsnippet 'engine snippet "nosuch.lua" is not part of LÖVE 11.5' "$WORK/proj/badsnippet.lua"
 
+# The target override changes only the identity: the same project built for
+# another platform must say so in its registry.
+if "$LUA" "$TOOL" --love "$LOVE_SRC" --manifest "$GOOD" --out "$OUT" \
+     --target-os windows --target-arch x86_64 --print-meta > "$WORK/target.log" 2>&1 \
+   && grep -q "target=windows-x86_64" "$WORK/target.log"; then
+  echo "ok   the target override reaches the build identity"
+else
+  echo "FAIL the target override is missing from the identity:" >&2
+  sed 's/^/    /' "$WORK/target.log" >&2
+  fails=$((fails + 1))
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "manifest checks: $fails failed" >&2
   exit 1

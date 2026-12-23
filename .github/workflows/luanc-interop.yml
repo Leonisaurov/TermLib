@@ -245,6 +245,9 @@ jobs:
           LUA: lua5.4
           CORPUS_DIR: ${{ runner.temp }}/corpus-locas-ants
           CORPUS_NAME: locas-ants
+          # Repeated L3 runs under GC stress after the functional L3 test:
+          # intermittent multithreading failures must show up in CI.
+          LOVE_NATIVE_STRESS: "8"
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
@@ -275,3 +278,67 @@ jobs:
             ${{ runner.temp }}/love-build/corpus/shot.png
             ${{ runner.temp }}/love-build/video/out
             ${{ runner.temp }}/love-build/video/err
+
+  love-native-windows:
+    name: LOVE Native (authentic engine + LuaNC, Windows x86-64)
+    # The engine is built with MinGW-w64 under MSYS2 and the packaged game is
+    # run in a clean directory with a fresh APPDATA: "compiled" is not
+    # "validated" (the run step proves window, rendering, input and exit).
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            ca-certificates
+            findutils
+            git
+            lua
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-libmodplug
+            mingw-w64-x86_64-libogg
+            mingw-w64-x86_64-libtheora
+            mingw-w64-x86_64-libvorbis
+            mingw-w64-x86_64-mesa
+            mingw-w64-x86_64-mpg123
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-openal
+            mingw-w64-x86_64-SDL2
+            mingw-w64-x86_64-zlib
+      - name: Pinned LOVE source
+        shell: msys2 {0}
+        run: |
+          # 11.5 tag (annotated) -> commit; the same base as the Linux job.
+          mkdir -p .work
+          git init -q .work/love
+          git -C .work/love fetch -q --depth 1 https://github.com/love2d/love.git 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git -C .work/love checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        shell: msys2 {0}
+        run: |
+          for p in compiler/interop/love/patches/*.patch; do
+            git -C .work/love apply "$p"
+          done
+          git -C .work/love status --short
+      - name: Build the engine, package and audit the distribution
+        shell: msys2 {0}
+        run: compiler/interop/love/ci_love_native_windows.sh .work/love .work/build
+      - name: Run the distribution from an independent directory
+        run: >-
+          pwsh -File compiler/interop/love/run_love_native_windows.ps1
+          -DistDir .work/build/dist -DriverDir .work/build/driver
+      - name: Artifacts (distribution, AOT registry)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-windows
+          if-no-files-found: warn
+          path: |
+            .work/build/dist/**
+            .work/build/aot-meta.txt
+            .work/build/love_aot.c

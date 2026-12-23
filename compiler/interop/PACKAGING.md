@@ -86,3 +86,45 @@ notice and an offer of source.  The packaging script copies an optional
 licenses directory (fifth argument) into the package root for exactly that:
 the license texts of the engine and the bundled libraries.  The game's own
 assets are the author's.
+
+## D. Windows x86-64
+
+```sh
+# inside MSYS2 (MINGW64), from the repository root
+love/ci_love_native_windows.sh .work/love .work/build
+pwsh -File love/run_love_native_windows.ps1 -DistDir .work/build/dist
+```
+
+The engine is the same authentic LÖVE source (pinned 11.5 commit, the same
+patch set), built with MinGW-w64 against the SDK.  On Windows `liblove` is a
+DLL, so the AOT registry is compiled into the DLL (an executable cannot
+export symbols back to a DLL without an extra import library); on the other
+platforms it stays in the executable.  `love.exe` carries the game, the
+registry carries no Lua source, and the game directory ships assets only.
+
+The distribution directory contains:
+
+| File | What |
+| --- | --- |
+| `love.exe` | the player executable (PE32+) |
+| `liblove.dll` | the authentic engine linked against LuaNC |
+| other `*.dll` | every MinGW runtime/library it needs (SDL2, OpenAL, decoders, libstdc++...) |
+| `game/` | the game's assets, never Lua source |
+| `licenses/` | LÖVE's, the project's and each bundled package's license, with `SOURCES.txt` naming versions |
+| `love-native.json` | manifest: target, AOT build identity, size and SHA-256 of every file |
+
+The Windows system libraries and the graphics/audio drivers belong to the
+machine, exactly as in the Linux package.  The CI runner has no GPU, so the
+test run copies Mesa's software `opengl32.dll` next to the executable for
+the run only (`$BUILD/driver`); the shipped package never contains a GL
+driver.
+
+`audit_love_native_windows.sh` checks what "strict AOT" means on this
+platform: PE32+, no Lua interpreter DLL imported, no PUC VM or LuaJIT
+symbols, no Lua bytecode signature, no game source text, the AOT units
+present as machine code in the engine, no `.lua` file in the game directory
+and a manifest that matches every shipped file.  `run_love_native_windows.ps1`
+then copies the package to a fresh directory, runs it with a fresh
+`APPDATA`, posts the keys (Right, Right, Right, P, Escape) to its window and
+requires the game's own log to show the paddle moved, the strict-AOT loader
+probe rejected and a clean exit, plus the screenshot it wrote.

@@ -323,6 +323,44 @@ create+join: **684 -> 349 us/op** (median of five alternating runs each;
   joysticks need application code), so they remain a physical-device item;
   this is stated, not hidden.
 
+### I5.6 - Windows x86-64 distribution (pipeline implemented, CI pending)
+
+The `love-native-windows` CI job builds the same pinned LÖVE 11.5 source with
+MinGW-w64 under MSYS2 against the SDK, generates the L1 registry with
+`--target-os windows --target-arch x86_64` (the identity names the real
+target), packages the distribution and audits it; a PowerShell harness then
+runs it from a fresh directory with a fresh `APPDATA`.
+
+- Engine-side portability: on Windows `liblove` is a DLL and the executable
+  cannot export symbols back to it, so the patch compiles the AOT registry
+  into the DLL there (`LUANC_AOT_TARGET`); on Linux it stays in the
+  executable as before.
+- The SDK CMake no longer links `m` on Windows (it is part of the C runtime).
+- The package (`package_love_native_windows.sh`) ships love.exe, liblove.dll,
+  every MinGW DLL the executable needs (transitive closure, opengl32 always
+  excluded), assets only in `game/`, the license texts of each bundled
+  package with their versions, and `love-native.json` with size and SHA-256
+  of every file.
+- `audit_love_native_windows.sh` proves strict AOT on PE: PE32+, no Lua
+  interpreter DLL, no PUC VM/LuaJIT symbols, no bytecode signature, no game
+  source text, the AOT units in the engine and a manifest that matches.
+- The runner has no GPU: Mesa's software opengl32 is copied next to the test
+  run only, never into the package (drivers belong to the machine, like the
+  Linux package).
+- Input: the harness posts WM_KEYDOWN/WM_KEYUP for Right x3, P and Escape to
+  the game window and requires the game's own log (the paddle moved, the
+  strict-AOT loader probe rejected, clean exit) plus the screenshot.
+
+The first run decides the job; nothing here is called supported before it.
+
+### D-016 under repeated runs
+
+The L3 stress loop (`LOVE_NATIVE_STRESS`, 8 runs under `LUANC_GCSTRESS=50`
+per CI run, each process booting twice) keeps the lazy-pool semantics under
+observation after every change: it requires the threaded result to equal the
+sequential one on each boot.  The 24/24 local runs recorded above used the
+same fixture with the lazy pools.
+
 ### LuaMake commits for the main agent
 
 The LuaMake side is separable from the runtime work: `5049515` (the LOVE
