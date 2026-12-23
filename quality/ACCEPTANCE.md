@@ -8,7 +8,7 @@ report below is kept as the historical baseline.
 
 | Component | Commit | Category |
 | --- | --- | --- |
-| Quality Lab | current branch (`c686832` at the campaigns; round start `7fcfb53`) | this branch |
+| Quality Lab | current branch (`be76995` for deep/ASan, `c686832` for the A/B; round start `7fcfb53`) | this branch |
 | TermLib / LuaMake (G13) | `dede078` | consolidated checkpoint, unchanged since Q6 |
 | LuaNC (G11) | `8c9ed1e` | candidate checkpoint: its own `luanc` run is red only for cancelled macOS |
 | Interop | `9e300d8` | last green checkpoint; the candidate `e2a904b` has red mandatory CI |
@@ -50,6 +50,11 @@ dynamic (5).
 | QA-035 `coroutine` segfault | **NOT CLOSED**: 0 crashes at G10/G11, `coroutine` passes both modes and ASan | 3 crashes at G9; one clean campaign is not proof for an intermittent crash |
 | QA-036 `calls` segfault | **NOT CLOSED**: strict KNOWN at `:80`, dynamic TIMEOUT (NEW) | no crash reproduced, intermittent |
 
+Closure rule: a deterministic-class failure (a TIMEOUT or a wrong result, like
+QA-023) is closed when the executed revalidation passes in both modes; an
+intermittent crash (QA-035/036) or a nondeterministic error (QA-003) is not
+closed by one clean campaign.
+
 Mandatory regressions stay active: QA-025, QA-028 and QA-032 pass; QA-029 does
 not crash (strict `utf8` stays at the AOT boundary `:32`, dynamic `utf8` now
 passes).
@@ -73,8 +78,8 @@ Classification:
 - **Fully passed in both modes (10)**: `api`, `bwcoercion`, `closure` (XPASS),
   `code`, `coroutine` (XPASS), `gengc`, `nextvar` (XPASS), `tpack`, `tracegc`,
   `vararg`.
-- **Pass in dynamic only (6)**: `bitwise` (AOT contract), `goto`, `literals`
-  (XPASS), `pm`, `strings` (XPASS), `utf8`.
+- **Pass in dynamic only (6)**: `bitwise` (a missing `bit32` module, not the
+  AOT contract), `goto`, `literals` (XPASS), `pm`, `strings` (XPASS), `utf8`.
 - **Fails in every mode (6)**: `cstack`, `db`, `errors`, `math` (dynamic
   PASS_STDOUT_DIFF), `sort` (dynamic PASS_STDOUT_DIFF), `verybig`.
 - **Timeout (4)**: `calls` (dynamic), `constructs` (dynamic), `gc` (dynamic),
@@ -85,10 +90,12 @@ Classification:
 NEW triage: strict `cstack:108`, `db:44`, `errors:46`, `locals:95` (AOT
 boundary), `sort:297` (`load`); dynamic `calls` TIMEOUT, `locals` TIMEOUT,
 `cstack:108`, `db:44`, `errors:30`, `math` PASS_STDOUT_DIFF (the random-seeds
-line), `sort` PASS_STDOUT_DIFF (the msec line). Most are deeper signatures of
-already-known files. `math` and `sort` in dynamic are **presentation
-differences** (nondeterministic text: random seeds, timing), not semantic
-errors; they stay listed as NEW until the owner triages them.
+line), `sort` PASS_STDOUT_DIFF (the msec line). Of these, only `db` (:33 ->
+:44), `errors` strict (:21 -> :46) and `sort` strict (:98 -> :297) moved
+deeper; `cstack:108` and `locals:95` are unchanged from Q7 and `errors`
+dynamic moved shallower (:40 -> :30). `math` and `sort` in dynamic are
+**presentation differences** (nondeterministic text: random seeds, timing),
+not semantic errors; they stay listed as NEW until the owner triages them.
 
 **Owner comparison.** The owner's G11 block claims 12 files passed in its
 selection (`bitwise`, `bwcoercion`, `closure`, `coroutine`, `events`, `goto`,
@@ -98,8 +105,8 @@ pass with a nondeterministic-text difference), 2 skip, `errors` at `:30`, and
 **dynamic** mode; in strict, `bitwise`, `goto`, `pm`, `strings` and `utf8` stay
 at the AOT contract, which the owner's selection does not distinguish.
 `events` is SKIP in the lab because the PUC oracle cannot run it here (it
-segfaults in dynamic mode, it fails an assertion in strict): a **denominator
-difference**, not a product result. `errors` at `:30` matches the lab's
+segfaults in both modes in this round): a **denominator difference**, not a
+product result. `errors` at `:30` matches the lab's
 dynamic run (strict fails later, at `:46`). The lab's independent 32-file
 corpus also adds passing files the owner does not run: `api`, `code`,
 `gengc`, `tpack`, `tracegc`.
@@ -133,16 +140,18 @@ G11), incremental (primed cache, one changed line).
   RSS from 73.8 to 11.5 MB. `no_cache` (1.64 s) stays at the cold cost, so the
   gain is the object cache, not a side effect.
 - **Incremental rebuild**: with a primed cache and one changed line, 0.13 s at
-  O1 against 1.71 s cold: the module is rebuilt and the runtime objects are
-  reused.
+  O1 against 1.71 s cold. The probe measures time and the cache content before
+  the samples (5 files), not cache hits: the reuse of the runtime objects is
+  the consistent explanation, not something the instrument proves by itself.
 - **It does not reduce the cold gap.** Cold G11 is still 18-25% slower than G8
   (Q7 measured 16-17% on another machine; this same-runner A/B is the
   authoritative number) and slower than G10 at every level (O1 strict +8%).
   The cold cost per generation has not gone down.
 - **Owner claim on `01_values`** (cold 1679 ms, warm 152 ms, `--no-cache`
-  1564 ms): **REPRODUCED in direction and magnitude at G11** - cold 1570 ms,
-  warm 110 ms, no_cache 1480 ms (medians, same instrument, independent
-  machine). The 4.3x stage claim remains the owner's instrument's (NO
+  1564 ms): **REPRODUCED in direction at G11** - cold 1570 ms (-6.5%), warm
+  110 ms (-28%), no_cache 1480 ms (-5.4%) with this independent instrument on
+  another machine; the warm ratio differs most and the exact magnitude is not
+  claimed. The 4.3x stage claim remains the owner's instrument's (NO
   VERIFICADO by this lab).
 - **Runtime of the programs** (`perf.md` at G11, LuaNC O1 / PUC medians):
   startup 1.00, fib 1.50, tables 1.06, strings 1.00, patterns 0.67, gc 1.07.

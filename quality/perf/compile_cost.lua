@@ -290,7 +290,7 @@ for _, r in ipairs(results) do
 end
 md[#md + 1] = ""
 if owner.status then
-  md[#md + 1] = "- Owner claim (`01_values.lua`): " .. owner.status
+  md[#md + 1] = "- `01_values.lua` scenario: " .. owner.status
 else
   local parts = {}
   for _, condition in ipairs({ "cold", "warm", "no_cache" }) do
@@ -299,7 +299,9 @@ else
         owner[condition].seconds.median * 1000, owner[condition].cache_files_before_samples)
     end
   end
-  md[#md + 1] = "- Owner claim (`01_values.lua`, O1 strict, medians): " .. table.concat(parts, ", ")
+  -- These are the lab's numbers for the scenario the owner measured; the
+  -- owner's own figures are cited in the report, never mixed in here.
+  md[#md + 1] = "- `01_values.lua` scenario (O1 strict, medians, measured by the lab): " .. table.concat(parts, ", ")
 end
 lab.writefile(opts.md, table.concat(md, "\n") .. "\n")
 print(table.concat(md, "\n"))

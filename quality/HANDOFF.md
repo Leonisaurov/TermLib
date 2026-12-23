@@ -20,7 +20,7 @@ Pins: LuaNC G11 `8c9ed1e` (its own `luanc` run 51379916800 is red only for cance
 - **QA-026 still fails** (Studio native PTY, start text never rendered); the other five apps pass.
 - **QA-031**: UBSan clean again, executed confirmation still partial (`pm` stops at `:211`).
 - **Native Dynamic/ABI**: DYNABI 5, the dynamic cache tests pass, artifact audit 17/17, dynamic corpus 0 NEW.
-- **Performance** (A/B/C, one runner): at G11 the object cache cuts a warm compile from 1.71 s to 0.12 s at O1 (14x; RSS 73.8 -> 11.5 MB) and an incremental rebuild costs 0.13 s; G8/G10 have no cache reuse (0 cache files, warm = cold). The cold gap is **not** reduced: G11 is 18-25% slower than G8 and slower than G10 at every level. The owner's `01_values` claim (cold 1679 / warm 152 / no-cache 1564 ms) is reproduced at G11 (1570 / 110 / 1480 ms).
+- **Performance** (A/B/C, one runner): at G11 the object cache cuts a warm compile from 1.71 s to 0.12 s at O1 (14x; RSS 73.8 -> 11.5 MB) and an incremental rebuild costs 0.13 s; G8/G10 have no cache reuse (0 cache files, warm = cold). The cold gap is **not** reduced: G11 is 18-25% slower than G8 and slower than G10 at every level. The owner's `01_values` claim (cold 1679 / warm 152 / no-cache 1564 ms) is reproduced in direction at G11 (1570 / 110 / 1480 ms; the warm value differs by -28%).
 - **Interop**: not evaluated (no green checkpoint).
 
 ### Verdicts (short)
