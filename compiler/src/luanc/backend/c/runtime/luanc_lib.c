@@ -2487,6 +2487,15 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
   if (lv.tag == LNC_TTHREAD) { th = (lnc_thread *)lv.u.gc; argi = 2; }
   wv = lnc_arg(args, nargs, argi + 1);
   what = wv.tag == LNC_TSTR ? ((lnc_str *)wv.u.gc)->data : "flnStu";
+  /* The reference rejects unknown option letters (lua_getinfo returns 0). */
+  {
+    const char *p;
+    for (p = what; *p; p++) {
+      if (!strchr("flnStuL", *p)) {
+        lnc_runtime_error(S, "bad argument #%d to 'getinfo' (invalid option)", argi + 1);
+      }
+    }
+  }
   if (lv.tag == LNC_TFUNC) {
     cl = (lnc_closure *)lv.u.gc;
   } else {

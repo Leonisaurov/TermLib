@@ -197,11 +197,15 @@ protect integrity but do not authenticate provenance: loading a native
 library means trusting its code, exactly like any linked library, and the
 program decides when to call `load`.
 
-The wrapper the loader compiles is `local __e = ... return
-function(...) local _ENV = __e; <chunk> end`: the environment is
-captured at load time, the loaded function's varargs are exactly its
-caller's, and every `load` call creates independent closures.
-`--chunkname` carries the reference's chunk id into diagnostics.
+The wrapper the compiler builds for a loader chunk
+(`--load-chunk`) is `local _ENV = ... return function(...) <chunk>
+end`: the environment is captured at load time, the loaded function's
+varargs are exactly its caller's, and every `load` call creates
+independent closures.  The loader writes the chunk as written and
+`--chunkname` carries the reference's chunk id into diagnostics; a
+chunk that does not compile is reported against the original source in
+the reference's format (`chunkid:line: message near token`), not
+against the wrapper.
 Modules are linked with `-Bsymbolic`: without it ELF interposition binds
 the module's own `lnc_unit_N_init` reference to the host executable's
 copy and the module's constant pools stay empty (found by running
