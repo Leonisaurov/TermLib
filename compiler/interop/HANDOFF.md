@@ -374,16 +374,27 @@ runs it from a fresh directory with a fresh `APPDATA`.
   the game window and requires the game's own log (the paddle moved, the
   strict-AOT loader probe rejected, clean exit) plus the screenshot.
 
-State: the engine builds and links on Windows, the package assembles with
-every MinGW DLL, the manifest matches, and the PE audit passes
-(`audit: LOVE Native Windows distribution passed`) - all in CI, on real
-PE binaries.  The shipped game does not run yet: the window the harness
-finds is SDL's `Error` message box (`title: 'Error'`), so the engine fails
-to start on the headless runner; the console build (`lovec.exe`, never
-shipped) now prints the message into the CI log.  The harness focuses the
-window across thread queues (AttachThreadInput), posts the keys, retries
-Escape and caps the test at 300 frames; a platform is only called supported
-when that run is green.  The runtime gained one portability guard for it:
+State: the engine builds, the package assembles with every MinGW DLL, the
+manifest matches and the PE audit passes in CI on real PE binaries.  The
+game now runs on the headless runner: with `LP_NUM_THREADS=0` the software
+rasterizer initializes (without it `SDL_GL_CreateContext` hangs inside
+Mesa's thread pool), renders and writes its log; the PowerShell run opens
+`LOVE Native - L1`, takes focus (AttachThreadInput), receives the posted
+keys (P and Escape reached the game: `poison=rejected`, `reason=escape`).
+
+Two Windows-only runtime/tooling defects found on the way and fixed:
+- `lua_close` releases the main thread's "fiber" - after
+  `ConvertThreadToFiber` that is the thread itself - and `DeleteFiber` on
+  the running fiber is undefined: the game's window closed but the process
+  stayed alive.  `lnc_thread_release_ctx` now returns the thread to itself
+  (`ConvertFiberToThread`) instead of deleting the current fiber.
+- posted arrow keys need the extended-key bit (bit 24) in `lParam`, or SDL
+  reads the scan code as another key and LÖVE gets an unknown key name
+  (`keys=5 moves=0`).  The harness sets it for VK 0x21..0x2E.
+
+Remaining for a green Windows run: the arrow key fix and the fiber fix have
+not both been through CI yet.  A platform is only called supported when
+that run is green.  The runtime gained one portability guard for it:
 Windows' pclose returns the exit code itself, so the POSIX wait macros get
 a fallback there (`luanc_lib.c`).
 

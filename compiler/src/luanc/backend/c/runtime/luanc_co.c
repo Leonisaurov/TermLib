@@ -334,7 +334,19 @@ static void lnc_ctx_create(lnc_thread *t) {
 void lnc_thread_release_ctx(lnc_thread *t) {
   if (!t->ctx) return;
 #if defined(LNC_WINDOWS)
-  if (t->ctx->fiber) DeleteFiber(t->ctx->fiber);
+  if (t->ctx->fiber) {
+    /* The main thread's "fiber" is the thread itself (ConvertThreadToFiber in
+     * lnc_ctx_switch), and a state close runs on it: DeleteFiber on the
+     * running fiber is undefined and ends the thread behind LÖVE's back, so
+     * the process hangs on its remaining threads.  Give the thread its Win32
+     * identity back instead.  Coroutine fibers are only deleted when they
+     * are not the one running. */
+    if (t->ctx->fiber == GetCurrentFiber()) {
+      if (IsThreadAFiber()) ConvertFiberToThread();
+    } else {
+      DeleteFiber(t->ctx->fiber);
+    }
+  }
 #else
   lnc_free_cstack(t);
 #endif

@@ -62,8 +62,12 @@ public static class LoveNativeWin32
 
 function Send-Key([IntPtr]$Hwnd, [int]$Vk) {
   $scan = [int][LoveNativeWin32]::MapVirtualKey([uint32]$Vk, 0)
-  $down = [IntPtr]([int64](1 -bor ($scan -shl 16)))
-  $up = [IntPtr]([int64](1 -bor ($scan -shl 16) -bor (1 -shl 30) -bor (1 -shl 31)))
+  # Arrows (and other extended keys) carry bit 24: without it the scan code
+  # is read as another key and the game receives an unknown key name.
+  $ext = 0
+  if ($Vk -ge 0x21 -and $Vk -le 0x2E) { $ext = 1 -shl 24 }
+  $down = [IntPtr]([int64](1 -bor ($scan -shl 16) -bor $ext))
+  $up = [IntPtr]([int64](1 -bor ($scan -shl 16) -bor $ext -bor (1 -shl 30) -bor (1 -shl 31)))
   [void][LoveNativeWin32]::PostMessage($Hwnd, [LoveNativeWin32]::WM_KEYDOWN, [IntPtr]$Vk, $down)
   Start-Sleep -Milliseconds 150
   [void][LoveNativeWin32]::PostMessage($Hwnd, [LoveNativeWin32]::WM_KEYUP, [IntPtr]$Vk, $up)
