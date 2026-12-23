@@ -92,7 +92,7 @@ if [ -n "$LOVEC" ]; then
       WINPID=$(ps -W | awk -v p="$LPID" '$1 == p { print $4; exit }')
       if [ -n "$WINPID" ]; then
         timeout -k 5 60 gdb -batch -p "$WINPID" -ex "set pagination off" \
-          -ex "thread apply all bt" 2>&1 | tail -120 || echo "(gdb exit $?)"
+          -ex "thread apply all bt full" 2>&1 || echo "(gdb exit $?)"
       else
         echo "(no Windows pid for $LPID)"
         ps -W | grep -i lovec | head -3 || true
