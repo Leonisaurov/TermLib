@@ -964,14 +964,14 @@ static lnc_value lnc_table_rawget(lnc_table *t, lnc_value k) {
 
 lnc_value lnc_rawget(lnc_state *S, lnc_value tv, lnc_value kv) {
   lnc_table *t = lnc_as_table(tv);
-  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
+  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_objtypename(S, tv));
   return lnc_table_rawget(t, kv);
 }
 
 void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   lnc_table *t = lnc_as_table(tv);
   lnc_value k = lnc_normkey(kv);
-  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
+  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_objtypename(S, tv));
   if (k.tag == LNC_TNIL) lnc_runtime_error(S, "table index is nil");
   if (k.tag == LNC_TNUM && k.u.n != k.u.n) lnc_runtime_error(S, "table index is NaN");
   if (k.tag == LNC_TINT && k.u.i >= 1 && k.u.i <= t->asize) {
@@ -998,7 +998,7 @@ void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
 int64_t lnc_rawlen(lnc_state *S, lnc_value tv) {
   lnc_table *t = lnc_as_table(tv);
   int64_t n;
-  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
+  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_objtypename(S, tv));
   n = t->asize;
   if (n > 0 && t->array[n - 1].tag == LNC_TNIL) {
     /* Binary search for a border: array[lo-1] ~= nil (or lo == 0) and
@@ -1024,7 +1024,7 @@ lnc_value lnc_next(lnc_state *S, lnc_value tv, lnc_value kv) {
   int64_t start = 0;
   int64_t i;
   int j;
-  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_typename(tv));
+  if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_objtypename(S, tv));
   k = lnc_normkey(kv);
   if (k.tag == LNC_TNIL) {
     start = 0;
@@ -1300,7 +1300,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (f.tag != LNC_TFUNC) {
       lnc_value mm = lnc_metamethod(S, f, "__call");
       if (mm.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to call a %s value%s", lnc_typename(f), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to call a %s value%s", lnc_objtypename(S, f), lnc_varinfo(S));
       }
       if (base == S->tailbuf) {
         /* A __call chain over a tail call shifts one more value in on every
@@ -1441,6 +1441,20 @@ const char *lnc_typename(lnc_value v) {
     case LNC_TTHREAD: return "thread";
     default: return "?";
   }
+}
+
+/* Like the reference's luaT_objtypename: tables and full userdata report
+ * their metatable's __name when it is a string, so "My Type" or "FILE*"
+ * appear in error messages (never in type()). */
+const char *lnc_objtypename(lnc_state *S, lnc_value v) {
+  lnc_table *mt = NULL;
+  if (v.tag == LNC_TTABLE) mt = ((lnc_table *)v.u.gc)->metatable;
+  else if (v.tag == LNC_TFILE) mt = S->file_meta;
+  if (mt) {
+    lnc_value n = lnc_table_getcstr(mt, "__name");
+    if (n.tag == LNC_TSTR) return lnc_strdata(n);
+  }
+  return lnc_typename(v);
 }
 
 lnc_value lnc_getglobal(lnc_state *S, const char *name) {
@@ -1721,7 +1735,7 @@ lnc_value lnc_gettable(lnc_state *S, lnc_value tv, lnc_value kv) {
     } else {
       lnc_value h = lnc_metamethod(S, t, "__index");
       if (h.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_objtypename(S, t), lnc_varinfo(S));
       }
       if (h.tag == LNC_TFUNC) return lnc_call2(S, h, t, kv);
       t = h; S->varinfo = NULL; continue;
@@ -1754,7 +1768,7 @@ void lnc_settable(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
     } else {
       lnc_value h = lnc_metamethod(S, t, "__newindex");
       if (h.tag == LNC_TNIL) {
-        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to index a %s value%s", lnc_objtypename(S, t), lnc_varinfo(S));
       }
       if (h.tag == LNC_TFUNC) { lnc_call3(S, h, t, kv, vv); return; }
       t = h; S->varinfo = NULL; continue;
@@ -1915,11 +1929,11 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         if (op != LNC_A_BNOT && lnc_isnum(b) && !lnc_toint(b, &tmp))
           lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo2(S, a, b));
         if (lnc_isnum(a)) bad = b;
-        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo2(S, a, b));
+        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_objtypename(S, bad), lnc_varinfo2(S, a, b));
       } else {
         lnc_value tmp;
         if (lnc_tonumforarith(a, &tmp)) bad = b;
-        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo2(S, a, b));
+        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_objtypename(S, bad), lnc_varinfo2(S, a, b));
       }
     }
     /* Unary operators call the metamethod with the operand twice,
@@ -2006,10 +2020,9 @@ int lnc_lt_slow(lnc_state *S, lnc_value a, lnc_value b) {
     lnc_value mm = lnc_metamethod(S, a, "__lt");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, b, "__lt");
     if (mm.tag == LNC_TNIL) {
-      if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
-        lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
-      }
-      lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
+      const char *n1 = lnc_objtypename(S, a), *n2 = lnc_objtypename(S, b);
+      if (strcmp(n1, n2) == 0) lnc_runtime_error(S, "attempt to compare two %s values", n1);
+      lnc_runtime_error(S, "attempt to compare %s with %s", n1, n2);
     }
     return lnc_truthy(lnc_callmeta(S, mm, a, b, "__lt"));
   }
@@ -2029,10 +2042,11 @@ int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
     mm = lnc_metamethod(S, b, "__lt");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, a, "__lt");
     if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_callmeta(S, mm, b, a, "__lt"));
-    if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
-      lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
+    {
+      const char *n1 = lnc_objtypename(S, a), *n2 = lnc_objtypename(S, b);
+      if (strcmp(n1, n2) == 0) lnc_runtime_error(S, "attempt to compare two %s values", n1);
+      lnc_runtime_error(S, "attempt to compare %s with %s", n1, n2);
     }
-    lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
   }
 }
 
@@ -2100,7 +2114,7 @@ lnc_value lnc_concat(lnc_state *S, lnc_value a, lnc_value b) {
     if (mm.tag == LNC_TNIL) {
       lnc_value bad = a;
       if (a.tag == LNC_TSTR || a.tag == LNC_TINT || a.tag == LNC_TNUM) bad = b;
-      lnc_runtime_error(S, "attempt to concatenate a %s value", lnc_typename(bad));
+      lnc_runtime_error(S, "attempt to concatenate a %s value", lnc_objtypename(S, bad));
     }
     return lnc_call2(S, mm, a, b);
   }
@@ -2120,7 +2134,7 @@ lnc_value lnc_len(lnc_state *S, lnc_value a) {
     lnc_value mm = lnc_metamethod(S, a, "__len");
     if (mm.tag != LNC_TNIL) return lnc_call2(S, mm, a, a);
   }
-  lnc_runtime_error(S, "attempt to get length of a %s value", lnc_typename(a));
+  lnc_runtime_error(S, "attempt to get length of a %s value", lnc_objtypename(S, a));
   return lnc_nilv();
 }
 
@@ -2149,7 +2163,7 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
       }
       {
         char buf[64];
-        const char *name = lnc_typename(v);
+        const char *name = lnc_objtypename(S, v);
         if (v.tag == LNC_TTABLE) {
           /* tostring honors a metatable __name (type() does not). */
           lnc_table *t = (lnc_table *)v.u.gc;
@@ -2195,7 +2209,8 @@ static int lnc_forlimit(lnc_state *S, int64_t init, lnc_value lim, int64_t *p, i
   } else {
     lnc_value n;
     if (!lnc_tonumber(lim, &n) || !lnc_isnum(n)) {
-      lnc_runtime_error(S, "'for' limit must be a number");
+      lnc_runtime_error(S, "bad 'for' limit (number expected, got %s)",
+        lnc_objtypename(S, lim));
     }
     return lnc_forlimit(S, init, n, p, step);
   }
@@ -2225,13 +2240,16 @@ int lnc_forprep(lnc_state *S, lnc_value *base) {
     double init, limit, step;
     lnc_value n;
     if (!lnc_tonumber(limitv, &n) || !lnc_tofloat(n, &limit)) {
-      lnc_runtime_error(S, "'for' limit must be a number");
+      lnc_runtime_error(S, "bad 'for' limit (number expected, got %s)",
+        lnc_objtypename(S, limitv));
     }
     if (!lnc_tonumber(stepv, &n) || !lnc_tofloat(n, &step)) {
-      lnc_runtime_error(S, "'for' step must be a number");
+      lnc_runtime_error(S, "bad 'for' step (number expected, got %s)",
+        lnc_objtypename(S, stepv));
     }
     if (!lnc_tonumber(initv, &n) || !lnc_tofloat(n, &init)) {
-      lnc_runtime_error(S, "'for' initial value must be a number");
+      lnc_runtime_error(S, "bad 'for' initial value (number expected, got %s)",
+        lnc_objtypename(S, initv));
     }
     if (step == 0) lnc_runtime_error(S, "'for' step is zero");
     if (step > 0 ? limit < init : init < limit) return 0;

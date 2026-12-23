@@ -709,7 +709,7 @@ static lnc_thread *co_check(lnc_state *S, lnc_value *args, int nargs, int idx, c
   if (idx > nargs || args[idx - 1].tag != LNC_TTHREAD) {
     lnc_value v = idx <= nargs ? args[idx - 1] : lnc_nilv();
     lnc_runtime_error(S, "bad argument #%d to '%s' (thread expected, got %s)",
-      idx, fn, idx <= nargs ? lnc_typename(v) : "no value");
+      idx, fn, idx <= nargs ? lnc_objtypename(S, v) : "no value");
   }
   return (lnc_thread *)args[idx - 1].u.gc;
 }
@@ -724,7 +724,7 @@ static int lib_co_create(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   if (nargs < 1 || args[0].tag != LNC_TFUNC) {
     lnc_value v = nargs >= 1 ? args[0] : lnc_nilv();
     lnc_runtime_error(S, "bad argument #1 to 'create' (function expected, got %s)",
-      nargs >= 1 ? lnc_typename(v) : "no value");
+      nargs >= 1 ? lnc_objtypename(S, v) : "no value");
   }
   co = lnc_newthread(S);
   co->entry = args[0];
@@ -779,7 +779,7 @@ static int lib_co_wrap(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
   lnc_closure *cl;
   if (nargs < 1 || args[0].tag != LNC_TFUNC) {
     lnc_runtime_error(S, "bad argument #1 to 'wrap' (function expected, got %s)",
-      nargs >= 1 ? lnc_typename(args[0]) : "no value");
+      nargs >= 1 ? lnc_objtypename(S, args[0]) : "no value");
   }
   co = lnc_newthread(S);
   /* The new thread is not reachable yet: root it until the closure holds it. */
@@ -820,7 +820,7 @@ static int lib_co_isyieldable(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   int yieldable;
   if (v.tag == LNC_TNIL) v = lnc_threadv(S->current);
   else if (v.tag != LNC_TTHREAD)
-    lnc_runtime_error(S, "bad argument #1 to 'isyieldable' (thread expected, got %s)", lnc_typename(v));
+    lnc_runtime_error(S, "bad argument #1 to 'isyieldable' (thread expected, got %s)", lnc_objtypename(S, v));
   if (v.u.gc == (lnc_gcobj *)S->current) {
     yieldable = !S->current->ismain && S->nny == 0;
   } else {

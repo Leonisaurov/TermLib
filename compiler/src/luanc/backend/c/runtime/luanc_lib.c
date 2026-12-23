@@ -42,7 +42,7 @@ static inline lnc_value lnc_arg(lnc_value *args, int nargs, int i) {
 
 static lnc_table *lnc_checktable(lnc_state *S, lnc_value *args, int nargs, int i) {
   lnc_table *t = lnc_as_table(lnc_arg(args, nargs, i));
-  if (!t) lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_typename(lnc_arg(args, nargs, i)));
+  if (!t) lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_objtypename(S, lnc_arg(args, nargs, i)));
   return t;
 }
 
@@ -52,7 +52,7 @@ static lnc_table *lnc_checktable(lnc_state *S, lnc_value *args, int nargs, int i
 static int64_t lnc_len_check(lnc_state *S, lnc_value v, int i) {
   lnc_value r;
   if (v.tag != LNC_TTABLE && lnc_metamethod(S, v, "__len").tag == LNC_TNIL)
-    lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_typename(v));
+    lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_objtypename(S, v));
   r = lnc_len(S, v);
   lnc_value n;
   if (lnc_tonumber(r, &n)) {
@@ -78,7 +78,7 @@ static lnc_str *lnc_checkstr(lnc_state *S, lnc_value *args, int nargs, int i) {
     v = lnc_tostring(S, v);
     args[i - 1] = v;
   }
-  if (v.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_typename(v));
+  if (v.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_objtypename(S, v));
   return (lnc_str *)v.u.gc;
 }
 
@@ -101,7 +101,7 @@ static int64_t lnc_checkint(lnc_state *S, lnc_value *args, int nargs, int i) {
    * missing argument from an explicit nil, as the reference does). */
   if (v.tag == LNC_TNIL)
     lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, i > nargs ? "no value" : "nil");
-  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_typename(v));
+  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_objtypename(S, v));
   return 0;
 }
 
@@ -113,7 +113,7 @@ static double lnc_checknum(lnc_state *S, lnc_value *args, int nargs, int i) {
     lnc_value n;
     if (lnc_tonumber(v, &n)) return n.tag == LNC_TINT ? (double)n.u.i : n.u.n;
   }
-  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_typename(v));
+  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_objtypename(S, v));
   return 0;
 }
 
@@ -151,7 +151,7 @@ static int lib_warn(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   for (i = 1; i <= nargs; i++) {
     lnc_value v = lnc_arg(args, nargs, i);
     if (v.tag != LNC_TSTR)
-      lnc_runtime_error(S, "bad argument #%d to 'warn' (string expected, got %s)", i, lnc_typename(v));
+      lnc_runtime_error(S, "bad argument #%d to 'warn' (string expected, got %s)", i, lnc_objtypename(S, v));
   }
   if (nargs == 1) {
     /* A one-piece message starting with '@' is a control message: @off and
@@ -206,7 +206,7 @@ static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     size_t i = 0;
     if (b < 2 || b > 36) lnc_runtime_error(S, "bad argument #2 to 'tonumber' (base out of range)");
     if (v.tag != LNC_TSTR) {
-      lnc_runtime_error(S, "bad argument #1 to 'tonumber' (string expected, got %s)", lnc_typename(v));
+      lnc_runtime_error(S, "bad argument #1 to 'tonumber' (string expected, got %s)", lnc_objtypename(S, v));
     }
     s = ((lnc_str *)v.u.gc)->data;
     len = ((lnc_str *)v.u.gc)->len;
@@ -235,7 +235,7 @@ static int lib_next(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value t = lnc_arg(args, nargs, 1);
   lnc_value k = lnc_arg(args, nargs, 2);
   lnc_value key;
-  if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'next' (table expected, got %s)", lnc_typename(t));
+  if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'next' (table expected, got %s)", lnc_objtypename(S, t));
   key = lnc_next(S, t, k);
   if (key.tag == LNC_TNIL) {
     /* the reference returns one nil, not zero results (next(t) is nil) */
@@ -440,9 +440,9 @@ static lnc_value lnc_getfield_c(lnc_state *S, lnc_table *t, const char *name) {
 static int lib_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value t = lnc_arg(args, nargs, 1);
   lnc_value mt = lnc_arg(args, nargs, 2);
-  if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'setmetatable' (table expected, got %s)", lnc_typename(t));
+  if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'setmetatable' (table expected, got %s)", lnc_objtypename(S, t));
   if (mt.tag != LNC_TNIL && mt.tag != LNC_TTABLE) {
-    lnc_runtime_error(S, "bad argument #2 to 'setmetatable' (nil or table expected, got %s)", lnc_typename(mt));
+    lnc_runtime_error(S, "bad argument #2 to 'setmetatable' (nil or table expected, got %s)", lnc_objtypename(S, mt));
   }
   if (((lnc_table *)t.u.gc)->metatable) {
     lnc_value cur = lnc_tablev(((lnc_table *)t.u.gc)->metatable);
@@ -479,7 +479,7 @@ static int lib_collectgarbage(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   int op;
   if (o.tag == LNC_TSTR) opt = lnc_strdata(o);
   else if (o.tag != LNC_TNIL)
-    lnc_runtime_error(S, "bad argument #1 to 'collectgarbage' (string expected, got %s)", lnc_typename(o));
+    lnc_runtime_error(S, "bad argument #1 to 'collectgarbage' (string expected, got %s)", lnc_objtypename(S, o));
   for (op = 0; opts[op]; op++) if (strcmp(opts[op], opt) == 0) break;
   if (!opts[op])
     lnc_runtime_error(S, "bad argument #1 to 'collectgarbage' (invalid option '%s')", opt);
@@ -928,10 +928,10 @@ static int lib_tbl_move(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   int64_t t = lnc_checkint(S, args, nargs, 4);
   lnc_value a2 = lnc_arg(args, nargs, 5);
   if (a1.tag != LNC_TTABLE)
-    lnc_runtime_error(S, "bad argument #1 to 'move' (table expected, got %s)", lnc_typename(a1));
+    lnc_runtime_error(S, "bad argument #1 to 'move' (table expected, got %s)", lnc_objtypename(S, a1));
   if (a2.tag == LNC_TNIL) a2 = a1;
   else if (a2.tag != LNC_TTABLE)
-    lnc_runtime_error(S, "bad argument #5 to 'move' (table expected, got %s)", lnc_typename(a2));
+    lnc_runtime_error(S, "bad argument #5 to 'move' (table expected, got %s)", lnc_objtypename(S, a2));
   if (e >= f) {  /* otherwise, nothing to move */
     int64_t n, i;
     if (!(f > 0 || e < INT64_MAX + f))
@@ -970,7 +970,7 @@ static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   char *buf;
   int64_t k;
   lnc_value r;
-  if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'concat' (table expected, got %s)", lnc_typename(t));
+  if (t.tag != LNC_TTABLE) lnc_runtime_error(S, "bad argument #1 to 'concat' (table expected, got %s)", lnc_objtypename(S, t));
   if (sepv.tag == LNC_TSTR) { sep = ((lnc_str *)sepv.u.gc)->data; seplen = ((lnc_str *)sepv.u.gc)->len; }
   else if (sepv.tag != LNC_TNIL) lnc_runtime_error(S, "bad argument #2 to 'concat' (string expected)");
   buf = (char *)malloc(cap);
@@ -1124,10 +1124,10 @@ static int lib_tbl_sort(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   int64_t n;
   (void)out; (void)outcap;
   if (t.tag != LNC_TTABLE)
-    lnc_runtime_error(S, "bad argument #1 to 'sort' (table expected, got %s)", lnc_typename(t));
+    lnc_runtime_error(S, "bad argument #1 to 'sort' (table expected, got %s)", lnc_objtypename(S, t));
   n = lnc_len_check(S, t, 1);
   if (cmpfun.tag != LNC_TNIL && cmpfun.tag != LNC_TFUNC)
-    lnc_runtime_error(S, "bad argument #2 to 'sort' (function expected, got %s)", lnc_typename(cmpfun));
+    lnc_runtime_error(S, "bad argument #2 to 'sort' (function expected, got %s)", lnc_objtypename(S, cmpfun));
   if (n > 1) {
     if (!(n < INT_MAX)) lnc_runtime_error(S, "bad argument #1 to 'sort' (array too big)");
     sort_aux(S, t, 1, n, cmpfun);
@@ -1920,7 +1920,7 @@ static int lib_os_time(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
   lnc_value t = lnc_arg(args, nargs, 1);
   if (t.tag == LNC_TNIL) return lnc_ret1(out, outcap, lnc_intv((int64_t)time(NULL)));
   if (t.tag != LNC_TTABLE)
-    lnc_runtime_error(S, "bad argument #1 to 'time' (table expected, got %s)", lnc_typename(t));
+    lnc_runtime_error(S, "bad argument #1 to 'time' (table expected, got %s)", lnc_objtypename(S, t));
   {
     struct tm tm;
     time_t res;
@@ -2281,7 +2281,7 @@ static int lib_os_execute(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
     return lnc_ret1(out, outcap, lnc_boolv(system(NULL) != 0));
   }
   if (cmd.tag != LNC_TSTR) {
-    lnc_runtime_error(S, "bad argument #1 to 'execute' (string expected, got %s)", lnc_typename(cmd));
+    lnc_runtime_error(S, "bad argument #1 to 'execute' (string expected, got %s)", lnc_objtypename(S, cmd));
   }
   st = system(((lnc_str *)cmd.u.gc)->data);
 #if defined(__unix__) || defined(__APPLE__)
@@ -2321,13 +2321,13 @@ static int lib_os_setlocale(lnc_state *S, lnc_value *args, int nargs, lnc_value 
   int op = 0, i;
   if (lv.tag == LNC_TSTR) l = lnc_strdata(lv);
   else if (lv.tag != LNC_TNIL)
-    lnc_runtime_error(S, "bad argument #1 to 'setlocale' (string expected, got %s)", lnc_typename(lv));
+    lnc_runtime_error(S, "bad argument #1 to 'setlocale' (string expected, got %s)", lnc_objtypename(S, lv));
   if (ov.tag == LNC_TSTR) {
     const char *o = lnc_strdata(ov);
     for (i = 0; catnames[i]; i++) if (strcmp(catnames[i], o) == 0) { op = i; break; }
     if (!catnames[i]) lnc_runtime_error(S, "bad argument #2 to 'setlocale' (invalid option '%s')", o);
   } else if (ov.tag != LNC_TNIL) {
-    lnc_runtime_error(S, "bad argument #2 to 'setlocale' (string expected, got %s)", lnc_typename(ov));
+    lnc_runtime_error(S, "bad argument #2 to 'setlocale' (string expected, got %s)", lnc_objtypename(S, ov));
   }
   r = setlocale(cat[op], l);
   return lnc_ret1(out, outcap, r ? lnc_newstr_c(S, r) : lnc_nilv());
@@ -2537,7 +2537,7 @@ static int lib_utf8_iter_lax(lnc_state *S, lnc_value *args, int nargs, lnc_value
 static int lib_utf8_codes(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value s = lnc_arg(args, nargs, 1);
   int lax = lnc_truthy(lnc_arg(args, nargs, 2));
-  if (s.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #1 to 'codes' (string expected, got %s)", lnc_typename(s));
+  if (s.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #1 to 'codes' (string expected, got %s)", lnc_objtypename(S, s));
   if (lnc_strlen(s) > 0 && (((unsigned char)lnc_strdata(s)[0]) & 0xC0) == 0x80)
     lnc_runtime_error(S, "invalid UTF-8 code");
   if (outcap >= 1) out[0] = lnc_newcclosure(S, lax ? lib_utf8_iter_lax : lib_utf8_iter, 0);
@@ -2918,11 +2918,11 @@ static int lib_debug_sethook(lnc_state *S, lnc_value *args, int nargs, lnc_value
   if (h.tag != LNC_TNIL) {
     const char *ms;
     if (h.tag != LNC_TFUNC)
-      lnc_runtime_error(S, "bad argument #1 to 'sethook' (function expected, got %s)", lnc_typename(h));
+      lnc_runtime_error(S, "bad argument #1 to 'sethook' (function expected, got %s)", lnc_objtypename(S, h));
     if (m.tag == LNC_TNUM || m.tag == LNC_TINT) m = lnc_tostring(S, m);  /* luaL_checkstring coerces */
     if (m.tag != LNC_TSTR)
       lnc_runtime_error(S, "bad argument #2 to 'sethook' (string expected, got %s)",
-        m.tag == LNC_TNIL ? (nrest < 2 ? "no value" : "nil") : lnc_typename(m));
+        m.tag == LNC_TNIL ? (nrest < 2 ? "no value" : "nil") : lnc_objtypename(S, m));
     /* The reference ignores characters it does not know. */
     for (ms = m.tag == LNC_TSTR ? lnc_strdata(m) : ""; *ms; ms++) {
       if (*ms == 'c') mask |= LNC_HOOKCALL;
@@ -2995,7 +2995,7 @@ static int lib_debug_setmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_
 
 static lnc_closure *debug_closure(lnc_state *S, lnc_value v, const char *fn) {
   if (v.tag != LNC_TFUNC) {
-    lnc_runtime_error(S, "bad argument #1 to '%s' (function expected, got %s)", fn, lnc_typename(v));
+    lnc_runtime_error(S, "bad argument #1 to '%s' (function expected, got %s)", fn, lnc_objtypename(S, v));
   }
   return (lnc_closure *)v.u.gc;
 }
@@ -3036,7 +3036,7 @@ static int lib_debug_setupvalue(lnc_state *S, lnc_value *args, int nargs, lnc_va
 static lnc_file *check_file(lnc_state *S, lnc_value *args, int nargs, int i) {
   lnc_value v = lnc_arg(args, nargs, i);
   if (v.tag != LNC_TFILE) {
-    lnc_runtime_error(S, "bad argument #%d (FILE* expected, got %s)", i, lnc_typename(v));
+    lnc_runtime_error(S, "bad argument #%d (FILE* expected, got %s)", i, lnc_objtypename(S, v));
   }
   return (lnc_file *)v.u.gc;
 }
@@ -3247,7 +3247,7 @@ static int io_write_impl(lnc_state *S, FILE *fp, lnc_value *args, int nargs) {
     if (v.tag == LNC_TSTR) fwrite(((lnc_str *)v.u.gc)->data, 1, ((lnc_str *)v.u.gc)->len, fp);
     else if (v.tag == LNC_TINT) fprintf(fp, "%lld", (long long)v.u.i);
     else if (v.tag == LNC_TNUM) fprintf(fp, "%.14g", v.u.n);
-    else lnc_runtime_error(S, "bad argument #%d to 'write' (string expected, got %s)", i + 1, lnc_typename(v));
+    else lnc_runtime_error(S, "bad argument #%d to 'write' (string expected, got %s)", i + 1, lnc_objtypename(S, v));
   }
   return 0;
 }
@@ -3378,7 +3378,7 @@ static int lib_io_lines(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     /* formats are every argument after the file name */
     return lnc_ret1(out, outcap, make_lines(S, fv, 1, args + 1, nargs - 1));
   }
-  lnc_runtime_error(S, "bad argument #1 to 'lines' (string expected, got %s)", lnc_typename(v));
+  lnc_runtime_error(S, "bad argument #1 to 'lines' (string expected, got %s)", lnc_objtypename(S, v));
   return 0;
 }
 
@@ -3482,7 +3482,8 @@ static int lib_io_input(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
     S->io_input = lnc_newfile(S, fp, 0);
   } else if (v.tag != LNC_TNIL) {
-    lnc_runtime_error(S, "bad argument #1 to 'input' (string or FILE* expected)");
+    lnc_runtime_error(S, "bad argument #1 to 'input' (FILE* expected, got %s)",
+      lnc_objtypename(S, v));
   }
   return lnc_ret1(out, outcap, S->io_input);
 }
@@ -3497,7 +3498,8 @@ static int lib_io_output(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
     if (!fp) lnc_runtime_error(S, "cannot open file '%s' (%s)", ((lnc_str *)v.u.gc)->data, strerror(errno));
     S->io_output = lnc_newfile(S, fp, 0);
   } else if (v.tag != LNC_TNIL) {
-    lnc_runtime_error(S, "bad argument #1 to 'output' (string or FILE* expected)");
+    lnc_runtime_error(S, "bad argument #1 to 'output' (FILE* expected, got %s)",
+      lnc_objtypename(S, v));
   }
   return lnc_ret1(out, outcap, S->io_output);
 }
@@ -3588,7 +3590,7 @@ static int searcher_preload(lnc_state *S, lnc_value *args, int nargs, lnc_value 
   lnc_value loader;
   char msg[600];
   if (name.tag != LNC_TSTR)
-    lnc_runtime_error(S, "bad argument #1 to 'searcher_preload' (string expected, got %s)", lnc_typename(name));
+    lnc_runtime_error(S, "bad argument #1 to 'searcher_preload' (string expected, got %s)", lnc_objtypename(S, name));
   loader = lnc_rawget(S, lnc_tablev(S->modules), name);
   if (loader.tag == LNC_TNIL) {
     snprintf(msg, sizeof msg, "\n\tno field package.preload['%s']", lnc_strdata(name));
@@ -3602,7 +3604,7 @@ static int searcher_preload(lnc_state *S, lnc_value *args, int nargs, lnc_value 
 static int searcher_lua(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value name = lnc_arg(args, nargs, 1);
   if (name.tag != LNC_TSTR)
-    lnc_runtime_error(S, "bad argument #1 to 'searcher_lua' (string expected, got %s)", lnc_typename(name));
+    lnc_runtime_error(S, "bad argument #1 to 'searcher_lua' (string expected, got %s)", lnc_objtypename(S, name));
 #ifdef LNC_DYNAMIC
   lnc_value pkg = lnc_getglobal(S, "package");
   lnc_value path = pkg.tag == LNC_TTABLE ? lnc_getfield(S, pkg, lnc_newstr_c(S, "path")) : lnc_nilv();
@@ -3680,7 +3682,7 @@ static int searcher_lua(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
 static int searcher_c(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_value name = lnc_arg(args, nargs, 1);
   if (name.tag != LNC_TSTR)
-    lnc_runtime_error(S, "bad argument #1 to 'searcher_c' (string expected, got %s)", lnc_typename(name));
+    lnc_runtime_error(S, "bad argument #1 to 'searcher_c' (string expected, got %s)", lnc_objtypename(S, name));
   lnc_value pkg = lnc_getglobal(S, "package");
   lnc_value cpath = pkg.tag == LNC_TTABLE ? lnc_getfield(S, pkg, lnc_newstr_c(S, "cpath")) : lnc_nilv();
   const char *modname = lnc_strdata(name), *p;
@@ -3741,7 +3743,7 @@ int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int ou
   lnc_value name = lnc_arg(args, nargs, 1);
   lnc_value v, loader = lnc_nilv(), extra = lnc_nilv();
   if (name.tag != LNC_TSTR) {
-    lnc_runtime_error(S, "bad argument #1 to 'require' (string expected, got %s)", lnc_typename(name));
+    lnc_runtime_error(S, "bad argument #1 to 'require' (string expected, got %s)", lnc_objtypename(S, name));
   }
   v = lnc_rawget(S, lnc_tablev(S->loaded), name);
   if (v.tag != LNC_TNIL) {
@@ -4144,6 +4146,17 @@ void lnc_openlibs(lnc_state *S) {
       lnc_poproot(S);
       lnc_poproot(S);
     }
+    lnc_poproot(S);
+    lnc_poproot(S);
+  }
+  {
+    /* The reference names a file handle "FILE*" (LUA_FILEHANDLE) in
+     * messages; type() still says userdata. */
+    lnc_value k = lnc_newstr_c(S, "__name");
+    lnc_pushroot(S, k);
+    lnc_value v = lnc_newstr_c(S, "FILE*");
+    lnc_pushroot(S, v);
+    lnc_rawset(S, file_mt, k, v);
     lnc_poproot(S);
     lnc_poproot(S);
   }

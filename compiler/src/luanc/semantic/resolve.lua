@@ -233,6 +233,18 @@ function Resolver:resolve_block(fn, block)
   self:leave_scope(fn)
 end
 
+-- A name bound to a <const>/<close> variable cannot be assigned, through
+-- the upvalue chain too; a field of it can.
+function Resolver:check_assignable(target)
+  if target.kind == "Name" and (target.binding.kind == "local" or target.binding.kind == "upval") then
+    local decl = root_decl(target.binding)
+    local attrib = decl and decl.attrib
+    if attrib == "const" or attrib == "close" then
+      self:error(target, "attempt to assign to const variable '" .. target.name .. "'")
+    end
+  end
+end
+
 function Resolver:resolve_stat(fn, stat)
   local kind = stat.kind
   if kind == "Local" then
@@ -258,13 +270,7 @@ function Resolver:resolve_stat(fn, stat)
   elseif kind == "Assign" then
     for _, target in ipairs(stat.targets) do
       self:resolve_expr(fn, target)
-      if target.kind == "Name" and (target.binding.kind == "local" or target.binding.kind == "upval") then
-        local decl = root_decl(target.binding)
-        local attrib = decl and decl.attrib
-        if attrib == "const" or attrib == "close" then
-          self:error(target, "attempt to assign to const variable '" .. target.name .. "'")
-        end
-      end
+      self:check_assignable(target)
     end
     self:resolve_expr_list(fn, stat.exprs)
   elseif kind == "CallStat" then
@@ -310,6 +316,8 @@ function Resolver:resolve_stat(fn, stat)
     self:leave_scope(fn)
   elseif kind == "FunctionStat" then
     self:resolve_expr(fn, stat.target)
+    -- `function f() end` is an assignment to f.
+    self:check_assignable(stat.target)
     self:resolve_function(fn, stat.func)
   elseif kind == "Return" then
     self:resolve_expr_list(fn, stat.exprs)

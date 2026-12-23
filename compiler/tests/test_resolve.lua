@@ -124,6 +124,8 @@ end)
 
 H.test("resolve: const and close rules", function()
   H.fails(function() resolve("local x <const> = 1; x = 2") end, "assign to const")
+  H.fails(function() resolve("local foo <const> = 10; function foo() end") end, "assign to const")
+  resolve("local t <const> = {}; function t.x() end")  -- a field of a const table is assignable
   -- The reference allows one <close> in any position of the list, with or
   -- without a value (nil closes nothing); only a second one is rejected.
   H.fails(function() resolve("local a <close>, b <close> = f(), g()") end, "multiple to%-be%-closed")

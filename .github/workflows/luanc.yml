@@ -594,6 +594,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The compile-time A/B checks out G8 and G10 in worktrees.
+          fetch-depth: 0
       - uses: leafo/gh-actions-lua@v13
         with:
           luaVersion: "5.4.9"

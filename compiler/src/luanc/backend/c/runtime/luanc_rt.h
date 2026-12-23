@@ -674,6 +674,7 @@ const char *lnc_varinfo2(lnc_state *S, lnc_value a, lnc_value b);
 /* Helpers shared with the standard library --------------------------- */
 
 const char *lnc_typename(lnc_value v);
+const char *lnc_objtypename(lnc_state *S, lnc_value v);
 lnc_value lnc_tostring(lnc_state *S, lnc_value v);
 int lnc_tonumber(lnc_value v, lnc_value *out); /* 1 on success */
 lnc_table *lnc_as_table(lnc_value v);
