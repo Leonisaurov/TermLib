@@ -25,9 +25,11 @@ mkdir -p "$BUILD"
 
 # 2. Configure and build.  Native CMake and the MinGW compiler need
 # Windows-style paths; the MSYS2 shell works with POSIX ones.
+# cygpath -m keeps a relative path relative, and CMake resolves a relative
+# source path against its own source tree: make them absolute first.
 REPO_WIN=$(cygpath -m "$PWD")
-BUILD_WIN=$(cygpath -m "$BUILD")
-LOVE_SRC_WIN=$(cygpath -m "$LOVE_SRC")
+BUILD_WIN=$(cygpath -m "$(cd "$BUILD" && pwd)")
+LOVE_SRC_WIN=$(cygpath -m "$(cd "$LOVE_SRC" && pwd)")
 MINGW_WIN=$(cygpath -m "$MINGW")
 
 # LOVE 11.5 declares cmake_minimum_required(3.1) and CMake 4 refuses
