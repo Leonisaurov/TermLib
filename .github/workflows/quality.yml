@@ -33,7 +33,7 @@ on:
       profile:
         description: "Profile to run"
         type: choice
-        options: [quick, standard, deep, g11, studio, love, asan]
+        options: [quick, standard, deep, g11, studio, love, asan, bench]
         default: deep
       luanc_ref:
         description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
@@ -69,8 +69,9 @@ jobs:
   quality:
     name: Quality lab
     # The studio profile runs a single minimal job (see studio-e2e below), the
-    # love profile only the LOVE Native job, and asan only the sanitizer job.
-    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love' && github.event.inputs.profile != 'asan'
+    # love profile only the LOVE Native job, asan only the sanitizer job and
+    # bench only the compile-cost probe.
+    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love' && github.event.inputs.profile != 'asan' && github.event.inputs.profile != 'bench'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -732,5 +733,54 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: asan-focused-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Focused compile-cost probe (workflow_dispatch profile=bench): wall time and
+  # peak RSS of the LuaNC CLI on the lab corpus at a chosen revision, so G8 and
+  # G10 are compared with the same instrument and runner label.
+  bench:
+    name: Compile-cost probe (focused)
+    if: github.event.inputs.profile == 'bench'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 git curl tar time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the LuaNC revision under test
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/deep.pin
+          set +a
+          LUANC_REF="${{ github.event.inputs.luanc_ref }}"
+          LUANC_REF=${LUANC_REF:-44af33c59a5f1b2f80507e6140f370fdce86038b}
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          echo "LUANC_ROOT=$GITHUB_WORKSPACE/quality/.work/luanc" >> "$GITHUB_ENV"
+          mkdir -p quality/.work/reports
+
+      - name: Compile-cost probe
+        run: |
+          lua5.4 quality/perf/compile_cost.lua --samples=3 \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost.md"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-cost-${{ github.run_id }}
           if-no-files-found: warn
           path: quality/.work/reports/

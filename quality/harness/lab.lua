@@ -184,15 +184,26 @@ function M.compile(file, opts)
     "--aot=" .. mode, "-O" .. level,
     "-o", M.shquote(exe),
   }, " ")
+  if opts.measure then
+    -- GNU time writes to stderr: wall seconds and peak RSS (KB) of the whole
+    -- compile, the CLI and the C compiler it spawns. An independent
+    -- instrument: it needs no cooperation from the compiler.
+    cmd = "/usr/bin/time -f '__LAB_MEASURE__ %e %M' " .. cmd
+  end
   if opts.env then cmd = "env " .. opts.env .. " " .. cmd end
   if opts.extra then cmd = cmd .. " " .. opts.extra end
   local rc, out, err = M.exec(cmd, { timeout = opts.timeout or 120, dir = outdir })
+  local measure
+  if opts.measure then
+    local secs, rss = err:match("__LAB_MEASURE__ ([%d%.]+) (%d+)")
+    if secs then measure = { seconds = tonumber(secs), rss_kb = tonumber(rss) } end
+  end
   if rc ~= 0 then
     return nil, string.format("compile exit %d\nstdout: %s\nstderr: %s",
-      rc, out:gsub("%s+$", ""), err:gsub("%s+$", ""))
+      rc, out:gsub("%s+$", ""), err:gsub("%s+$", "")), measure
   end
-  if not file_exists(exe) then return nil, "compiler exited 0 but produced no executable" end
-  return exe
+  if not file_exists(exe) then return nil, "compiler exited 0 but produced no executable", measure end
+  return exe, nil, measure
 end
 
 function M.run_exe(exe, opts)
