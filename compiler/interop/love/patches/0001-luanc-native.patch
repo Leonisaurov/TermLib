@@ -29,7 +29,7 @@ index dfb44de..e27d905 100644
  		find_package(LuaJIT REQUIRED)
  		set(LOVE_LUA_LIBRARY ${LUAJIT_LIBRARY})
  		set(LOVE_LUA_INCLUDE_DIR ${LUAJIT_INCLUDE_DIR})
-@@ -1802,6 +1813,26 @@ endif()
+@@ -1802,6 +1813,33 @@ endif()
  # love (executable)
  #
  add_executable(${LOVE_EXE_NAME} WIN32 src/love.cpp ${LOVE_RC})
@@ -52,6 +52,13 @@ index dfb44de..e27d905 100644
 +		set(LUANC_RUNTIME_INCLUDE ${LUANC_SDK_DIR}/runtime)
 +	endif()
 +	target_include_directories(${LUANC_AOT_TARGET} PRIVATE ${LUANC_RUNTIME_INCLUDE})
++endif()
++if(WIN32)
++	# PE does not interpose symbols like ELF: without this export the
++	# executable links its own copy of the SDK (love.cpp uses
++	# luaL_newstate) and the runtime's globals exist twice (the fiber
++	# entry saw a different lnc_boot and crashed).
++	set_property(TARGET ${LOVE_LIB_NAME} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--export-all-symbols")
 +endif()
  target_link_libraries(${LOVE_EXE_NAME} ${LOVE_LIB_NAME})
  set_target_properties(${LOVE_EXE_NAME} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
