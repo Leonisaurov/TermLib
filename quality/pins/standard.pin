@@ -1,14 +1,7 @@
-# Q6 standard campaign pin (G13 + G9 revalidation).
-# Observed 2026-12-22:
-#   Integration G13 dede078: matrix 50988885895 and G10 integration
-#   50988877856 green; its luanc run 50988885936 had macOS cancelled.
-#   LuaNC G9 592640c: docs-only consolidation over 57b5bb5 (luanc run
-#   50996388576 green, 14 jobs success + 1 skipped); the 592640c luanc run
-#   51000412515 was cancelled, so it is pinned by code identity, not by its
-#   own green CI.
-#   Interop tip 249a03a: luanc-interop 50991667443 and matrix 50991667654
-#   red - not a checkpoint. The last green checkpoint 9e300d8 is recorded;
-#   no interop test runs in this profile.
+# Q7 standard campaign pin (G10 revalidation).
+# See deep.pin for the checkpoint evidence: product dede078 (unchanged),
+# LuaNC G10 44af33c (docs over the green 3e482c5), Interop recorded at the
+# last green checkpoint 9e300d8 (the tip ed0cfbe had CI in progress).
 PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
+LUANC_REF=44af33c59a5f1b2f80507e6140f370fdce86038b
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

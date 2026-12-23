@@ -1,14 +1,9 @@
-# Q4 interop campaign pin (SDK, LuaFileSystem, LPeg, LuaSocket, LOVE Native).
-# Checkpoint 9e300d8: the first fully green luanc-interop run after the Q4
-# candidate 8629874 (its interop workflow was cancelled by later pushes; its
-# matrix was green). Run 50963497801 at 9e300d8 is green in every job,
-# including LOVE Native. Two commits after 8629874: a test and a docs commit.
-#
-# Q6.0 (2026-12-22): the Interop tip is 249a03a and it is NOT a checkpoint:
-#   luanc-interop 50991667443 and matrix 50991667654 are red. No interop
-#   campaign runs in Q6 until the owner publishes a green candidate; this
-#   pin keeps the last green checkpoint so a tag can never silently follow
-#   the tip.
+# Interop campaign pin (SDK, LuaFileSystem, LPeg, LuaSocket, LOVE Native).
+# Last green checkpoint: 9e300d8 (the first fully green luanc-interop run,
+# 50963497801). Q6: the tip 249a03a was red. Q7.0: the tip is ed0cfbe and its
+# luanc-interop / matrix runs were still in progress at pin time - no campaign
+# starts until the mandatory CI is green, then this pin is updated by commit.
+# No interop test runs in the standard/deep/g11 profiles; the value is recorded.
 PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
+LUANC_REF=44af33c59a5f1b2f80507e6140f370fdce86038b
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

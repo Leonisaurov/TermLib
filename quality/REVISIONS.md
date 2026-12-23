@@ -157,3 +157,19 @@ The Q5 historical reports keep their own pins (`53d9671` / `ff212b4` /
 of Q6 are `official-all-strict-592640c.json` and
 `official-all-dynamic-592640c.json`, summarised in `OFFICIAL_MATRIX.md`; the
 Q4 matrix is archived as `q4-evidence/OFFICIAL_MATRIX-ff212b4.md`.
+
+## Q7.0 reconciliation (2026-12-22)
+
+Observed before the Q7 campaigns (`git ls-remote`, `gh run list`, each
+workflow's own runs):
+
+| Component | Checkpoint | Candidate? | Evidence |
+| --- | --- | --- | --- |
+| Quality Lab | `965afbd` | yes (this branch) | Q6 report |
+| LuaNC G10 | `44af33c` | yes, by code identity | documentation only (3 files, +33/-5) over `3e482c5`, whose `luanc` run 51235301197 is green (14 jobs success + 2 skipped by design: *benchmarks (on demand)* and *diagnostics*); the `44af33c` `luanc` run 51240217383 was **cancelled**, `matrix` 51240217357 green |
+| Integration G13 | `dede078` | yes, unchanged | Q6: `matrix` and `G10 integration` green |
+| Interop | `ed0cfbe` | **not yet** | its `luanc-interop` 51241565286 and `matrix` 51241565315 were in progress at pin time; `9e300d8` stays the last green checkpoint |
+
+The LuaNC branch tip is `4fb3dbb`, later than the checkpoint; a campaign
+never follows it. The Q7 pins are `dede078` / `44af33c` / `9e300d8`
+(Interop recorded only until its mandatory CI is green).

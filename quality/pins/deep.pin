@@ -1,8 +1,14 @@
-# Q6 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
-# Same candidate as standard.pin; the official suite runs in both modes.
-# See standard.pin for the checkpoint evidence of dede078 / 592640c / 9e300d8.
+# Q7 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
+# Observed 2026-12-22:
+#   Integration G13 dede078: unchanged (matrix and G10 integration green).
+#   LuaNC G10 44af33c: documentation consolidation over 3e482c5, whose luanc
+#   run 51235301197 is green (14 jobs success + 2 skipped by design); the
+#   44af33c luanc run 51240217383 was cancelled and matrix 51240217357 is
+#   green. Pinned by code identity, not by its own green run.
+#   Interop tip ed0cfbe: its CI was still in progress at pin time; the last
+#   green checkpoint 9e300d8 is recorded and no interop test runs here.
 PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=592640ceff3ebf984346adcc55819a6f1d926673
+LUANC_REF=44af33c59a5f1b2f80507e6140f370fdce86038b
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e
 # strict = AOT contract enforced; dynamic = Native Dynamic (run-time chunks).
 OFFICIAL_MODES="strict dynamic"
