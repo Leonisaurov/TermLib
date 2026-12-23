@@ -30,7 +30,7 @@ candidate.
 | Campaign | Run | Result |
 | --- | --- | --- |
 | g11: product G14 integrated campaign (+ product-harness PTY apps) | 51442144114 | gate rejected: `g11-native-contract`, `g11-studio-e2e` |
-| deep: official suite, PTY, cache/ABI, audits at the integrated pins | 51447124846 | pending |
+| deep: official suite, PTY, cache/ABI, audits at the integrated pins | 51447124846 | gate rejected: official NEW results and `luanc-pty-studio` (the old harness) |
 | buildbench: build tool and compiler cache on the product tree | 51448539744 | PASS: compiler cache 14-16x |
 | ASan focused on `cstack` (integrated compiler) | 51447125010 | runner shutdown: `cstack` is not measurable at `ab920b2` |
 
@@ -55,8 +55,33 @@ candidate.
 The 4 NEW of the strict sample are `coroutine` (`:307`), `errors` (`:46`),
 `locals` (`:95`, AOT boundary) and `sort` (`:297`, `load`). `coroutine` fails
 here while it passed at `8c9ed1e` (Q8): the integrated checkpoint is older
-than the independent branch. The full 32-file matrix of both modes is added
-from the deep campaign (51447124846).
+than the independent branch.
+
+**Full official matrix** at the integrated pins (deep run 51447124846, 32
+files per mode, `cstack` excluded and reported below, `heavy` excluded by
+design):
+
+| Mode | Exact partition (XPASS is a subset of PASS) |
+| --- | --- |
+| strict | **9 PASS (0 XPASS) + 5 SKIP + 11 KNOWN + 5 NEW + 2 EXCLUDED = 32** |
+| dynamic | **15 PASS (2 XPASS) + 5 SKIP + 3 KNOWN + 7 NEW + 2 EXCLUDED = 32** |
+
+- **Fully passed in both modes (9)**: `api`, `bwcoercion`, `closure`, `code`,
+  `gengc`, `nextvar`, `tpack`, `tracegc`, `vararg`.
+- **Pass in dynamic only (6)**: `bitwise` (missing `bit32` module), `goto`,
+  `literals` (XPASS), `pm`, `strings` (XPASS), `utf8`.
+- **Fails in both modes (6)**: `coroutine`, `db`, `errors`, `math` (dynamic
+  PASS_STDOUT_DIFF), `sort` (dynamic PASS_STDOUT_DIFF), `verybig`.
+- **Timeout (4)**: `calls` (dynamic), `constructs` (dynamic), `gc` (dynamic),
+  `locals` (both; strict fails at the AOT boundary `:95`).
+- **Environment SKIP (5)**: `attrib`, `big`, `events`, `files`, `main`.
+- **`cstack` is not measurable at `ab920b2`**: while it runs, the runner
+  receives a shutdown signal and the job dies (deep runs 51442143927 and
+  51444870199, ASan run 51447125010) - a resource run-away, not a test
+  result. At `8c9ed1e` it failed normally at `:108` (Q8).
+- Cross-check with the independent branch: at `8c9ed1e` (Q8) strict had 10
+  PASS (3 XPASS) and dynamic 16 PASS (5 XPASS); `ab920b2` is slightly worse,
+  consistent with being older (`coroutine` fails here, passes there).
 
 ## Q9.2 DYNABI convergence
 
@@ -69,9 +94,13 @@ from the deep campaign (51447124846).
   relocate, use, uninstall), which is the real convergence test: the runtime
   finds its own compiler next to the executable (the integration patch) and
   the relocated distribution works.
-- **Cache identity and invalidation**: the dynamic cache tests run in the deep
-  campaign at `ab920b2` (pending); the integrated corpus and the product suite
-  pass.
+- **Cache identity and invalidation**: the dynamic cache/ABI tests pass at
+  `ab920b2` (deep run 51447124846, `luanc-dynamic-cache.status` 0: identity,
+  full content hash, private directory, concurrent and interrupted builds);
+  the integrated corpus and the product suite pass.
+- **Studio native PTY**: the deep run with `ab920b2`'s older harness still
+  fails the `Studio` start text, while the g11 run with G14's harness passes
+  the same app: the difference is the harness marker, now on the Files panel.
 
 ## Q9.3 Integrated performance (LuaMake and Studio)
 
@@ -127,8 +156,8 @@ harnesses). The SDK verdict is not repeated without a green checkpoint.
 | 3 | Studio conventional | **APROBAR CON CONDICIONES** | QA-021 persists: the completion dialog fails 3/3 in the lab |
 | 4 | Native launcher | **RECHAZAR** | QA-020 persists at G14: the probe invokes an interpreter (exit 99) |
 | 5 | TermLib Native | **APROBAR** | install/relocate/upgrade/uninstall green |
-| 6 | LuaNC AOT strict | **RECHAZAR** | the strict suite still fails many files (4 NEW in the 21-file sample at `ab920b2`; the full matrix is added from the deep run) |
-| 7 | Native Dynamic | **RECHAZAR** | it runs more files than strict but still fails part of the suite; the full matrix is added from the deep run |
+| 6 | LuaNC AOT strict | **RECHAZAR** | 9 PASS of 32, 5 NEW, several files at the AOT contract; `cstack` not measurable |
+| 7 | Native Dynamic | **RECHAZAR** | 15 PASS (2 XPASS) of 32, 7 NEW (timeouts, text diffs); better than strict, still far from the reference |
 | 8 | Interop SDK | **NO VERIFICADO** in Q9 | no green checkpoint |
 | 9 | LOVE Native | **RECHAZAR como experimental** | last evidence: L3 fails in both harnesses |
 | 10 | Conventional alpha | **APROBAR CON CONDICIONES** | TermLib + LuaMake + Studio green except QA-021 |
