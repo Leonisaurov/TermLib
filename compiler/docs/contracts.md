@@ -170,7 +170,9 @@ another mode.
   `luanc-dynamic-5`), `lnc_dynruntime()` (content signature of the
   runtime it was built with), `lnc_dyninit(lnc_state*)` and
   `lnc_dynopen(lnc_state*, lnc_value env, lnc_value *out)`. The host
-  checks the ABI string and the runtime signature before calling; a
+  checks the ABI string and the runtime signature before calling (the
+  invalidation policy of the dynamic and object caches is in
+  `docs/EXTENSIONS.md`); a
   mismatch is an error. The host exports its runtime symbols
   (`-rdynamic`); the module carries no runtime of its own.
 - **Cache identity.** Chunk bytes, chunk name, ABI string, runtime
