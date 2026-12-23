@@ -171,3 +171,27 @@ local co4 = coroutine.create(function ()
   coroutine.yield(a and a.what, b and b.what)
 end)
 print("resumer levels", coroutine.resume(co4))
+
+-- the exact event trace of a coroutine under a "clr" hook, C functions
+-- included (official coroutine.lua)
+local trace_co = coroutine.create(function ()
+  coroutine.yield(10)
+  return 20
+end)
+local trace = {}
+debug.sethook(trace_co, function (e) trace[#trace + 1] = e end, "clr")
+repeat until not coroutine.resume(trace_co)
+debug.sethook(trace_co)
+print("trace", table.concat(trace, " "))
+
+-- the currentline of an outer level is the call it is suspended in
+local function probe_outer()
+  local function inner()
+    return debug.getinfo(2, "l").currentline
+  end
+  local call = debug.getinfo(1, "l").currentline + 1
+  local got = inner()
+  return got, call
+end
+local got, call = probe_outer()
+print("outer currentline", got == call)

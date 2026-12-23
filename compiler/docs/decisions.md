@@ -186,7 +186,7 @@ flags, the runtime signature, `CC`, and OS/architecture.  The runtime
 signature is a hash of the runtime sources, compiled into the host
 (`LNC_RUNTIME_SIG`) and exported by each module (`lnc_dynruntime()`): a
 module built by a different runtime is refused before it can touch the
-host state, and the ABI (`lnc_dynabi()`, currently `luanc-dynamic-3`) is
+host state, and the ABI (`lnc_dynabi()`, currently `luanc-dynamic-5`) is
 checked first.  The artifact is published atomically (module first,
 checksum second, checksum only when the published file is the one this
 process built) and accepted only when its full content hash matches the

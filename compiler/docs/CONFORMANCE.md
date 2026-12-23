@@ -73,12 +73,16 @@ remaining official files; its outputs are uploaded as an artifact.
 | QA-031/032 | still CORREGIDO in the source; the lab's executed confirmation of QA-031 stays partial (Q7) |
 | QA-035/036 | NOT CLOSED: no crash in the G10/G11 campaigns, but the lab keeps them open for one clean campaign (they are intermittent) |
 | QA-003, QA-023, QA-026 | still open (Q7): QA-023's `closure.lua` now passes the official run after the weak-table scrub; the QA stays open until the lab revalidates |
-| Official suite (7b48cf6) | **11 pass** (`bitwise`, `bwcoercion`, `closure`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort` pass with a nondeterministic-text difference); 2 skip (the reference fails `attrib`, `files`); `coroutine` and `errors` fail; `calls` (AOT boundary: bytecode loading), `constructs`, `gc`, `locals` TIMEOUT (cost of native compilation per load) |
+| Official suite (23f949c) | **12 pass** (`bitwise`, `bwcoercion`, `closure`, `coroutine`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg`; `math` and `sort` pass with a nondeterministic-text difference); 2 skip (the reference fails `attrib`, `files`); `errors` fails at `:30` (one variable-detail case left, L-010); `calls` (AOT boundary: bytecode loading), `constructs`, `gc`, `locals` TIMEOUT (cost of native compilation per load) |
 | load() messages | the dynamic loader compiles the chunk as written and reports errors against the original source in the reference format (`chunkid:line: message near token`); the compiler keeps its detailed format for the CLI |
 | Error details | names follow the active local at the instruction (live ranges), method lookups report  method 'x', and a C function reports its own line, not a stale one from the function that returned |
 | C frames | pcall/xpcall expose their C frame to __close handlers even when called in tail position |
+| xpcall | the message handler is not passed as an argument to the protected function (it was, so `xpcall(pcall, h, f)` never ran `f`) |
+| Tail calls | an unbounded result window staged in the tail buffer is bounded by the buffer, not by the nearest frame (after a yield, pcall returned only its status) |
+| Hooks in C | C functions emit call/return hook events; a frame exposes the line of the call it is executing (`getinfo(2, 'l')` from a callee) |
+| Nested resumes | a shared depth limit fails an infinite recursion of coroutines with "C stack overflow" at 200, like the reference's `nCcalls` (it used to create 524k threads until `mmap` failed) |
 | math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
-| Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache |
+| Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache (measured on `01_values`: cold 1679 ms, warm 152 ms, `--no-cache` 1564 ms) |
 
 ## Last campaign (CI run 50936296155, pin b712999)
 

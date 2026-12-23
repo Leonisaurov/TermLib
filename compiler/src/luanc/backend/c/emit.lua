@@ -11,7 +11,7 @@ local types = require("luanc.analysis.types")
 local M = {}
 -- Version of the Native Dynamic ABI (entry points, value layout and state
 -- fields a loaded module may use).  Bump it on any incompatible change.
-M.DYNABI = "luanc-dynamic-4"
+M.DYNABI = "luanc-dynamic-5"
 
 -- Content signature of the runtime sources this compiler emits against.
 -- Every dynamic module exports it (lnc_dynruntime) and the host checks it
@@ -162,6 +162,12 @@ local ARITH_RT = {
   UNM = "lnc_unm", BNOT = "lnc_bnot", LEN = "lnc_len",
 }
 
+-- Binary arithmetic opcodes whose runtime error picks the bad operand.
+local ARITH2 = {
+  ADD = true, SUB = true, MUL = true, DIV = true, IDIV = true, MOD = true,
+  POW = true, BAND = true, BOR = true, BXOR = true, SHL = true, SHR = true,
+}
+
 local function emit_function(fn, out, opts)
   local w = function(s) out[#out + 1] = s end
   -- Type-proven specializations are optimizations: -O0 emits the generic
@@ -239,8 +245,17 @@ local function emit_function(fn, out, opts)
     local c = fn.consts and fn.consts[k]
     return c and c.kind == "str" and c.value or nil
   end
-  local function block_varinfos(instrs)
-    local origin, map = {}, {}
+  -- One origin map per function: a register keeps its name across block
+  -- boundaries (the reference resolves names per instruction, not per block).
+  local origin = {}
+  local function block_varinfos(block)
+    local instrs = block.instrs
+    local map = {}
+    -- Registers holding a merged and/or value: the reference's TESTSET is
+    -- opaque to its error-name algorithm, so these have no name.
+    if block.opaque then
+      for reg in pairs(block.opaque) do origin[reg] = nil end
+    end
     local current_seq
     -- A slot's name at an instruction: the innermost declaration whose live
     -- range contains it.  Slots are reused by later scopes, so the last
@@ -257,9 +272,13 @@ local function emit_function(fn, out, opts)
       return best and best.name or nil
     end
     local function reg_origin(reg)
+      -- Like the reference's getobjname: an active local in the slot wins
+      -- over any tracked origin (it is the register's declared identity).
+      local sn = slot_name_at(reg, current_seq)
+      if sn and sn ~= "" then return sn, "local" end
       local o = origin[reg]
       if o then return o.name, o.what end
-      local sn = slot_name_at(reg, current_seq) or (fn.slotnames and fn.slotnames[reg])
+      sn = fn.slotnames and fn.slotnames[reg]
       if sn and sn ~= "" then return sn, "local" end
       return nil
     end
@@ -277,13 +296,24 @@ local function emit_function(fn, out, opts)
       local op = instr.op
       current_seq = instr.seq
       if ir.may_fail(op) then
-        local regs = {}
-        for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
-          if instr[key] then regs[#regs + 1] = instr[key] end
+        -- Binary arithmetic: the runtime names the operand that is not a
+        -- number, so both names travel (separated by \1) when both exist.
+        if ARITH2[op] and instr.a and instr.b then
+          local n1, w1 = reg_origin(instr.a)
+          local n2, w2 = reg_origin(instr.b)
+          if n1 and n2 then
+            map[idx] = w1 .. " '" .. n1 .. "'\1" .. w2 .. " '" .. n2 .. "'"
+          end
         end
-        for _, reg in ipairs(regs) do
-          local name, what = reg_origin(reg)
-          if name then map[idx] = what .. " '" .. name .. "'"; break end
+        if not map[idx] then
+          local regs = {}
+          for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
+            if instr[key] then regs[#regs + 1] = instr[key] end
+          end
+          for _, reg in ipairs(regs) do
+            local name, what = reg_origin(reg)
+            if name then map[idx] = what .. " '" .. name .. "'"; break end
+          end
         end
       end
       if instr.dst then origin[instr.dst] = nil end
@@ -327,14 +357,56 @@ local function emit_function(fn, out, opts)
     return map
   end
 
+  -- Origins are tracked in execution order (reverse postorder from the
+  -- entry block), not in block-storage order: a branch that assigns a
+  -- register must be scanned before the join that clears it.
+  local order = {}
+  do
+    local function succs(block)
+      local out = {}
+      if block.next then out[#out + 1] = block.next end
+      for _, instr in ipairs(block.instrs) do
+        if instr.target then out[#out + 1] = instr.target end
+      end
+      return out
+    end
+    local entry = fn.blocks[1]
+    local seen, post = { [entry] = true }, {}
+    local stack = { { entry, 1, succs(entry) } }
+    while #stack > 0 do
+      local top = stack[#stack]
+      local succ, i = top[3], top[2]
+      if i <= #succ then
+        top[2] = i + 1
+        local s = succ[i]
+        if not seen[s] then
+          seen[s] = true
+          stack[#stack + 1] = { s, 1, succs(s) }
+        end
+      else
+        post[#post + 1] = top[1]
+        stack[#stack] = nil
+      end
+    end
+    for i = #post, 1, -1 do order[#order + 1] = post[i] end
+  end
+  local varinfos_by_id = {}
+  for _, block in ipairs(order) do
+    varinfos_by_id[block.id] = block_varinfos(block)
+  end
+
   for _, block in ipairs(fn.blocks) do
     w(string.format("L%d: ;", block.id))
-    local varinfos = block_varinfos(block.instrs)
+    local varinfos = varinfos_by_id[block.id] or {}
     for idx, instr in ipairs(block.instrs) do
       local op = instr.op
       setwhere(instr)
       if varinfos[idx] then
         w(string.format("  S->varinfo = %s;", cstring(varinfos[idx])))
+      elseif ir.may_fail(op) then
+        -- The detail is per instruction: a stale name from a previous one
+        -- must not be reported for an error that has no name.
+        w("  S->varinfo = NULL;")
       end
       if op == "MOVE" then
         w(string.format("  r[%d] = r[%d];", instr.dst, instr.src))

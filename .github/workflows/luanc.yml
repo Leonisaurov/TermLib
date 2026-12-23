@@ -164,6 +164,8 @@ jobs:
           LUANC_ROOT: ${{ github.workspace }}
           # dynamic load() compiles at run time by invoking this command
           LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+          # Measured G12.2 option: link dynamic modules with ld directly.
+          LUANC_DYNLINK: ld
         run: |
           mkdir -p build/quality
           sh quality/oracle/fetch_official.sh
@@ -294,6 +296,28 @@ jobs:
                 --log-file=$GITHUB_WORKSPACE/build/quality/valgrind-$f.log /tmp/valgrind-$f ) || true
             cat build/quality/valgrind-$f.log
           done
+      - name: Long-budget official run of the cost-bound files
+        # TIMEOUT at 120 s is a harness limit, not a suite verdict.  This
+        # runs constructs/gc/locals with a 900 s budget in the optimized
+        # configuration (native CLI, direct ld) to see whether they pass
+        # or really fail.  On demand ([long]) because it can take ~45 min.
+        if: contains(github.event.head_commit.message, '[long]')
+        timeout-minutes: 55
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_RUNTIME_DIR: ${{ github.workspace }}/compiler/src/luanc/backend/c/runtime
+        run: |
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tools/luanc.lua \
+            --root compiler/src -o /tmp/luanc-native-cli
+          sh quality/oracle/fetch_official.sh
+          LUANC_BIN=/tmp/luanc-native-cli LUANC_DYNLINK=ld \
+          timeout 3000 lua quality/oracle/run_official.lua --level=1 --mode=dynamic --timeout=900 \
+            --files=constructs,gc,locals \
+            --json=build/quality/official-long.json --md=build/quality/official-long.md || true
       - name: Official closure.lua profile (line ladder)
         # QA-023: closure.lua is far slower natively than in the reference.
         # The ladder runs prefixes of the file and prints the wall time of
@@ -600,6 +624,29 @@ jobs:
             t1=$(date +%s%N)
             echo "no-cache: $(( (t1-t0)/1000000 )) ms"
           } | tee object-cache.txt
+      - name: Compile-time A/B across revisions (G8, G10, G12)
+        # The Quality Lab measured G10 16-17% slower than G8 on its corpus;
+        # this repeats the measurement with one harness on this corpus and
+        # adds G12, so the number is comparable across revisions.
+        env:
+          CC: gcc
+        run: |
+          mkdir -p build/bench
+          for rev in G8:ff212b4 G10:3e482c5 G12:HEAD; do
+            label=${rev%%:*}; ref=${rev#*:}
+            if [ "$label" = G12 ]; then
+              cli="lua compiler/tools/luanc.lua"; root="compiler/src"
+            else
+              dir=/tmp/rev-$label
+              git worktree add -f "$dir" "$ref" >/dev/null
+              cli="lua $dir/compiler/tools/luanc.lua"; root="$dir/compiler/src"
+            fi
+            python3 compiler/tools/bench_compile.py --label "$label" \
+              --cli "$cli" --root "$root" --corpus quality/corpus/valid \
+              --cache /tmp/bench-corpus-$label \
+              --out build/bench/corpus-$label.json
+          done
+          git worktree remove --force /tmp/rev-G8 /tmp/rev-G10
       - name: Per-stage profile (interpreted vs native)
         env:
           LUA: lua
@@ -618,6 +665,7 @@ jobs:
             stage-profile-interpreted.txt
             stage-profile-native.txt
             object-cache.txt
+            build/bench
           if-no-files-found: error
 
   # A second real operating system: executes the corpus on macOS (Mach-O,

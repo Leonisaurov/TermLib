@@ -71,9 +71,11 @@ evidence.
   error the reference names the operand that is not a number, while the
   emitter can only prefer a statically known name, so when the optimizer
   folds away the read that carried the name the reported operand can
-  differ (3 of the 94 `checkmessage` cases of the official `errors.lua`;
-  a folded MOVE keeps its source as a name hint, the rest need origin
-  propagation across blocks).
+  differ only where the reference deliberately loses the name: a value
+  produced by a short-circuit expression (`(aaa or aaa) + ...`) is named
+  by our register-origin pass but not by the reference's TESTSET-based
+  algorithm, so the official `errors.lua` still rejects one assert that
+  requires the message to contain no name.
   Argument errors raised by C library functions also carry the caller's
   source location (the reference prints none for a C function) and name
   the library function rather than the caller's `'?'`.
@@ -138,7 +140,10 @@ evidence.
   binary mode, `local f = load; f(...)`, a shadowed `_ENV` without an
   explicit env, and `loadfile`/`dofile` resources.
   `string.dump` raises "unable to dump given function" because every
-  function is native.
+  function is native.  The official `calls.lua` loads binary chunks
+  (`load(string.dump(f))`): it cannot pass without a bytecode loader,
+  which the strict AOT contract excludes by design - a documented
+  boundary, not a bug.
 - **L-027** The table array part only grows through constructors and raw
   integer writes; `t[#t+1] = v` is correct but may use the hash part and
   be slower.

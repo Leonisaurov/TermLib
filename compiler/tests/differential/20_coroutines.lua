@@ -239,3 +239,11 @@ print("lost", lost)
 local pco = coroutine.create(pcall)
 local pa, pb, pc = coroutine.resume(pco, function() error({code = 7}, 0) end)
 print("pcall entry", pa, pb, type(pc))
+
+-- an infinite recursion of coroutines fails like the reference: the C-call
+-- limit is shared (official coroutine.lua).  The message accumulates one
+-- position per wrap level in the reference, so only its content is checked.
+local inf
+inf = function (x) coroutine.wrap(x)(x) end
+local oki, erri = pcall(inf, inf)
+print("infinite", oki, tostring(erri):match("C stack overflow") ~= nil)

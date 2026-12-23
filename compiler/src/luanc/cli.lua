@@ -30,7 +30,7 @@ local function usage()
     "  --message-style=detailed|reference  error message format (default detailed)",
     "  --load-chunk          compile a load() chunk: wraps the source as a function",
     "                        body and reports errors like the reference load()",
-    "  --no-cache            do not reuse compiled runtime objects",
+    "  --no-cache            do not reuse any cached artifact",
     "  -O0 | -O1 | -O2       optimization level (default -O1)",
     "",
     "examples:",
@@ -289,6 +289,7 @@ function run_source(source, opts, chunkname)
   -- A load() chunk is unique and keeps the cache off (the loader has its
   -- own module cache).
   opts.cache_objects = not opts.load_chunk and not opts.no_cache
+  if opts.no_cache then opts.cache = false end
   if not opts.output then
     local name = opts.input:match("([^/\\]+)$") or opts.input
     name = name:gsub("%.lua$", "")
@@ -325,7 +326,8 @@ function M.main(argv, env)
   profile.record("startup", profile.now())
   local cmd = argv[1] or "help"
   if cmd == "version" or cmd == "--version" then
-    io.write("luanc " .. driver.VERSION .. "\n")
+    io.write("luanc " .. driver.VERSION .. " (native dynamic abi "
+      .. require("luanc.backend.c.emit").DYNABI .. ")\n")
     return 0
   elseif cmd == "help" or cmd == "--help" or cmd == "-h" then
     io.write(usage(), "\n")
@@ -357,8 +359,16 @@ function M.main(argv, env)
     end
     return code
   elseif cmd == "build" then
-    local path = argv[2] or "luanc.project.lua"
-    local ok, result = pcall(driver.compile_manifest, path, { loader = env.loader })
+    -- A manifest carries the project's own settings; explicit CLI
+    -- options still win (they are the same as for compile).
+    local margv = argv
+    if not argv[2] then margv = { argv[1], "luanc.project.lua" } end
+    local opts, err = parse_args(margv, 2)
+    if not opts then fail(err) end
+    opts.loader = env.loader
+    opts.cache = not opts.no_cache
+    opts.cache_objects = not opts.no_cache
+    local ok, result = pcall(driver.compile_manifest, opts.input, opts)
     if not ok then
       io.stderr:write("luanc: " .. tostring(result) .. "\n")
       return 1

@@ -274,6 +274,11 @@ function Lowering:lower_andor(node, dst)
   self:start(self:new_block())
   self:lower_into(node.rhs, dst)
   self:start(endb)
+  -- The reference compiles `a and b` / `a or b` through TESTSET, and its
+  -- error-name algorithm does not look through it: the merged value has no
+  -- name.  Record the register so the backend's origin pass clears it.
+  endb.opaque = endb.opaque or {}
+  endb.opaque[dst] = true
 end
 
 function Lowering:lower_expr(node)

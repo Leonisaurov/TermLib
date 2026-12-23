@@ -1175,12 +1175,16 @@ void lnc_pushframe(lnc_state *S, lnc_frame *fr, lnc_value *r, int n, lnc_upval *
   fr->ncells = ncells;
   fr->tbc_base = S->ntbc;
   fr->callwhere = S->where;
+  fr->currentline = NULL;
   fr->cl = NULL;
   fr->name = S->callname;
   fr->namewhat = S->callwhat;
   S->callname = NULL;
   S->callwhat = NULL;
   fr->prev = S->frames;
+  /* While this frame runs, the one below it is suspended in this call:
+   * that call is its current line (debug.getinfo 'l' of outer levels). */
+  if (fr->prev) fr->prev->currentline = S->where;
   S->frames = fr;
 }
 
@@ -1278,6 +1282,12 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   } else if (lnc_in_stack(S, outbase)) {
     /* All results: the shared stack is the bound, not the frame. */
     outcap = S->stacksize - (int)(outbase - S->stack);
+  } else if (S->tailbuf != NULL && outbase >= S->tailbuf &&
+             outbase < S->tailbuf + S->tailcap) {
+    /* A tail call stages its results in the tail buffer and the trampoline
+     * propagates them: the buffer is the bound (a frame-based bound here is
+     * garbage and dropped every result after a yield). */
+    outcap = (int)(S->tailbuf + S->tailcap - outbase);
   } else {
     lnc_frame *fr = S->frames;
     outcap = fr ? fr->n - (int)(outbase - fr->r) : 0;
@@ -1317,13 +1327,26 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       continue;
     }
     cl = (lnc_closure *)f.u.gc;
-    if (cl->is_c) { S->hooktail = 0; S->callname = NULL; S->callwhat = NULL; }
-    if (cl->is_c == 1) {
-      n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
-    } else if (cl->is_c == 2) {
-      n = cl->f.cfnup(S, cl, base + 1, nargs, outbase, outcap);
-    } else {
-      n = cl->f.lfn(S, cl, base + 1, nargs, outbase, outcap);
+    {
+      /* A C function emits call/return hook events like the reference
+       * (Lua functions do it in their own prologue and return sites).  A
+       * tail call already reported its tail event: it is not a new call. */
+      int hooked = 0;
+      if (cl->is_c) {
+        int tail = S->hooktail;
+        S->hooktail = 0;
+        S->callname = NULL;
+        S->callwhat = NULL;
+        if (!tail && S->hookmask) { lnc_hook_call(S); hooked = 1; }
+      }
+      if (cl->is_c == 1) {
+        n = cl->f.cfn(S, base + 1, nargs, outbase, outcap);
+      } else if (cl->is_c == 2) {
+        n = cl->f.cfnup(S, cl, base + 1, nargs, outbase, outcap);
+      } else {
+        n = cl->f.lfn(S, cl, base + 1, nargs, outbase, outcap);
+      }
+      if (hooked) lnc_hook_return(S);
       if (n == -1) {
         base = S->tailbuf;
         nargs = S->tailn - 1;
@@ -1368,6 +1391,25 @@ void lnc_error(lnc_state *S, lnc_value err) {
 const char *lnc_varinfo(lnc_state *S) {
   if (!S->varinfo) return "";
   snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%s)", S->varinfo);
+  return S->varinfobuf;
+}
+
+/* The variable detail of a binary arithmetic operation.  The emitter may
+ * have stored both operand names separated by '\1'; the reference names
+ * the operand that is not a number (luaG_opinterror). */
+const char *lnc_varinfo2(lnc_state *S, lnc_value a, lnc_value b) {
+  const char *s = S->varinfo;
+  const char *sep;
+  if (!s) return "";
+  sep = strchr(s, '\1');
+  if (sep != NULL) {
+    int a_num = (a.tag == LNC_TINT || a.tag == LNC_TNUM);
+    const char *pick = a_num ? sep + 1 : s;
+    int len = pick == s ? (int)(sep - s) : (int)strlen(pick);
+    snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%.*s)", len, pick);
+    return S->varinfobuf;
+  }
+  snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%s)", s);
   return S->varinfobuf;
 }
 
@@ -1629,6 +1671,22 @@ static lnc_value lnc_call2(lnc_state *S, lnc_value f, lnc_value a, lnc_value b) 
   return base[0];
 }
 
+/* Calls a metamethod with the reference's error naming: an uncallable
+ * metamethod reports metamethod '<event>' (luaG_funcnamefromcode), not the
+ * name of an operand.  The saved detail is restored on success. */
+static lnc_value lnc_callmeta(lnc_state *S, lnc_value mm, lnc_value a, lnc_value b,
+                              const char *event) {
+  const char *saved = S->varinfo;
+  char buf[32];
+  snprintf(buf, sizeof buf, "metamethod '%s'", event + 2);  /* skip "__" */
+  S->varinfo = buf;
+  {
+    lnc_value r = lnc_call2(S, mm, a, b);
+    S->varinfo = saved;
+    return r;
+  }
+}
+
 static lnc_value lnc_call3(lnc_state *S, lnc_value f, lnc_value a, lnc_value b, lnc_value c) {
   lnc_value base[5];
   base[0] = f; base[1] = a; base[2] = b; base[3] = c;
@@ -1850,21 +1908,22 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         /* A number without an exact integer value is its own error, as in
          * the reference (luaG_tointerror). */
         if (lnc_isnum(a) && !lnc_toint(a, &tmp))
-          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo2(S, a, b));
         if (op != LNC_A_BNOT && lnc_isnum(b) && !lnc_toint(b, &tmp))
-          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo2(S, a, b));
         if (lnc_isnum(a)) bad = b;
-        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo2(S, a, b));
       } else {
         lnc_value tmp;
         if (lnc_tonumforarith(a, &tmp)) bad = b;
-        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo2(S, a, b));
       }
     }
     /* Unary operators call the metamethod with the operand twice,
      * like the reference (its callbinTM always passes two arguments). */
-    if (op == LNC_A_UNM || op == LNC_A_BNOT) return lnc_call2(S, mm, a, a);
-    return lnc_call2(S, mm, a, b);
+    if (op == LNC_A_UNM || op == LNC_A_BNOT)
+      return lnc_callmeta(S, mm, a, a, lnc_arith_event[op]);
+    return lnc_callmeta(S, mm, a, b, lnc_arith_event[op]);
   }
 }
 
@@ -1949,7 +2008,7 @@ int lnc_lt_slow(lnc_state *S, lnc_value a, lnc_value b) {
       }
       lnc_runtime_error(S, "attempt to compare %s with %s", lnc_typename(a), lnc_typename(b));
     }
-    return lnc_truthy(lnc_call2(S, mm, a, b));
+    return lnc_truthy(lnc_callmeta(S, mm, a, b, "__lt"));
   }
 }
 
@@ -1962,11 +2021,11 @@ int lnc_le_slow(lnc_state *S, lnc_value a, lnc_value b) {
   {
     lnc_value mm = lnc_metamethod(S, a, "__le");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, b, "__le");
-    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_call2(S, mm, a, b));
+    if (mm.tag != LNC_TNIL) return lnc_truthy(lnc_callmeta(S, mm, a, b, "__le"));
     /* No __le: the reference tries b < a and negates it. */
     mm = lnc_metamethod(S, b, "__lt");
     if (mm.tag == LNC_TNIL) mm = lnc_metamethod(S, a, "__lt");
-    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_call2(S, mm, b, a));
+    if (mm.tag != LNC_TNIL) return !lnc_truthy(lnc_callmeta(S, mm, b, a, "__lt"));
     if (a.tag == b.tag && (a.tag == LNC_TTABLE || a.tag == LNC_TFUNC)) {
       lnc_runtime_error(S, "attempt to compare two %s values", lnc_typename(a));
     }
@@ -2000,7 +2059,7 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
       m1 = lnc_metamethod(S, a, "__eq");
       if (m1.tag == LNC_TNIL) m1 = lnc_metamethod(S, b, "__eq");
       if (m1.tag == LNC_TNIL) return 0;
-      return lnc_truthy(lnc_call2(S, m1, a, b));
+      return lnc_truthy(lnc_callmeta(S, m1, a, b, "__eq"));
     }
     default: return a.u.gc == b.u.gc;
   }
@@ -2546,7 +2605,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-4"
+#define LNC_DYNABI "luanc-dynamic-5"
 
 /* Content signature of the runtime this host carries (set by build.lua from
  * the runtime sources); dynamic modules export theirs and must match. */
@@ -2827,8 +2886,10 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   {
     const char *cflags = getenv("LUANC_CFLAGS");
     const char *optimize = getenv("LUANC_OPTIMIZE");
+    const char *dynlink = getenv("LUANC_DYNLINK");
     if (cflags && *cflags) key = lnc_hash64(cflags, strlen(cflags), key);
     if (optimize && *optimize) key = lnc_hash64(optimize, strlen(optimize), key);
+    if (dynlink && *dynlink) key = lnc_hash64(dynlink, strlen(dynlink), key);
   }
 #if defined(__linux__)
   key = lnc_hash64("linux", 5, key);

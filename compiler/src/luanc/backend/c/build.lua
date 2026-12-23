@@ -146,7 +146,15 @@ function M.build_units(units, opts)
   local quoted = {}
   for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
   local link
-  if opts.shared then
+  -- LUANC_DYNLINK=ld: link a dynamic module with the system linker
+  -- directly, skipping the compiler driver and its startup files (a
+  -- measured 25 ms per load on Linux).  cc remains the default and the
+  -- portable path.
+  local dynlinker = os.getenv("LUANC_DYNLINK")
+  if opts.shared and dynlinker == "ld" and package.config:sub(1, 1) == "/" then
+    link = string.format("ld -shared -Bsymbolic -z noexecstack -o %s %s -lm",
+      shquote(output), table.concat(quoted, " "))
+  elseif opts.shared then
     -- -Bsymbolic: the module's own references bind to its own definitions.
     -- Without it, ELF interposition resolves e.g. lnc_unit_0_init to the
     -- host executable's copy and the module's constant pools stay empty.

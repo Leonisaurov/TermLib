@@ -17,12 +17,15 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 
 #if defined(_WIN32)
 #  define LNC_WINDOWS 1
+#  define LNC_TLS __declspec(thread)
 #  include <windows.h>
 #else
 #  define LNC_POSIX 1
+#  define LNC_TLS _Thread_local
 #  include <sys/mman.h>
 #  include <unistd.h>
 #endif
@@ -158,8 +161,9 @@ void lnc_asm_switch(void **from_sp, void *to_sp);
 
 /* The coroutine whose entry function is about to run.  makecontext passes
  * no arguments and fibers get theirs from the API, so the swap sets this
- * immediately before switching; only one thread runs at a time. */
-static lnc_thread *lnc_boot;
+ * immediately before switching; only one thread runs at a time.  Thread
+ * local: two OS threads may each be inside their own state's swap. */
+static LNC_TLS lnc_thread *lnc_boot;
 
 static void lnc_co_entry(void);
 
@@ -272,10 +276,15 @@ static char *lnc_alloc_cstack(size_t *usable, size_t *guard) {
   return p;
 }
 
+/* Live coroutine C stacks: a failed mmap reports how many are held, which
+ * separates a leak from a genuine limit.  Thread local like the stacks. */
+static LNC_TLS long lnc_cstacks_live = 0;
+
 static void lnc_free_cstack(lnc_thread *t) {
   if (t->cstack) {
     munmap(t->cstack, t->cstack_size);
     t->cstack = NULL;
+    if (lnc_cstacks_live > 0) lnc_cstacks_live--;
   }
 }
 
@@ -309,7 +318,12 @@ static void lnc_ctx_create(lnc_thread *t) {
   {
     size_t guard = 0;
     char *p = lnc_alloc_cstack(&size, &guard);
-    if (!p) { fprintf(stderr, "luanc: cannot allocate a coroutine stack\n"); exit(1); }
+    if (!p) {
+      fprintf(stderr, "luanc: cannot allocate a coroutine stack (%zu bytes, %ld live): %s\n",
+              size, lnc_cstacks_live, strerror(errno));
+      exit(1);
+    }
+    lnc_cstacks_live++;
     t->cstack = p;
     t->cstack_size = size + guard;
     t->st.cstack_limit = size / 5 * 4;
@@ -594,6 +608,15 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
     if (outcap > 0) out[0] = lnc_newstr_c(S, "cannot resume non-suspended coroutine");
     return -1;
   }
+  /* The reference's C-call limit (nCcalls) is shared by every coroutine, so
+   * an infinite recursion of resumes fails with "C stack overflow".  Here
+   * each thread has its own C stack, so the depth is counted in the shared
+   * state instead. */
+  if (S->resume_depth >= 200) {
+    if (outcap > 0) out[0] = lnc_newstr_c(S, "C stack overflow");
+    return -1;
+  }
+  S->resume_depth++;
   /* Copy the arguments while the caller is still the running thread: they
    * live on its stack and must cross into the thread's heap buffer before
    * any switch (and any allocation) can invalidate that reasoning. */
@@ -623,6 +646,7 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
   lnc_ctx_switch(cur, co);
   lnc_thread_load(S, cur);
   S->frames = rfr.prev;  /* running again: drop the synthetic C frame */
+  S->resume_depth--;
   if (co->failed) {
     if (outcap > 0) out[0] = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
     return -1;

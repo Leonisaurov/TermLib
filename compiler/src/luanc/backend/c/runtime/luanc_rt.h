@@ -122,6 +122,7 @@ struct lnc_frame {
   int ncells;          /* static size of cells (n may grow past it) */
   int tbc_base;        /* first entry in S->tbc belonging to this frame */
   const char *callwhere; /* source position of the call that created it */
+  const char *currentline; /* source position of the call it is executing */
   lnc_closure *cl;     /* the function running in this frame */
   /* How the function was called ("f", "field"): recovered by codegen from
    * the call site's register and reported by debug.getinfo 'n'. */
@@ -349,6 +350,10 @@ struct lnc_state {
    * void* so the layout is identical whether or not the loader is
    * compiled in (a loaded module shares this header). */
   void *dynmods;
+  /* Nested resumes in flight, shared by every thread: the reference's
+   * nCcalls limit makes an infinite recursion of coroutines raise "C
+   * stack overflow" (each thread has its own C stack here). */
+  int resume_depth;
 };
 
 /* Values ------------------------------------------------------------- */
@@ -664,6 +669,7 @@ void lnc_error(lnc_state *S, lnc_value err);
 void lnc_runtime_error(lnc_state *S, const char *fmt, ...);
 /* " (field 'x')" for the operand named by generated code, or "" */
 const char *lnc_varinfo(lnc_state *S);
+const char *lnc_varinfo2(lnc_state *S, lnc_value a, lnc_value b);
 
 /* Helpers shared with the standard library --------------------------- */
 

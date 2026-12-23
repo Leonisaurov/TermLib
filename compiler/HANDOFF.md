@@ -31,16 +31,53 @@ Read this first if you continue the work in a new session.
   is run 50946865094 (1.26x PUC total, 2.0x LuaJIT at -O1); re-run to
   measure the optimization.
 
+## G12 continuation
+
+- ABI: `DYNABI` is `luanc-dynamic-5` (G11 changed `lnc_state`: the shared
+  depth counter of nested resumes).  `luanc version` prints it and
+  `docs/EXTENSIONS.md` has the compatibility and artifact-invalidation
+  contract: a host and a module must agree on `DYNABI` and on the runtime
+  signature, and the dynamic cache key covers both plus the compiler
+  binary's content.  Interop's branch was at `luanc-dynamic-4`: it must
+  rebase onto this runtime, never keep a private copy.  The repository has
+  exactly one runtime implementation
+  (`compiler/src/luanc/backend/c/runtime/`); other checkouts are branches
+  of it, not forks.
+- Multithread stability: the runtime had four process-wide mutable
+  statics.  The PRNG state and the warn flag now live in each state's
+  registry (like the reference's `global_State`), and the coroutine boot
+  pointer and the live C-stack counter are thread local, so two OS threads
+  with their own states share nothing.  `warn` is off until `warn("@on")`,
+  like the reference.
+- Update procedure for the main agent and the installed SDK:
+  1. pin a commit of this branch (never a branch name);
+  2. build the distribution with `compiler/tools/dist.lua` and install it
+     into the prefix (the tarball carries `abi <DYNABI>` in its manifest);
+  3. check `luanc version` prints the expected ABI;
+  4. run `compiler/tests/run_dynamic_cache_tests.lua` against it;
+  5. rebase Interop onto the same commit: runtime sources come from the
+     pin, and its campaigns are re-run after the rebase.
+- Compile-time A/B: `compiler/tools/bench_compile.py` measures cold, warm,
+  incremental and no-cache with wall time, child peak RSS and artifact
+  size; the benchmarks job runs it on the corpus for G8, G10 and G12.
+
 ## G11 continuation
 
-- Official suite (verified run 51276229853 at `c4d6dbb`): 11 pass plus 2
-  skipped because the reference fails them. Passing: bitwise, bwcoercion,
-  closure, events, goto, literals, nextvar, pm, strings, utf8, vararg
-  (sort passes with a timing-text difference). Still failing: `coroutine`
-  (an uncaught resume of a dead coroutine after a caught yield-across-C
-  error), `errors` (`:30`), and the TIMEOUTs: `calls` (binary chunks: the
-  AOT boundary, no bytecode loader), `constructs`/`gc`/`locals` (cost of
-  native compilation per `load()`).
+- Last fully green checkpoint (every job, macOS included): run 51310743211
+  at `ab920b2`.  Later macOS jobs are usually cancelled by the runner
+  infrastructure, not by the code (the job succeeds when it runs).
+- Official suite (verified run 51347199140 at `23f949c`): 12 pass plus 2
+  skipped because the reference fails them.  Passing: bitwise, bwcoercion,
+  closure, coroutine, events, goto, literals, nextvar, pm, strings, utf8,
+  vararg (math and sort pass with a nondeterministic-text difference).
+  Still failing: `errors` (`:30`: one variable-detail case, L-010), and
+  the TIMEOUTs: `calls` (binary chunks: the AOT boundary, no bytecode
+  loader), `constructs`/`gc`/`locals` (cost of native compilation per
+  `load()`).  `closure` and `coroutine` passed after the G11 fixes
+  (weak-table scrub; xpcall arguments; tail-call result capacity; C
+  function hooks; currentline of outer levels; the shared resume limit).
+- `compiler/tests/probe/yield_across_c.lua` isolates nested yields through
+  pcall/xpcall; the diagnostics job runs it with `[corodetail]`.
 - Native Dynamic cost, measured with `LUANC_DYNPROFILE` (runs
   51271049050 and 51283049918): 120-172 ms per `load()` miss (the spread is
   runner load). `cc` plus link are ~60-66 ms of wall time, compiler
@@ -77,7 +114,8 @@ attribution (same corpus, `--emit=c`, no C compiler):
   is on (it used one combined cc invocation and bypassed the cache):
   `test_cache` checks the routing with a stubbed `os.execute` (6 cc calls
   cold, 1 warm), and the benchmarks job times cold/warm/no-cache CLI
-  compiles.
+  compiles: on `01_values` (run 51317490630) cold 1679 ms, warm 152 ms,
+  `--no-cache` 1564 ms - the warm compile only starts the CLI and links.
 
 ## Where things are
 
@@ -228,3 +266,4 @@ Then the G7 record below.
    (D-015).
 6. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and
    commit small verified steps.
+- Probe: the remaining official `errors` failure is located with `[probe]`; its detail lists the failing `checkmessage`.

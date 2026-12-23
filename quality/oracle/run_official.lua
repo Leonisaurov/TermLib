@@ -133,8 +133,8 @@ do
   string.find = function (s, pat, ...)
     local r = table.pack(base_find(s, pat, ...))
     if not r[1] and type(s) == "string" and type(pat) == "string" then
-      io.stderr:write("PROBE find failed: pattern [", pat:sub(1, 200), "] in [",
-        s:sub(1, 300), "]\n")
+      io.stderr:write("PROBE find failed at ", where(), ": pattern [",
+        pat:sub(1, 200), "] in [", s:sub(1, 300), "]\n")
     end
     return table.unpack(r, 1, r.n)
   end
@@ -156,7 +156,9 @@ local function probe_source(path, dir, name)
 end
 
 local function detail_limit()
-  return opts.probe and 4000 or 240
+  -- The probe's trail is the only record of a failing checkmessage: the
+  -- last find failure before the crash names it.  Keep enough of it.
+  return opts.probe and 16000 or 240
 end
 
 -- Wall clock with sub-second resolution: os.clock() in the host process
@@ -242,6 +244,24 @@ local function record(entry)
   print(string.format("%-14s %-18s %s", entry.status, entry.file, entry.detail or ""))
 end
 
+-- A difference is classified as nondeterministic text only when the
+-- reference itself does not reproduce it: the file is run a second time
+-- and every line where we differ must be a line the reference changed
+-- between its own two runs (clock seeds, benchmark timings, values derived
+-- from them).  Anything else still reports PASS_STDOUT_DIFF.
+local function split_lines(text)
+  local t = {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do t[#t + 1] = line end
+  return t
+end
+local function nondet_lines(ref1, ref2)
+  local a, b = split_lines(ref1), split_lines(ref2)
+  local unstable = {}
+  if #a ~= #b then return unstable end
+  for i = 1, #a do if a[i] ~= b[i] then unstable[i] = true end end
+  return unstable
+end
+
 for _, name in ipairs(files) do
   local path = suite .. "/" .. name .. ".lua"
   if not io.open(path, "r") then
@@ -279,9 +299,28 @@ for _, name in ipairs(files) do
           record({ file = name, status = "FAIL",
             detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, detail_limit()) })
         elseif out ~= ref_out then
-          local line, r, g = lab.first_diff(ref_out, out)
-          record({ file = name, status = "PASS_STDOUT_DIFF",
-            detail = string.format("line %d ref=%q got=%q", line or 0, r or "", g or "") })
+          local rc2, ref2 = lab.reference_run(path, { cwd = suite,
+            timeout = opts.timeout or 120 })
+          local unstable = rc2 == 0 and nondet_lines(ref_out, ref2) or {}
+          local a, c = split_lines(ref_out), split_lines(out)
+          local firstbad
+          if #a == #c then
+            for i = 1, #a do
+              if a[i] ~= c[i] and not unstable[i] then firstbad = i; break end
+            end
+          else
+            firstbad = 1
+          end
+          local nunstable = 0
+          for _ in pairs(unstable) do nunstable = nunstable + 1 end
+          if not firstbad and nunstable > 0 then
+            record({ file = name, status = "PASS_NONDET_TEXT",
+              detail = nunstable .. " line(s) the reference itself does not reproduce" })
+          else
+            local line, r, g = lab.first_diff(ref_out, out)
+            record({ file = name, status = "PASS_STDOUT_DIFF",
+              detail = string.format("line %d ref=%q got=%q", line or 0, r or "", g or "") })
+          end
         else
           record({ file = name, status = "PASS" })
         end
@@ -293,7 +332,7 @@ end
 local summary = { total = #results, pass = 0, skip = 0, failed = 0, by_status = {} }
 for _, r in ipairs(results) do
   summary.by_status[r.status] = (summary.by_status[r.status] or 0) + 1
-  if r.status == "PASS" then summary.pass = summary.pass + 1
+  if r.status == "PASS" or r.status == "PASS_NONDET_TEXT" then summary.pass = summary.pass + 1
   elseif r.status == "SKIP" then summary.skip = summary.skip + 1
   else summary.failed = summary.failed + 1 end
 end
