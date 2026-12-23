@@ -66,6 +66,9 @@ on:
       build_targets:
         description: "LuaMake targets for the integrated build-cache probe (buildbench)"
         default: "hello"
+      official_exclude:
+        description: "Extra official files to exclude, comma separated (deep; heavy is always excluded)"
+        default: ""
 
 permissions:
   contents: read
@@ -310,13 +313,16 @@ jobs:
           # The run-time chunk loader executes the compiler: point it at the
           # pinned LuaNC CLI so dynamic mode is measured, not a PATH miss.
           LUANC_BIN: lua5.4 ${{ github.workspace }}/quality/.work/luanc/compiler/tools/luanc.lua
+          OFFICIAL_EXCLUDE: ${{ github.event.inputs.official_exclude }}
         run: |
           set +e
           rc=0
+          exclude="heavy"
+          if [ -n "${OFFICIAL_EXCLUDE:-}" ]; then exclude="$exclude,$OFFICIAL_EXCLUDE"; fi
           for mode in ${QUALITY_OFFICIAL_MODES:-strict}; do
             baseline="--baseline=$PWD/quality/oracle/baseline.txt"
             if [ "$mode" = "dynamic" ]; then baseline="--baseline=$PWD/quality/oracle/baseline-dynamic.txt"; fi
-            lua5.4 quality/oracle/run_official.lua --all --exclude=heavy --mode="$mode" $baseline \
+            lua5.4 quality/oracle/run_official.lua --all --exclude="$exclude" --mode="$mode" $baseline \
               --json="$CI_REPORTS/official-all-$mode.json" --md="$CI_REPORTS/official-all-$mode.md" || rc=1
           done
           exit $rc
