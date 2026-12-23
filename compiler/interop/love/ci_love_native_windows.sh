@@ -91,8 +91,10 @@ if [ -n "$LOVEC" ]; then
       sleep 40
       WINPID=$(ps -W | awk -v p="$LPID" '$1 == p { print $4; exit }')
       if [ -n "$WINPID" ]; then
-        timeout -k 5 60 gdb -batch -p "$WINPID" -ex "set pagination off" \
-          -ex "thread apply all bt full" 2>&1 || echo "(gdb exit $?)"
+        # The main thread first: with 20+ threads and 'bt full' the dump can
+        # outlast the timeout before reaching it.
+        timeout -k 5 180 gdb -batch -p "$WINPID" -ex "set pagination off" \
+          -ex "bt 40" -ex "thread apply all bt" 2>&1 || echo "(gdb exit $?)"
       else
         echo "(no Windows pid for $LPID)"
         ps -W | grep -i lovec | head -3 || true
