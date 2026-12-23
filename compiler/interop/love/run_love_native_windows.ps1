@@ -52,6 +52,9 @@ public static class LoveNativeWin32
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr hDlg, int nIDDlgItem);
+
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
 }
@@ -130,6 +133,16 @@ try {
   $title = New-Object System.Text.StringBuilder 256
   [void][LoveNativeWin32]::GetWindowText($hwnd, $title, 256)
   Write-Host "window: $hwnd title: '$title'"
+  if ($title.ToString() -eq "Error") {
+    # SDL's message box: the text is the static control, and it is the only
+    # explanation a GUI build gives on a headless machine.
+    $static = [LoveNativeWin32]::GetDlgItem($hwnd, 0xFFFF)
+    $message = New-Object System.Text.StringBuilder 1024
+    if ($static -ne [IntPtr]::Zero) {
+      [void][LoveNativeWin32]::GetWindowText($static, $message, 1024)
+    }
+    throw "the engine showed an error box: $message"
+  }
 
   # SDL drops key events while no window has keyboard focus, and a service
   # session has no foreground window.  SetFocus only works for windows of
