@@ -63,11 +63,12 @@ local function make_shim(name)
   local f = io.open(real, "r")
   if not f then return end
   f:close()
-  lab.writefile(shim .. "/" .. name, ([[
+  local script = [[
 #!/bin/sh
 printf '%s\n' "$*" >> "$CC_LOG"
-exec %s "$@"
-]]):format(real))
+exec REAL "$@"
+]]
+  lab.writefile(shim .. "/" .. name, (script:gsub("REAL", real)))
   os.execute("chmod +x " .. lab.shquote(shim .. "/" .. name))
 end
 for _, name in ipairs({ "cc", "gcc", "clang" }) do make_shim(name) end
