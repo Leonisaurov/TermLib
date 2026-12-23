@@ -123,6 +123,11 @@ test run copies Mesa's software `opengl32.dll` next to the executable for
 the run only (`$BUILD/driver`); the shipped package never contains a GL
 driver.
 
+Verified in CI (run 51464178652): package of 31 files / ~100 MB, audit
+passed, console build exit 0, and the packaged `love.exe` run from a fresh
+directory writes `reason=escape ... keys=5 moves=3 ... poison=rejected`
+with the window open and focused.
+
 `audit_love_native_windows.sh` checks what "strict AOT" means on this
 platform: PE32+, no Lua interpreter DLL imported, no PUC VM or LuaJIT
 symbols, no Lua bytecode signature, no game source text, the AOT units

@@ -392,9 +392,18 @@ Two Windows-only runtime/tooling defects found on the way and fixed:
   reads the scan code as another key and LÖVE gets an unknown key name
   (`keys=5 moves=0`).  The harness sets it for VK 0x21..0x2E.
 
-Remaining for a green Windows run: the arrow key fix and the fiber fix have
-not both been through CI yet.  A platform is only called supported when
-that run is green.  The runtime gained one portability guard for it:
+**Verified in CI, run 51464178652 on `141f4e7`**: the `love-native-windows`
+job is green - `package: 31 files, 104M`, `audit: LOVE Native Windows
+distribution passed`, the console build runs and `exited with 0`, the
+packaged `love.exe` (run from a fresh directory with a fresh APPDATA and
+Mesa's software driver, never shipped) opens `LOVE Native - L1`, takes
+focus, and its own log reads
+`reason=escape ... keys=5 moves=3 bounces=2 ... paddle=495.8 -> start 270.0
+poison=rejected` - window, rendering, posted input and clean exit verified
+(`LOVE Native Windows L1: window, rendering, input and clean exit
+verified`).  The audit covers the PE32+ shape, no Lua DLL imported or
+shipped, no Lua VM/LuaJIT symbols, no bytecode, no game source text, the
+AOT units in the engine and a manifest matching every shipped file.  The runtime gained one portability guard for it:
 Windows' pclose returns the exit code itself, so the POSIX wait macros get
 a fallback there (`luanc_lib.c`).
 
