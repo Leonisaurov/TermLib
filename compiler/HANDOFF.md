@@ -33,6 +33,9 @@ Read this first if you continue the work in a new session.
 
 ## G11 continuation
 
+- Last fully green checkpoint (every job, macOS included): run 51310743211
+  at `ab920b2`.  Later macOS jobs are usually cancelled by the runner
+  infrastructure, not by the code (the job succeeds when it runs).
 - Official suite (verified run 51347199140 at `23f949c`): 12 pass plus 2
   skipped because the reference fails them.  Passing: bitwise, bwcoercion,
   closure, coroutine, events, goto, literals, nextvar, pm, strings, utf8,
