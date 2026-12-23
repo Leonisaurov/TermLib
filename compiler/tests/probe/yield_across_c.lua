@@ -19,3 +19,19 @@ print("first", f1())
 for i = 1, 10 do print("step", i, f1(i)) end
 local r1, r2, v = f1(nil)
 print("last", r1, r2, type(v), type(v) == "table" and v[1] or v)
+
+-- Isolation: a yield from a for iterator, bare and inside pcall/xpcall.
+local function iter () return coroutine.yield("it") end
+local function body () for i in iter do end return "done" end
+
+local co1 = coroutine.wrap(body)
+print("bare1", co1())
+print("bare2", co1())
+
+local co2 = coroutine.wrap(function () return pcall(body) end)
+print("pcall1", co2())
+print("pcall2", co2())
+
+local co3 = coroutine.wrap(function () return xpcall(body, function (e) return e end) end)
+print("xpcall1", co3())
+print("xpcall2", co3())

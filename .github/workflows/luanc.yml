@@ -588,16 +588,18 @@ jobs:
           rm -rf /tmp/luanc-bench-cache
           mkdir -p /tmp/bench
           f=compiler/tests/differential/01_values.lua
-          for pass in cold warm; do
+          {
+            for pass in cold warm; do
+              t0=$(date +%s%N)
+              LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src -o /tmp/bench/$pass
+              t1=$(date +%s%N)
+              echo "$pass: $(( (t1-t0)/1000000 )) ms"
+            done
             t0=$(date +%s%N)
-            LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src -o /tmp/bench/$pass
+            LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src --no-cache -o /tmp/bench/nocache
             t1=$(date +%s%N)
-            echo "$pass: $(( (t1-t0)/1000000 )) ms"
-          done
-          t0=$(date +%s%N)
-          LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src --no-cache -o /tmp/bench/nocache
-          t1=$(date +%s%N)
-          echo "no-cache: $(( (t1-t0)/1000000 )) ms"
+            echo "no-cache: $(( (t1-t0)/1000000 )) ms"
+          } | tee object-cache.txt
       - name: Per-stage profile (interpreted vs native)
         env:
           LUA: lua
@@ -615,6 +617,7 @@ jobs:
             benchmark-report.md
             stage-profile-interpreted.txt
             stage-profile-native.txt
+            object-cache.txt
           if-no-files-found: error
 
   # A second real operating system: executes the corpus on macOS (Mach-O,
