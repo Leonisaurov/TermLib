@@ -266,7 +266,8 @@ local function emit_function(fn, out, opts)
           -- a method call fetches a field and passes the receiver as the
           -- first argument (the move may be optimized away, so compare the
           -- registers' ultimate sources)
-          if o and o.what == "field" and o.recv and reg_source(instr.base + 1) == o.recv then
+          if o and o.what == "field" and o.recv and instr.nargs >= 1
+             and reg_source(instr.base + 1) == o.recv then
             what = "method"
           end
           callmap[idx] = { name = name, what = what }
