@@ -244,30 +244,22 @@ local function record(entry)
   print(string.format("%-14s %-18s %s", entry.status, entry.file, entry.detail or ""))
 end
 
--- Lines the official suite prints that cannot match between two runs:
--- random seeds (seeded from the clock) and benchmark timings.  They are
--- normalized only to *classify* a difference; any other differing line
--- still reports PASS_STDOUT_DIFF.
-local NONDET = {
-  { pat = "^random seeds: %d+, %d+$", what = "random seeds" },
-  { pat = "^sorting %d+ random elements in [%d.]+ msec%.$", what = "sorting time" },
-}
-local function normalize_nondet(text)
-  local kept, kinds = {}, {}
-  for line in (text .. "\n"):gmatch("(.-)\n") do
-    for _, rule in ipairs(NONDET) do
-      if line:match(rule.pat) then
-        kinds[rule.what] = true
-        line = "<nondeterministic: " .. rule.what .. ">"
-        break
-      end
-    end
-    kept[#kept + 1] = line
-  end
-  local list = {}
-  for k in pairs(kinds) do list[#list + 1] = k end
-  table.sort(list)
-  return table.concat(kept, "\n"), list
+-- A difference is classified as nondeterministic text only when the
+-- reference itself does not reproduce it: the file is run a second time
+-- and every line where we differ must be a line the reference changed
+-- between its own two runs (clock seeds, benchmark timings, values derived
+-- from them).  Anything else still reports PASS_STDOUT_DIFF.
+local function split_lines(text)
+  local t = {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do t[#t + 1] = line end
+  return t
+end
+local function nondet_lines(ref1, ref2)
+  local a, b = split_lines(ref1), split_lines(ref2)
+  local unstable = {}
+  if #a ~= #b then return unstable end
+  for i = 1, #a do if a[i] ~= b[i] then unstable[i] = true end end
+  return unstable
 end
 
 for _, name in ipairs(files) do
@@ -307,11 +299,23 @@ for _, name in ipairs(files) do
           record({ file = name, status = "FAIL",
             detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, detail_limit()) })
         elseif out ~= ref_out then
-          local nref, kinds = normalize_nondet(ref_out)
-          local nout = normalize_nondet(out)
-          if nref == nout and #kinds > 0 then
+          local rc2, ref2 = lab.reference_run(path, { cwd = suite,
+            timeout = opts.timeout or 120 })
+          local unstable = rc2 == 0 and nondet_lines(ref_out, ref2) or {}
+          local a, c = split_lines(ref_out), split_lines(out)
+          local firstbad
+          if #a == #c then
+            for i = 1, #a do
+              if a[i] ~= c[i] and not unstable[i] then firstbad = i; break end
+            end
+          else
+            firstbad = 1
+          end
+          local nunstable = 0
+          for _ in pairs(unstable) do nunstable = nunstable + 1 end
+          if not firstbad and nunstable > 0 then
             record({ file = name, status = "PASS_NONDET_TEXT",
-              detail = "nondeterministic text only: " .. table.concat(kinds, ", ") })
+              detail = nunstable .. " line(s) the reference itself does not reproduce" })
           else
             local line, r, g = lab.first_diff(ref_out, out)
             record({ file = name, status = "PASS_STDOUT_DIFF",
