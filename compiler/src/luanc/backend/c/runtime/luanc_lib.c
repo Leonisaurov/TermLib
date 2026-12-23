@@ -134,7 +134,16 @@ static int lib_print(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, i
   return 0;
 }
 
-static int lnc_warnings_on = 1;
+static int lnc_warnon(lnc_state *S) {
+  lnc_value v = lnc_rawget(S, lnc_tablev(S->registry), lnc_intv(6));
+  /* Off until warn("@on"), like the reference (the standalone interpreter's
+   * -W is exactly that call). */
+  return v.tag == LNC_TINT && v.u.i != 0;
+}
+
+static void lnc_setwarnon(lnc_state *S, int on) {
+  lnc_rawset(S, lnc_tablev(S->registry), lnc_intv(6), lnc_intv(on ? 1 : 0));
+}
 
 static int lib_warn(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   int i;
@@ -150,10 +159,10 @@ static int lib_warn(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
     const char *m = lnc_strdata(args[0]);
     size_t len = lnc_strlen(args[0]);
     if (len > 1 && m[0] == '@') {
-      if (strcmp(m, "@on") == 0) { lnc_warnings_on = 1; return 0; }
-      if (strcmp(m, "@off") == 0) { lnc_warnings_on = 0; return 0; }
+      if (strcmp(m, "@on") == 0) { lnc_setwarnon(S, 1); return 0; }
+      if (strcmp(m, "@off") == 0) { lnc_setwarnon(S, 0); return 0; }
       if (m[1] == '@') {
-        if (!lnc_warnings_on) return 0;
+        if (!lnc_warnon(S)) return 0;
         fputs("Lua warning: ", stderr);
         fwrite(m + 1, 1, len - 1, stderr);
         fputc('\n', stderr);
@@ -162,7 +171,7 @@ static int lib_warn(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
       return 0;  /* some other control message */
     }
   }
-  if (lnc_warnings_on) {
+  if (lnc_warnon(S)) {
     fputs("Lua warning: ", stderr);
     for (i = 0; i < nargs; i++) fwrite(lnc_strdata(args[i]), 1, lnc_strlen(args[i]), stderr);
     fputc('\n', stderr);
@@ -1298,10 +1307,12 @@ static int lib_math_type(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
 
 /* ---------------- math.random: xoshiro256**, like the reference -------- */
 /* The same algorithm and seeding as lmathlib.c: a seeded sequence is
- * identical to the reference's, which programs may rely on.  The state is
- * process-wide (the runtime had a single global generator before). */
+ * identical to the reference's, which programs may rely on.  The state
+ * lives in the registry (keys 2..5) so it belongs to one lnc_state, like
+ * the reference's global_State: two states on two threads never share a
+ * sequence (it used to be a process-wide static). */
 
-static uint64_t lnc_rand_s[4] = { 0, 0xff, 0, 0 };
+#define LNC_RAND_REG 2
 
 static uint64_t lnc_rotl64(uint64_t x, int n) {
   return (x << n) | (x >> (64 - n));
@@ -1324,35 +1335,65 @@ static double lnc_i2d(uint64_t x) {
   return (double)(x >> 11) * (0.5 / 4503599627370496.0);  /* 2^-53 */
 }
 
-static uint64_t lnc_project(uint64_t ran, uint64_t n) {
+static void lnc_randstore(lnc_state *S, const uint64_t s[4]) {
+  int i;
+  for (i = 0; i < 4; i++) {
+    lnc_rawset(S, lnc_tablev(S->registry), lnc_intv(LNC_RAND_REG + i), lnc_intv((int64_t)s[i]));
+  }
+}
+
+static void lnc_setseed(uint64_t *state, uint64_t n1, uint64_t n2) {
+  int i;
+  state[0] = n1;
+  state[1] = 0xff;  /* avoid a zero state */
+  state[2] = n2;
+  state[3] = 0;
+  for (i = 0; i < 16; i++) lnc_nextrand(state);
+}
+
+static void lnc_randload(lnc_state *S, uint64_t s[4]) {
+  int i;
+  int seeded = 0;
+  for (i = 0; i < 4; i++) {
+    lnc_value v = lnc_rawget(S, lnc_tablev(S->registry), lnc_intv(LNC_RAND_REG + i));
+    if (v.tag == LNC_TINT) {
+      s[i] = (uint64_t)v.u.i;
+      if (i == 0) seeded = 1;
+    } else {
+      s[i] = (i == 1) ? 0xffu : 0u;
+    }
+  }
+  if (!seeded) {
+    /* First use: the reference seeds from the time and the state address. */
+    lnc_setseed(s, (uint64_t)time(NULL), (uint64_t)(size_t)S);
+    lnc_randstore(S, s);
+  }
+}
+
+static uint64_t lnc_project(uint64_t ran, uint64_t n, uint64_t *state) {
   if ((n & (n + 1)) == 0) return ran & n;  /* n + 1 is a power of 2 */
   {
     uint64_t lim = n;
     lim |= lim >> 1; lim |= lim >> 2; lim |= lim >> 4; lim |= lim >> 8;
     lim |= lim >> 16; lim |= lim >> 32;
-    while ((ran &= lim) > n) ran = lnc_nextrand(lnc_rand_s);
+    while ((ran &= lim) > n) ran = lnc_nextrand(state);
     return ran;
   }
 }
 
-static void lnc_setseed(uint64_t n1, uint64_t n2) {
-  int i;
-  lnc_rand_s[0] = n1;
-  lnc_rand_s[1] = 0xff;  /* avoid a zero state */
-  lnc_rand_s[2] = n2;
-  lnc_rand_s[3] = 0;
-  for (i = 0; i < 16; i++) lnc_nextrand(lnc_rand_s);
-}
-
 static int lib_math_random(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  uint64_t rv = lnc_nextrand(lnc_rand_s);
+  uint64_t rs[4];
+  uint64_t rv;
   int64_t low = 1, up;
+  lnc_randload(S, rs);
+  rv = lnc_nextrand(rs);
   switch (nargs) {
     case 0:
+      lnc_randstore(S, rs);
       return lnc_ret1(out, outcap, lnc_numv(lnc_i2d(rv)));
     case 1:
       up = lnc_checkint(S, args, nargs, 1);
-      if (up == 0) return lnc_ret1(out, outcap, lnc_intv((int64_t)rv));
+      if (up == 0) { lnc_randstore(S, rs); return lnc_ret1(out, outcap, lnc_intv((int64_t)rv)); }
       break;
     case 2:
       low = lnc_checkint(S, args, nargs, 1);
@@ -1364,12 +1405,14 @@ static int lib_math_random(lnc_state *S, lnc_value *args, int nargs, lnc_value *
   }
   if (low > up) lnc_runtime_error(S, "bad argument #1 to 'random' (interval is empty)");
   {
-    uint64_t p = lnc_project(rv, (uint64_t)up - (uint64_t)low);
+    uint64_t p = lnc_project(rv, (uint64_t)up - (uint64_t)low, rs);
+    lnc_randstore(S, rs);
     return lnc_ret1(out, outcap, lnc_intv((int64_t)(p + (uint64_t)low)));
   }
 }
 
 static int lib_math_randomseed(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  uint64_t rs[4];
   int64_t n1, n2;
   if (nargs < 1) {
     n1 = (int64_t)time(NULL);
@@ -1378,7 +1421,8 @@ static int lib_math_randomseed(lnc_state *S, lnc_value *args, int nargs, lnc_val
     n1 = lnc_checkint(S, args, nargs, 1);
     n2 = (nargs >= 2 && args[1].tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 2) : 0;
   }
-  lnc_setseed((uint64_t)n1, (uint64_t)n2);
+  lnc_setseed(rs, (uint64_t)n1, (uint64_t)n2);
+  lnc_randstore(S, rs);
   if (outcap >= 1) out[0] = lnc_intv(n1);
   if (outcap >= 2) out[1] = lnc_intv(n2);
   return outcap < 2 ? outcap : 2;
@@ -4009,7 +4053,11 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, mathlib, "random", lib_math_random);
   lnc_setfunc(S, mathlib, "randomseed", lib_math_randomseed);
   /* the reference seeds the generator with time and address at open */
-  lnc_setseed((uint64_t)time(NULL), (uint64_t)(size_t)S);
+  {
+    uint64_t rs[4];
+    lnc_setseed(rs, (uint64_t)time(NULL), (uint64_t)(size_t)S);
+    lnc_randstore(S, rs);
+  }
   {
     lnc_setlibfield(S, mathlib, "pi", lnc_numv(3.141592653589793));
     lnc_setlibfield(S, mathlib, "huge", lnc_numv(HUGE_VAL));

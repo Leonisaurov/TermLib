@@ -21,9 +21,11 @@
 
 #if defined(_WIN32)
 #  define LNC_WINDOWS 1
+#  define LNC_TLS __declspec(thread)
 #  include <windows.h>
 #else
 #  define LNC_POSIX 1
+#  define LNC_TLS _Thread_local
 #  include <sys/mman.h>
 #  include <unistd.h>
 #endif
@@ -159,8 +161,9 @@ void lnc_asm_switch(void **from_sp, void *to_sp);
 
 /* The coroutine whose entry function is about to run.  makecontext passes
  * no arguments and fibers get theirs from the API, so the swap sets this
- * immediately before switching; only one thread runs at a time. */
-static lnc_thread *lnc_boot;
+ * immediately before switching; only one thread runs at a time.  Thread
+ * local: two OS threads may each be inside their own state's swap. */
+static LNC_TLS lnc_thread *lnc_boot;
 
 static void lnc_co_entry(void);
 
@@ -274,8 +277,8 @@ static char *lnc_alloc_cstack(size_t *usable, size_t *guard) {
 }
 
 /* Live coroutine C stacks: a failed mmap reports how many are held, which
- * separates a leak from a genuine limit. */
-static long lnc_cstacks_live = 0;
+ * separates a leak from a genuine limit.  Thread local like the stacks. */
+static LNC_TLS long lnc_cstacks_live = 0;
 
 static void lnc_free_cstack(lnc_thread *t) {
   if (t->cstack) {
