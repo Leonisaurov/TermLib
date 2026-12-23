@@ -81,7 +81,8 @@ attribution (same corpus, `--emit=c`, no C compiler):
   is on (it used one combined cc invocation and bypassed the cache):
   `test_cache` checks the routing with a stubbed `os.execute` (6 cc calls
   cold, 1 warm), and the benchmarks job times cold/warm/no-cache CLI
-  compiles.
+  compiles: on `01_values` (run 51317490630) cold 1679 ms, warm 152 ms,
+  `--no-cache` 1564 ms - the warm compile only starts the CLI and links.
 
 ## Where things are
 

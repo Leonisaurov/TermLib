@@ -79,7 +79,7 @@ remaining official files; its outputs are uploaded as an artifact.
 | C frames | pcall/xpcall expose their C frame to __close handlers even when called in tail position |
 | xpcall | the message handler is not passed as an argument to the protected function (it was, so `xpcall(pcall, h, f)` never ran `f`) |
 | math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
-| Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache |
+| Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache (measured on `01_values`: cold 1679 ms, warm 152 ms, `--no-cache` 1564 ms) |
 
 ## Last campaign (CI run 50936296155, pin b712999)
 
