@@ -217,7 +217,7 @@ jobs:
     # corpus.  Every output is uploaded, so a lost runner log does not lose
     # the data.
     name: diagnostics (official probe, ladder, valgrind)
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]') || contains(github.event.head_commit.message, '[profile]') || contains(github.event.head_commit.message, '[valgrind]') || contains(github.event.head_commit.message, '[dynprofile]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]') || contains(github.event.head_commit.message, '[profile]') || contains(github.event.head_commit.message, '[valgrind]') || contains(github.event.head_commit.message, '[dynprofile]') || contains(github.event.head_commit.message, '[corodetail]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -346,6 +346,22 @@ jobs:
             timeout 180 lua quality/oracle/run_official.lua --level=1 --mode=dynamic --timeout=120 --files=gc \
               --json=build/quality/official-dynprofile-gc.json --md=build/quality/official-dynprofile-gc.md || true
           lua compiler/tools/dynprofile.lua build/quality/dynprofile-gc.log | tee build/quality/dynprofile-gc.txt
+      - name: Yield-across-C detail (coroutine)
+        # Locates the first divergence from the reference in the nested
+        # yield-through-pcall/xpcall pattern: every step is printed.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[corodetail]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+        run: |
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tests/probe/yield_across_c.lua \
+            --root compiler/src --aot=dynamic -O1 -o /tmp/yield-across-c
+          timeout 60 /tmp/yield-across-c 2>&1 | tee build/quality/yield-across-c.txt
+          echo "--- reference ---"
+          lua compiler/tests/probe/yield_across_c.lua | tee build/quality/yield-across-c-ref.txt
       - name: Diagnostics reports
         if: always()
         uses: actions/upload-artifact@v4
