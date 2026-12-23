@@ -458,9 +458,10 @@ function Lexer:next()
 end
 
 -- Tokenize a whole chunk.  A leading '#' line (shebang) is skipped, like
--- luaL_loadfile does.
-function M.tokenize(src, chunkname)
-  if src:sub(1, 1) == "#" then
+-- luaL_loadfile does, unless opts.no_shebang: a chunk given to load() is not
+-- a file and the '#' is a syntax error there.
+function M.tokenize(src, chunkname, opts)
+  if src:sub(1, 1) == "#" and not (opts and opts.no_shebang) then
     local nl = src:find("\r?\n")
     if nl then
       src = string.rep(" ", nl) .. src:sub(nl + 1)

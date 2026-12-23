@@ -26,6 +26,7 @@
 -- mode or a shadowed `load` keep the strict-mode runtime error.
 
 local parser = require("luanc.frontend.parser")
+local diagnostics = require("luanc.frontend.diagnostics")
 
 local M = {}
 
@@ -230,10 +231,19 @@ local function rewrite_call(node, state)
   if state.depth >= MAX_DEPTH then return nil end
 
   local chunkname = args[2] and args[2].kind == "String" and args[2].value or nil
-  local ok, sub = pcall(parser.parse, first.value, chunkname or ("[string \"" .. first.value:sub(1, 40) .. "\"]"))
+  -- no_shebang: load() does not skip a '#' first line (only loadfile does).
+  -- The chunk name is the raw source (or the caller's name), like the
+  -- reference: diagnostics render it as [string "..."] themselves.
+  local ok, sub = pcall(parser.parse, first.value, chunkname or first.value,
+    { no_shebang = true })
   if not ok then
-    -- The reference's load returns nil plus the syntax error.
-    local template = "local __luanc_x = (function() return nil, " .. quote(tostring(sub)) .. " end)()"
+    -- The reference's load returns nil plus the syntax error, in its own
+    -- message format.
+    local style = diagnostics.style
+    diagnostics.set_style("reference")
+    local text = tostring(sub)
+    diagnostics.set_style(style)
+    local template = "local __luanc_x = (function() return nil, " .. quote(text) .. " end)()"
     local wrapper = parser.parse(template, "@static-load")
     state.counter.n = state.counter.n + 1
     return wrapper.block.stats[1].exprs[1]

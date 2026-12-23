@@ -523,8 +523,8 @@ function Parser:funcargs()
 end
 
 -- Parse a complete chunk.
-function M.parse(source, chunkname)
-  local tokens = lexer.tokenize(source, chunkname)
+function M.parse(source, chunkname, opts)
+  local tokens = lexer.tokenize(source, chunkname, opts)
   local parser = M.new(tokens, chunkname)
   return parser:chunk()
 end

@@ -563,6 +563,25 @@ jobs:
         env:
           LUA: lua
         run: lua compiler/benchmarks/run.lua --runs=3 --levels=0,1 > benchmark-report.md
+      - name: Object cache reuse across CLI invocations
+        # The runtime objects are the same for every compile: a warm cache
+        # must remove their cc work (only the unit and the link remain).
+        env:
+          CC: gcc
+        run: |
+          rm -rf /tmp/luanc-bench-cache
+          mkdir -p /tmp/bench
+          f=compiler/tests/differential/01_values.lua
+          for pass in cold warm; do
+            t0=$(date +%s%N)
+            LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src -o /tmp/bench/$pass
+            t1=$(date +%s%N)
+            echo "$pass: $(( (t1-t0)/1000000 )) ms"
+          done
+          t0=$(date +%s%N)
+          LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src --no-cache -o /tmp/bench/nocache
+          t1=$(date +%s%N)
+          echo "no-cache: $(( (t1-t0)/1000000 )) ms"
       - name: Per-stage profile (interpreted vs native)
         env:
           LUA: lua

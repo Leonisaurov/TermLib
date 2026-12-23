@@ -99,7 +99,9 @@ function M.build_units(units, opts)
   -- A Native Dynamic host carries the loader and resolves loaded modules'
   -- symbols from itself, so it exports its runtime symbols.
   if opts.mode == "dynamic" then cflags = cflags .. " -DLNC_DYNAMIC=1" end
-  local cache = opts.cache and require("luanc.cache") or nil
+  -- The CLI enables the object cache for ordinary compiles (reusing the
+  -- runtime objects across invocations) without the whole-artifact cache.
+  local cache = (opts.cache or opts.cache_objects) and require("luanc.cache") or nil
   local rtsig = runtime_signature(runtime)
   local hdrsig = header_signature(runtime)
   local objects = {}

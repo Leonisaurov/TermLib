@@ -1296,30 +1296,92 @@ static int lib_math_type(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   return lnc_ret1(out, outcap, lnc_nilv());
 }
 
-static uint64_t lnc_randstate = 88172645463325252ULL;
+/* ---------------- math.random: xoshiro256**, like the reference -------- */
+/* The same algorithm and seeding as lmathlib.c: a seeded sequence is
+ * identical to the reference's, which programs may rely on.  The state is
+ * process-wide (the runtime had a single global generator before). */
+
+static uint64_t lnc_rand_s[4] = { 0, 0xff, 0, 0 };
+
+static uint64_t lnc_rotl64(uint64_t x, int n) {
+  return (x << n) | (x >> (64 - n));
+}
+
+static uint64_t lnc_nextrand(uint64_t *state) {
+  uint64_t state0 = state[0], state1 = state[1];
+  uint64_t state2 = state[2] ^ state0;
+  uint64_t state3 = state[3] ^ state1;
+  uint64_t res = lnc_rotl64(state1 * 5, 7) * 9;
+  state[0] = state0 ^ state3;
+  state[1] = state1 ^ state2;
+  state[2] = state2 ^ (state1 << 17);
+  state[3] = lnc_rotl64(state3, 45);
+  return res;
+}
+
+/* 53 significant bits, as a float in [0,1) */
+static double lnc_i2d(uint64_t x) {
+  return (double)(x >> 11) * (0.5 / 4503599627370496.0);  /* 2^-53 */
+}
+
+static uint64_t lnc_project(uint64_t ran, uint64_t n) {
+  if ((n & (n + 1)) == 0) return ran & n;  /* n + 1 is a power of 2 */
+  {
+    uint64_t lim = n;
+    lim |= lim >> 1; lim |= lim >> 2; lim |= lim >> 4; lim |= lim >> 8;
+    lim |= lim >> 16; lim |= lim >> 32;
+    while ((ran &= lim) > n) ran = lnc_nextrand(lnc_rand_s);
+    return ran;
+  }
+}
+
+static void lnc_setseed(uint64_t n1, uint64_t n2) {
+  int i;
+  lnc_rand_s[0] = n1;
+  lnc_rand_s[1] = 0xff;  /* avoid a zero state */
+  lnc_rand_s[2] = n2;
+  lnc_rand_s[3] = 0;
+  for (i = 0; i < 16; i++) lnc_nextrand(lnc_rand_s);
+}
 
 static int lib_math_random(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  uint64_t x = lnc_randstate;
-  x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-  lnc_randstate = x;
-  if (nargs == 0) {
-    return lnc_ret1(out, outcap, lnc_numv((double)(x >> 11) / 9007199254740992.0));
-  } else if (nargs == 1) {
-    int64_t m = lnc_checkint(S, args, nargs, 1);
-    if (m == 0) return lnc_ret1(out, outcap, lnc_intv((int64_t)x));
-    return lnc_ret1(out, outcap, lnc_intv((int64_t)(x % (uint64_t)m) + 1));
-  } else {
-    int64_t lo = lnc_checkint(S, args, nargs, 1);
-    int64_t hi = lnc_checkint(S, args, nargs, 2);
-    if (lo > hi) lnc_runtime_error(S, "bad argument #1 to 'random' (interval is empty)");
-    return lnc_ret1(out, outcap, lnc_intv(lo + (int64_t)(x % (uint64_t)(hi - lo + 1))));
+  uint64_t rv = lnc_nextrand(lnc_rand_s);
+  int64_t low = 1, up;
+  switch (nargs) {
+    case 0:
+      return lnc_ret1(out, outcap, lnc_numv(lnc_i2d(rv)));
+    case 1:
+      up = lnc_checkint(S, args, nargs, 1);
+      if (up == 0) return lnc_ret1(out, outcap, lnc_intv((int64_t)rv));
+      break;
+    case 2:
+      low = lnc_checkint(S, args, nargs, 1);
+      up = lnc_checkint(S, args, nargs, 2);
+      break;
+    default:
+      lnc_runtime_error(S, "wrong number of arguments");
+      return 0;
+  }
+  if (low > up) lnc_runtime_error(S, "bad argument #1 to 'random' (interval is empty)");
+  {
+    uint64_t p = lnc_project(rv, (uint64_t)up - (uint64_t)low);
+    return lnc_ret1(out, outcap, lnc_intv((int64_t)(p + (uint64_t)low)));
   }
 }
 
 static int lib_math_randomseed(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
-  (void)S;
-  lnc_randstate = (uint64_t)lnc_checkint(S, args, nargs, 1) ^ 0x9e3779b97f4a7c15ULL;
-  return lnc_ret1(out, outcap, lnc_nilv());
+  int64_t n1, n2;
+  if (nargs < 1) {
+    n1 = (int64_t)time(NULL);
+    n2 = (int64_t)(size_t)S;
+  } else {
+    n1 = lnc_checkint(S, args, nargs, 1);
+    n2 = (nargs >= 2 && args[1].tag != LNC_TNIL) ? lnc_checkint(S, args, nargs, 2) : 0;
+  }
+  lnc_setseed((uint64_t)n1, (uint64_t)n2);
+  if (outcap >= 1) out[0] = lnc_intv(n1);
+  if (outcap >= 2) out[1] = lnc_intv(n2);
+  return outcap < 2 ? outcap : 2;
 }
 
 /* ---------------- string.pack / unpack / packsize ---------------- */
@@ -3943,6 +4005,8 @@ void lnc_openlibs(lnc_state *S) {
   lnc_setfunc(S, mathlib, "type", lib_math_type);
   lnc_setfunc(S, mathlib, "random", lib_math_random);
   lnc_setfunc(S, mathlib, "randomseed", lib_math_randomseed);
+  /* the reference seeds the generator with time and address at open */
+  lnc_setseed((uint64_t)time(NULL), (uint64_t)(size_t)S);
   {
     lnc_setlibfield(S, mathlib, "pi", lnc_numv(3.141592653589793));
     lnc_setlibfield(S, mathlib, "huge", lnc_numv(HUGE_VAL));

@@ -30,6 +30,7 @@ local function usage()
     "  --message-style=detailed|reference  error message format (default detailed)",
     "  --load-chunk          compile a load() chunk: wraps the source as a function",
     "                        body and reports errors like the reference load()",
+    "  --no-cache            do not reuse compiled runtime objects",
     "  -O0 | -O1 | -O2       optimization level (default -O1)",
     "",
     "examples:",
@@ -95,6 +96,8 @@ local function parse_args(argv, start)
       opts.keep = true
     elseif a == "--load-chunk" then
       opts.load_chunk = true
+    elseif a == "--no-cache" then
+      opts.no_cache = true
     elseif a:match("^%-O%d$") then
       opts.optimize = tonumber(a:sub(3))
     elseif a == "--dump-ast" then
@@ -281,6 +284,11 @@ function run_source(source, opts, chunkname)
   if not ok then
     fail("the C backend is not available in this build")
   end
+  -- Reuse compiled runtime objects across CLI invocations: every compile
+  -- links the same runtime, and rebuilding it per file dominates the cost.
+  -- A load() chunk is unique and keeps the cache off (the loader has its
+  -- own module cache).
+  opts.cache_objects = not opts.load_chunk and not opts.no_cache
   if not opts.output then
     local name = opts.input:match("([^/\\]+)$") or opts.input
     name = name:gsub("%.lua$", "")
