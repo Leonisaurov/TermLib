@@ -123,10 +123,11 @@ local function run_once(target, condition, luanc_cache, log)
     local out = work .. "/out/" .. target .. "-" .. condition
     lab.mkdirp(work .. "/out")
     local extra = (condition == "no_cache") and " --no-cache" or ""
-    cmd = ("env PATH=%s:$PATH CC_LOG=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' lua5.4 %s compile %s --root %s -O1 --aot=strict -o %s%s"):format(
+    -- Two roots: the project root and src/ (the product's add_includedirs).
+    cmd = ("env PATH=%s:$PATH CC_LOG=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' lua5.4 %s compile %s --root %s --root %s -O1 --aot=strict -o %s%s"):format(
       shim, lab.shquote(log), lab.shquote(luanc_cache), luanc,
       lab.shquote(opts.product .. "/" .. (s.entry or "")), lab.shquote(opts.product),
-      lab.shquote(out), extra)
+      lab.shquote(opts.product .. "/src"), lab.shquote(out), extra)
   end
   local rc, o, err = lab.exec(cmd, { cwd = opts.product, timeout = opts.timeout })
   local secs, rss = (err or ""):match("__LAB_MEASURE__ ([%d%.]+) (%d+)")
