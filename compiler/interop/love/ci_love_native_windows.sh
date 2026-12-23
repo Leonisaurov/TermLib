@@ -88,6 +88,50 @@ if [ -n "$LOVEC" ]; then
     HOME="$DIAG/home" timeout -k 5 120 ./lovec.exe game 2>&1 || echo "(exit $?)"
     echo "--- run.log"
     find home -name run.log -exec cat {} \; 2>/dev/null || true
+    echo "--- lovec progress trace (where the boot stops)"
+    cat > "$DIAG/trace.gdb" <<'GDBEOF'
+set pagination off
+set breakpoint pending on
+break main
+commands
+silent
+printf "TRACE main\n"
+continue
+end
+break luaL_newstate
+commands
+silent
+printf "TRACE luaL_newstate\n"
+continue
+end
+break SDL_CreateWindow
+commands
+silent
+printf "TRACE SDL_CreateWindow\n"
+continue
+end
+break SDL_GL_CreateContext
+commands
+silent
+printf "TRACE SDL_GL_CreateContext\n"
+continue
+end
+break wglCreateContext
+commands
+silent
+printf "TRACE wglCreateContext\n"
+continue
+end
+break wglMakeCurrent
+commands
+silent
+printf "TRACE wglMakeCurrent\n"
+continue
+end
+run
+GDBEOF
+    HOME="$DIAG/home" timeout -k 5 90 gdb -batch -x "$DIAG/trace.gdb" --args ./lovec.exe game 2>&1 \
+      | grep -E "TRACE|SIG|exited" | head -60 || echo "(trace exit $?)"
     echo "--- lovec attach backtrace (a hang cannot be traced from a killed run)"
     if command -v gdb > /dev/null 2>&1; then
       HOME="$DIAG/home" ./lovec.exe game > "$DIAG/attach.out" 2>&1 &
