@@ -179,6 +179,10 @@ end
 if opts.g11 then
   status("g11-native-distribution")
   status("g11-native-contract")
+  status("g11-pty-build")
+  for _, app in ipairs({ "notes", "files", "monitor", "dbexplorer", "logviewer", "studio" }) do
+    status("g11-pty-" .. app)
+  end
   status("g11-studio-e2e")
   status("g11-terminals")
   status("g11-soak-luamake")

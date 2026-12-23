@@ -410,6 +410,15 @@ jobs:
         if: steps.rev.outputs.profile == 'g11'
         run: quality/scripts/record.sh g11-native-contract quality/scripts/run-product.sh lua5.4 tools/g10_native_contract.lua
 
+      - name: G11 LuaNC PTY apps with the product's own harness (QA-026)
+        if: steps.rev.outputs.profile == 'g11'
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps-product"
+          quality/scripts/record.sh g11-pty-build python3 "$PRODUCT_ROOT/compiler/tests/build_apps.py" --out "$RUNNER_TEMP/apps-product" --lua lua5.4
+          for app in notes files monitor dbexplorer logviewer studio; do
+            quality/scripts/record.sh "g11-pty-$app" python3 "$PRODUCT_ROOT/compiler/tests/pty_apps.py" --native "$RUNNER_TEMP/apps-product" --app "$app"
+          done
+
       - name: G11 Studio end-to-end (real PTY)
         if: steps.rev.outputs.profile == 'g11'
         run: |

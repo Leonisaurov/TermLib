@@ -1,8 +1,9 @@
-# Q8 integrated-product campaign pin (TermLib + LuaMake + LuaNC + Interop).
-# Product = the consolidated G13 integration tip dede078, unchanged since Q6
-# (no product campaign is repeated without a new candidate). LuaNC = G11
-# 8c9ed1e; see deep.pin for the checkpoint evidence. No g11 campaign is
-# planned in Q8 unless a new product candidate exists.
-PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=8c9ed1e6b109d801f9e9228e45bcd7825d93e01c
+# Q9 g11 integrated-product campaign pin (TermLib + LuaMake + LuaNC + Interop).
+# Product = G14 2c4f2f8 (origin/integration/g10-luanc), whose own CI is green
+# (matrix 51403043356, G10 integration 51403043423, luanc 51403057095).
+# LuaNC integrated = ab920b2 (G11 consolidated, DYNABI 5); the product's
+# compiler subtree equals the merge d560842, ab920b2 plus integration patches
+# (see deep.pin). The PTY apps run with the product's own harness.
+PRODUCT_REF=2c4f2f8cb4fb903bd4c922a3cf81c177c1b53ec1
+LUANC_REF=ab920b225b352d25dc08bc844cc4325cb02cf3d1
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

@@ -1,16 +1,19 @@
-# Q8 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
+# Q9 deep/all campaign pin (official suite matrix, fuzz, benchmarks).
 # Observed 2026-12-23:
-#   Integration G13 dede078: unchanged (matrix and G10 integration green).
-#   LuaNC G11 8c9ed1e: its luanc run 51379916800 is 13 jobs success + macOS
-#   cancelled + 2 skipped by design (benchmarks on demand, diagnostics), so the
-#   run concludes failure only for the unverifiable macOS platform. The last
-#   fully green checkpoint is ab920b2 (run 51310743211, 14 jobs success).
-#   There is no code identity between ab920b2 and 8c9ed1e: the range changes
-#   the C emitter and the runtime sources, so the lab evaluates 8c9ed1e itself.
-#   Interop e2a904b: its luanc-interop/matrix runs were queued at pin time; the
-#   last green checkpoint 9e300d8 is recorded and no interop test runs here.
-PRODUCT_REF=dede078df9005a6876ebf2bcb820b4779af10253
-LUANC_REF=8c9ed1e6b109d801f9e9228e45bcd7825d93e01c
+#   Product G14 2c4f2f8 (origin/integration/g10-luanc): its own CI is green
+#   (matrix 51403043356, G10 integration 51403043423, luanc 51403057095).
+#   LuaNC integrated ab920b2 (G11 consolidated, DYNABI 5; its luanc run
+#   51310743211 was fully green). The product's compiler subtree is NOT
+#   byte-identical to ab920b2: it equals the merge d560842 ("merge(luanc):
+#   G11 verified checkpoint ab920b2"), which adds integration patches
+#   (runtime/compiler discovery next to the executable, pty_apps.py). The
+#   official suite runs at ab920b2, the declared integrated revision; the
+#   product tree is where the product tests run.
+#   Interop 610c40a: its luanc-interop and matrix runs are RED
+#   (51435812952, 51435813002), so no interop campaign runs; 9e300d8 stays
+#   the last green checkpoint.
+PRODUCT_REF=2c4f2f8cb4fb903bd4c922a3cf81c177c1b53ec1
+LUANC_REF=ab920b225b352d25dc08bc844cc4325cb02cf3d1
 INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e
 # strict = AOT contract enforced; dynamic = Native Dynamic (run-time chunks).
 OFFICIAL_MODES="strict dynamic"
