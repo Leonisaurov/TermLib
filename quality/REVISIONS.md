@@ -260,7 +260,14 @@ The Q8 historical reports keep their own pins (`dede078` / `8c9ed1e` /
 archived as `q8-evidence/OFFICIAL_MATRIX-8c9ed1e.md`; the Q9 raw reports are
 `official-all-strict-ab920b2.{json,md}` and
 `official-all-dynamic-ab920b2.{json,md}`; the build-cache evidence is
-`q9-evidence/build-cache-51448539744.{json,md}`. The pin comments corrected
+`q9-evidence/build-cache-51448539744.{json,md}`. The run provenances are
+copied as `q9-evidence/provenance-51442144114.{json,md}` and
+`provenance-51447124846.{json,md}`. The g11 `pty-audit.json` records
+`pin.product = 95b15f8` (the lab commit) because the old
+`quality/apps/pty_audit.py` wrote `GITHUB_SHA`; the run provenance pins
+product `2c4f2f8` and LuaNC `ab920b2`, and the script now records product and
+LuaNC pins from each tree's `.quality-ref` like the native and security
+audits (the 12/12 result is unchanged). The pin comments corrected
 `DYNABI 5` -> `DYNABI 4` after the campaigns; the pinned SHAs are unchanged.
 
 **Q9 verdicts**: TermLib conventional APROBAR; LuaMake conventional APROBAR;

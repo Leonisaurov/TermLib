@@ -28,3 +28,12 @@ cstack at ab920b2   no test result: while the official cstack file runs, the
                     51447125010 logs the shutdown signal). The cause
                     (resource run-away vs. external stop/cancel) is not
                     established; at 8c9ed1e it failed normally at :108 (Q8).
+pty-audit pin       the g11 artifact pty-audit.json (51442144114) has
+                    pin.product = 95b15f8... because the old
+                    quality/apps/pty_audit.py wrote GITHUB_SHA (the lab
+                    commit), not the audited product. The run's real pins
+                    are in provenance-51442144114.{json,md}: product
+                    2c4f2f8, LuaNC ab920b2, lab 95b15f8 (same for deep
+                    51447124846 in provenance-51447124846). The script now
+                    records product and LuaNC pins from each tree's
+                    .quality-ref, like the native and security audits.

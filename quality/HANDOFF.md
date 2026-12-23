@@ -15,7 +15,7 @@ Pins: product G14 `2c4f2f8` (own CI green), integrated LuaNC `ab920b2` (G11 chec
 
 ### What the round established
 
-- **G14 conventional product accepted**: TermLib suite green (`730 passed, 0 failed, 0 skipped`); inherited findings 60 checks (57 pass, 3 XPASS); LuaMake audit green; native distribution install/relocate/upgrade/uninstall green; six apps PTY green (product harness); terminals and soaks green; PTY audit 12/12, native audit 17/17, security 15/15.
+- **G14 conventional product accepted**: TermLib suite green (`730 passed, 0 failed, 0 skipped`); inherited findings 60 checks (57 pass, 3 XPASS); LuaMake audit green; native distribution install/relocate/upgrade/uninstall green; six apps PTY green (product harness); terminals and soaks green; PTY audit 12/12, native audit 17/17, security 15/15. The g11 PTY artifact's `pin.product` is the lab commit `95b15f8` (old `pty_audit.py` wrote `GITHUB_SHA`); the run's pins are in `q9-evidence/provenance-51442144114.json`, and the script now records product/LuaNC pins from `.quality-ref`.
 - **QA-020 persists**: the launcher probe invokes an interpreter (exit 99) even with the four modalities 22/22.
 - **QA-021 persists**: Studio E2E fails 3/3 (`completion dialog opened`).
 - **QA-026 not reproduced** with G14's harness (Studio starts; the marker is now the Files panel); the old harness still fails at `ab920b2`.

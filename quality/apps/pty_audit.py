@@ -24,6 +24,27 @@ import time
 
 ROOT = os.path.abspath(os.environ.get("PRODUCT_ROOT")
                        or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+LUANC_ROOT = os.path.abspath(os.environ.get("LUANC_ROOT")
+                             or os.path.join(ROOT, "quality", ".work", "luanc"))
+
+
+def ref_of(root):
+    """Exact commit of a tree, like quality/harness/lab.lua: the pin written
+    by setup.sh, else git HEAD, else empty. Never the CI runner's GITHUB_SHA:
+    that is the lab commit, not the audited product or compiler."""
+    try:
+        with open(os.path.join(root, ".quality-ref")) as fh:
+            ref = fh.read().strip()
+        if ref:
+            return ref
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"],
+                             capture_output=True, text=True)
+        return out.stdout.strip()
+    except OSError:
+        return ""
 
 
 def lua_interpreter():
@@ -180,13 +201,15 @@ def main():
 
     passed = sum(1 for c in checks if c["ok"])
     summary = {"total": len(checks), "pass": passed, "fail": len(checks) - passed}
+    pin = {"product": ref_of(ROOT), "luanc": ref_of(LUANC_ROOT)}
     os.makedirs(os.path.dirname(opts["json"]) or ".", exist_ok=True)
     with open(opts["json"], "w") as fh:
-        json.dump({"pin": {"product": os.environ.get("GITHUB_SHA", "local")},
-                   "summary": summary, "checks": checks}, fh, indent=1)
+        json.dump({"pin": pin, "summary": summary, "checks": checks}, fh, indent=1)
         fh.write("\n")
     with open(opts["md"], "w") as fh:
         fh.write("# PTY application audit\n\n")
+        fh.write("- Pins: product `%s`, LuaNC `%s`\n" % (pin["product"][:7] or "local",
+                                                         pin["luanc"][:7] or "local"))
         fh.write("- Result: **%d checks, %d pass, %d fail**\n\n" % (summary["total"], passed, summary["fail"]))
         fh.write("| Status | Check | Detail |\n| --- | --- | --- |\n")
         for c in checks:

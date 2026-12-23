@@ -50,6 +50,13 @@ candidate.
 | Persistent backend selection / symbol navigation | covered by the product suite (`test_luanc_backend`, `test_studio`), green | TermLib suite |
 | Real terminals, bounded soaks | **PASS** | `g11-terminals`, `g11-soak*` statuses |
 | Product PTY audit, native audit, security audit | 12/12, 17/17, 15/15 | `q9-evidence/pty-audit-51442144114.md`, `q9-evidence/native-audit-51442144114.md`, `q9-evidence/security-audit-51442144114.md` |
+
+The g11 `pty-audit.json` records `pin.product = 95b15f8` because the old
+`quality/apps/pty_audit.py` wrote `GITHUB_SHA` (the lab commit), not the
+audited tree; the run's pins are product `2c4f2f8` and LuaNC `ab920b2` in
+`q9-evidence/provenance-51442144114.{json,md}`. The script now reads each
+tree's `.quality-ref` like the native and security audits, so a future report
+carries the product and compiler commits; the 12/12 result of the run stands.
 | Integrated corpus `04_meta` | 1 ok, 12 fixed | `q9-evidence/corpus-integrated-51442144114.md` |
 | Official sample (21 files, strict) at `ab920b2` | 4 pass, 3 skip, 10 known, **4 NEW**, 0 XPASS | `q9-evidence/official-standard-51442144114.md` |
 
