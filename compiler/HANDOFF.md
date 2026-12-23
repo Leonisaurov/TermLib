@@ -33,16 +33,16 @@ Read this first if you continue the work in a new session.
 
 ## G11 continuation
 
-- Official suite (verified run 51310743211 at `ab920b2`): 11 pass plus 2
+- Official suite (verified run 51347199140 at `23f949c`): 12 pass plus 2
   skipped because the reference fails them.  Passing: bitwise, bwcoercion,
-  closure, events, goto, literals, nextvar, pm, strings, utf8, vararg
-  (math and sort pass with a nondeterministic-text difference).  Still
-  failing: `coroutine` (`:307`: the error object of a `pcall` nested in
-  `xpcall` is lost; xpcall used to pass its handler as an argument and that
-  is fixed), `errors` (`:30`: the remaining variable-detail cases, L-010),
-  and the TIMEOUTs: `calls` (binary chunks: the AOT boundary, no bytecode
+  closure, coroutine, events, goto, literals, nextvar, pm, strings, utf8,
+  vararg (math and sort pass with a nondeterministic-text difference).
+  Still failing: `errors` (`:30`: one variable-detail case, L-010), and
+  the TIMEOUTs: `calls` (binary chunks: the AOT boundary, no bytecode
   loader), `constructs`/`gc`/`locals` (cost of native compilation per
-  `load()`); `closure` passed after the weak-table scrub.
+  `load()`).  `closure` and `coroutine` passed after the G11 fixes
+  (weak-table scrub; xpcall arguments; tail-call result capacity; C
+  function hooks; currentline of outer levels; the shared resume limit).
 - `compiler/tests/probe/yield_across_c.lua` isolates nested yields through
   pcall/xpcall; the diagnostics job runs it with `[corodetail]`.
 - Native Dynamic cost, measured with `LUANC_DYNPROFILE` (runs
