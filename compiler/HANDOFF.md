@@ -31,6 +31,18 @@ Read this first if you continue the work in a new session.
   is run 50946865094 (1.26x PUC total, 2.0x LuaJIT at -O1); re-run to
   measure the optimization.
 
+## G11 continuation
+
+- Open official-suite files and their root causes are in `docs/CONFORMANCE.md`;
+  the diagnostic format (`chunkid:line:` without column/stage) is the main
+  shared blocker, the rest are isolated runtime details.
+- Native Dynamic compile cost (G11.3): each `load()` miss runs three shell
+  layers and two `cc` invocations; the load path does not enable the object
+  cache; the `.so` cache is keyed by chunk content, so unique chunks never
+  reuse it. There is no phase instrumentation yet: measure before any
+  structural change. The `-Bsymbolic` link, per-load environments, closure
+  independence, ABI/runtime checks and atomic publishing are invariants.
+
 ## Where things are
 
 - Repository worktree: `../TermLib-luanc` (sibling of the main TermLib
