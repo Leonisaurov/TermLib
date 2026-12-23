@@ -374,10 +374,18 @@ runs it from a fresh directory with a fresh `APPDATA`.
   the game window and requires the game's own log (the paddle moved, the
   strict-AOT loader probe rejected, clean exit) plus the screenshot.
 
-The first run decides the job; nothing here is called supported before it.
-The runtime gained one portability guard for it: Windows' pclose returns the
-exit code itself, so the POSIX wait macros get a fallback there
-(`luanc_lib.c`).
+State: the engine builds and links on Windows, the package assembles with
+every MinGW DLL, the manifest matches, and the PE audit passes
+(`audit: LOVE Native Windows distribution passed`) - all in CI, on real
+PE binaries.  The shipped game does not run yet: the window the harness
+finds is SDL's `Error` message box (`title: 'Error'`), so the engine fails
+to start on the headless runner; the console build (`lovec.exe`, never
+shipped) now prints the message into the CI log.  The harness focuses the
+window across thread queues (AttachThreadInput), posts the keys, retries
+Escape and caps the test at 300 frames; a platform is only called supported
+when that run is green.  The runtime gained one portability guard for it:
+Windows' pclose returns the exit code itself, so the POSIX wait macros get
+a fallback there (`luanc_lib.c`).
 
 ### D-016 under repeated runs
 
