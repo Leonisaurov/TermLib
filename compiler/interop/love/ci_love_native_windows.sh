@@ -12,6 +12,7 @@ LOVE_SRC=${1:?love source directory}
 BUILD=${2:?build directory}
 GAME=compiler/interop/examples/love_native
 LUA=${LUA:-lua}
+REPO_ABS=$(cd "$(dirname "$0")/../../.." && pwd)
 MINGW=${MINGW_PREFIX:-/mingw64}
 
 mkdir -p "$BUILD"
@@ -94,7 +95,7 @@ if [ -n "$LOVEC" ]; then
     # A minimal WGL program next to the same DLLs: if it hangs or fails, Mesa
     # is the problem, not the engine; its last printed step names the place.
     echo "--- GL probe with the Mesa driver"
-    gcc -O0 -o "$DIAG/glprobe.exe" compiler/interop/love/gl_probe.c -lopengl32 -lgdi32 -luser32 \
+    gcc -O0 -o "$DIAG/glprobe.exe" "$REPO_ABS/compiler/interop/love/gl_probe.c" -lopengl32 -lgdi32 -luser32 \
       || echo "(glprobe build failed)"
     (
       export GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=0

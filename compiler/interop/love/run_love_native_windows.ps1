@@ -92,7 +92,7 @@ $env:APPDATA = $appdata
 $env:ALSOFT_DRIVERS = "null"
 # Safety net: the game always ends (and writes its log) even if no key is
 # ever delivered; the checks below still require the posted keys to arrive.
-$env:LOVE_NATIVE_AUTO_FRAMES = "300"
+$env:LOVE_NATIVE_AUTO_FRAMES = "100000"
 # The CI machine has no GPU: use the Mesa software rasterizer if the job
 # provided it (the package itself ships no driver).
 $env:GALLIUM_DRIVER = "llvmpipe"
