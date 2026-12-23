@@ -1,6 +1,6 @@
 -- Integrated build-cache probe: how much the object cache helps the real
--- build tool (LuaMake) on the shipped product tree, separately from the
--- compiler's own cache.
+-- build tool (LuaMake) and Studio on the shipped product tree, separately
+-- from the compiler's own cache where the target allows it.
 --
 -- usage: lua5.4 quality/perf/build_cache.lua [--targets=hello,studio]
 --          [--samples=N] [--product=PATH] [--json=PATH] [--md=PATH]
@@ -8,18 +8,26 @@
 -- Needs: PRODUCT_ROOT (or --product) materialized, lua5.4, cc.
 -- Runs in GitHub Actions only: it builds the product.
 --
--- Conditions, measured separately (never compared across):
---   cold       wiped build dir, fresh LuaMake object cache and fresh LuaNC
---              cache: the first compilation.
---   warm       the same dirs, no change: a recompilation with everything hot.
---   incremental the same dirs after one changed line in the target's entry
---              module: only that module is rebuilt.
---   no_cache   wiped build dir, fresh LuaNC cache, `--no-objcache`: LuaMake's
---              object cache disabled (the compiler cache is still fresh, so
---              this isolates the build-tool cache).
+-- Targets:
+--   hello   `bin/luamake --lua-backend=luanc run hello`: the whole build tool
+--           path (LuaMake writes the manifest, LuaNC builds it natively and
+--           the target runs - it prints and exits).
+--   studio  the Studio entry compiled by the product's own LuaNC
+--           (`luanc compile studio/main.lua --root <product>`): Studio's TUI
+--           cannot be executed here, so only the compiler path is measured,
+--           clearly labelled. It is not a LuaMake measurement.
 --
--- The C compiler invocations are counted with a PATH shim (a real compiler
--- is exec'd by absolute path after logging), so the number covers both the
+-- Conditions, measured separately (never compared across):
+--   cold        wiped build dir, fresh LuaMake object cache and fresh LuaNC
+--               cache: the first compilation.
+--   warm        the same dirs, no change: everything hot (for the run target
+--               LuaMake still re-invokes the compiler, which hits its cache).
+--   incremental the same dirs after one changed line in the entry module.
+--   no_cache    wiped build dir, fresh LuaNC cache, `--no-objcache` (run) or
+--               `--no-cache` (compile): the caches are disabled.
+--
+-- The C compiler invocations are counted with a PATH shim (the real compiler
+-- is exec'd by absolute path after logging), so the count covers both the
 -- product's C targets and the compiler's generated C.
 
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
@@ -28,7 +36,7 @@ package.path = here .. "/../harness/?.lua;" .. package.path
 local lab = require("lab")
 local json = require("json")
 
-local opts = { samples = 3, targets = "hello", timeout = 900 }
+local opts = { samples = 2, targets = "hello", timeout = 900 }
 for _, a in ipairs(arg or {}) do
   if a:match("^%-%-samples=(%d+)$") then opts.samples = tonumber(a:match("=(%d+)$"))
   elseif a:match("^%-%-targets=") then opts.targets = a:sub(11)
@@ -46,16 +54,18 @@ opts.md = opts.md or (lab.quality .. "/reports/build-cache.md")
 local targets = {}
 for t in opts.targets:gmatch("[^,]+") do targets[#targets + 1] = t end
 
--- Entry module per target, for the incremental condition.
-local entry = {
-  hello = "examples/hello.lua",
-  studio = "studio/main.lua",
+-- kind: how the cache is exercised; entry: the changed module (incremental).
+local spec = {
+  hello = { kind = "run", entry = "examples/hello.lua" },
+  studio = { kind = "compile", entry = "studio/main.lua" },
 }
 
 local work = lab.workdir("build-cache")
 local build = opts.product .. "/build"
+local luanc = opts.product .. "/compiler/tools/luanc.lua"
 
--- C compiler shim: log every invocation, then run the real compiler.
+-- PATH shim: log every C compiler invocation, then run the real compiler;
+-- expose the product's own luanc as `luanc`.
 local shim = work .. "/shim"
 lab.mkdirp(shim)
 local function make_shim(name)
@@ -72,8 +82,7 @@ exec REAL "$@"
   os.execute("chmod +x " .. lab.shquote(shim .. "/" .. name))
 end
 for _, name in ipairs({ "cc", "gcc", "clang" }) do make_shim(name) end
--- The native backend resolves `luanc` on PATH: expose the product's compiler.
-lab.writefile(shim .. "/luanc", "#!/bin/sh\nexec lua5.4 " .. opts.product .. "/compiler/tools/luanc.lua \"$@\"\n")
+lab.writefile(shim .. "/luanc", "#!/bin/sh\nexec lua5.4 " .. luanc .. " \"$@\"\n")
 os.execute("chmod +x " .. lab.shquote(shim .. "/luanc"))
 
 local function stats(values)
@@ -103,63 +112,79 @@ local function fresh(path)
   lab.mkdirp(path)
 end
 
--- One build; returns seconds, peak RSS, artifact KB and C invocations.
-local function build_once(target, cache_dir, luanc_cache, log, extra)
-  local cmd = ("env PATH=%s:$PATH CC_LOG=%s LUAMAKE_OBJCACHE_DIR=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' %s bin/luamake --lua-backend=luanc %s build %s"):format(
-    shim, lab.shquote(log), lab.shquote(cache_dir), lab.shquote(luanc_cache),
-    lab.host_lua, extra or "", target)
-  local rc, out, err = lab.exec(cmd, { cwd = opts.product, timeout = opts.timeout })
+-- One build/compile; returns seconds, peak RSS, artifact KB and C invocations.
+local function run_once(target, condition, cache_dir, luanc_cache, log)
+  local s = spec[target] or { kind = "run" }
+  local cmd
+  if s.kind == "run" then
+    local extra = (condition == "no_cache") and "--no-objcache " or ""
+    cmd = ("env PATH=%s:$PATH CC_LOG=%s LUAMAKE_OBJCACHE_DIR=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' %s bin/luamake --lua-backend=luanc %srun %s"):format(
+      shim, lab.shquote(log), lab.shquote(cache_dir), lab.shquote(luanc_cache),
+      lab.host_lua, extra, target)
+  else
+    local out = work .. "/out/" .. target .. "-" .. condition
+    lab.mkdirp(work .. "/out")
+    local extra = (condition == "no_cache") and " --no-cache" or ""
+    cmd = ("env PATH=%s:$PATH CC_LOG=%s LUANC_CACHE=%s /usr/bin/time -f '__LAB_MEASURE__ %%e %%M' lua5.4 %s compile %s --root %s -O1 --aot=strict -o %s%s"):format(
+      shim, lab.shquote(log), lab.shquote(luanc_cache), luanc,
+      lab.shquote(opts.product .. "/" .. (s.entry or "")), lab.shquote(opts.product),
+      lab.shquote(out), extra)
+  end
+  local rc, o, err = lab.exec(cmd, { cwd = opts.product, timeout = opts.timeout })
   local secs, rss = (err or ""):match("__LAB_MEASURE__ ([%d%.]+) (%d+)")
   if rc ~= 0 then
-    error(("%s: build exit %d\nstdout: %s\nstderr: %s"):format(
-      target, rc, (out or ""):gsub("%s+$", ""), (err or ""):gsub("%s+$", "")))
+    error(("%s %s: exit %d\nstdout: %s\nstderr: %s"):format(
+      target, condition, rc, (o or ""):gsub("%s+$", ""):sub(1, 800),
+      (err or ""):gsub("%s+$", ""):sub(1, 800)))
+  end
+  local artifact
+  if s.kind == "run" then
+    artifact = du_kb(build)
+  else
+    local _, sz = lab.exec("stat -c %s " .. lab.shquote(work .. "/out/" .. target .. "-" .. condition))
+    artifact = math.floor((tonumber((sz or ""):match("%d+") or "0")) / 1024)
   end
   return {
     seconds = tonumber(secs) or 0,
     rss_kb = tonumber(rss) or 0,
-    build_kb = du_kb(build),
+    artifact_kb = artifact,
     c_invocations = count_lines(log),
   }
 end
 
 local results = {}
 for _, target in ipairs(targets) do
+  local s = spec[target] or { kind = "run" }
   local cache = work .. "/objcache-" .. target
   local luanc_cache = work .. "/luanc-" .. target
   local log = work .. "/cc-" .. target .. ".log"
+  local src = opts.product .. "/" .. (s.entry or "")
   local per = { cold = {}, warm = {}, incremental = {}, no_cache = {} }
-  local src = opts.product .. "/" .. (entry[target] or "")
-  for s = 1, opts.samples do
-    io.stderr:write(("build %s sample %d/%d\n"):format(target, s, opts.samples))
-    -- cold: nothing reused
+  for sample = 1, opts.samples do
+    io.stderr:write(("build %s sample %d/%d\n"):format(target, sample, opts.samples))
     fresh(build); fresh(cache); fresh(luanc_cache)
     lab.writefile(log, "")
-    per.cold[#per.cold + 1] = build_once(target, cache, luanc_cache, log)
-    -- warm: same dirs, unchanged
+    per.cold[#per.cold + 1] = run_once(target, "cold", cache, luanc_cache, log)
     lab.writefile(log, "")
-    per.warm[#per.warm + 1] = build_once(target, cache, luanc_cache, log)
-    -- incremental: one changed line in the entry module
-    if entry[target] then
-      local f = io.open(src, "a")
-      if f then f:write(("\n-- build-cache probe %d\n"):format(s)); f:close() end
-    end
+    per.warm[#per.warm + 1] = run_once(target, "warm", cache, luanc_cache, log)
+    local f = io.open(src, "a")
+    if f then f:write(("\n-- build-cache probe %d\n"):format(sample)); f:close() end
     lab.writefile(log, "")
-    per.incremental[#per.incremental + 1] = build_once(target, cache, luanc_cache, log)
-    -- no_cache: wiped build, fresh compiler cache, LuaMake cache disabled
+    per.incremental[#per.incremental + 1] = run_once(target, "incremental", cache, luanc_cache, log)
     fresh(build); fresh(luanc_cache)
     lab.writefile(log, "")
-    per.no_cache[#per.no_cache + 1] = build_once(target, cache, luanc_cache, log, "--no-objcache")
+    per.no_cache[#per.no_cache + 1] = run_once(target, "no_cache", cache, luanc_cache, log)
   end
-  local entry_out = { target = target }
+  local entry_out = { target = target, kind = s.kind, entry = s.entry }
   for _, condition in ipairs({ "cold", "warm", "incremental", "no_cache" }) do
     local secs, rss, size, cc = {}, {}, {}, {}
     for _, m in ipairs(per[condition]) do
       secs[#secs + 1] = m.seconds; rss[#rss + 1] = m.rss_kb
-      size[#size + 1] = m.build_kb; cc[#cc + 1] = m.c_invocations
+      size[#size + 1] = m.artifact_kb; cc[#cc + 1] = m.c_invocations
     end
     entry_out[condition] = {
       seconds = stats(secs), rss_kb = stats(rss),
-      build_kb = stats(size), c_invocations = stats(cc),
+      artifact_kb = stats(size), c_invocations = stats(cc),
     }
   end
   results[#results + 1] = entry_out
@@ -186,24 +211,27 @@ lab.writefile(opts.json, json.encode({
 }) .. "\n")
 
 local md = {
-  "# Integrated build-cache probe (LuaMake on the product tree)",
+  "# Integrated build-cache probe (LuaMake and Studio on the product tree)",
   "",
   string.format("- Product `%s`; pin product `%s`; %d samples per condition",
     product:sub(1, 7), lab.pins().product:sub(1, 7), opts.samples),
   string.format("- Host: %s", cpu_model()),
-  "- Instrument: GNU time around `bin/luamake build <target>`; C compiler",
-  "  invocations counted by a logging shim. Conditions are separate: cold,",
-  "  warm, incremental (one changed module), no_cache (`--no-objcache`).",
+  "- Instrument: GNU time around the command; C compiler invocations",
+  "  counted by a logging shim. Conditions are separate: cold, warm,",
+  "  incremental (one changed module), no_cache.",
+  "- `hello` is the whole LuaMake path (`luamake --lua-backend=luanc run`);",
+  "  `studio` is only the product's LuaNC compiling Studio's entry (its TUI",
+  "  is not executed here), so it is not a LuaMake measurement.",
   "",
-  "| Target | Condition | Median s | Min s | Max s | RSS MB | Build KB | C invocations |",
+  "| Target (kind) | Condition | Median s | Min s | Max s | RSS MB | Artifact KB | C invocations |",
   "| --- | --- | --- | --- | --- | --- | --- | --- |",
 }
 for _, r in ipairs(results) do
   for _, condition in ipairs({ "cold", "warm", "incremental", "no_cache" }) do
     local c = r[condition]
-    md[#md + 1] = string.format("| %s | %s | %.2f | %.2f | %.2f | %.1f | %d | %d |",
-      r.target, condition, c.seconds.median, c.seconds.min, c.seconds.max,
-      c.rss_kb.median / 1024, c.build_kb.median, c.c_invocations.median)
+    md[#md + 1] = string.format("| %s (%s) | %s | %.2f | %.2f | %.2f | %.1f | %d | %d |",
+      r.target, r.kind, condition, c.seconds.median, c.seconds.min, c.seconds.max,
+      c.rss_kb.median / 1024, c.artifact_kb.median, c.c_invocations.median)
   end
 end
 lab.writefile(opts.md, table.concat(md, "\n") .. "\n")
