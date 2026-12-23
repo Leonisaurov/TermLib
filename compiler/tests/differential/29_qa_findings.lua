@@ -121,3 +121,18 @@ local itmax, smax = ipairs({ [math.maxinteger] = "x" })
 local mk, mv = itmax(smax, math.maxinteger - 1)
 print("ipairs max", mk, mv)
 print("ipairs wrap", itmax(smax, math.maxinteger))
+
+-- table.concat at the integer limits: the loop must stop at the last index
+-- instead of wrapping past it (official strings.lua).
+local maxi, mini = math.maxinteger, math.mininteger
+print("concat max", table.concat({ [maxi] = "alo", [maxi - 1] = "y" }, "-", maxi - 1, maxi))
+print("concat empty range", table.concat({}, "x", maxi, mini))
+
+-- tonumber with a base skips any whitespace around the digits (official
+-- math.lua).
+for base = 2, 10 do
+  local i2 = base * base
+  local i10 = i2 * i2 * i2 * i2 * i2
+  assert(tonumber("\t10000000000\t", base) == i10)
+end
+print("tonumber bases ok")

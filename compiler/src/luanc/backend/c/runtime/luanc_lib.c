@@ -201,9 +201,9 @@ static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     }
     s = ((lnc_str *)v.u.gc)->data;
     len = ((lnc_str *)v.u.gc)->len;
-    while (i < len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
+    while (i < len && isspace((unsigned char)s[i])) i++;
     if (i < len && (s[i] == '-' || s[i] == '+')) { neg = s[i] == '-'; i++; }
-    while (i < len && s[i] != ' ') {
+    while (i < len && !isspace((unsigned char)s[i])) {
       int d;
       char c = s[i];
       if (c >= '0' && c <= '9') d = c - '0';
@@ -214,7 +214,7 @@ static int lib_tonumber(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
       acc = (int64_t)((uint64_t)acc * (uint64_t)b + (uint64_t)d);
       i++;
     }
-    while (i < len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
+    while (i < len && isspace((unsigned char)s[i])) i++;
     if (i != len) return lnc_ret1(out, outcap, lnc_nilv());
     return lnc_ret1(out, outcap, lnc_intv(neg ? (int64_t)(0u - (uint64_t)acc) : acc));
   }
@@ -951,7 +951,9 @@ static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   else if (sepv.tag != LNC_TNIL) lnc_runtime_error(S, "bad argument #2 to 'concat' (string expected)");
   buf = (char *)malloc(cap);
   if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
-  for (k = i; k <= j; k++) {
+  /* Iterate to `j` without k++ past it: with j == math.maxinteger the
+   * increment would wrap to math.mininteger and the loop would never end. */
+  for (k = i; i <= j; k++) {
     lnc_value v = lnc_rawget(S, t, lnc_intv(k));
     lnc_value sv;
     lnc_str *ss;
@@ -968,6 +970,7 @@ static int lib_tbl_concat(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
     if (k > i) { memcpy(buf + len, sep, seplen); len += seplen; }
     memcpy(buf + len, ss->data, ss->len);
     len += ss->len;
+    if (k == j) break;
   }
   r = lnc_newstr(S, buf, len);
   free(buf);
