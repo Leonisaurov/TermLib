@@ -61,8 +61,12 @@ New-Item -ItemType Directory -Path $appdata | Out-Null
 
 $oldAppData = $env:APPDATA
 $oldAudioDriver = $env:ALSOFT_DRIVERS
+$oldGallium = $env:GALLIUM_DRIVER
 $env:APPDATA = $appdata
 $env:ALSOFT_DRIVERS = "null"
+# The CI machine has no GPU: use the Mesa software rasterizer if the job
+# provided it (the package itself ships no driver).
+$env:GALLIUM_DRIVER = "llvmpipe"
 
 $process = $null
 try {
@@ -110,6 +114,7 @@ try {
   if ($process -and -not $process.HasExited) { $process.Kill() }
   $env:APPDATA = $oldAppData
   $env:ALSOFT_DRIVERS = $oldAudioDriver
+  $env:GALLIUM_DRIVER = $oldGallium
 }
 
 $log = Get-ChildItem -Path $appdata -Recurse -Filter run.log -ErrorAction SilentlyContinue |

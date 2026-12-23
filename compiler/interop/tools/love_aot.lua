@@ -179,7 +179,13 @@ end
 local function find_lua_files(root, exclude)
   local files, lines = {}, {}
   local cmd = 'find ' .. shquote(root) .. ' -name "*.lua" -type f 2>/dev/null'
-  local p = io.popen and io.popen(cmd)
+  -- io.popen can be missing, or present and raise ('popen' not supported,
+  -- as on MSYS2's Lua): a failed pipe is the same as no pipe.
+  local p = nil
+  do
+    local ok, handle = pcall(io.popen, cmd)
+    if ok then p = handle end
+  end
   if p then
     for line in p:lines() do lines[#lines + 1] = line end
     p:close()

@@ -123,10 +123,21 @@ IDENTITY=$(head -1 "$META")
 if [ -n "$DRIVER_EXTRA" ]; then
   rm -rf "$DRIVER_EXTRA"; mkdir -p "$DRIVER_EXTRA"
   if [ -f "$MINGW/bin/opengl32.dll" ]; then
+    # opengl32 and its whole MinGW dependency closure (libgallium_wgl and
+    # whatever the software rasterizer needs).
+    declare -A dseen=()
+    copy_driver_deps() {
+      local file=$1 dll
+      for dll in $(objdump -p "$file" | sed -n 's/^[[:space:]]*DLL Name: //p'); do
+        [ -n "${dseen[$dll]:-}" ] && continue
+        dseen[$dll]=1
+        [ -f "$MINGW/bin/$dll" ] || continue
+        cp "$MINGW/bin/$dll" "$DRIVER_EXTRA/"
+        copy_driver_deps "$MINGW/bin/$dll"
+      done
+    }
     cp "$MINGW/bin/opengl32.dll" "$DRIVER_EXTRA/"
-    for dll in $(objdump -p "$MINGW/bin/opengl32.dll" | sed -n 's/^[[:space:]]*DLL Name: //p'); do
-      [ -f "$MINGW/bin/$dll" ] && [ ! -f "$DRIVER_EXTRA/$dll" ] && cp "$MINGW/bin/$dll" "$DRIVER_EXTRA/"
-    done
+    copy_driver_deps "$MINGW/bin/opengl32.dll"
     echo "driver: Mesa software OpenGL for the CI run at $DRIVER_EXTRA"
   else
     echo "driver: no Mesa opengl32.dll in $MINGW; the runner's OpenGL is used"
