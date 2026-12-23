@@ -43,6 +43,10 @@ function Lowering:emit(op, fields)
   fields = fields or {}
   fields.op = op
   fields.line = fields.line or self.line
+  -- Emission order: lets consumers map an instruction back to the locals
+  -- that are in scope at that point (local_ranges).
+  fields.seq = self.seq
+  self.seq = self.seq + 1
   local block = self.current
   if not block then
     block = self:new_block()
@@ -473,7 +477,13 @@ end
 function Lowering:declare_local(spec)
   self.local_count = self.local_count + 1
   self.local_names[#self.local_names + 1] = spec.name
-  self.local_slots[#self.local_slots + 1] = { slot = spec.decl.slot, captured = spec.decl.captured }
+  -- The live range of the local in emission order: a slot can be reused by
+  -- a later declaration, and debug names must follow the scope, not the
+  -- last declaration that used the slot.
+  local range = { slot = spec.decl.slot, name = spec.name, start_seq = self.seq }
+  self.irfn.local_ranges[#self.irfn.local_ranges + 1] = range
+  self.local_slots[#self.local_slots + 1] =
+    { slot = spec.decl.slot, captured = spec.decl.captured, range = range }
   if spec.attrib == "close" then
     self.close_stack[#self.close_stack + 1] = { slot = spec.decl.slot, depth = #self.label_scopes }
   end
@@ -830,7 +840,11 @@ function Lowering:finish_block_scope(entry, top)
       self:emit("SCRUB", { base = rec.slot, count = 1 })
     end
   end
-  for i = #self.local_slots, entry.slot_count + 1, -1 do self.local_slots[i] = nil end
+  for i = #self.local_slots, entry.slot_count + 1, -1 do
+    local rec = self.local_slots[i]
+    if rec.range then rec.range.end_seq = self.seq end
+    self.local_slots[i] = nil
+  end
   self.local_count = entry.local_count
   for i = #self.local_names, entry.local_names + 1, -1 do self.local_names[i] = nil end
   self.temp_top = entry.temp_top
@@ -931,6 +945,8 @@ function Lowering:lower_function(fninfo)
   self.current = nil
   self.block_entry_count = 0
   self.line = fninfo.ast.line
+  self.seq = 0
+  self.irfn.local_ranges = {}
 
   for _, uv in ipairs(fninfo.upvalues) do
     if uv.from.kind == "local" then

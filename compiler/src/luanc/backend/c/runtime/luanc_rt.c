@@ -2330,7 +2330,6 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     int n = 0;
     lnc_value err = S->error_value;
     lnc_frame cfr;
-    int have = oldframes != NULL;
     S->frames = oldframes;
     S->stacktop = oldtop;
     S->errjmp = olderr;
@@ -2343,15 +2342,16 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->hooktail = oldhooktail;
     S->callname = NULL;
     S->callwhat = NULL;
-    if (have) {
-      /* The C function that owns the protected call is still on the C
-       * stack: expose it while the to-be-closed handlers run, so
-       * debug.getinfo from a __close sees a C frame like the reference. */
-      lnc_pushframe(S, &cfr, oldframes->r, 0, NULL, 0);
-      cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
-    }
+    /* The C function that owns the protected call is still on the C
+     * stack: expose it while the to-be-closed handlers run, so
+     * debug.getinfo from a __close sees a C frame like the reference.
+     * A tail-called pcall has no caller frame, but it is still a level
+     * (the reference counts every CallInfo): anchor it at the stack
+     * base, which only debug.getinfo reads. */
+    lnc_pushframe(S, &cfr, oldframes ? oldframes->r : S->stack, 0, NULL, 0);
+    cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
     lnc_unwind_tbc(S, oldtop, &err);
-    if (have) S->frames = cfr.prev;  /* pop without touching the stack */
+    S->frames = cfr.prev;  /* pop without touching the stack */
     S->error_value = err;
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }
@@ -2452,11 +2452,10 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->callwhat = NULL;
     {
       lnc_frame cfr;
-      int have = oldframes != NULL;
-      if (have) {
-        lnc_pushframe(S, &cfr, oldframes->r, 0, NULL, 0);
-        cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
-      }
+      /* Same as pcall: the C frame exists for the close handlers even
+       * when the call was in tail position. */
+      lnc_pushframe(S, &cfr, oldframes ? oldframes->r : S->stack, 0, NULL, 0);
+      cfr.cl = NULL;  /* the C function itself: debug.getinfo reports "C" */
       lnc_unwind_tbc(S, oldtop, &err);
       S->error_value = err;
       if (handler.tag == LNC_TFUNC || lnc_metamethod(S, handler, "__call").tag != LNC_TNIL) {
@@ -2483,7 +2482,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
         }
         lnc_dectny(S);
       }
-      if (have) S->frames = cfr.prev;  /* pop without touching the stack */
+      S->frames = cfr.prev;  /* pop without touching the stack */
     }
     if (outcap >= 1) { out[0] = lnc_boolv(0); n = 1; }
     if (outcap >= 2) { out[1] = err; n = 2; }

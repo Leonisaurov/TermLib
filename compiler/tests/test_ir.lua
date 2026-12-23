@@ -45,6 +45,29 @@ H.test("ir: constants are deduplicated", function()
   H.eq(nstr, 1)
 end)
 
+H.test("ir: local live ranges follow scopes, not slots", function()
+  local irv = compile([[
+    local function f(c)
+      if c then
+        local x = nil
+        return x + 1
+      else
+        local z = 1
+        return z
+      end
+    end
+  ]])
+  local ranges = irv.functions[2].local_ranges
+  local byname = {}
+  for _, rg in ipairs(ranges) do byname[rg.name] = rg end
+  H.ok(byname.x and byname.z, "both locals recorded")
+  H.eq(byname.x.slot, byname.z.slot)          -- the slot is reused
+  H.ok(byname.x.end_seq <= byname.z.start_seq) -- and the ranges do not overlap
+  for _, rg in ipairs(ranges) do
+    H.ok(rg.start_seq < rg.end_seq, "non-empty range")
+  end
+end)
+
 H.test("ir: closures capture cells", function()
   local irv = compile("local x = 1\nlocal f = function() return x end\nreturn f")
   local main = irv.functions[1]

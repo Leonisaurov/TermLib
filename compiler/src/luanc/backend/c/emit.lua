@@ -227,10 +227,25 @@ local function emit_function(fn, out, opts)
   end
   local function block_varinfos(instrs)
     local origin, map = {}, {}
+    local current_seq
+    -- A slot's name at an instruction: the innermost declaration whose live
+    -- range contains it.  Slots are reused by later scopes, so the last
+    -- declaration that used a slot is not necessarily the visible one.
+    local function slot_name_at(reg, seq)
+      local best
+      if seq then
+        for _, rg in ipairs(fn.local_ranges or {}) do
+          if rg.slot == reg and rg.start_seq <= seq and seq < (rg.end_seq or math.huge) then
+            if not best or rg.start_seq > best.start_seq then best = rg end
+          end
+        end
+      end
+      return best and best.name or nil
+    end
     local function reg_origin(reg)
       local o = origin[reg]
       if o then return o.name, o.what end
-      local sn = fn.slotnames and fn.slotnames[reg]
+      local sn = slot_name_at(reg, current_seq) or (fn.slotnames and fn.slotnames[reg])
       if sn and sn ~= "" then return sn, "local" end
       return nil
     end
@@ -246,6 +261,7 @@ local function emit_function(fn, out, opts)
     end
     for idx, instr in ipairs(instrs) do
       local op = instr.op
+      current_seq = instr.seq
       if ir.may_fail(op) then
         local regs = {}
         for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
