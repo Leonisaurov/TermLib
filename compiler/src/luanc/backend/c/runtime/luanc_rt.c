@@ -2855,8 +2855,10 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   {
     const char *cflags = getenv("LUANC_CFLAGS");
     const char *optimize = getenv("LUANC_OPTIMIZE");
+    const char *dynlink = getenv("LUANC_DYNLINK");
     if (cflags && *cflags) key = lnc_hash64(cflags, strlen(cflags), key);
     if (optimize && *optimize) key = lnc_hash64(optimize, strlen(optimize), key);
+    if (dynlink && *dynlink) key = lnc_hash64(dynlink, strlen(dynlink), key);
   }
 #if defined(__linux__)
   key = lnc_hash64("linux", 5, key);
