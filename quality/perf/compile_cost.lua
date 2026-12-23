@@ -90,14 +90,37 @@ for _, cfg in ipairs(configs) do
 end
 
 lab.writefile(opts.json, json.encode({
-  pin = lab.pins(), samples = opts.samples, files = #files, results = results,
+  pin = lab.pins(), host = { cpu = host_cpu, cores = host_cores },
+  samples = opts.samples, files = #files, results = results,
 }) .. "\n")
+
+local function cpu_model()
+  local f = io.open("/proc/cpuinfo")
+  if not f then return "unknown CPU" end
+  for line in f:lines() do
+    local m = line:match("^model name%s*:%s*(.+)$")
+    if m then f:close(); return m end
+  end
+  f:close()
+  return "unknown CPU"
+end
+local function cpu_count()
+  local f = io.open("/proc/cpuinfo")
+  if not f then return 0 end
+  local n = 0
+  for line in f:lines() do if line:match("^processor%s*:") then n = n + 1 end end
+  f:close()
+  return n
+end
+local host_cpu = cpu_model()
+local host_cores = cpu_count()
 
 local md = {
   "# Compile-cost probe (independent)",
   "",
   string.format("- Pins: product `%s`, LuaNC `%s`; %d corpus files, %d samples each",
     lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7), #files, opts.samples),
+  string.format("- Host: %s, %d cores", host_cpu, host_cores),
   "- Instrument: GNU time around the LuaNC CLI (wall seconds and peak RSS of",
   "  the CLI plus the C compiler it spawns); medians over all samples.",
   "",

@@ -53,6 +53,9 @@ on:
       asan_files:
         description: "Official files under ASan/UBSan (asan profile)"
         default: "coroutine"
+      luanc_ref_b:
+        description: "Second LuaNC revision for the focused compile-cost probe (bench; empty = only luanc_ref)"
+        default: ""
       official_all:
         description: "Run every file of the official suite (deep)"
         type: boolean
@@ -758,24 +761,33 @@ jobs:
           sudo apt-get install -y build-essential clang lua5.4 git curl tar time
           sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
 
-      - name: Materialize the LuaNC revision under test
+      - name: Materialize the LuaNC revisions under test
         run: |
           set -eu
           git fetch origin '+refs/heads/*:refs/remotes/origin/*'
           set -a
           . quality/pins/deep.pin
           set +a
-          LUANC_REF="${{ github.event.inputs.luanc_ref }}"
-          LUANC_REF=${LUANC_REF:-44af33c59a5f1b2f80507e6140f370fdce86038b}
-          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
-          echo "LUANC_ROOT=$GITHUB_WORKSPACE/quality/.work/luanc" >> "$GITHUB_ENV"
+          a="${{ github.event.inputs.luanc_ref }}"; a=${a:-$LUANC_REF}
+          b="${{ github.event.inputs.luanc_ref_b }}"
+          sh quality/scripts/setup.sh "$a" quality/.work/luanc-a
+          if [ -n "$b" ]; then sh quality/scripts/setup.sh "$b" quality/.work/luanc-b; fi
+          echo "LUANC_A=$GITHUB_WORKSPACE/quality/.work/luanc-a" >> "$GITHUB_ENV"
+          echo "LUANC_B=$GITHUB_WORKSPACE/quality/.work/luanc-b" >> "$GITHUB_ENV"
           mkdir -p quality/.work/reports
 
-      - name: Compile-cost probe
+      - name: Compile-cost probe (A)
         run: |
-          lua5.4 quality/perf/compile_cost.lua --samples=3 \
-            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost.json" \
-            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost.md"
+          LUANC_ROOT="$LUANC_A" lua5.4 quality/perf/compile_cost.lua --samples=3 \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-a.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-a.md"
+
+      - name: Compile-cost probe (B)
+        if: github.event.inputs.luanc_ref_b != ''
+        run: |
+          LUANC_ROOT="$LUANC_B" lua5.4 quality/perf/compile_cost.lua --samples=3 \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-b.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-b.md"
 
       - name: Upload the report
         if: always()
