@@ -8,8 +8,9 @@ here is on my branch and pushed; do not evaluate a moving HEAD.
 
 | Field | Value |
 | --- | --- |
-| Product commit | `0b160ab` (feat/luanc-interop, TermLib) |
+| Product commit | `3c57b36` (feat/luanc-interop, TermLib) |
 | Previous evaluated checkpoint | `f618c79` (run 50974525321: LOVE Native and the sanitizer job failed; the fixes are after it) |
+| Known open finding | a rare GC race in threaded L3 runs under GC stress (`HANDOFF.md`); the campaign should reproduce it, not hide it |
 | LuaNC runtime | merged from `fc7481b` plus this branch's fixes (`5e90588`, `8698a62`, `7c5a79e`) |
 | Environment difference | Quality Lab runs on its own worktree from a materialized snapshot; the LOVE fronts need Xvfb + software OpenGL + the LÖVE 11.5 source, which only the Interop CI job provisions.  A non-graphical campaign can still run the compiler, the SDK, LuaMake and the sanitizer fronts. |
 

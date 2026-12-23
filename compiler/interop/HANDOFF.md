@@ -261,6 +261,10 @@ step is instrumenting the generated unit too.
 
 ### CI state (I5)
 
+The LOVE Native job on `3c57b36` (run 51017017571) passed L1 and L2 and
+failed in L3 native run 2 with the GC race above.  Every other job of the
+matrix is green; the LOVE job stays red until the race is found.
+
 Run **50974525321** on `f618c79` had six green jobs and two failures, both
 fixed with a cause:
 - *LOVE Native*: `love_native_build.sh: Permission denied` (exit 126).  Git
