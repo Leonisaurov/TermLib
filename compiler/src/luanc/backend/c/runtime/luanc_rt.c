@@ -1710,16 +1710,21 @@ lnc_value lnc_gettable(lnc_state *S, lnc_value tv, lnc_value kv) {
       {
         lnc_value h = lnc_table_getcstr(tab->metatable, "__index");
         if (h.tag == LNC_TNIL) return lnc_nilv();
-        if (h.tag == LNC_TTABLE) { t = h; continue; }
-        return lnc_call2(S, h, t, kv);
+        if (h.tag == LNC_TFUNC) return lnc_call2(S, h, t, kv);
+        /* A table is indexed again; anything else (a number, say) is the
+         * new object, so the next round raises "attempt to index".  The
+         * failing value is the handler, not the original operand: the
+         * reference names it from that register, and a name tracked for
+         * the operand would be wrong. */
+        t = h; S->varinfo = NULL; continue;
       }
     } else {
       lnc_value h = lnc_metamethod(S, t, "__index");
       if (h.tag == LNC_TNIL) {
         lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
       }
-      if (h.tag == LNC_TTABLE) { t = h; continue; }
-      return lnc_call2(S, h, t, kv);
+      if (h.tag == LNC_TFUNC) return lnc_call2(S, h, t, kv);
+      t = h; S->varinfo = NULL; continue;
     }
   }
   lnc_runtime_error(S, "'__index' chain too long; possible loop");
@@ -1743,18 +1748,16 @@ void lnc_settable(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
       {
         lnc_value h = lnc_table_getcstr(tab->metatable, "__newindex");
         if (h.tag == LNC_TNIL) { lnc_rawset(S, t, kv, vv); return; }
-        if (h.tag == LNC_TTABLE) { t = h; continue; }
-        lnc_call3(S, h, t, kv, vv);
-        return;
+        if (h.tag == LNC_TFUNC) { lnc_call3(S, h, t, kv, vv); return; }
+        t = h; S->varinfo = NULL; continue;
       }
     } else {
       lnc_value h = lnc_metamethod(S, t, "__newindex");
       if (h.tag == LNC_TNIL) {
         lnc_runtime_error(S, "attempt to index a %s value%s", lnc_typename(t), lnc_varinfo(S));
       }
-      if (h.tag == LNC_TTABLE) { t = h; continue; }
-      lnc_call3(S, h, t, kv, vv);
-      return;
+      if (h.tag == LNC_TFUNC) { lnc_call3(S, h, t, kv, vv); return; }
+      t = h; S->varinfo = NULL; continue;
     }
   }
   lnc_runtime_error(S, "'__newindex' chain too long; possible loop");

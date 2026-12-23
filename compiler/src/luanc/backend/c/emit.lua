@@ -338,6 +338,15 @@ local function emit_function(fn, out, opts)
         origin[instr.dst] = pick(instr.cell)
       elseif op == "SETCELL" then
         origin[instr.cell] = pick(instr.src)
+      elseif op == "CALL" or op == "TAILCALL" then
+        -- Results of a call have no name: the register no longer holds the
+        -- callee.  (The detail of the call itself was already emitted.)
+        local base = instr.base or 0
+        local n = instr.nres
+        local last = base
+        if n and n > 1 then last = base + n - 1
+        elseif not n or n < 0 then last = (fn.nslots or base + 1) - 1 end
+        for reg = base, last do origin[reg] = nil end
       end
     end
     return map
