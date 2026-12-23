@@ -321,8 +321,9 @@ jobs:
       - name: Apply the LuaNC patch set
         shell: msys2 {0}
         run: |
+          # git -C changes directory first: the patch path must be absolute.
           for p in compiler/interop/love/patches/*.patch; do
-            git -C .work/love apply "$p"
+            git -C .work/love apply "$(pwd)/$p"
           done
           git -C .work/love status --short
       - name: Build the engine, package and audit the distribution

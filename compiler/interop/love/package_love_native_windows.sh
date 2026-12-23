@@ -55,13 +55,14 @@ copy_deps() {
     if [ -f "$BUILD/$name" ]; then
       path="$BUILD/$name"
     else
-      path=$(find "$BUILD" -type f -name "$name" -not -path "*/CMakeFiles/*" | head -1)
+      path=$(find "$BUILD" -type f -name "$name" -not -path "*/CMakeFiles/*" -not -path "*/dist/*" | head -1)
     fi
     if [ -z "$path" ] && [ -f "$MINGW/bin/$name" ]; then path="$MINGW/bin/$name"; fi
     [ -n "$path" ] || continue
     cp "$path" "$OUT/"
-    if command -v pacman > /dev/null 2>&1 && pkg=$(pacman -Qo "$path" 2>/dev/null | awk '{print $1}'); then
-      packages[$pkg]=1
+    if command -v pacman > /dev/null 2>&1; then
+      pkg=$(pacman -Qo "$path" 2>/dev/null | sed -n 's/.* is owned by \([^ ]*\) .*/\1/p')
+      [ -n "$pkg" ] && packages[$pkg]=1
     fi
     copy_deps "$path"
   done < <(objdump -p "$file" | sed -n 's/^[[:space:]]*DLL Name: //p')
@@ -80,7 +81,7 @@ copy_deps "$EXE"
 
 # Licenses: the engine's, the project's, and each bundled MinGW package's.
 cp "$LOVE_SRC/license.txt" "$OUT/licenses/love.txt" 2>/dev/null || true
-for f in "$HERE"/../../LICENSE*; do
+for f in "$HERE"/../../../LICENSE*; do
   [ -f "$f" ] && cp "$f" "$OUT/licenses/luanc-$(basename "$f")"
 done
 : > "$OUT/licenses/SOURCES.txt"

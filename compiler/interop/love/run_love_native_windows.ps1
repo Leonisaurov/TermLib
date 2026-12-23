@@ -69,11 +69,21 @@ try {
   $process = Start-Process -FilePath (Join-Path $run "love.exe") `
     -ArgumentList @((Join-Path $run "game")) -WorkingDirectory $run -PassThru
 
+  # The window by title (set in love.load) or by process: the title is not a
+  # contract and a slow boot must not lose the run.
+  function Get-GameWindow {
+    $h = [LoveNativeWin32]::FindWindow($null, "LOVE Native - L1")
+    if ($h -ne [IntPtr]::Zero) { return $h }
+    $proc = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+    if ($proc) { return $proc.MainWindowHandle }
+    return [IntPtr]::Zero
+  }
+
   $deadline = (Get-Date).AddSeconds($WindowTimeoutSeconds)
   $hwnd = [IntPtr]::Zero
   while ((Get-Date) -lt $deadline) {
     if ($process.HasExited) { break }
-    $hwnd = [LoveNativeWin32]::FindWindow($null, "LOVE Native - L1")
+    $hwnd = Get-GameWindow
     if ($hwnd -ne [IntPtr]::Zero) { break }
     Start-Sleep -Milliseconds 500
   }
@@ -83,10 +93,10 @@ try {
     throw "the game window never appeared (after $WindowTimeoutSeconds s)"
   }
 
-  # love.load sets the title and then the mode: re-find the window afterwards
-  # so a recreated window is not a stale handle.
-  Start-Sleep -Seconds 2
-  $hwnd = [LoveNativeWin32]::FindWindow($null, "LOVE Native - L1")
+  # love.load sets the title and then the mode: let it settle and re-find the
+  # window so a recreated window is not a stale handle.
+  Start-Sleep -Seconds 3
+  $hwnd = Get-GameWindow
   if ($hwnd -eq [IntPtr]::Zero) { throw "the game window disappeared" }
   Write-Host "window: $hwnd"
 
