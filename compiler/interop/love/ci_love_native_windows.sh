@@ -59,9 +59,10 @@ compiler/interop/love/audit_love_native_windows.sh "$BUILD/dist" "$GAME"
 # It runs against the packaged DLLs and is removed again.
 LOVEC=$(find "$BUILD" -maxdepth 3 -type f -name lovec.exe -not -path '*/CMakeFiles/*' | head -1)
 if [ -n "$LOVEC" ]; then
+  LOVEC_OUT="$(cd "$BUILD" && pwd)/lovec.out"
   cp "$LOVEC" "$BUILD/dist/lovec.exe"
-  ( cd "$BUILD/dist" && timeout -k 5 20 ./lovec.exe game > "$BUILD/lovec.out" 2>&1 ) || true
+  ( cd "$BUILD/dist" && timeout -k 5 20 ./lovec.exe game > "$LOVEC_OUT" 2>&1 ) || true
   rm -f "$BUILD/dist/lovec.exe"
   echo "--- lovec diagnostic (console build, not shipped):"
-  head -40 "$BUILD/lovec.out"
+  head -40 "$LOVEC_OUT"
 fi

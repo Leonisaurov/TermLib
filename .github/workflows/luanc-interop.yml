@@ -344,3 +344,4 @@ jobs:
             .work/build/dist/**
             .work/build/aot-meta.txt
             .work/build/love_aot.c
+            .work/build/driver/**
