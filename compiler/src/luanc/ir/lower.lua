@@ -140,16 +140,19 @@ function Lowering:read_name(node, dst)
   local b = node.binding
   if b.kind == "local" then
     local decl = b.decl
+    self.last_name, self.last_what = decl.name, "local"
     if decl.captured then
       self:emit("GETCELL", { dst = dst, cell = decl.slot })
     else
       self:emit("MOVE", { dst = dst, src = decl.slot })
     end
   elseif b.kind == "upval" then
+    self.last_name, self.last_what = b.name, "upvalue"
     self:emit("GETUPVAL", { dst = dst, index = b.index })
   else
     local env = self:alloc(1)
     local es = self:env_slot(b, env)
+    self.last_name, self.last_what = b.name, "global"
     self:emit("GETFIELD", { dst = dst, obj = es, k = self:const_string(b.name) })
   end
 end
@@ -179,6 +182,7 @@ function Lowering:lower_into(node, dst)
   if node.line then self.line = node.line end
   self.current_node = node
   local kind = node.kind
+  self.last_name, self.last_what = nil, nil
   if kind == "Nil" then
     self:emit("LOADK", { dst = dst, k = self:const({ kind = "nil" }) })
   elseif kind == "True" or kind == "False" then
@@ -198,6 +202,7 @@ function Lowering:lower_into(node, dst)
     local obj = self:lower_expr(node.obj)
     if node.key.kind == "String" then
       self:emit("GETFIELD", { dst = dst, obj = obj, k = self:const_string(node.key.value) })
+      self.last_name, self.last_what = node.key.value, "field"
     else
       local key = self:lower_expr(node.key)
       self:emit("GETTABLE", { dst = dst, obj = obj, key = key })
@@ -330,9 +335,11 @@ function Lowering:lower_call(node, base, nres, op)
   op = op or "CALL"
   local nargs = 0
   self:ensure_slots(base, 1)
+  local cname, cwhat
   if node.method then
     local obj = self:lower_expr(node.callee)
     self:emit("GETFIELD", { dst = base, obj = obj, k = self:const_string(node.method) })
+    cname, cwhat = node.method, "method"
     self:ensure_slots(base + 1, 1)
     self:emit("MOVE", { dst = base + 1, src = obj })
     nargs = 1
@@ -352,6 +359,7 @@ function Lowering:lower_call(node, base, nres, op)
     end
   else
     self:lower_into(node.callee, base)
+    cname, cwhat = self.last_name, self.last_what
     local argstart = base + 1
     self:ensure_slots(argstart, #node.args)
     for i, a in ipairs(node.args) do
@@ -369,7 +377,13 @@ function Lowering:lower_call(node, base, nres, op)
   end
   if nargs == -1 then self.irfn.needs_top = true end
   if nres == -1 and op == "CALL" then self.irfn.needs_top = true end
-  self:emit(op, { base = base, nargs = nargs, nres = nres })
+  local info = { base = base, nargs = nargs, nres = nres }
+  -- how debug.getinfo(1, "n") names the callee in its frame; a tail call
+  -- loses the name (its frame replaces this one), so only CALL carries it
+  if op == "CALL" and cname and cwhat ~= "upvalue" then
+    info.callname, info.callwhat = cname, cwhat
+  end
+  self:emit(op, info)
 end
 
 -- Lua's own table constructor flushes fields in batches (LFIELDS_PER_FLUSH,
