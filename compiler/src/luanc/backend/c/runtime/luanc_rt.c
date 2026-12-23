@@ -1394,6 +1394,25 @@ const char *lnc_varinfo(lnc_state *S) {
   return S->varinfobuf;
 }
 
+/* The variable detail of a binary arithmetic operation.  The emitter may
+ * have stored both operand names separated by '\1'; the reference names
+ * the operand that is not a number (luaG_opinterror). */
+const char *lnc_varinfo2(lnc_state *S, lnc_value a, lnc_value b) {
+  const char *s = S->varinfo;
+  const char *sep;
+  if (!s) return "";
+  sep = strchr(s, '\1');
+  if (sep != NULL) {
+    int a_num = (a.tag == LNC_TINT || a.tag == LNC_TNUM);
+    const char *pick = a_num ? sep + 1 : s;
+    int len = pick == s ? (int)(sep - s) : (int)strlen(pick);
+    snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%.*s)", len, pick);
+    return S->varinfobuf;
+  }
+  snprintf(S->varinfobuf, sizeof S->varinfobuf, " (%s)", s);
+  return S->varinfobuf;
+}
+
 void lnc_runtime_error(lnc_state *S, const char *fmt, ...) {
   char msg[512];
   char full[768];
@@ -1873,15 +1892,15 @@ static lnc_value lnc_arith(lnc_state *S, int op, lnc_value a, lnc_value b) {
         /* A number without an exact integer value is its own error, as in
          * the reference (luaG_tointerror). */
         if (lnc_isnum(a) && !lnc_toint(a, &tmp))
-          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo2(S, a, b));
         if (op != LNC_A_BNOT && lnc_isnum(b) && !lnc_toint(b, &tmp))
-          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo(S));
+          lnc_runtime_error(S, "number%s has no integer representation", lnc_varinfo2(S, a, b));
         if (lnc_isnum(a)) bad = b;
-        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to perform bitwise operation on a %s value%s", lnc_typename(bad), lnc_varinfo2(S, a, b));
       } else {
         lnc_value tmp;
         if (lnc_tonumforarith(a, &tmp)) bad = b;
-        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo(S));
+        lnc_runtime_error(S, "attempt to perform arithmetic on a %s value%s", lnc_typename(bad), lnc_varinfo2(S, a, b));
       }
     }
     /* Unary operators call the metamethod with the operand twice,

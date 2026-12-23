@@ -148,6 +148,12 @@ local ARITH_RT = {
   UNM = "lnc_unm", BNOT = "lnc_bnot", LEN = "lnc_len",
 }
 
+-- Binary arithmetic opcodes whose runtime error picks the bad operand.
+local ARITH2 = {
+  ADD = true, SUB = true, MUL = true, DIV = true, IDIV = true, MOD = true,
+  POW = true, BAND = true, BOR = true, BXOR = true, SHL = true, SHR = true,
+}
+
 local function emit_function(fn, out, opts)
   local w = function(s) out[#out + 1] = s end
   -- Type-proven specializations are optimizations: -O0 emits the generic
@@ -266,13 +272,24 @@ local function emit_function(fn, out, opts)
       local op = instr.op
       current_seq = instr.seq
       if ir.may_fail(op) then
-        local regs = {}
-        for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
-          if instr[key] then regs[#regs + 1] = instr[key] end
+        -- Binary arithmetic: the runtime names the operand that is not a
+        -- number, so both names travel (separated by \1) when both exist.
+        if ARITH2[op] and instr.a and instr.b then
+          local n1, w1 = reg_origin(instr.a)
+          local n2, w2 = reg_origin(instr.b)
+          if n1 and n2 then
+            map[idx] = w1 .. " '" .. n1 .. "'\1" .. w2 .. " '" .. n2 .. "'"
+          end
         end
-        for _, reg in ipairs(regs) do
-          local name, what = reg_origin(reg)
-          if name then map[idx] = what .. " '" .. name .. "'"; break end
+        if not map[idx] then
+          local regs = {}
+          for _, key in ipairs({ "a", "b", "obj", "table", "key", "value", "src", "base", "cond" }) do
+            if instr[key] then regs[#regs + 1] = instr[key] end
+          end
+          for _, reg in ipairs(regs) do
+            local name, what = reg_origin(reg)
+            if name then map[idx] = what .. " '" .. name .. "'"; break end
+          end
         end
       end
       if instr.dst then origin[instr.dst] = nil end
