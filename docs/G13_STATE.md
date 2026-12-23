@@ -134,6 +134,15 @@ assertion fails 3/3 in the long g11 job and passes 3/3 in a minimal job at the
 same commit; the functionality (reception and insertion) works. It stays a
 documented limitation with its regression test.
 
+**Q7** (`7fcfb53`) is the latest consolidated round (pins LuaNC G10 `44af33c`
+and product `dede078`). It keeps the conventional verdicts - TermLib
+APROBAR, LuaMake APROBAR, Studio APROBAR CON CONDICIONES (QA-021), native
+distribution APROBAR - and rejects the native launcher (QA-020), rejects
+LuaNC (QA-026, QA-023, QA-003 and the intermittent QA-035/036), does not
+verify the Interop SDK in that round, and rejects LÖVE Native as
+experimental. Its summary: *conventional alpha APROBAR CON CONDICIONES;
+ecosystem RECHAZAR*. A component's approval is never the ecosystem's.
+
 The native distribution was approved in Q4 (QA-030 corrected: the test was
 deleting a live runtime file and the identity check was right) and this branch
 adds the local evidence for the same cause.

@@ -184,6 +184,26 @@ target, because dynamic chunks are compiled at run time - that is the same
 
 Both distributions are **internal candidates**: nothing is published.
 
+## Component status and guarantees (G14.5)
+
+One verdict never covers the whole ecosystem: each track has its own scope and
+its own acceptance. The independent Quality Lab decides per component (its
+latest consolidated verdicts at the G14 reconciliation: Q7, `7fcfb53`).
+
+| Track | What ships / how it runs | Status |
+| --- | --- | --- |
+| **TermLib conventional** | `src/` + the six applications on a Lua interpreter | accepted (Q5 APROBAR, Q7 APROBAR) |
+| **LuaMake conventional** | `bin/luamake` + `luamake/` on a Lua interpreter | accepted (Q5/Q7 APROBAR) |
+| **Studio** | the IDE on TermLib + LuaMake | accepted with the documented QA-021 limitation |
+| **TermLib Native** | the native distribution above (LuaNC-compiled LuaMake and apps) | distribution accepted (Q4/Q7 APROBAR); the launcher keeps QA-020 open and is outside the alpha claim |
+| **LuaNC** | the compiler/runtime in `compiler/` | experimental, not accepted (QA-029, QA-031, QA-032, QA-033, QA-003, QA-023, QA-025, QA-026 per Q5/Q7) |
+| **Interop SDK** | `compiler/interop/` on its own front | accepted only in its own scope |
+| **LOVE Native** | opt-in LÖVE engine + AOT registry from the Interop front | experimental, not accepted (not executable in the lab yet) |
+
+The conventional alpha claim is TermLib + LuaMake + Studio. A native or
+experimental component is never presented as part of it, even when its own
+pipeline is green: a green CI is a candidate signal, not an acceptance.
+
 ## Name conflict: `luamake`
 
 An existing open-source project named **luamake** (actboy168/luamake, a
