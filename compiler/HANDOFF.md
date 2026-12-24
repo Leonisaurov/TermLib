@@ -33,6 +33,19 @@ Read this first if you continue the work in a new session.
 
 ## G12 continuation
 
+- Final CI verification: run `51501693144` at `9ba5959`, **all 16 jobs
+  success**: unit matrix 5.1-5.5/LuaJIT, native differential gcc and
+  clang, ASan+UBSan differential (including dynamic + GC stress),
+  distribution (clean prefix), cross aarch64 QEMU, Android Bionic ARM64,
+  macOS clang, TermLib PTY applications and benchmarks.  Diagnostics
+  artifact: `official-long` (gc PASS, locals PASS, constructs TIMEOUT at
+  900 s, L-038), probe (coroutine PASS, errors stops only at the
+  `string.dump` boundary line 339, math PASS_NONDET_TEXT), dynprofile
+  synth-native mean 50.8 ms/miss (cc 26.6, link 13.9, backend 0.69,
+  startup 0.96, warm 0.026 ms), gc profile 66.8 ms/miss over 1785 loads,
+  valgrind-calls 0 errors (valgrind-coroutine reports stack-switch
+  uninitialised-value diagnostics from the unregistered custom fiber
+  stack; the step is diagnostic and continue-on-error).
 - ABI: `DYNABI` is `luanc-dynamic-6` (D-016; the standalone branch moved
   5 -> 6; the integrated product's earlier pin was at 4 and is a separate
   state).  G11 changed `lnc_state` for the shared resume depth; G12.6

@@ -5,7 +5,9 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 what is verified today, not a promise.
 
 **G12.6 checkpoint** (local validation at `02223a0` + the G12.6 changes;
-CI run recorded in the final handoff): error handlers at the error point
+CI run `51501693144` at `9ba5959`: 16/16 jobs success, long gc/locals PASS
+and constructs TIMEOUT, probe coroutine PASS, dynprofile 50.8 ms/miss
+native): error handlers at the error point
 (recursion, close unwinding, xpcall validation), uniform C frames and
 reference traceback names/tail calls, close naming/invalid-metamethod
 errors, wrap-close, GC step/close/weak-resurrection conformance, DCE
