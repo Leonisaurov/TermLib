@@ -27,6 +27,7 @@ local checks = {}
 local function check(id, ok, detail)
   checks[#checks + 1] = { id = id, ok = ok and true or false, detail = detail or "" }
   print(string.format("%-4s %-44s %s", ok and "PASS" or "FAIL", id, detail or ""))
+  return ok
 end
 local function write(p, d) local f = assert(io.open(p, "wb")); f:write(d); f:close() end
 local function read(p) local f = io.open(p, "rb"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end

@@ -1539,6 +1539,137 @@ jobs:
           if-no-files-found: warn
           path: quality/.work/reports/
 
+  q12-sanitizers:
+    name: Q12 sanitizers (ASan/UBSan direct backend, dynamic, cache, fuzz)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+      CC: clang
+      LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          echo "PRODUCT_ROOT=$PRODUCT_ROOT" >> "$GITHUB_ENV"
+          echo "LUANC_ROOT=$LUANC_ROOT" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH" >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: Sanitized dynamic and cache tests
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-dynamic env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh q12-sanitized-cache env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+      - name: Sanitized direct backend and multistate
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-direct env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/direct_backend.lua \
+            --json="$CI_REPORTS/q12-sanitized-direct.json" --md="$CI_REPORTS/q12-sanitized-direct.md"
+      - name: Sanitized bounded malformed-input fuzz
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=24 --binary-count=32 \
+            --json="$CI_REPORTS/q12-sanitized-fuzz.json" --md="$CI_REPORTS/q12-sanitized-fuzz.md"
+      - name: Q12 sanitizer gate
+        run: |
+          quality/scripts/q12_gate.sh "$CI_REPORTS" \
+            q12-sanitized-dynamic q12-sanitized-cache q12-sanitized-direct q12-sanitized-fuzz
+      - name: Upload raw Q12 sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-sanitizers-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q12-perf:
+    name: Q12 performance methodology (PUC, LuaJIT, prev, direct)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin (candidate + previous C backend)
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc quality/.work/luanc-prev
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$PREV_LUANC_REF" quality/.work/luanc-prev
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export PREV_LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc-prev"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "PREV_LUANC_ROOT=$PREV_LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Independent performance methodology run
+        run: |
+          quality/scripts/record-log.sh q12-perf env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/perf/backend.lua --samples=3 \
+            --json="$CI_REPORTS/q12-perf.json" --md="$CI_REPORTS/q12-perf.md"
+      - name: Q12 performance gate
+        run: quality/scripts/q12_gate.sh "$CI_REPORTS" q12-perf
+      - name: Upload raw Q12 performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-perf-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
   # Dedicated independent Security Lab profile (exact security.pin). Separate
   # from semantic/performance acceptance; historical Q9/Q11 untouched.
   security-audit:

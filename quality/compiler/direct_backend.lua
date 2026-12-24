@@ -119,7 +119,10 @@ local function make_env(cache, xdg, extra)
   return table.concat(e, " ")
 end
 local function counter()
-  return count_lines(work .. "/counter")
+  local data = read(work .. "/counter") or ""
+  local n = 0
+  for _ in data:gmatch("x") do n = n + 1 end
+  return n
 end
 local function reset_counter() lab.exec("rm -f " .. q(work .. "/counter")) end
 local function run_with(exe, env, timeout, cwd)
@@ -150,6 +153,7 @@ check("puc-fixture.dumped", drc == 0 and (read(puc_bytes_file) or ""):sub(1, 4) 
 -- 3. Semantic host: same Lua source runs under PUC and under LuaNC dynamic.
 local semantic_src = work .. "/semantic_host.lua"
 write(semantic_src, [==[
+local loadd = load
 local function show(label, ...)
   local n = select("#", ...)
   local t = {}
@@ -162,56 +166,55 @@ local function show(label, ...)
   print(label, table.concat(t, "\t"))
 end
 
-local f = assert(load("return 1 + 2"))
+local f = assert(loadd("return 1 + 2"))
 local info, u = debug.getinfo(f, "S"), debug.getinfo(f, "u")
 local upname, upval = debug.getupvalue(f, 1)
 show("raw", f(), u.nups, u.nparams, u.isvararg, upname, upval == _G)
 
 local src = "local n=0; return function(inc) n=n+inc; return n end"
-local c1, c2 = assert(load(src))(), assert(load(src))()
+local c1, c2 = assert(loadd(src))(), assert(loadd(src))()
 show("counter", c1(2), c1(3), c2(5))
 
-local shared = assert(load("local n=0; local function inc(d) n=n+d return n end local function get() return n end return inc,get"))()
-local inc, get = shared
+local inc, get = assert(loadd("local n=0; local function inc(d) n=n+d return n end local function get() return n end return inc,get"))()
 show("shared", inc(4), inc(1), get())
 
 local env = { x = 40 }
-local g = assert(load("x=x+2; return x", "=env", "t", env))
+local g = assert(loadd("x=x+2; return x", "=env", "t", env))
 show("env", g(), env.x)
 
 local pieces = { "return ", "6", "*", "7" }
 local ri = 0
-local rf = assert(load(function() ri = ri + 1; return pieces[ri] end))
+local rf = assert(loadd(function() ri = ri + 1; return pieces[ri] end))
 show("reader", rf())
 
-local bad, why = load("return 1", "=m", "b")
+local bad, why = loadd("return 1", "=m", "b")
 show("mode-b-text", bad == nil, type(why) == "string")
 
-local maker = assert(load("return function(x) return x+1 end"))()
+local maker = assert(loadd("return function(x) return x+1 end"))()
 local dumped = assert(string.dump(maker))
-local loaded = assert(load(dumped, "=dump", "b"))
+local loaded = assert(loadd(dumped, "=dump", "b"))
 show("dump", loaded(41))
 local stripped = assert(string.dump(maker, true))
-local sl = assert(load(stripped, "=strip", "b"))
+local sl = assert(loadd(stripped, "=strip", "b"))
 show("stripped-source", debug.getinfo(sl, "S").source == "=?")
 show("stripped", sl(41))
 
 local pfile = assert(io.open(os.getenv("PUC_CHUNK_FILE"), "rb"))
 local pbytes = pfile:read("*a"); pfile:close()
-local pfun = assert(load(pbytes, "=puc_fixture", "b"))
+local pfun = assert(loadd(pbytes, "=puc_fixture", "b"))
 local make = pfun(10)
 show("puc", make(5, 7))
 
-local nilf, msg = load("return +")
+local nilf, msg = loadd("return +")
 show("syntax", nilf == nil, type(msg) == "string")
-local ef = assert(load("error(...)"))
+local ef = assert(loadd("error(...)"))
 local obj = { tag = 9 }
 local ok, e = pcall(ef, obj)
 show("errorobj", ok, rawequal(e, obj))
-local badf = assert(load("local function g() error('x',0) end; g()"))
+local badf = assert(loadd("local function g() error('x',0) end; g()"))
 local ok2, e2 = pcall(badf)
 show("errorstr", ok2, e2)
-local ok3, e3 = xpcall(assert(load("error({v=7})")), function(x) return x.v end)
+local ok3, e3 = xpcall(assert(loadd("error({v=7})")), function(x) return x.v end)
 show("xpcall", ok3, e3)
 
 local cosrc = [[
@@ -219,7 +222,7 @@ local x <close> = setmetatable({}, { __close = function() end })
 for i=1,3 do coroutine.yield(i*10) end
 error({code=4})
 ]]
-local co = coroutine.create(assert(load(cosrc, "=co")))
+local co = coroutine.create(assert(loadd(cosrc, "=co")))
 local cr = {}
 for _ = 1, 4 do
   local a, b = coroutine.resume(co)
@@ -227,22 +230,22 @@ for _ = 1, 4 do
 end
 show("coroutine", table.concat(cr, ","))
 
-local co2 = coroutine.create(assert(load([[local function deep(n) if n==0 then return coroutine.yield("y") end return deep(n-1).."!" end return deep(3)]])))
+local co2 = coroutine.create(assert(loadd([[local function deep(n) if n==0 then return coroutine.yield("y") end return deep(n-1).."!" end return deep(3)]])))
 local ya, yb = coroutine.resume(co2)
 show("yield", ya, yb)
 local ra, rb = coroutine.resume(co2, "Z")
 show("resume", ra, rb)
 
 local weak = setmetatable({}, { __mode = "v" })
-do local lf = assert(load("return function() return 1 end"))(); weak[1] = lf end
+do local lf = assert(loadd("return function() return 1 end"))(); weak[1] = lf end
 collectgarbage("collect"); collectgarbage("collect")
 show("weak", weak[1] == nil)
 
-local outer = assert(load([[local inner = load("return 21*2"); return inner()]]))()
+local outer = assert(loadd([[local inner = loadd("return 21*2"); return inner()]]))()
 show("nestedload", outer)
 
 -- A yielded coroutine holding a loaded closure must not lose its frame.
-local holder = assert(load([[return function(v) local t = {v}; coroutine.yield(t[1]); return t[1] * 2 end]]))()
+local holder = assert(loadd([[return function(v) local t = {v}; coroutine.yield(t[1]); return t[1] * 2 end]]))()
 local hc = coroutine.create(function() return holder(21) end)
 show("holder1", coroutine.resume(hc))
 show("holder2", coroutine.resume(hc))
@@ -320,9 +323,10 @@ local function scan()
   end
   return n, rwx
 end
+local loadd = load
 local b, brwx = scan()
-local x = assert(load("return 10 + 1"))
-local y = assert(load("return function(v) return v * 2 end"))
+local x = assert(loadd("return 10 + 1"))
+local y = assert(loadd("return function(v) return v * 2 end"))
 local a, arwx = scan()
 local yv = y()(21)
 x, y = nil, nil
@@ -349,8 +353,9 @@ print(string.format("maps before=%d after=%d after_gc=%d rwx=%d,%d,%d value=%d",
   -- 5. Fallback (LUANC_JIT=0) vs direct, cache and invalidation behaviour.
   local fb_src = work .. "/fallback_host.lua"
   write(fb_src, [[
-local a = assert(load("return 40 + 2"))
-local f = assert(load("return function(x) return x * 2 end"))()
+local loadd = load
+local a = assert(loadd("return 40 + 2"))
+local f = assert(loadd("return function(x) return x * 2 end"))()
 print("fallback", a(), f(21))
 ]])
   local fb_ref_rc, fb_ref_out = lab.exec(q(lab.reference) .. " " .. q(fb_src), { timeout = 60 })

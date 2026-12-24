@@ -25,6 +25,7 @@ local checks = {}
 local function check(id, ok, detail)
   checks[#checks + 1] = { id = id, ok = ok and true or false, detail = detail or "" }
   print(string.format("%-4s %-48s %s", ok and "PASS" or "FAIL", id, detail or ""))
+  return ok
 end
 local function note(id, detail)
   checks[#checks + 1] = { id = id, ok = true, note = true, detail = detail or "" }
@@ -88,9 +89,10 @@ local function scan()
   end
   return rx, rwx
 end
+local loadd = load
 local b, bw = scan()
-local f1 = assert(load("local a = ...; return function(x) return a + x end"))(7)
-local f2 = assert(load("return 21 * 2"))
+local f1 = assert(loadd("local a = ...; return function(x) return a + x end"))(7)
+local f2 = assert(loadd("return 21 * 2"))
 local a, aw = scan()
 local v1, v2 = f1(35), f2()
 f1, f2 = nil, nil

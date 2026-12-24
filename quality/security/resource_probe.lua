@@ -25,6 +25,7 @@ local checks = {}
 local function check(id, ok, detail)
   checks[#checks + 1] = { id = id, ok = ok and true or false, detail = detail or "" }
   print(string.format("%-4s %-46s %s", ok and "PASS" or "FAIL", id, detail or ""))
+  return ok
 end
 local function note(id, detail)
   checks[#checks + 1] = { id = id, note = true, detail = detail or "" }
