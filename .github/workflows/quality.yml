@@ -635,12 +635,12 @@ jobs:
           set +a
           INTEROP_REF=${INTEROP_INPUT:-$INTEROP_REF}
           sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
-          # The patch comes from the object database: the archive of the
-          # ubuntu-22.04 runner did not carry this file, and a published
-          # commit is the source of truth either way.
-          git show "$INTEROP_REF:compiler/interop/love/patches/0001-luanc-native.patch" \
-            > "$RUNNER_TEMP/love.patch"
-          git -C "$RUNNER_TEMP/love" apply "$RUNNER_TEMP/love.patch"
+          # Apply every patch in the Interop tree (engine and virtual joystick
+          # test hook), from the materialized pinned tree so no uncommitted
+          # worktree state leaks in.
+          for patch in quality/.work/interop/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$PWD/$patch"
+          done
           git -C "$RUNNER_TEMP/love" status --short
 
       - name: Build the engine, run L1 + L2 and the native audit
@@ -957,18 +957,18 @@ jobs:
         run: quality/scripts/record-log.sh q11-compiler-tests lua5.4 "$PRODUCT_ROOT/compiler/tests/run_tests.lua"
 
       - name: Compiler differential (GCC)
-        run: quality/scripts/record-log.sh q11-compiler-differential-gcc env CC=gcc LUANC_OPTIMIZE=1 TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/tests/run_differential.lua"
+        run: quality/scripts/record-log.sh q11-compiler-differential-gcc quality/scripts/run-product.sh env CC=gcc LUANC_OPTIMIZE=1 TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_differential.lua
 
       - name: Compiler differential (Clang)
-        run: quality/scripts/record-log.sh q11-compiler-differential-clang env CC=clang LUANC_OPTIMIZE=1 TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/tests/run_differential.lua"
+        run: quality/scripts/record-log.sh q11-compiler-differential-clang quality/scripts/run-product.sh env CC=clang LUANC_OPTIMIZE=1 TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_differential.lua
 
       - name: Native Dynamic and module cache/ABI tests
         run: |
-          quality/scripts/record-log.sh q11-dynamic-tests env TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/tests/run_dynamic_tests.lua"
-          quality/scripts/record-log.sh q11-dynamic-cache-abi env TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+          quality/scripts/record-log.sh q11-dynamic-tests quality/scripts/run-product.sh env TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_dynamic_tests.lua
+          quality/scripts/record-log.sh q11-dynamic-cache-abi quality/scripts/run-product.sh env TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_dynamic_cache_tests.lua
 
       - name: LuaMake contract regression tests
-        run: quality/scripts/record-log.sh q11-luamake-contract-tests env TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/tests/run_luamake_contract_tests.lua"
+        run: quality/scripts/record-log.sh q11-luamake-contract-tests quality/scripts/run-product.sh env TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_luamake_contract_tests.lua
 
       - name: Interop SDK/module tests (GCC and Clang)
         run: |
@@ -989,11 +989,11 @@ jobs:
         run: |
           quality/scripts/record-log.sh q11-official-strict lua5.4 quality/oracle/run_official.lua \
             --files=coroutine,errors,closure,gc,nextvar --mode=strict --level=1 \
-            --baseline=quality/oracle/baseline.txt \
+            --baseline=quality/oracle/baseline-q11-strict.txt \
             --json="$CI_REPORTS/q11-official-strict.json" --md="$CI_REPORTS/q11-official-strict.md"
           quality/scripts/record-log.sh q11-official-dynamic lua5.4 quality/oracle/run_official.lua \
             --files=coroutine,errors,closure,gc,nextvar --mode=dynamic --level=1 \
-            --baseline=quality/oracle/baseline-dynamic.txt \
+            --baseline=quality/oracle/baseline-q11-dynamic.txt \
             --json="$CI_REPORTS/q11-official-dynamic.json" --md="$CI_REPORTS/q11-official-dynamic.md"
 
       - name: Differential corpus, strict and Native Dynamic
@@ -1120,7 +1120,7 @@ jobs:
           echo "PASS sanitizers catch known-bad programs" | tee "$CI_REPORTS/q11-sanitizers-effective.log"
 
       - name: Focused official files under ASan/UBSan
-        run: quality/scripts/record-log.sh q11-sanitized-official env LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,errors,closure,nextvar --mode=strict --level=1 --baseline=quality/oracle/baseline.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
+        run: quality/scripts/record-log.sh q11-sanitized-official env LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,errors,closure,nextvar --mode=strict --level=1 --baseline=quality/oracle/baseline-q11-strict.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
 
       - name: Q11 sanitizer gate
         run: |
