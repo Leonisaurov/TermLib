@@ -103,7 +103,12 @@ cmake --build "$BUILD" --target love -j"$JOBS"
 # A previous package (package_love_native.sh writes into the build tree by
 # default) also contains an executable named love: it is a copy, not the
 # build's output.
+# A previous package (package_love_native.sh) or a packaged dist directory
+# also holds an executable named love: they are copies, not the build output.
+# The shallowest candidate is the one CMake wrote into the build directory.
 BIN=$(find "$BUILD" -type f \( -name love -o -name love.exe \) -perm -u+x \
-  -not -path "*/package/*" -not -path "*/dist/*" -not -path "*/CMakeFiles/*" | head -1)
+  -not -path "*/package/*" -not -path "*/dist/*" -not -path "*/driver/*" \
+  -not -path "*/CMakeFiles/*" \
+  -print | awk 'length($0) && (best == "" || length($0) < length(best)) { best = $0 } END { print best }')
 [ -n "$BIN" ] || { echo "love: the build produced no 'love' executable in $BUILD" >&2; exit 1; }
 echo "executable: $BIN"

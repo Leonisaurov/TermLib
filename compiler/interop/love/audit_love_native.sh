@@ -33,7 +33,9 @@ ldd "$BIN" > "$TMP/ldd.txt" 2>/dev/null || true
 if grep -iq lua "$TMP/ldd.txt"; then bad "no Lua library in ldd"; else ok "no Lua library in ldd"; fi
 
 # 2. The engine is this build's own library, and the C API comes from it.
-ENGINE=$(awk '/=>/ {print $3}' "$TMP/ldd.txt" | grep -i love | head -1)
+# One awk pass: grep|head closes the pipe early and pipefail would make an
+# empty match (or a SIGPIPE) abort the audit instead of reporting it.
+ENGINE=$(awk '/=>/ && tolower($0) ~ /love/ && !found { print $3; found = 1 }' "$TMP/ldd.txt" || true)
 if [ -n "$ENGINE" ] && [ -f "$ENGINE" ]; then ok "the build's own engine library is linked ($(basename "$ENGINE"))"; else bad "the build's own engine library is linked"; fi
 if [ -n "$ENGINE" ]; then nm -D "$ENGINE" > "$TMP/engine-nm.txt" 2>/dev/null || true; fi
 if grep -q ' T lua_pushinteger' "$TMP/engine-nm.txt" 2>/dev/null; then
