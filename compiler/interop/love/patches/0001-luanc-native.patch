@@ -29,18 +29,19 @@ index dfb44de..e27d905 100644
  		find_package(LuaJIT REQUIRED)
  		set(LOVE_LUA_LIBRARY ${LUAJIT_LIBRARY})
  		set(LOVE_LUA_INCLUDE_DIR ${LUAJIT_INCLUDE_DIR})
-@@ -1802,6 +1813,33 @@ endif()
+@@ -1802,6 +1813,34 @@ endif()
  # love (executable)
  #
  add_executable(${LOVE_EXE_NAME} WIN32 src/love.cpp ${LOVE_RC})
 +if(LUANC_AOT_SOURCE)
 +	# The registry calls the SDK from the engine's Lua wrapper
 +	# (luax_runwrapper).  On Windows liblove is a DLL and an executable
-+	# cannot export symbols back to it without an extra import library, so
-+	# the registry is compiled into the DLL there; on the other platforms it
-+	# stays in the executable.
++	# cannot export symbols back to it without an extra import library; on
++	# macOS a dylib may not leave symbols undefined either.  So on those
++	# platforms the registry is compiled into the engine library; on the
++	# others it stays in the executable.
 +	set(LUANC_AOT_TARGET ${LOVE_EXE_NAME})
-+	if(WIN32)
++	if(WIN32 OR APPLE)
 +		set(LUANC_AOT_TARGET ${LOVE_LIB_NAME})
 +	endif()
 +	target_sources(${LUANC_AOT_TARGET} PRIVATE ${LUANC_AOT_SOURCE})
