@@ -8,9 +8,11 @@ here is on my branch and pushed; do not evaluate a moving HEAD.
 
 | Field | Value |
 | --- | --- |
-| Product commit | `3c57b36` (feat/luanc-interop, TermLib) |
+| Product commit | `534da26` (feat/luanc-interop, TermLib) |
 | Previous evaluated checkpoint | `f618c79` (run 50974525321: LOVE Native and the sanitizer job failed; the fixes are after it) |
-| Known open finding | a rare GC race in threaded L3 runs under GC stress (`HANDOFF.md`); the campaign should reproduce it, not hide it |
+| CI state of the candidate | run 51472234638: Linux x86-64, Windows x86-64 (L1-L3 and the packaged PE run from a fresh directory), native Linux ARM64 (L1-L3, 20 GC-stress runs, video, joystick), ASan+UBSan+GC stress, gcc/clang interop, QEMU aarch64 and Android/Windows compile jobs green; the two macOS jobs were cancelled by GitHub without a runner (no execution claimed) |
+| Known finding fixed since the previous pin | the threaded GC race: the SDK's process-wide AOT/coroutine lists were unsynchronized (mutex added) plus three missing GC roots (`fr->cl` in the current thread and in `lnc_markthread`, the `xpcall` handler); 100 L3 stress runs in CI, 24/24 local under GC stress; attributed with diagnostic evidence, not proven exclusive (`HANDOFF.md`) |
+| Windows-only findings fixed | sdl2-compat's runtime `SDL3.dll` dependency; duplicate SDK copy in the PE executable (no ELF interposition); `DeleteFiber` on the running (main) fiber at state close; extended-key bit for posted arrows |
 | LuaNC runtime | merged from `fc7481b` plus this branch's fixes (`5e90588`, `8698a62`, `7c5a79e`) |
 | Environment difference | Quality Lab runs on its own worktree from a materialized snapshot; the LOVE fronts need Xvfb + software OpenGL + the LÖVE 11.5 source, which only the Interop CI job provisions.  A non-graphical campaign can still run the compiler, the SDK, LuaMake and the sanitizer fronts. |
 

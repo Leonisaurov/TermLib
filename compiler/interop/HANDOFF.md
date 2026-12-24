@@ -421,9 +421,11 @@ Two Windows-specific causes were found and fixed on the way:
 
 ### Next portability fronts (jobs added, pending CI)
 
-- `love-native-arm64` on `ubuntu-24.04-arm`: the same engine sources, patch
-  set and `ci_love_native.sh` as x86-64 (L1-L3, video, joystick, 20 stress
-  L3 runs) - an execution result on native ARM64, not a QEMU claim.
+- `love-native-arm64` on `ubuntu-24.04-arm` **verified** in run 51472234638 on
+  `534da26`: the same engine sources, patch set and `ci_love_native.sh` as
+  x86-64 - L1, L2, L3 with the conventional reference agreeing, 20 GC-stress
+  L3 runs, video and joystick, and the strict-AOT audit passed on native
+  ARM64 (an execution result, not a cross-compile claim).
 - `love-native-macos` on `macos-latest`: the engine built from source against
   the SDK with Homebrew dependencies, the AOT L1 game run with its frame
   limit and its own log/screenshot checked, and the Mach-O strict-AOT audit
