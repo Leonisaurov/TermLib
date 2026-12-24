@@ -219,7 +219,7 @@ run_fuzz("binary", bin_host, work .. "/bin", opts.binary_count)
 
 -- 4. Cache metadata/artifact defensive handling: mutate private cache copies.
 local cache_src = work .. "/cache_host.lua"
-write(cache_src, "local f = assert(load('return 40 + 2')); print('cache', f())\n")
+write(cache_src, "local loadd = load; local f = assert(loadd('return 40 + 2')); print('cache', f())\n")
 local cache_exe, ccherr = lab.compile(cache_src, { level = 1, mode = "dynamic",
   outdir = work .. "/build", timeout = 300 })
 if check("cache-host.compile", cache_exe ~= nil and cache_exe ~= "", tostring(ccherr or "")) then

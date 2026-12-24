@@ -88,8 +88,10 @@ local function show(label, ...)
   print(label, table.concat(t, "\t"))
 end
 
+local loadd = load
+
 -- own string.dump/load (LuaNC emits LNCBIN1; PUC emits bytecode; semantics equal)
-local maker = assert(load("return function(x) local n = 0; local function add(y) n = n + y; return n + x end; return add(5) + add(2) end"))
+local maker = assert(loadd("return function(x) local n = 0; local function add(y) n = n + y; return n + x end; return add(5) + add(2) end"))
 local dumped = assert(string.dump(maker))
 show("dump-header", dumped:sub(1, 4) == "\27Lua")
 local loaded = assert(load(dumped, "=own_dump"))
@@ -100,39 +102,39 @@ local sinfo = debug.getinfo(sloaded, "S")
 show("strip-meta", sinfo.source == "=?", sloaded(3))
 
 -- modes for own binary snapshot
-local text_as_b, tberr = load("return 1", "=txt", "b")
+local text_as_b, tberr = loadd("return 1", "=txt", "b")
 show("mode-b-text", text_as_b == nil, type(tberr) == "string")
-local bin_as_t, bterr = load(dumped, "=bin", "t")
+local bin_as_t, bterr = loadd(dumped, "=bin", "t")
 show("mode-t-binary", bin_as_t == nil, type(bterr) == "string")
-local both = assert(load(dumped, "=bin", "bt"))
+local both = assert(loadd(dumped, "=bin", "bt"))
 show("mode-bt-binary", both(4))
 
 -- environments for source chunks and binary chunks
 local env = { X = 40 }
-local ef = assert(load("return X + 2", "=env", "t", env))
+local ef = assert(loadd("return X + 2", "=env", "t", env))
 show("env-text", ef(), env.X)
-local p3 = assert(load(readfile(fixdir .. "/fixture3.luac"), "=fixture3", "b", env))
+local p3 = assert(loadd(readfile(fixdir .. "/fixture3.luac"), "=fixture3", "b", env))
 show("env-binary-return", p3()(2))
 local p3env = { X = 100 }
-local p3b = assert(load(readfile(fixdir .. "/fixture3.luac"), "=fixture3", "b", p3env))
+local p3b = assert(loadd(readfile(fixdir .. "/fixture3.luac"), "=fixture3", "b", p3env))
 show("env-binary-return2", p3b()(5))
 
 -- reader functions and numeric pieces
 local pieces = { "return ", 6 * 7 }
 local ri = 0
-local rf = assert(load(function() ri = ri + 1; return pieces[ri] end, "=reader"))
+local rf = assert(loadd(function() ri = ri + 1; return pieces[ri] end, "=reader"))
 show("reader", rf())
 local empties = 0
-local re = assert(load(function() empties = empties + 1; if empties == 1 then return nil end end))
+local re = assert(loadd(function() empties = empties + 1; if empties == 1 then return nil end end))
 show("reader-empty", re())
 
 -- standard PUC 5.4 binary chunks: nested functions/upvalues/varargs/env
-local f1 = assert(load(readfile(fixdir .. "/fixture1.luac"), "=fixture1", "b"))
+local f1 = assert(loadd(readfile(fixdir .. "/fixture1.luac"), "=fixture1", "b"))
 local make1 = f1(10)
 show("puc-fixture1", make1(5, 7), make1(1, 2))
-local f2 = assert(load(readfile(fixdir .. "/fixture2.luac"), "=fixture2", "b"))
+local f2 = assert(loadd(readfile(fixdir .. "/fixture2.luac"), "=fixture2", "b"))
 show("puc-fixture2", f2(10), f2(0))
-local f3 = assert(load(readfile(fixdir .. "/fixture3.luac"), "=fixture3", "b", { X = 7 }))
+local f3 = assert(loadd(readfile(fixdir .. "/fixture3.luac"), "=fixture3", "b", { X = 7 }))
 show("puc-fixture3", f3()(3))
 
 -- loadfile / dofile source
@@ -145,12 +147,12 @@ local lb = assert(loadfile(fixdir .. "/fixture2.luac"))
 show("loadfile-binary", lb(6))
 
 -- syntax/error behaviour
-local bad, bmsg = load("return +(")
+local bad, bmsg = loadd("return +(")
 show("syntax-error", bad == nil, type(bmsg) == "string")
-local errf = assert(load("local t = {}; error(t)"))
+local errf = assert(loadd("local t = {}; error(t)"))
 local ok, obj = pcall(errf)
 show("error-object", ok, type(obj))
-local ok2, msg2 = pcall(assert(load("error('boom', 0)")))
+local ok2, msg2 = pcall(assert(loadd("error('boom', 0)")))
 show("error-string", ok2, msg2)
 
 -- load of a PUC-loaded function cannot be re-dumped in LuaNC (documented

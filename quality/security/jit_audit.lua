@@ -128,7 +128,8 @@ end
 -- 4. Cache permission / symlink / corruption defence.
 local perm_src = work .. "/perm_probe.lua"
 write(perm_src, [[
-local f, e = load("return 1")
+local loadd = load
+local f, e = loadd("return 1")
 print("load", f == nil, type(e) == "string", (type(e) == "string" and e:find("not private", 1, true) ~= nil) or false)
 ]])
 local perm_exe, perr = lab.compile(perm_src, { level = 1, mode = "dynamic",
@@ -166,7 +167,7 @@ if check("perm.compile", perm_exe ~= nil and perm_exe ~= "", tostring(perr or ""
   -- Corrupt cache blob is rejected and rebuilt (no crash).
   local cache4, xdg4 = work .. "/cache-perm4", work .. "/xdg-perm4"
   local good_src = work .. "/good_probe.lua"
-  write(good_src, [[local a = assert(load("return 40 + 2")); print("good", a())]])
+  write(good_src, [[local loadd = load; local a = assert(loadd("return 40 + 2")); print("good", a())]])
   local good_exe = lab.compile(good_src, { level = 1, mode = "dynamic", outdir = work .. "/build",
     timeout = opts.timeout })
   if good_exe then
