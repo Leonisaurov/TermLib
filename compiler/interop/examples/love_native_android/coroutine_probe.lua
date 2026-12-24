@@ -47,6 +47,13 @@ local function test_basic()
     assert(seed == 10, "bad resume argument")
     local ok, err = jni("basic-a")
     assert(ok, err)
+    -- A LÖVE wrapper that calls back into Lua (luax_convobj), a filesystem
+    -- read and the Android print replacement all run inside the coroutine.
+    local font = love.graphics.newFont(13)
+    assert(font ~= nil, "newFont in coroutine failed")
+    local blip = love.filesystem.read("assets/blip.wav")
+    assert(blip and #blip > 0, "filesystem read in coroutine failed")
+    print("TERMLIB_ANDROID COROUTINE print=ok")
     local passed = coroutine.yield("first-yield")
     assert(passed == "second-resume", "bad resumed argument")
     ok, err = jni("basic-b")

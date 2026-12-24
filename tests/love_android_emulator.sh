@@ -268,6 +268,8 @@ for probe in basic nested error wrap; do
   grep -q "TERMLIB_ANDROID COROUTINE $probe=ok" "$LOG" \
     || fail "coroutine probe $probe did not pass (see logcat/log)"
 done
+grep -q 'TERMLIB_ANDROID COROUTINE print=ok' "$LOG" \
+  || fail "print/Lua-call path inside coroutine did not pass"
 grep -q 'TERMLIB_ANDROID COROUTINE summary .*fail=0' "$LOG" \
   || fail "coroutine probe reported failures: $(latest 'TERMLIB_ANDROID COROUTINE summary')"
 if grep -q 'TERMLIB_ANDROID COROUTINE .*=fail' "$LOG"; then
