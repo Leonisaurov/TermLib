@@ -36,7 +36,7 @@ checked against the latest remote state:
   not match nested path components, so `apps/*/build`, `examples/.../build`
   and `.luamake` caches leaked into `termlib-*.tar.gz` (8.73 MB / 511
   members). `tools/dist.lua` now checks whole path components; the archive is
-  2.40 MB / 501 members and `tests/dist_product.py` fails if artifacts return.
+  ~2.42 MB / 503 members and `tests/dist_product.py` fails if artifacts return.
 
 ### 3. LuaMake incremental builds, dependency tracking, filesystem/process/no-op latency
 
@@ -172,8 +172,8 @@ Lua 5.4, shared host:
   2854 -> **1326 us**; realistic headless app 251 -> **210 ms**.
 - Studio: idle CPU 70 -> **50-60 ms / 2 s**; RSS 7520 -> **6992 KB**;
   startup within noise (~55 ms; cumulative from `79b4cc0` 74 -> 55 ms).
-- Distribution: `termlib` 8.73 MB / 511 -> **2.40 MB / 501** members;
-  `luamake` **182 KB / 129** members; byte-identical across umasks.
+- Distribution: `termlib` 8.73 MB / 511 -> **~2.42 MB / 503** members;
+  `luamake` **183 KB / 129** members; byte-identical across umasks.
 
 ## Verification commands (local, current tree)
 
