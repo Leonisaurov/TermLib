@@ -61,8 +61,7 @@ set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
 cat > "$build/bin/love" <<'STUB'
-]] .. t.shell_shebang() .. [[
-exit 0
+]] .. t.shell_shebang() .. "\n" .. [[exit 0
 STUB
 chmod +x "$build/bin/love"
 echo "executable: $build/bin/love"
@@ -302,8 +301,7 @@ set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
 cat > "$build/bin/love" <<'STUB'
-]] .. t.shell_shebang() .. [[
-exit 0
+]] .. t.shell_shebang() .. "\n" .. [[exit 0
 STUB
 chmod +x "$build/bin/love"
 echo "executable: $build/bin/love"
