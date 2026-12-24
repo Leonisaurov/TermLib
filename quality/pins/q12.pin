@@ -1,0 +1,21 @@
+# Q12 focused validation pin: standalone LuaNC direct x86-64 backend candidate.
+# Historical Q9 and Q11 remain closed and unchanged. Q10 was the unexecuted
+# interop campaign request; Q11 was the focused product validation; this is the
+# next focused evaluation (Q12) for a standalone compiler candidate.
+#
+# Candidate: feat/lua-native-compiler 007d5f4 (in-process x86-64 direct backend,
+# LNCJIT1 native blobs, LNCBIN1 snapshots, PUC 5.4 binary chunks). Product ref
+# is only the unchanged product baseline for provenance/harness compatibility;
+# this round evaluates the standalone compiler and does not repeat Q11.
+PRODUCT_REF=e56c1ec5d51e65ecf9ad07fe724aa3e66c8debc9
+LUANC_REF=007d5f4eba1b0d510a12458a1b365374541eb3b0
+PREV_LUANC_REF=0fec9bd56d95ba2342f5cb929f6867fe497a0aed
+INTEROP_REF=
+EXPECTED_DYNABI=luanc-dynamic-6
+EXPECTED_RUNTIME_SIG=a709aa68cb8224ec
+EXPECTED_HEADER_SIG=a92937fb809c3c75
+PREV_RUNTIME_SIG=f68ff7301de03aae
+PREV_HEADER_SIG=b9d2b8cb53836bab
+Q11_RUNTIME_SIG=e15efcb726b4e995
+Q11_HEADER_SIG=ce4f032c1d64eb6c
+EXPECTED_UNIT_TESTS=98

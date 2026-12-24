@@ -8,7 +8,7 @@
 --
 -- usage: lua5.4 quality/oracle/run_official.lua [--all] [--files=a,b,c]
 --          [--json=PATH] [--md=PATH] [--level=N] [--mode=strict|dynamic] [--keep]
---          [--baseline=PATH] [--update-baseline] [--shard=N/M]
+--          [--baseline=PATH] [--update-baseline] [--shard=N/M] [--timeout=SECONDS]
 -- Requires quality/oracle/fetch_official.sh to have run first.
 --
 -- Baseline: one "file<TAB>status" per known result (an optional signature
@@ -34,12 +34,13 @@ local DEFAULT_FILES = {
 -- (C API/internal builds, the C debug library, string.pack, multi-GB or
 -- C-stack stress, or debug hooks - all documented gaps or host limits).
 
-local opts = { level = 1, files = nil, keep = false, update_baseline = false, mode = "strict" }
+local opts = { level = 1, files = nil, keep = false, update_baseline = false, mode = "strict", timeout = 120 }
 for _, a in ipairs(arg or {}) do
   if a == "--all" then opts.files = "ALL"
   elseif a:match("^%-%-files=") then opts.files = a:sub(9)
   elseif a:match("^%-%-mode=") then opts.mode = a:sub(8)
   elseif a:match("^%-%-level=(%d)") then opts.level = tonumber(a:sub(9))
+  elseif a:match("^%-%-timeout=(%d+)") then opts.timeout = tonumber(a:sub(11))
   elseif a == "--keep" then opts.keep = true
   elseif a == "--update-baseline" then opts.update_baseline = true
   elseif a:match("^%-%-baseline=") then opts.baseline = a:sub(12)
@@ -190,13 +191,13 @@ for _, name in ipairs(files) do
       record({ file = name, status = "SKIP",
         detail = "reference " .. lab.exit_label(ref_rc) .. ": " .. ref_err:gsub("%s+$", ""):sub(1, 160) })
     else
-      local exe, err = lab.compile(path, { level = opts.level, outdir = work .. "/build", mode = opts.mode })
+      local exe, err = lab.compile(path, { level = opts.level, outdir = work .. "/build", mode = opts.mode, timeout = opts.timeout })
       if not exe then
         record({ file = name, status = "COMPILE_ERROR", detail = err:gsub("%s+", " "):sub(1, 2000) })
       else
-        local rc, out, stderr = lab.run_exe(exe, { cwd = suite, timeout = 120 })
+        local rc, out, stderr = lab.run_exe(exe, { cwd = suite, timeout = opts.timeout })
         if rc == 124 then
-          record({ file = name, status = "TIMEOUT", detail = "native run exceeded 120s" })
+          record({ file = name, status = "TIMEOUT", detail = "native run exceeded " .. opts.timeout .. "s" })
         elseif rc >= 128 then
           record({ file = name, status = "CRASH",
             detail = lab.exit_label(rc) ..
@@ -205,9 +206,15 @@ for _, name in ipairs(files) do
           record({ file = name, status = "FAIL",
             detail = "exit " .. rc .. ": " .. stderr:gsub("%s+$", ""):sub(1, 240) })
         elseif out ~= ref_out then
-          local line, r, g = lab.first_diff(ref_out, out)
-          record({ file = name, status = "PASS_STDOUT_DIFF",
-            detail = string.format("line %d ref=%q got=%q", line or 0, r or "", g or "") })
+          if normalize_implementation_dependent_stdout(out)
+             == normalize_implementation_dependent_stdout(ref_out) then
+            record({ file = name, status = "PASS",
+              detail = "normalized implementation-dependent stack-depth line (raw stdout differs)" })
+          else
+            local line, r, g = lab.first_diff(ref_out, out)
+            record({ file = name, status = "PASS_STDOUT_DIFF",
+              detail = string.format("line %d ref=%q got=%q", line or 0, r or "", g or "") })
+          end
         else
           record({ file = name, status = "PASS" })
         end
@@ -255,6 +262,24 @@ end
 -- A result is looked up by "mode:file" first, then by plain file.
 local function baseline_of(mode, file)
   return baseline[mode .. ":" .. file] or baseline[file]
+end
+-- Oracle normalization (documented in quality/compiler/errors_oracle.lua and
+-- the Q12 report): the official errors.lua prints the recursion count that
+-- triggered a catchable stack overflow: "(expected stack overflow after N
+-- calls)". Lua 5.4 does not specify a recursion/C-stack limit, so N is
+-- implementation-dependent. The exact line is replaced symmetrically on the
+-- reference and candidate sides before stdout comparison; every other line,
+-- exit code and assertion still has to match. Official errors.lua also asserts
+-- the stack-overflow error itself, so a missing/incorrect error still fails.
+local function normalize_implementation_dependent_stdout(text)
+  local out = {}
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    if line:match("^%(expected stack overflow after %d+ calls%)$") then
+      line = "(expected stack overflow after <implementation-dependent> calls)"
+    end
+    out[#out + 1] = line
+  end
+  return table.concat(out, "\n")
 end
 local summary = { total = #results, pass = 0, skip = 0, known = 0, new = 0, xpass = 0,
   by_status = {}, by_category = {} }
