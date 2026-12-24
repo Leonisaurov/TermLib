@@ -113,9 +113,9 @@ local big_payload = string.rep("x", 262144)
 local bp = "\27[200~" .. big_payload .. "\27[201~"
 local p3 = input.Parser.new()
 local t1 = os.clock()
-local bev = p3:feed(bp:sub(1, 131073))
-local rest = p3:feed(bp:sub(131074))
-for _, ev in ipairs(rest) do bev[#bev + 1] = ev end
+local bev = {}
+for _, ev in ipairs(p3:feed(bp:sub(1, 131073))) do bev[#bev + 1] = ev end
+for _, ev in ipairs(p3:feed(bp:sub(131074))) do bev[#bev + 1] = ev end
 local paste_elapsed = os.clock() - t1
 local found = nil
 for _, ev in ipairs(bev) do if ev.type == "paste" then found = ev.text end end
