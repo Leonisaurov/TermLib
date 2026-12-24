@@ -504,7 +504,7 @@ local function emit_function(fn, out, opts)
         w(string.format("  if (!lnc_truthy(r[%d])) goto L%d;", instr.cond, instr.target.id))
       elseif op == "CALL" then
         if instr.callname then
-          w(string.format("  S->callname = %s; S->callwhat = %s;",
+          w(string.format("  S->callname = %s; S->callwhat = %s; S->calltail = 0;",
             cstring(instr.callname), cstring(instr.callwhat or "")))
         end
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
@@ -513,10 +513,16 @@ local function emit_function(fn, out, opts)
         if instr.nres == -1 then w(string.format("    top = %d + n_;", instr.base)) end
         w("  }")
       elseif op == "TAILCALL" then
+        if instr.callname then
+          w(string.format("  S->callname = %s; S->callwhat = %s; S->calltail = 1;",
+            cstring(instr.callname), cstring(instr.callwhat or "")))
+        end
         local nargs = instr.nargs >= 0 and tostring(instr.nargs)
           or string.format("top - %d - 1", instr.base)
         w("  if (S->hookmask) { lnc_hook_tail(S); S->hooktail = 1; }")
+        w("  S->tailwhere = S->where;")
         w(string.format("  lnc_tailcall(S, &r[%d], %s);", instr.base, nargs))
+        w("  S->tailframe = fr; S->tailframe_valid = 1;")
         -- The callee runs later, from the trampoline: it consumes
         -- S->hooktail at its entry (or the trampoline does, for a C
         -- function).  Clearing it here made the suppression dead code.

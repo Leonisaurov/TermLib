@@ -151,7 +151,7 @@ function Lowering:read_name(node, dst)
       self:emit("MOVE", { dst = dst, src = decl.slot })
     end
   elseif b.kind == "upval" then
-    self.last_name, self.last_what = b.name, "upvalue"
+    self.last_name, self.last_what = b.upvalue.name, "upvalue"
     self:emit("GETUPVAL", { dst = dst, index = b.index })
   else
     local env = self:alloc(1)
@@ -390,9 +390,11 @@ function Lowering:lower_call(node, base, nres, op)
   if nargs == -1 then self.irfn.needs_top = true end
   if nres == -1 and op == "CALL" then self.irfn.needs_top = true end
   local info = { base = base, nargs = nargs, nres = nres }
-  -- how debug.getinfo(1, "n") names the callee in its frame; a tail call
-  -- loses the name (its frame replaces this one), so only CALL carries it
-  if op == "CALL" and cname and cwhat ~= "upvalue" then
+  -- how debug.getinfo(1, "n") names the callee in its frame; a Lua call in
+  -- tail position loses the name (its frame replaces this one) while a C
+  -- function in tail position gets a frame of its own and keeps it (the
+  -- runtime decides by the callee kind via S->calltail).
+  if (op == "CALL" or op == "TAILCALL") and cname then
     info.callname, info.callwhat = cname, cwhat
   end
   self:emit(op, info)
@@ -878,7 +880,15 @@ function Lowering:lower_block(block, top)
   self:enter_label_scope(entry.local_count)
   self:lower_stats(block.stats)
   self:leave_label_scope()
-  self:finish_block_scope(entry, top)
+  -- Normal-exit CLOSE and the implicit RETURN belong to the block's closing
+  -- line (the `end`/`elseif`/`until` token), like the reference's bytecode,
+  -- so a __close error during function return reports that line.
+  do
+    local savedline = self.line
+    if block.line then self.line = block.line end
+    self:finish_block_scope(entry, top)
+    if not top then self.line = savedline end
+  end
   self.block_entry_count = prev_entry_count
 end
 
