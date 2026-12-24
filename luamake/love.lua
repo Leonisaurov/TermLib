@@ -86,6 +86,27 @@ function M.sdk_root(path)
   return path
 end
 
+--- Tools the LuaMake lifecycle will call once the Interop checkpoint is
+-- integrated (LUAMAKE_LOVE.md). LuaMake only reports whether they are
+-- present; it never reimplements them.
+M.TOOLS = {
+  { name = "aot", path = "tools/love_aot.lua" },
+  { name = "cli", path = "tools/love_native_cli.lua" },
+  { name = "install", path = "tools/install_sdk.sh" },
+  { name = "build", path = "love/love_native_build.sh" },
+  { name = "package", path = "love/package_love_native.sh" },
+}
+
+--- Presence of each Interop tool under `sdk`, in a fixed order.
+function M.toolchain(sdk)
+  local out = {}
+  for _, tool in ipairs(M.TOOLS) do
+    local path = util.join(sdk, tool.path)
+    out[#out + 1] = { name = tool.name, path = path, found = util.exists(path) }
+  end
+  return out
+end
+
 local STDLIB = {}
 for _, name in ipairs({ "coroutine", "debug", "io", "math", "os", "package",
   "string", "table", "utf8", "bit", "jit", "ffi" }) do
@@ -205,6 +226,7 @@ function M.plan(opts)
     edges = graph.edges,
     targets = M.TARGETS,
     aot = util.join(sdk, "tools/love_aot.lua"),
+    tools = M.toolchain(sdk),
   }
 end
 

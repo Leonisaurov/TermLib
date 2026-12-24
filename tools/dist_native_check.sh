@@ -50,6 +50,10 @@ fi
 # file, a changed file, one file no longer shipped). A failed upgrade must
 # restore v2 exactly, and user files are never touched.
 echo "== upgrade, rollback and user files"
+# The C runtime files are live: an upgrade or a rollback must leave the exact
+# same set (no runtime file is ever the orphan).
+runtime_before=$(cd "$prefix" && find share/luanc/runtime -type f | sort)
+[ -n "$runtime_before" ] || { echo "the prefix has no runtime files" >&2; exit 1; }
 v2="$WORK/tree-v2"
 cp -a "$dir" "$v2"
 printf 'v2\n' > "$v2/README.md"
@@ -74,6 +78,8 @@ printf 'user config\n' > "$prefix/user.conf"
 [ -f "$prefix/share/luamake-native/UPGRADE.txt" ] || { echo "upgrade did not add UPGRADE.txt" >&2; exit 1; }
 grep -q "^v2$" "$prefix/README.md" || { echo "upgrade did not replace README.md" >&2; exit 1; }
 [ ! -e "$prefix/$orphan" ] || { echo "orphan $orphan survived the upgrade" >&2; exit 1; }
+[ "$(cd "$prefix" && find share/luanc/runtime -type f | sort)" = "$runtime_before" ] \
+  || { echo "the upgrade changed the runtime files" >&2; exit 1; }
 grep -q user "$prefix/user.conf" || { echo "user file lost in the upgrade" >&2; exit 1; }
 if "$v3/bin/luamake-native-install" install "$v3" "$prefix" >/dev/null 2>&1; then
   echo "a failed upgrade reported success" >&2
@@ -81,6 +87,8 @@ if "$v3/bin/luamake-native-install" install "$v3" "$prefix" >/dev/null 2>&1; the
 fi
 [ -f "$prefix/share/luamake-native/UPGRADE.txt" ] || { echo "failed upgrade did not restore UPGRADE.txt" >&2; exit 1; }
 grep -q "^v2$" "$prefix/README.md" || { echo "failed upgrade did not restore README.md" >&2; exit 1; }
+[ "$(cd "$prefix" && find share/luanc/runtime -type f | sort)" = "$runtime_before" ] \
+  || { echo "the rollback changed the runtime files" >&2; exit 1; }
 [ ! -e "$prefix/.luamake-native.stage" ] && [ ! -e "$prefix/.luamake-native.rollback" ] \
   || { echo "a failed upgrade left its transaction directories" >&2; exit 1; }
 rm -f "$prefix/user.conf"
@@ -135,6 +143,21 @@ case "$out" in
 esac
 out=$("$prefix/bin/luanc-run" "$luaproj/main.lua")
 [ "$out" = "native-dist-lua" ] || { echo "luanc-run printed '$out'" >&2; exit 1; }
+# The generated launcher needs no interpreter (it re-executes the native
+# LuaMake that built it) and honors an explicit LUA override.
+out=$(env -u LUA PATH="$shims:$PATH" "$luaproj/build/bin/app")
+[ "$out" = "native-dist-lua" ] || { echo "the generated launcher printed '$out'" >&2; exit 1; }
+if out=$(PATH="$shims:$PATH" LUA=lua5.4 "$luaproj/build/bin/app" 2>&1); then
+  echo "the explicit LUA override did not invoke the interpreter" >&2
+  exit 1
+else
+  code=$?
+fi
+[ "$code" -eq 99 ] || { echo "LUA override exit $code, expected 99" >&2; exit 1; }
+case "$out" in
+  *"a Lua interpreter was invoked"*) ;;
+  *) echo "LUA override did not name the interpreter: $out" >&2; exit 1 ;;
+esac
 
 echo "== package management"
 repo="$WORK/repo"

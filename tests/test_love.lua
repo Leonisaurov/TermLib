@@ -142,6 +142,14 @@ t.describe("love native contract", function()
     t.eq(plan.targets[5], "love_package")
     t.eq(plan.aot, util.join(sdk_dir, "tools/love_aot.lua"))
     t.eq(plan.manifest.name, "g")
+    -- The Interop toolchain is reported, never reimplemented: the fixture
+    -- SDK has only the AOT tool.
+    t.eq(#plan.tools, #love.TOOLS)
+    local by_name = {}
+    for _, tool in ipairs(plan.tools) do by_name[tool.name] = tool end
+    t.ok(by_name.aot.found)
+    t.not_ok(by_name.build.found)
+    t.not_ok(by_name.package.found)
   end)
 
   t.it("set_framework accepts love only", function()

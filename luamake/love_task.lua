@@ -27,6 +27,12 @@ return function(project, args)
   log.info("  sdk: " .. plan.sdk)
   log.info(string.format("  modules: %d, edges: %d", #plan.modules, #plan.edges))
   log.info("  targets: " .. table.concat(plan.targets, " -> "))
+  local missing = {}
+  for _, tool in ipairs(plan.tools or {}) do
+    if not tool.found then missing[#missing + 1] = tool.name end
+  end
+  log.info(string.format("  interop tools: %d/%d found%s", #(plan.tools or {}) - #missing,
+    #(plan.tools or {}), #missing > 0 and (" (missing: " .. table.concat(missing, ", ") .. ")") or ""))
   if sub ~= "check" then
     error("love: '" .. sub .. "' needs the native engine and AOT registry from the "
       .. "Interop tree, which are experimental and not integrated here; "

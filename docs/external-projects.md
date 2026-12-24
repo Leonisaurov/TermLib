@@ -356,4 +356,24 @@ Counting only repositories confirmed equivalent in at least one comparable
 campaign (the union rule used since G9), 24 of the 30 are equivalent;
 `raylib-xmake-starter` is the one outside the final campaign's 23.
 
+## G14 inspection of the five remaining projects
+
+Static inspection of the pinned commits (read-only `git fetch --depth 1`
+into `build/corpus-inspect`, plus the pinned xmake-repo recipe), no
+project-specific exception added:
+
+| Project | Pinned commit / source inspected | Class | Evidence |
+| --- | --- | --- | --- |
+| benchbox | `5bdc818`; xmake-repo `a37cfc7` `packages/b/boost/xmake.lua` | **Xmake internals**, not a LuaMake gap | `src/xmake.lua:12-15` imports `core.base.option`, `core.base.task`, `core.project.config`, `core.project.project` and defines custom `task(...)`/`set_menu(...)`; the boost recipe imports `cmake.install`/`cmake.load` from `packages/b/boost/cmake/` (a xmake-repo-private helper importing `core.base.hashset`/`option`) |
+| xmake-template | `1a6bd92` | **Xmake internals** | ships its own `xmake/modules/*` and `xmake/rules/*`; `modules/actions.lua:1-6` imports `core.project.project`, `core.project.config`, `core.cache.localcache`, `core.base.option`; `modules/cfg/triple.lua` imports `core.project.config` |
+| Termina | `c3b9efe` | **upstream / environment, both-fail** | vendored `Sources/ThirdParty/GLFW` C sources; `glfw3.h:241` includes `<GL/gl.h>`; GLFW's X11/GLX sources fail to compile in the runner and the reference Xmake fails identically (G11 run 50790488715) |
+| ttp | `50e1ce0` | **upstream, both-fail** | `xmake.lua:29` `add_requires("tbox dev", ...)`: `dev` is a branch, not a released version; the pinned tbox cannot be built by Xmake either (G11 report). `set_languages("gnu15")` is also newer than the reference toolchain flags |
+| pybind11_xmake | `ff0ec2c` | **divergent (environment Xmake side)** | plain `add_requires("pybind11")` and two shared targets with `.pyd` extension; LuaMake built it while the Xmake side failed in that run - no LuaMake-specific construct in the project |
+
+`raylib-xmake-starter` is now equivalent after the `python3-xcbgen` image fix
+(selective run 51473377279 at `397bd48`). The union is **25 of 30**; the
+remaining five are two Xmake-internals projects, two upstream failures and
+one environment-divergent run. None is a general-purpose LuaMake capability
+gap to implement.
+
 
