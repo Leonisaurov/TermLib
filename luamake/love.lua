@@ -30,16 +30,21 @@ local function fail(fmt, ...)
 end
 
 --- Host platform, normalized for manifests: linux, macos, windows.
+-- Windows MSYS2/MINGW builds have no io.popen; detect them from the
+-- environment before any shell probe.
 function M.host_os()
-  local uname = util.trim(util.exec_capture("uname -s 2>/dev/null") or "")
-  if uname == "Darwin" then return "macos" end
-  if uname == "Linux" then return "linux" end
-  if uname:match("MINGW") or uname:match("MSYS") or uname:match("CYGWIN")
+  if os.getenv("MSYSTEM") or os.getenv("OS") == "Windows_NT"
     or package.config:sub(1, 1) == "\\" then
     return "windows"
   end
+  local ok, out = pcall(util.exec_capture, "uname -s 2>/dev/null")
+  local uname = ok and util.trim(out or "") or ""
+  if uname == "Darwin" then return "macos" end
+  if uname == "Linux" then return "linux" end
+  if uname:match("MINGW") or uname:match("MSYS") or uname:match("CYGWIN") then
+    return "windows"
+  end
   if uname ~= "" then return uname:lower() end
-  if package.config:sub(1, 1) == "\\" then return "windows" end
   return "linux"
 end
 
@@ -59,14 +64,41 @@ end
 
 --- Host architecture, normalized (x86_64 or arm64).
 function M.host_arch()
-  local uname = util.trim(util.exec_capture("uname -m 2>/dev/null") or "")
-  if uname ~= "" then return normalize_arch(uname) end
-  if package.config:sub(1, 1) == "\\" then
-    local arch = os.getenv("PROCESSOR_ARCHITECTURE") or ""
-    if arch:match("ARM64") then return "arm64" end
+  if M.host_os() == "windows" then
+    local arch = (os.getenv("MSYSTEM_CARCH") or os.getenv("PROCESSOR_ARCHITECTURE") or ""):lower()
+    if arch:match("arm64") or arch:match("aarch64") then return "arm64" end
     return "x86_64"
   end
-  return "unknown"
+  local ok, out = pcall(util.exec_capture, "uname -m 2>/dev/null")
+  local uname = ok and util.trim(out or "") or ""
+  return uname ~= "" and normalize_arch(uname) or "unknown"
+end
+
+-- True when a command exists, without io.popen (PATH scan first, shell probe
+-- as a fallback for platforms where the environment has no PATH entry).
+local function tool_exists(name)
+  name = tostring(name)
+  if name:find("[/\\]") then return util.exists(name) end
+  local path = os.getenv("PATH") or ""
+  local dirs = {}
+  if path:find(";", 1, true) then
+    for dir in path:gmatch("[^;]+") do dirs[#dirs + 1] = dir end
+  else
+    for dir in path:gmatch("[^:]+") do dirs[#dirs + 1] = dir end
+  end
+  local names = { name }
+  if not name:lower():match("%.exe$") then
+    names[#names + 1] = name .. ".exe"
+    names[#names + 1] = name .. ".cmd"
+    names[#names + 1] = name .. ".bat"
+  end
+  for _, dir in ipairs(dirs) do
+    for _, candidate in ipairs(names) do
+      if util.exists(util.join(dir, candidate)) then return true end
+    end
+  end
+  local ok, found = pcall(util.exec, "command -v " .. util.shell_quote(name) .. " >/dev/null 2>&1")
+  return ok and found or false
 end
 
 --- A directory is a LÖVE game when main.lua exists (or an explicit game path
@@ -558,17 +590,25 @@ function M.check(plan)
       add("no Lua host to run the SDK tools (set LUA)")
     end
   end
-  local cc = os.getenv("CC") or "cc"
-  if not util.exec("command -v " .. util.shell_quote(cc) .. " >/dev/null 2>&1") then
-    add("C compiler %q not found (set CC or install a C toolchain)", cc)
+  local cc = os.getenv("CC")
+  local cc_ok = false
+  if cc and cc ~= "" then
+    cc_ok = tool_exists(cc)
+  else
+    for _, candidate in ipairs({ "cc", "gcc", "clang" }) do
+      if tool_exists(candidate) then cc = candidate; cc_ok = true; break end
+    end
   end
-  if not util.exec("command -v cmake >/dev/null 2>&1") then
+  if not cc_ok then
+    add("no C compiler found (set CC or install cc/gcc/clang)")
+  end
+  if not tool_exists("cmake") then
     add("cmake not found (needed to build the authentic LÖVE engine)")
   end
-  if plan.host.os == "windows" and not util.exec("command -v ninja >/dev/null 2>&1") then
+  if plan.host.os == "windows" and not tool_exists("ninja") then
     add("ninja not found (needed by the Windows MinGW engine build)")
   end
-  if plan.host.os == "macos" and not util.exec("command -v brew >/dev/null 2>&1") then
+  if plan.host.os == "macos" and not tool_exists("brew") then
     add("Homebrew not found (needed for the macOS engine dependencies)")
   end
 
