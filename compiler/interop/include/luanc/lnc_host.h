@@ -25,6 +25,13 @@ int lnc_interop_register(struct lnc_state *S, const char *name,
 /* Generated per executable: preloads the native modules it links. */
 void lnc_interop_open(struct lnc_state *S);
 
+/* Optional host hook invoked for every Lua C function called through the
+ * SDK trampoline.  The hook receives the function pointer and returns its
+ * Lua result count; it may run the call on a platform stack when the Lua
+ * runtime switched to a coroutine stack.  Set once per process. */
+typedef int (*lnc_c_call_bridge_fn)(lua_State *L, lua_CFunction fn);
+void lnc_set_c_call_bridge(lnc_c_call_bridge_fn bridge);
+
 #ifdef __cplusplus
 }
 #endif

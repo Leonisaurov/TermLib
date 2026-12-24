@@ -221,6 +221,39 @@ grab
 STATE=$(latest 'TERMLIB_ANDROID STATE')
 assert_num_gt "$STATE" frames 5
 assert_app_focused
+# Focused coroutine + JNI compatibility probe run in love.load, plus a
+# coroutine resumed once per frame for three frames (lifecycle).
+wait_re 'TERMLIB_ANDROID COROUTINE summary' 1 30 "coroutine probe summary"
+wait_re 'TERMLIB_ANDROID COROUTINE lifecycle=ok' 1 60 "coroutine lifecycle across frames"
+grab
+for probe in basic nested error wrap; do
+  grep -q "TERMLIB_ANDROID COROUTINE $probe=ok" "$LOG" \
+    || fail "coroutine probe $probe did not pass (see logcat/log)"
+done
+grep -q 'TERMLIB_ANDROID COROUTINE summary .*fail=0' "$LOG" \
+  || fail "coroutine probe reported failures: $(latest 'TERMLIB_ANDROID COROUTINE summary')"
+if grep -q 'TERMLIB_ANDROID COROUTINE .*=fail' "$LOG"; then
+  fail "coroutine probe failure marker: $(grep 'TERMLIB_ANDROID COROUTINE .*=fail' "$LOG" | head -1)"
+fi
+if [ "$LABEL" = native ]; then
+  grep -q 'TERMLIB_ANDROID COROUTINE close=ok' "$LOG" \
+    || fail "native coroutine.close probe did not pass"
+  grep -q 'TERMLIB_ANDROID COROUTINE summary .*close_api=true' "$LOG" \
+    || fail "native runtime lacks coroutine.close"
+else
+  if grep -q 'TERMLIB_ANDROID COROUTINE summary .*close_api=true' "$LOG"; then
+    grep -q 'TERMLIB_ANDROID COROUTINE close=ok' "$LOG" \
+      || fail "conventional coroutine.close probe did not pass"
+  else
+    grep -q 'TERMLIB_ANDROID COROUTINE close=skipped' "$LOG" \
+      || fail "conventional runtime lacks coroutine.close without skip marker"
+  fi
+fi
+grep -q 'TERMLIB_ANDROID COROUTINE lifecycle=start' "$LOG" \
+  || fail "coroutine lifecycle did not start"
+grep -q 'TERMLIB_ANDROID COROUTINE lifecycle=ok steps=3' "$LOG" \
+  || fail "coroutine lifecycle did not complete across frames"
+note "coroutine/JNI probe passed: $(latest 'TERMLIB_ANDROID COROUTINE summary')"
 screenshot screen-ready.png
 # Wait for the streaming music clock to advance.
 AUDIO_OK=0

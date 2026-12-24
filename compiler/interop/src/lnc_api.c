@@ -393,6 +393,17 @@ int lnc_interop_register(struct lnc_state *St, const char *name, lua_CFunction o
 /* C function trampoline                                              */
 /* ------------------------------------------------------------------ */
 
+/* Optional host hook run around every Lua C function invoked from the SDK.
+ * Embedded engines use it to move calls that carry platform state (for
+ * example Android JNI, whose stack checks require the host pthread stack)
+ * onto a bounded host stack without changing the runtime or its ABI. */
+typedef int (*lnc_c_call_bridge_fn)(lua_State *L, lua_CFunction fn);
+static lnc_c_call_bridge_fn lnc_c_call_bridge = NULL;
+
+void lnc_set_c_call_bridge(lnc_c_call_bridge_fn bridge) {
+  lnc_c_call_bridge = bridge;
+}
+
 static int lnc_api_trampoline(lnc_state *S, lnc_closure *cl, lnc_value *args,
                               int nargs, lnc_value *out, int outcap) {
   lua_State *L = lnc_api_thread_state(S, S->current);
@@ -405,7 +416,7 @@ static int lnc_api_trampoline(lnc_state *S, lnc_closure *cl, lnc_value *args,
   for (i = 0; i < nargs; i++) lnc_pushapi(L, args[i]);
   L->base = base;
   L->cl = cl;
-  n = fn(L);
+  n = lnc_c_call_bridge != NULL ? lnc_c_call_bridge(L, fn) : fn(L);
   if (n < 0) n = 0;
   if (n > L->top - base) n = L->top - base;
   {

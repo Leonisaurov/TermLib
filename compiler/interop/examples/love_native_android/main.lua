@@ -18,6 +18,7 @@
 -- behavior rather than only a startup line.
 
 local logic = require("logic")
+local coroutine_probe = require("coroutine_probe")
 
 local VW, VH = logic.VW, logic.VH
 local SAVE_FILE = "termlib_save.txt"
@@ -183,6 +184,10 @@ function love.load()
   sounds.music:play()
 
   -- Persistence from a previous run.
+  -- Focused coroutine/JNI compatibility fixture: runs before normal play.
+  coroutine_probe.run()
+  coroutine_probe.start_lifecycle()
+
   local saved = love.filesystem.read(SAVE_FILE)
   state.loaded_score = tonumber(saved or "") or 0
 
@@ -192,6 +197,7 @@ function love.load()
 end
 
 function love.update(dt)
+  coroutine_probe.update_lifecycle()
   state.frames = state.frames + 1
   state.elapsed = state.elapsed + dt
   if state.frames == 30 then

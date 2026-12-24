@@ -74,11 +74,355 @@ index c10ef99..44ad914 100644
  	// Prefer game.love inside assets/ folder
  	AAsset *asset = AAssetManager_open(assetManager, "game.love", AASSET_MODE_RANDOM);
  	if (asset)
+diff --git a/src/common/android_luanc.cpp b/src/common/android_luanc.cpp
+new file mode 100644
+index 0000000..78ce2cd
+--- /dev/null
++++ b/src/common/android_luanc.cpp
+@@ -0,0 +1,317 @@
++/**
++ * Copyright (c) 2006-2023 LOVE Development Team
++ *
++ * This software is provided 'as-is', without any express or implied
++ * warranty.  In no event will the authors be held liable for any damages
++ * arising from the use of this software.
++ *
++ * Permission is granted to anyone to use this software for any purpose,
++ * including commercial applications, and to alter it and redistribute it
++ * freely, subject to the following restrictions:
++ *
++ * 1. The origin of this software must not be misrepresented; you must not
++ *    claim that you wrote the original software. If you use this software
++ *    in a product, an acknowledgment in the product documentation would be
++ *    appreciated but is not required.
++ * 2. Altered source versions must be plainly marked as such, and must not be
++ *    misrepresented as being the original software.
++ * 3. This notice may not be removed or altered from any source distribution.
++ **/
++
++#include "common/config.h"
++
++#if defined(LOVE_ANDROID) && defined(LOVE_LUANC)
++
++#include <SDL.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <atomic>
++
++extern "C" {
++	#include <lua.h>
++}
++
++#include "luanc/lnc_host.h"
++
++extern "C" int love_android_bridge_call(lua_State *L, lua_CFunction fn, void *bridge_sp);
++
++/*
++ * LuaNC executes game coroutines on separately mmap'ed C stacks.  ART only
++ * allows a JNI transition from the pthread stack it recorded for the calling
++ * thread; a JNI call made directly from a coroutine stack is rejected as a
++ * StackOverflowError before the Java method runs.
++ *
++ * LÖVE's Android backend and SDL reach JNI through many engine wrappers.
++ * Rather than special-casing individual APIs, the SDK's C-function trampoline
++ * has a host hook: every C function called from Lua can be run on a small
++ * bridge area inside the host pthread's own stack mapping when the current
++ * stack is not the host stack.  The Lua value stack is heap storage, so only
++ * the C stack moves; return values, errors and longjmps are unchanged.
++ *
++ * A second part of the hook wraps the runtime's coroutine.resume/wrap/close
++ * functions.  When one is entered on the host pthread stack, its frame
++ * address is recorded as the anchor from which the bridge stack is carved.
++ * Nested coroutine resumes (already on a coroutine stack) keep the outer
++ * host anchor.  The anchor is a live frame while any coroutine below it is
++ * running, so the bridge area is always in the unused part of the pthread
++ * stack below the active host frames and inside ART's stack bounds.
++ */
++
++namespace
++{
++
++struct HostStack
++{
++	uintptr_t low;
++	uintptr_t high;
++	bool valid;
++};
++
++static thread_local HostStack tls_host_stack = {0, 0, false};
++static thread_local void *tls_host_anchor = nullptr;
++
++static const uintptr_t kBridgeGap = 32 * 1024;
++static const uintptr_t kBridgeReserve = 64 * 1024;
++
++static HostStack &getHostStack()
++{
++	if (!tls_host_stack.valid)
++	{
++		pthread_attr_t attr;
++		if (pthread_getattr_np(pthread_self(), &attr) == 0)
++		{
++			void *base = nullptr;
++			size_t size = 0;
++			if (pthread_attr_getstack(&attr, &base, &size) == 0 && base != nullptr && size > 0)
++			{
++				tls_host_stack.low = (uintptr_t)base;
++				tls_host_stack.high = (uintptr_t)base + size;
++				tls_host_stack.valid = true;
++			}
++			pthread_attr_destroy(&attr);
++		}
++	}
++	return tls_host_stack;
++}
++
++static bool isHostStackAddress(const void *address)
++{
++	HostStack &stack = getHostStack();
++	uintptr_t p = (uintptr_t)address;
++	return stack.valid && p >= stack.low && p < stack.high;
++}
++
++static bool enterAnchor(const void *marker, void **previous)
++{
++	if (!isHostStackAddress(marker))
++		return false;
++	if (previous != nullptr)
++		*previous = tls_host_anchor;
++	tls_host_anchor = const_cast<void *>(marker);
++	return true;
++}
++
++static void leaveAnchor(bool changed, void *previous)
++{
++	if (changed)
++		tls_host_anchor = previous;
++}
++
++} // namespace
++
++/*
++ * int love_android_bridge_call(lua_State *L, lua_CFunction fn, void *sp)
++ *
++ * Switch RSP/SP to `sp` (16-byte aligned), call fn(L), then restore the
++ * coroutine stack and return fn's result.  Only callee-saved registers are
++ * stored on the coroutine stack and restored on return; on each Android ABI
++ * the single argument and integer result use the standard C ABI.
++ */
++__asm__(
++#if defined(__x86_64__)
++	".text\n"
++	".p2align 4\n"
++	".globl love_android_bridge_call\n"
++	".type love_android_bridge_call, @function\n"
++	"love_android_bridge_call:\n"
++	"  pushq %rbp\n"
++	"  movq %rsp, %rbp\n"
++	"  pushq %rbx\n"
++	"  pushq %r12\n"
++	"  pushq %r13\n"
++	"  pushq %r14\n"
++	"  pushq %r15\n"
++	"  movq %rsp, %r12\n"
++	"  movq %rdi, %r13\n"
++	"  movq %rsi, %r14\n"
++	"  movq %rdx, %rsp\n"
++	"  andq $-16, %rsp\n"
++	"  xorq %rbp, %rbp\n"
++	"  movq %r13, %rdi\n"
++	"  call *%r14\n"
++	"  movq %r12, %rsp\n"
++	"  popq %r15\n"
++	"  popq %r14\n"
++	"  popq %r13\n"
++	"  popq %r12\n"
++	"  popq %rbx\n"
++	"  popq %rbp\n"
++	"  ret\n"
++	".size love_android_bridge_call, .-love_android_bridge_call\n"
++#elif defined(__aarch64__)
++	".text\n"
++	".p2align 2\n"
++	".globl love_android_bridge_call\n"
++	".type love_android_bridge_call, %function\n"
++	"love_android_bridge_call:\n"
++	"  sub sp, sp, #160\n"
++	"  stp x19, x20, [sp, #0]\n"
++	"  stp x21, x22, [sp, #16]\n"
++	"  stp x23, x24, [sp, #32]\n"
++	"  stp x25, x26, [sp, #48]\n"
++	"  stp x27, x28, [sp, #64]\n"
++	"  stp x29, x30, [sp, #80]\n"
++	"  stp d8, d9, [sp, #96]\n"
++	"  stp d10, d11, [sp, #112]\n"
++	"  stp d12, d13, [sp, #128]\n"
++	"  stp d14, d15, [sp, #144]\n"
++	"  mov x19, sp\n"
++	"  mov x20, x0\n"
++	"  mov x21, x1\n"
++	"  mov sp, x2\n"
++	"  mov x29, #0\n"
++	"  mov x0, x20\n"
++	"  blr x21\n"
++	"  mov sp, x19\n"
++	"  ldp x19, x20, [sp, #0]\n"
++	"  ldp x21, x22, [sp, #16]\n"
++	"  ldp x23, x24, [sp, #32]\n"
++	"  ldp x25, x26, [sp, #48]\n"
++	"  ldp x27, x28, [sp, #64]\n"
++	"  ldp x29, x30, [sp, #80]\n"
++	"  ldp d8, d9, [sp, #96]\n"
++	"  ldp d10, d11, [sp, #112]\n"
++	"  ldp d12, d13, [sp, #128]\n"
++	"  ldp d14, d15, [sp, #144]\n"
++	"  add sp, sp, #160\n"
++	"  ret\n"
++	".size love_android_bridge_call, .-love_android_bridge_call\n"
++#else
++	".text\n"
++#endif
++);
++
++extern "C" int love_android_luanc_invoke(lua_State *L, lua_CFunction fn)
++{
++	volatile char marker;
++	if (isHostStackAddress((const void *)&marker))
++		return fn(L);
++
++	void *anchor = tls_host_anchor;
++	HostStack &stack = getHostStack();
++	if (anchor == nullptr || !stack.valid)
++	{
++		SDL_Log("LuaNC Android: coroutine C call has no live host stack anchor");
++		return fn(L);
++	}
++
++	uintptr_t bridge = ((uintptr_t)anchor - kBridgeGap) & ~(uintptr_t)15;
++	if (bridge <= stack.low + kBridgeReserve)
++	{
++		SDL_Log("LuaNC Android: no room for coroutine C-call bridge stack");
++		return fn(L);
++	}
++
++#if defined(__x86_64__) || defined(__aarch64__)
++	{
++		static std::atomic<bool> logged(false);
++		bool expected = false;
++		if (logged.compare_exchange_strong(expected, true))
++			SDL_Log("LuaNC Android: coroutine C-call host-stack bridge engaged");
++		return love_android_bridge_call(L, fn, (void *)bridge);
++	}
++#else
++	return fn(L);
++#endif
++}
++
++namespace
++{
++
++static int coResumeProxy(lua_State *L)
++{
++	int nargs = lua_gettop(L);
++	lua_pushvalue(L, lua_upvalueindex(1));
++	lua_insert(L, 1);
++
++	volatile char marker;
++	void *previous = nullptr;
++	bool changed = enterAnchor((const void *)&marker, &previous);
++	int status = lua_pcall(L, nargs, LUA_MULTRET, 0);
++	leaveAnchor(changed, previous);
++	if (status != LUA_OK)
++		return lua_error(L);
++	return lua_gettop(L);
++}
++
++static int coCloseProxy(lua_State *L)
++{
++	return coResumeProxy(L);
++}
++
++static int coWrappedCall(lua_State *L)
++{
++	int nargs = lua_gettop(L);
++	lua_pushvalue(L, lua_upvalueindex(1));
++	lua_insert(L, 1);
++
++	volatile char marker;
++	void *previous = nullptr;
++	bool changed = enterAnchor((const void *)&marker, &previous);
++	int status = lua_pcall(L, nargs, LUA_MULTRET, 0);
++	leaveAnchor(changed, previous);
++	if (status != LUA_OK)
++		return lua_error(L);
++	return lua_gettop(L);
++}
++
++static int coWrapProxy(lua_State *L)
++{
++	int nargs = lua_gettop(L);
++	lua_pushvalue(L, lua_upvalueindex(1));
++	lua_insert(L, 1);
++	int status = lua_pcall(L, nargs, 1, 0);
++	if (status != LUA_OK)
++		return lua_error(L);
++	lua_pushcclosure(L, coWrappedCall, 1);
++	return 1;
++}
++
++static void wrapCoroutineField(lua_State *L, const char *name, lua_CFunction proxy)
++{
++	lua_getglobal(L, "coroutine");
++	if (lua_istable(L, -1))
++	{
++		lua_getfield(L, -1, name);
++		if (lua_isfunction(L, -1))
++		{
++			lua_pushcclosure(L, proxy, 1);
++			lua_setfield(L, -2, name);
++		}
++		else
++			lua_pop(L, 1);
++	}
++	lua_pop(L, 1);
++}
++
++} // namespace
++
++extern "C" void love_android_luanc_install(lua_State *L)
++{
++	lnc_set_c_call_bridge(love_android_luanc_invoke);
++	wrapCoroutineField(L, "resume", coResumeProxy);
++	wrapCoroutineField(L, "close", coCloseProxy);
++	wrapCoroutineField(L, "wrap", coWrapProxy);
++}
++
++#endif // LOVE_ANDROID && LOVE_LUANC
 diff --git a/src/love.cpp b/src/love.cpp
-index e8b7a8c..9163352 100644
+index e8b7a8c..0fe69aa 100644
 --- a/src/love.cpp
 +++ b/src/love.cpp
-@@ -236,11 +236,42 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+@@ -35,6 +35,10 @@ extern "C" {
+ #ifdef LOVE_LUANC
+ // LuaNC Native: registers the AOT-compiled engine snippets and game modules.
+ extern "C" void lnc_aot_setup(lua_State *L);
++#ifdef LOVE_ANDROID
++// Installs the host-stack C-call bridge and coroutine host-anchor guards.
++extern "C" void love_android_luanc_install(lua_State *L);
++#endif
+ #endif
+ 
+ #ifdef LOVE_WINDOWS
+@@ -169,6 +173,9 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	luaL_openlibs(L);
+ 
+ #ifdef LOVE_LUANC
++#ifdef LOVE_ANDROID
++	love_android_luanc_install(L);
++#endif
+ 	// Install the AOT registry before anything requires an embedded Lua
+ 	// snippet: love itself loads Data.lua while "love" is required.
+ 	lnc_aot_setup(L);
+@@ -236,11 +243,42 @@ static DoneAction runlove(int argc, char **argv, int &retval)
  	// Pop the love table returned by require "love".
  	lua_pop(L, 1);
  
@@ -121,7 +465,7 @@ index e8b7a8c..9163352 100644
  	// Turn the returned boot function into a coroutine and call it until done.
  	// The boot function must run *inside* the coroutine: it yields after every
  	// iteration of its root loop.  (LuaNC: lua_newthread, then move the
-@@ -257,6 +288,7 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+@@ -257,6 +295,7 @@ static DoneAction runlove(int argc, char **argv, int &retval)
  	if (bootstatus != LUA_OK)
  		nres = 1; // the error object is on the thread
  	lua_xmove(bootthread, L, nres);
@@ -129,3 +473,27 @@ index e8b7a8c..9163352 100644
  
  	retval = 0;
  	DoneAction done = DONE_QUIT;
+diff --git a/src/modules/thread/LuaThread.cpp b/src/modules/thread/LuaThread.cpp
+index 9465fe0..8c6b8a2 100644
+--- a/src/modules/thread/LuaThread.cpp
++++ b/src/modules/thread/LuaThread.cpp
+@@ -38,6 +38,9 @@ extern "C" void lnc_aot_setup(lua_State *L);
+ extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
+ extern "C" int luaopen_love_thread(lua_State *L);
+ extern "C" int luaopen_love_filesystem(lua_State *L);
++#ifdef LOVE_ANDROID
++extern "C" void love_android_luanc_install(lua_State *L);
++#endif
+ #endif
+ 
+ 
+@@ -69,6 +72,9 @@ void LuaThread::threadFunction()
+ 	luaL_openlibs(L);
+ 
+ #ifdef LOVE_LUANC
++#ifdef LOVE_ANDROID
++	love_android_luanc_install(L);
++#endif
+ 	lnc_aot_setup(L);
+ 	luax_preload(L, luaopen_love_thread, "love.thread");
+ 	luax_preload(L, luaopen_love_filesystem, "love.filesystem");
