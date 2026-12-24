@@ -1,6 +1,7 @@
--- Tests for the LOVE Native contract front-end: discovery, manifest,
--- engine/SDK detection, the module graph and the plan. Nothing here builds an
--- engine or runs a game; that belongs to the Interop tree and to CI.
+-- Tests for the LOVE Native contract: discovery, manifest, engine/SDK
+-- validation, ABI identity, the module graph, the plan and the lifecycle
+-- orchestration with a stub SDK.  Nothing here builds a real engine or opens
+-- a window; the real-engine walkthrough is CI (tests/love_lifecycle.sh).
 local t = require("harness")
 local util = require("luamake.util")
 local love = require("luamake.love")
@@ -23,15 +24,64 @@ t.describe("love native contract", function()
     return dir
   end
 
-  local function engine(dir)
+  local function engine(dir, opts)
+    opts = opts or {}
     util.write_file(util.join(dir, "deps/love/src/love.cpp"), "-- engine\n")
+    util.write_file(util.join(dir, "deps/love/src/common/version.h"),
+      '#define LOVE_VERSION_STRING "11.5"\n')
+    util.write_file(util.join(dir, "deps/love/CMakeLists.txt"),
+      opts.unpatched and "project(love)\n"
+        or "project(love)\n# LUANC_SDK_DIR option\n")
     return util.join(dir, "deps/love")
   end
 
-  local function sdk(dir)
-    util.mkdir_p(util.join(dir, "sdk/tools"))
-    util.write_file(util.join(dir, "sdk/tools/love_aot.lua"), "-- aot tool\n")
-    return util.join(dir, "sdk")
+  -- A stub installed-SDK prefix: the real tools are CI's job; the contract
+  -- checks and orchestration are what run here.
+  local function sdk(dir, opts)
+    opts = opts or {}
+    local abi = opts.abi or "luanc-dynamic-6"
+    local runtime_abi = opts.runtime_abi or abi
+    local root = util.join(dir, "sdk")
+    util.write_file(util.join(root, "tools/love_aot.lua"), [[
+local out
+for i = 1, #arg do
+  if arg[i] == "--out" then out = arg[i + 1] end
+end
+assert(out, "stub: --out")
+local f = assert(io.open(out, "wb"))
+f:write("/* stub registry */\n")
+f:close()
+io.write("love-native stub-project love=11.5 commit=none optimize=1 abi=luanc-dynamic-6 runtime=stub compiler=test\n")
+]])
+    util.write_file(util.join(root, "tools/love_native_cli.lua"), "-- cli\n")
+    util.write_file(util.join(root, "tools/install_sdk.sh"), "#!/bin/sh\n")
+    util.write_file(util.join(root, "love/love_native_build.sh"), [[
+#!/usr/bin/env bash
+set -euo pipefail
+build=$2
+mkdir -p "$build/bin"
+ln -sf "$(type -P true)" "$build/bin/love"
+echo "executable: $build/bin/love"
+]])
+    util.write_file(util.join(root, "love/package_love_native.sh"), [[
+#!/usr/bin/env bash
+set -euo pipefail
+out=$4
+mkdir -p "$out/game"
+echo packaged > "$out/README"
+echo game > "$out/game/data.txt"
+]])
+    util.write_file(util.join(root, "runtime/luanc_rt.h"), "/* runtime */\n")
+    util.write_file(util.join(root, "runtime/luanc_rt.c"),
+      '#define LNC_DYNABI "' .. runtime_abi .. '"\n')
+    util.write_file(util.join(root, "share/luanc/src/luanc/backend/c/emit.lua"),
+      'local M = {}\nM.DYNABI = "' .. abi .. '"\nreturn M\n')
+    util.write_file(util.join(root, "include/luanc/lnc.h"),
+      '#define LNC_SDK_VERSION "0.1.0"\n#define LNC_ABI_VERSION 1\n')
+    util.write_file(util.join(root, "src/lnc_api.c"), "/* sdk */\n")
+    util.write_file(util.join(root, "src/lnc_aux.c"), "/* aux */\n")
+    util.write_file(util.join(root, "VERSION"), "sdk 0.1.0\nabi 1\n")
+    return root
   end
 
   t.it("requires main.lua", function()
@@ -123,7 +173,7 @@ t.describe("love native contract", function()
     end, "love%.filesystem%.load%(\"data/mod%.lua\"%): not found")
   end)
 
-  t.it("plans the contract targets", function()
+  t.it("plans the contract targets and reports ABI/runtime identity", function()
     local dir = project_dir("plan", {
       ["game/main.lua"] = "print(1)\n",
       ["game/love.project.lua"] = table.concat({
@@ -143,14 +193,49 @@ t.describe("love native contract", function()
     t.eq(#plan.targets, 5)
     t.eq(plan.targets[1], "love_engine")
     t.eq(plan.targets[5], "love_package")
-    t.eq(plan.aot, util.join(sdk_dir, "tools/love_aot.lua"))
+    t.eq(plan.aot, util.absolute(util.join(sdk_dir, "tools/love_aot.lua")))
     t.eq(plan.manifest.name, "g")
+    t.eq(plan.abi, "luanc-dynamic-6")
+    t.eq(plan.runtime_abi, "luanc-dynamic-6")
+    t.eq(plan.sdk_info.layout, "prefix")
     t.eq(#plan.tools, #love.TOOLS)
-    local by_name = {}
-    for _, tool in ipairs(plan.tools) do by_name[tool.name] = tool end
-    t.ok(by_name.aot.found)
-    t.not_ok(by_name.build.found)
-    t.not_ok(by_name.package.found)
+  end)
+
+  t.it("reports precise diagnostics for missing files, patched engine, ABI and target", function()
+    local dir = project_dir("diagnostics", {
+      ["game/main.lua"] = "print(1)\n",
+      ["game/love.project.lua"] = table.concat({
+        'return { format = "luanc-love-project", version = 1, name = "g",',
+        '  entry = "main.lua", modules = { "main.lua" }, assets = { "assets/missing.png" },',
+        '  engine = { love = "11.5", snippets = "auto" },',
+        '  runtime = { mode = "strict" }, target = { os = "linux", arch = "x86_64" },',
+        '  optimize = 1 }',
+      }, "\n") .. "\n",
+    })
+    local engine_dir = engine(dir, { unpatched = true })
+    local sdk_dir = sdk(dir, { abi = "luanc-dynamic-4" })
+    local plan = love.plan({ game = util.join(dir, "game"), engine = engine_dir, sdk = sdk_dir })
+    local ok, err = pcall(love.check, plan)
+    t.not_ok(ok)
+    t.contains(tostring(err), "does not carry the LuaNC patch set")
+    t.contains(tostring(err), "unsupported LuaNC runtime ABI")
+    t.contains(tostring(err), "manifest asset assets/missing.png not found")
+
+    -- A target that differs from the host is rejected before a doomed build.
+    local host = love.host_os()
+    local other = host == "linux" and "windows" or "linux"
+    util.write_file(util.join(dir, "game/love.project.lua"), table.concat({
+      'return { format = "luanc-love-project", version = 1, name = "g",',
+      '  entry = "main.lua", modules = { "main.lua" }, assets = {},',
+      '  engine = { love = "11.5", snippets = "auto" },',
+      '  runtime = { mode = "strict" }, target = { os = "' .. other .. '", arch = "x86_64" },',
+      '  optimize = 1 }',
+    }, "\n") .. "\n")
+    local plan2 = love.plan({ game = util.join(dir, "game"),
+      engine = engine(dir), sdk = sdk(dir) })
+    local ok2, err2 = pcall(love.check, plan2)
+    t.not_ok(ok2)
+    t.contains(tostring(err2), "differs from host os")
   end)
 
   t.it("set_framework accepts love only", function()
@@ -167,12 +252,12 @@ t.describe("love native contract", function()
 end)
 
 t.describe("love native backend", function()
-  local function fixture(name)
+  local function fixture2(name)
     return util.join(ROOT, "build/tests/love/backend-" .. RUN_ID, name)
   end
 
   local function project_dir(name, files)
-    local dir = fixture(name)
+    local dir = fixture2(name)
     util.remove_all(dir, ROOT)
     for rel, content in pairs(files or {}) do
       util.write_file(util.join(dir, rel), content)
@@ -180,21 +265,34 @@ t.describe("love native backend", function()
     return dir
   end
 
-  -- A stub SDK: the real engine build is CI's job (GitHub Actions), the
-  -- orchestration is what runs here.
+  -- Reuse the same stub table via a local copy of the contract fixtures.
+  local function engine(dir, opts)
+    opts = opts or {}
+    util.write_file(util.join(dir, "engine/src/love.cpp"), "-- engine\n")
+    util.write_file(util.join(dir, "engine/src/common/version.h"),
+      '#define LOVE_VERSION_STRING "11.5"\n')
+    util.write_file(util.join(dir, "engine/CMakeLists.txt"),
+      opts.unpatched and "project(love)\n" or "project(love)\n# LUANC_SDK_DIR\n")
+    util.write_file(util.join(dir, "engine/license.txt"), "zlib\n")
+    return util.join(dir, "engine")
+  end
+
   local function stub_sdk(dir)
-    util.write_file(util.join(dir, "tools/love_aot.lua"), [[
+    local root = util.join(dir, "sdk")
+    util.write_file(util.join(root, "tools/love_aot.lua"), [[
 local out
-for i = 1, #arg do if arg[i] == "--out" then out = arg[i + 1] end end
+for i = 1, #arg do
+  if arg[i] == "--out" then out = arg[i + 1] end
+end
 assert(out, "stub: --out")
 local f = assert(io.open(out, "wb"))
 f:write("/* stub registry */\n")
 f:close()
+io.write("love-native order love=11.5 commit=none optimize=1 abi=luanc-dynamic-6 runtime=stub compiler=test\n")
 ]])
-    -- The stub executable is the host's `true`: an ELF binary, so the run
-    -- test does not depend on a shell at a fixed path (Android has no
-    -- /bin/sh; its libc uses /system/bin/sh).
-    util.write_file(util.join(dir, "love/love_native_build.sh"), [[
+    util.write_file(util.join(root, "tools/love_native_cli.lua"), "-- cli\n")
+    util.write_file(util.join(root, "tools/install_sdk.sh"), "#!/bin/sh\n")
+    util.write_file(util.join(root, "love/love_native_build.sh"), [[
 #!/usr/bin/env bash
 set -euo pipefail
 build=$2
@@ -202,18 +300,29 @@ mkdir -p "$build/bin"
 ln -sf "$(type -P true)" "$build/bin/love"
 echo "executable: $build/bin/love"
 ]])
-    util.write_file(util.join(dir, "love/package_love_native.sh"), [[
+    util.write_file(util.join(root, "love/package_love_native.sh"), [[
 #!/usr/bin/env bash
 set -euo pipefail
 out=$4
-mkdir -p "$out"
+mkdir -p "$out/game"
 echo packaged > "$out/README"
+echo game > "$out/game/data.txt"
 ]])
-    return dir
+    util.write_file(util.join(root, "runtime/luanc_rt.h"), "/* runtime */\n")
+    util.write_file(util.join(root, "runtime/luanc_rt.c"),
+      '#define LNC_DYNABI "luanc-dynamic-6"\n')
+    util.write_file(util.join(root, "share/luanc/src/luanc/backend/c/emit.lua"),
+      'local M = {}\nM.DYNABI = "luanc-dynamic-6"\nreturn M\n')
+    util.write_file(util.join(root, "include/luanc/lnc.h"),
+      '#define LNC_SDK_VERSION "0.1.0"\n#define LNC_ABI_VERSION 1\n')
+    util.write_file(util.join(root, "src/lnc_api.c"), "/* sdk */\n")
+    util.write_file(util.join(root, "src/lnc_aux.c"), "/* aux */\n")
+    util.write_file(util.join(root, "VERSION"), "sdk 0.1.0\nabi 1\n")
+    return root
   end
 
   t.it("init writes a project that check accepts", function()
-    local dir = fixture("starter")
+    local dir = fixture2("starter")
     util.remove_all(dir, ROOT)
     local files = love.init_project(dir, { name = "demo" })
     t.contains(table.concat(files, " "), "xmake.lua")
@@ -222,9 +331,19 @@ echo packaged > "$out/README"
       love.init_project(dir, { name = "again" })
     end, "is not empty")
     t.error_matches(function()
-      love.init_project(fixture("bad-name"), { name = "no spaces" })
+      love.init_project(fixture2("bad-name"), { name = "no spaces" })
     end, "invalid project name")
     t.contains(util.read_file(util.join(dir, "main.lua")), "demo")
+    -- The starter itself validates against a synthetic engine and stub SDK.
+    util.write_file(util.join(dir, "deps/love/src/love.cpp"), "-- engine\n")
+    util.write_file(util.join(dir, "deps/love/src/common/version.h"),
+      '#define LOVE_VERSION_STRING "11.5"\n')
+    util.write_file(util.join(dir, "deps/love/CMakeLists.txt"),
+      "project(love)\n# LUANC_SDK_DIR\n")
+    local plan = love.plan({ game = dir, engine = util.join(dir, "deps/love"),
+      sdk = stub_sdk(dir), build_dir = util.join(dir, "build/love") })
+    love.check(plan)
+    t.eq(plan.modules[1], "main.lua")
   end)
 
   t.it("stages assets without Lua sources or excluded roots", function()
@@ -266,20 +385,34 @@ echo packaged > "$out/README"
     local dir = project_dir("orchestrate", {
       ["game/main.lua"] = "return 1\n",
       ["game/conf.lua"] = "return 2\n",
-      ["engine/src/love.cpp"] = "-- engine\n",
+      ["game/love.project.lua"] = table.concat({
+        'return { format = "luanc-love-project", version = 1, name = "order",',
+        '  entry = "main.lua", modules = { "main.lua" }, assets = {},',
+        '  engine = { love = "11.5", snippets = "auto" },',
+        '  runtime = { mode = "strict" }, optimize = 1 }',
+      }, "\n") .. "\n",
     })
-    local sdk = stub_sdk(util.join(dir, "sdk"))
+    local love_src = engine(dir)
+    local sdk_dir = stub_sdk(dir)
     local plan = love.plan({
       game = util.join(dir, "game"),
-      engine = util.join(dir, "engine"),
-      sdk = sdk,
+      engine = love_src,
+      sdk = sdk_dir,
       build_dir = util.join(dir, "build"),
     })
     local artifact = love.build(plan, { jobs = 1 })
     t.ok(util.exists(artifact.registry), "registry generated")
+    t.ok(util.exists(artifact.meta), "AOT meta generated")
     t.ok(util.exists(artifact.executable), "executable built")
+    -- A second registry generation with unchanged sources is byte-identical.
+    local before = util.read_file(artifact.registry)
+    local registry2 = love.registry(plan)
+    t.eq(util.read_file(registry2), before)
     local out = love.package(plan, artifact)
     t.ok(util.exists(util.join(out, "README")), "package assembled")
+    t.ok(util.exists(util.join(out, "love-native.json")), "package manifest written")
+    t.contains(util.read_file(util.join(out, "love-native.json")),
+      '"runtime_abi": "luanc-dynamic-6"')
     local ok = love.run(plan, artifact)
     t.eq(ok, true)
   end)

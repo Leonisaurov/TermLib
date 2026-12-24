@@ -1,115 +1,198 @@
 # LÖVE Native (experimental, opt-in)
 
-LÖVE Native runs a LÖVE game through real AOT compilation: the authentic
-C++ LÖVE engine linked against the LuaNC SDK, the game's Lua compiled ahead
-of time, and no interpreter, LuaJIT or bytecode in the running product. The
-engine patch, the AOT registry and the packaging are the Interop agent's
-implementation (`compiler/interop/` on its branch). This document is the
-LuaMake side of the contract, and the part implemented here is the
-front-end: discovery, manifest validation, engine/SDK detection, the module
-graph and the target plan.
+LÖVE Native runs a LÖVE game through **real AOT compilation**: the authentic
+C++ LÖVE engine is built against the LuaNC Native SDK, the engine's embedded
+Lua snippets and the game's Lua modules are compiled ahead of time by LuaNC,
+and the shipped program contains no Lua interpreter, no LuaJIT, no runtime
+bytecode VM and no game Lua source. Assets stay data files read through
+`love.filesystem`.
 
-LÖVE is **explicit and experimental**: `set_framework("love")` (or, when the
-CLI option lands, `--framework=love`). It is never auto-detected as the
+LÖVE is **explicit and experimental**: a project selects it with
+`set_framework("love")` (and a `love.project.lua` manifest), or calls the
+explicit `luamake love <action>` commands. It is never auto-detected as the
 default backend, and a LÖVE failure never blocks the conventional TermLib
 alpha.
 
-## Project description
+## Accepted baseline
+
+The integrated product uses **DYNABI 6** (`luanc-dynamic-6`, LuaNC G12.6
+checkpoint `9ba5959`). The SDK and the runtime are built from the same
+LuaNC sources in the integrated tree; the compiler ABI and the runtime's
+`LNC_DYNABI` must agree and equal `luanc-dynamic-6` (validated by
+`luamake love check`). The integrated runtime signature is
+`b6fdf0f1a7763e4b` and the header identity is `b9d2b8cb53836bab`.
+
+## Lifecycle
+
+```sh
+# 1. Create a native project (xmake.lua, love.project.lua, conf.lua,
+#    main.lua, README.md)
+luamake init --template love-native my-game --name my-game
+cd my-game
+# Put the patched LÖVE 11.5 source in deps/love and point the SDK:
+export LUANC_INTEROP_DIR=/path/to/compiler/interop   # or an installed prefix
+git clone --depth 1 --branch 11.5 https://github.com/love2d/love.git deps/love
+git -C deps/love apply "$LUANC_INTEROP_DIR/love/patches/0001-luanc-native.patch"
+
+# 2. Validate without building
+luamake love check
+
+# 3. Build the AOT registry and the authentic engine
+luamake build            # set_framework("love") in xmake.lua
+# or: luamake love build
+
+# 4. Run the native application (asset-only game directory, no Lua source)
+luamake run
+# or: luamake love run
+
+# 5. Package the platform bundle
+luamake package
+# or: luamake love package
+```
+
+A project file names the engine, SDK and build directory explicitly:
 
 ```lua
 -- xmake.lua
 set_framework("love")
 love_project {
-  game = ".",                    -- main.lua, conf.lua and modules
-  engine = "deps/love",          -- authentic LÖVE source (pinned commit)
-  sdk = "compiler/interop",      -- LuaNC Native SDK tree
+  game = ".",
+  engine = "deps/love",
+  sdk = "compiler/interop",   -- source tree or installed prefix
+  build_dir = "build/love",
 }
 ```
 
 `love.project.lua` (format `luanc-love-project`, version 1) is the versioned
-manifest next to the game: entry point, compiled modules, assets, engine
-identity and target. The Interop tree's `tools/love_aot.lua` reads it; LuaMake
-validates it.
+manifest: entry (`main.lua`), modules, assets (listed and hashed by
+`tools/love_aot.lua`), engine identity/commit, runtime mode (`strict` only),
+target and optimize level. The SDK tools are never reimplemented by LuaMake:
+`tools/love_aot.lua`, `tools/love_native_cli.lua`, `tools/install_sdk.sh`,
+`love/love_native_build.sh`, `love/package_love_native.sh`,
+`love/package_love_native_windows.sh` and
+`love/package_love_native_macos.sh`.
 
-## What `luamake love check` does
+### What `luamake love check` validates
 
-1. **Discovery** - `main.lua` must exist: `love: <dir> is not a LÖVE project
-   (main.lua not found)`. `conf.lua` is recognized.
-2. **Manifest** - the format and version are checked; a game without one
-   uses the ad-hoc discovery form.
-3. **Engine** - the authentic LÖVE tree must contain `src/love.cpp`
-   (`love: engine source not found at <path>`); when it is a git checkout and
-   the manifest pins `engine.love_commit`, a mismatch is an error.
-4. **SDK** - the Interop tree must exist at the configured path
-   (`love: LuaNC Native SDK not found at <path>`); it is not part of this
-   branch.
-5. **Module graph** - every `require` and `love.filesystem.load` of the game
-   is resolved. A require is the relative path without extension; engine
-   modules (`love.*`) and standard libraries are external. An unresolved
-   require is an error with `file:line`, never silently deferred.
-6. **Plan** - the target graph, in dependency order: `love_engine` ->
-   `love_aot` -> `love_game` -> `love_assets` -> `love_package`.
+The check collects **every** diagnostic and exits non-zero with one list:
 
-`check` only validates.  `build` compiles the AOT registry with
-`<sdk>/tools/love_aot.lua` and links the authentic engine through
-`<sdk>/love/love_native_build.sh`; `run` executes the game from an
-asset-only directory (no Lua source); `package` assembles the portable
-distribution (executable, engine library, assets, licenses).  The same
-subcommands are reached by `luamake build|run|package` in a project whose
-`xmake.lua` calls `set_framework("love")`.  `luamake init --template
-love-native [dir]` writes a starter project.
+- `main.lua` exists and the manifest format/version/fields are valid
+  (including unknown fields, `entry = "main.lua"` and `runtime.mode =
+  "strict"`).
+- every declared module exists; every statically visible `require` and
+  `love.filesystem.load` resolves (absolute `file:line` diagnostics for
+  Studio navigation); every declared asset exists and is not Lua source.
+- the engine source is a LÖVE tree (`src/love.cpp`, `src/common/version.h`)
+  and carries the LuaNC patch (`LUANC_SDK_DIR` in `CMakeLists.txt`); a manifest
+  engine version or pinned git commit mismatch is an error.
+- the SDK is complete: all published tools, `runtime/luanc_rt.h`,
+  `include/luanc/lnc.h`, `src/lnc_api.c`/`lnc_aux.c`; both source-tree
+  (`compiler/interop`) and installed-prefix layouts are recognized.
+- the ABI identity agrees: compiler `DYNABI` == runtime `LNC_DYNABI` ==
+  accepted baseline `luanc-dynamic-6`, and the SDK ABI is 1.
+- host requirements: Lua host (`LUA`), C compiler (`CC` or `cc`), `cmake`
+  (and `ninja` on Windows, Homebrew on macOS); a manifest target that differs
+  from the host is rejected because LuaMake builds the authentic engine
+  natively (no cross-engine target).
 
-## Contract boundaries
+No interpreter fallback, embedded Lua bytecode VM or silent conventional
+LÖVE substitution is ever used.
 
-| Concern | Owner |
-| --- | --- |
-| discovery, manifest schema, engine/SDK diagnostics, module graph, plan | LuaMake (implemented here, `luamake/love.lua`) |
-| patched LÖVE engine against the SDK, native boot, AOT registry | Interop agent |
-| asset archive, distribution layout, license notices | Interop agent's `PACKAGING.md`, LuaMake's package/install tasks |
-| graphical runs, screenshots, LÖVE reference comparison | Interop CI (Xvfb + software OpenGL) |
+### Incremental builds
 
-Strict AOT (rejecting an uncompiled chunk at run time, dynamic thread code)
-is enforced by the runtime, not by this front-end; the front-end reports the
-statically visible part (an unresolved or uncompiled require).
+- The AOT registry is regenerated by the SDK and replaced only when its bytes
+  change (`love_aot.c` / `love_aot.meta`); an unchanged build keeps it
+  byte-identical and CMake skips the relink.
+- A changed Lua source, manifest identity, asset list, ABI (`abi=` in the
+  registry identity) or runtime signature (`runtime=` in the identity)
+  changes the registry and therefore triggers the build.
+- Native SDK/engine changes are tracked by CMake's own dependency graph; the
+  registry generator's artifact cache includes the SDK, module sources and
+  configuration.
+- Assets are staged fresh on `run`/`package` (asset-only directory, Lua
+  sources and the engine/build trees excluded), so an asset change reaches
+  the package without recompiling code that did not change.
+
+### Packaging
+
+- **Linux**: `love/package_love_native.sh portable` produces a directory with
+  `love`, `game/` (assets only), `lib/` (non-glibc shared libraries), the
+  engine library, `licenses/`, `run.sh` (sets `LD_LIBRARY_PATH`) and the
+  `love-native.json` dependency manifest (platform, AOT identity, runtime ABI
+  and runtime signature, sizes and SHA-256 of every file). The build has no
+  RPATH; the package never points back at the build tree.
+- **Windows x86-64**: `love/package_love_native_windows.sh` bundles
+  `love.exe`, the engine DLL and every MinGW dependency (including
+  `SDL3.dll` loaded by sdl2-compat), assets, licenses, the dependency
+  manifest and architecture metadata. The win32 graphics driver stays on the
+  machine.
+- **macOS arm64**: `love/package_love_native_macos.sh` bundles the executable,
+  `lib/` with the engine and non-system dylibs (install names rewritten to
+  `@rpath`), assets, licenses, `run.sh` and the dependency manifest. A
+  conventional `.app` wrapper is not produced yet; the portable directory is
+  the supported macOS package shape.
+- **Android**: not packaged or executed as an application at this stage; the
+  NDK compile-only job is compile-only evidence, not Android application
+  support (see below).
+
+The package manifest has the form:
+
+```json
+{
+  "format": "luanc-love-native",
+  "version": 1,
+  "target": { "os": "linux", "arch": "x86_64" },
+  "aot_identity": "love-native ... abi=luanc-dynamic-6 runtime=...",
+  "runtime_abi": "luanc-dynamic-6",
+  "runtime_signature": "b6fdf0f1a7763e4b",
+  "files": [ { "path": "...", "bytes": 123, "sha256": "..." } ]
+}
+```
+
+### Running and capabilities
+
+`luamake run` stages an asset-only game directory (`build/love/gamedata`) and
+executes the native application with the build's library path (the path
+variable is host-specific: `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `PATH`).
+The starter template supports `LOVE_NATIVE_AUTO_FRAMES=N` to run a bounded
+number of frames and write `run.log` plus `frame.png` for deterministic CI,
+and Escape to quit interactively.
+
+The CI evidence through LuaMake (`tests/love_lifecycle.sh`, Linux x86-64 and
+ARM64) covers the starter (`init → check → build → run → package`) and the L2
+game (window, images/quads/fonts/canvas/shader, audio effects and streamed
+music, physics contacts, keyboard, mouse, click, window resize, persistence,
+clean exit), plus a packaged run from its own directory, incremental
+rebuilds, package hash verification and the native audit (no interpreter,
+no Lua VM/LuaJIT symbols, no bytecode signature, no game source text). The
+interop CI job also validates L1/L2/L3 threads, video, virtual joystick and
+an external corpus project through the engine scripts.
+
+## Platform status
+
+| Platform | Compile | Link | Run | Package | Independent audit |
+| --- | --- | --- | --- | --- | --- |
+| Linux x86-64 | CI | CI | CI (LuaMake lifecycle + L1-L3/video/joystick/corpus) | CI (portable dir) | Interop I5 11/11; Q10 pending |
+| Linux ARM64 | CI | CI | CI (native runner; LuaMake lifecycle + L1-L3) | CI (portable dir) | Interop I5 + integration CI; Q10 pending |
+| Windows x86-64 | CI (MinGW) | CI | CI (package run with Mesa driver, posted input) | CI (PE directory) | Interop I5 + integration CI; Q10 pending |
+| macOS ARM64 | CI | CI | CI (engine build, AOT L1 run + packaged LuaMake run) | CI (portable directory) | Interop I5; input automation unavailable; Q10 pending |
+| Android | NDK compile-only | not claimed | not claimed | not claimed | prototype pending |
+
+Compile-only is never reported as execution. macOS has no Accessibility-free
+synthetic input path on the runner, so its input coverage belongs to Linux
+and Windows. Gamepads use SDL's virtual joystick hook; physical gamepad
+hardware is not present in CI. Audio output uses the null driver in CI.
 
 ## Tests
 
-`tests/test_love.lua` covers the diagnostics, the engine pin, the module
-graph (engine modules, uncompiled and missing requires, `love.filesystem.load`
-edges), the plan and the `set_framework`/`love_project` DSL. Nothing there
-builds an engine or opens a window.
-
-## Coordination state (G13)
-
-The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
-registry and the LÖVE runtime; this branch now carries its front-end and
-the native tools it calls.  The opt-in integration was: a consolidated,
-green Interop checkpoint -> merge its `compiler/interop` tree -> make
-`build`/`run`/`package` invoke the AOT tool -> verify against a real LÖVE
-game.  That is done here (verified from an installed, relocated SDK with a
-game project outside the repository), and the conventional alpha still does
-not depend on LÖVE at all.
-
-## Integration state (G14)
-
-`luamake love check` also reports which Interop tools it finds under the SDK
-(`tools/love_aot.lua`, `tools/love_native_cli.lua`, `tools/install_sdk.sh`,
-`love/love_native_build.sh`, `love/package_love_native.sh`); the list is
-`luamake/love.lua`'s `M.TOOLS` and `love.plan().tools`.
-
-## Integration state (G14)
-
-The Interop tree (`compiler/interop`) is integrated into this branch on the
-accepted **DYNABI 6** runtime (`9ba5959`, merged `21b013f`), ported as one
-migration: the compiler back-end hooks, the per-state AOT pools (D-016) and
-the SDK live next to the current runtime, and the `luanc-interop` workflow
-runs the native suite and the authentic LÖVE engine jobs (Linux x86-64 and
-ARM64, Windows x86-64, macOS arm64, plus the LuaMake lifecycle job).
-LuaMake runs the whole lifecycle: `init --template love-native`,
-`love check|build|run|package` (also `build|run|package` with
-`set_framework("love")`).
-
-Independent validation status: the previous interop branch state (DYNABI 4)
-is recorded in the integration ledger; this integrated tree awaits an
-independent Quality Lab campaign.  The conventional alpha does not depend on
-LÖVE at all.
+- `tests/test_love.lua`: discovery, manifest/engine/SDK diagnostics, ABI
+  identity, module graph, plan and stub-SDK lifecycle orchestration.
+- `tests/love_lifecycle.sh`: full real-engine lifecycle on Linux via LuaMake
+  (reusing CI's engine build directory; installed/relocated SDK prefix check,
+  L2 input/audio/physics/persistence, incremental, package manifest hashes,
+  native audit).
+- `tests/love_lifecycle_auto.sh`: portable lifecycle on macOS/Windows MSYS2
+  (init/check/build/run-with-auto-frames/package/run-packaged).
+- `compiler/interop/tests/run_interop_tests.lua`,
+  `run_install_tests.lua`, `compiler/tests/run_multistate.lua`: SDK, authentic
+  modules, GC stress and multi-state AOT registry.

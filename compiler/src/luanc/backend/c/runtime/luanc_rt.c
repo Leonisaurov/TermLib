@@ -1813,6 +1813,9 @@ const char *lnc_objtypename(lnc_state *S, lnc_value v) {
   lnc_table *mt = NULL;
   if (v.tag == LNC_TTABLE) mt = ((lnc_table *)v.u.gc)->metatable;
   else if (v.tag == LNC_TFILE) mt = S->file_meta;
+#ifdef LNC_INTEROP
+  else if (v.tag == LNC_TUSERDATA) mt = ((lnc_udata *)v.u.gc)->metatable;
+#endif
   if (mt) {
     lnc_value n = lnc_table_getcstr(mt, "__name");
     if (n.tag == LNC_TSTR) return lnc_strdata(n);
@@ -2469,14 +2472,13 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
     }
 #ifdef LNC_INTEROP
     case LNC_TUSERDATA: {
+      lnc_value m1;
       if (a.u.gc == b.u.gc) return 1;
-      {
-        lnc_value m1 = lnc_metamethod(S, a, "__eq");
-        lnc_value m2 = lnc_metamethod(S, b, "__eq");
-        if (m1.tag == LNC_TNIL || m2.tag == LNC_TNIL) return 0;
-        if (!lnc_keyequal(m1, m2)) return 0;
-        return lnc_truthy(lnc_call2(S, m1, a, b));
-      }
+      /* Lua 5.4: __eq comes from the first operand, else from the second. */
+      m1 = lnc_metamethod(S, a, "__eq");
+      if (m1.tag == LNC_TNIL) m1 = lnc_metamethod(S, b, "__eq");
+      if (m1.tag == LNC_TNIL) return 0;
+      return lnc_truthy(lnc_callmeta(S, m1, a, b, "__eq"));
     }
 #endif
     default: return a.u.gc == b.u.gc;
@@ -2792,6 +2794,7 @@ static void lnc_close_protected(lnc_state *S, lnc_value v, lnc_value *err) {
   jmp_buf *old = S->errjmp;
   int oldnny = S->nny;
   int oldne = S->errhandling;
+  int oldgcstop = S->gcstop;
   const char *oldwhere = S->where;
   if (setjmp(jb) == 0) {
     S->errjmp = &jb;
@@ -2806,6 +2809,7 @@ static void lnc_close_protected(lnc_state *S, lnc_value v, lnc_value *err) {
   }
   S->nny = oldnny;
   S->errhandling = oldne;
+  S->gcstop = oldgcstop;
   S->where = oldwhere;
 }
 
@@ -2848,6 +2852,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
   int oldhooktail = S->hooktail;
   lnc_value oldhandler = S->errhandler;
   int oldne = S->errhandling;
+  int oldgcstop = S->gcstop;
   const char *oldwhere = S->where;
   if (nargs < 1) {
     lnc_runtime_error(S, "bad argument #1 to 'pcall' (value expected)");
@@ -2866,6 +2871,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->errhandler = oldhandler;
     S->errhandling = oldne;
     S->where = oldwhere;
+    S->gcstop = oldgcstop;
     /* out may alias args (the C API does exactly that): shift the results up
      * by one, from the end, before writing the status in out[0]. */
     {
@@ -2893,6 +2899,7 @@ int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outc
     S->calltail = 0;
     S->where = oldwhere;
     S->errhandling = 0;
+    S->gcstop = oldgcstop;
     /* pcall's own C frame is still on the C stack and remains the top
      * frame: debug.getinfo from a __close handler sees it as a C level
      * named "pcall" (its call-site name), like the reference. */
@@ -2965,6 +2972,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
   int oldhooktail = S->hooktail;
   lnc_value oldhandler = S->errhandler;
   int oldne = S->errhandling;
+  int oldgcstop = S->gcstop;
   const char *oldwhere = S->where;
   /* The handler is not an argument of the protected call: it is saved
    * before the arguments are shifted down (PUC rotates it below f).  It is
@@ -2992,6 +3000,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->errhandler = oldhandler;
     S->errhandling = oldne;
     S->where = oldwhere;
+    S->gcstop = oldgcstop;
     /* out may alias args (the C API does exactly that): shift the results up
      * by one, from the end, before writing the status in out[0]. */
     {
@@ -3022,6 +3031,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
     S->calltail = 0;
     S->where = oldwhere;
     S->errhandling = 0;
+    S->gcstop = oldgcstop;
     /* xpcall's own C frame is still on the C stack and stays the top frame
      * during the close unwinding: debug.getinfo from a __close sees a C
      * level named "xpcall" (like the reference).  The message handler
@@ -3086,6 +3096,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
     S->callwhat = NULL;
     S->calltail = 0;
     S->errhandling = 0;
+    S->gcstop = 0;
     lnc_unwind_tbc(S, oldtop, &err);
     S->frames = oldframes;
     S->where = oldwhere;

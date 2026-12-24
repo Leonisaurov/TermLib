@@ -493,12 +493,13 @@ local target = (manifest and manifest.target) or {}
 local target_os = opts.target_os or target.os or "host"
 local target_arch = opts.target_arch or target.arch or "host"
 local identity = string.format(
-  "love-native %s love=%s commit=%s optimize=%d target=%s-%s compiler=%s%s",
+  "love-native %s love=%s commit=%s optimize=%d target=%s-%s compiler=%s abi=%s%s",
   manifest and manifest.name or "ad-hoc", tree_version, love_commit, optimize,
-  target_os, target_arch, driver.VERSION,
+  target_os, target_arch, driver.VERSION, emit.DYNABI,
   (manifest and manifest.identity) and (" " .. manifest.identity) or "")
 -- The runtime signature is a content hash of the runtime sources: it changes
--- whenever the engine underneath changes.
+-- whenever the engine underneath changes.  The ABI string is part of the
+-- identity too, so an ABI change always invalidates the registry.
 identity = identity .. " runtime=" .. runtime_sig
 
 local out = {}

@@ -255,3 +255,29 @@ runtime content differs.  The G12.6 runtime also changes the signature
 hash implementation (word-grouped portable hash plus an identical C
 helper inside LuaNC executables), so all pre-G12.6 dynamic caches are
 invalidated by identity.
+
+## D-017 - AOT constant pools are created on first use
+
+A state used to initialize every constant pool of the program when it opened
+the AOT registry (and the generated `main` did the same): a `love.thread`
+state paid for every function of the game even when its body ran a handful of
+them.  Now each compiled function initializes its own pool on entry
+(`if (!S->aot_pools || !S->aot_pools[id]) lnc_poolN(S)`), and
+`lnc_aot_pool` allocates and roots the pool array the first time any function
+needs it.
+
+The semantics are unchanged: pools are per state, each function's constants
+are created once per state and keep their identity (strings are interned per
+state, so the same constant is the same object whenever it is created), the
+GC roots them from creation, and a state frees them at close.  Concurrent
+states share nothing but machine code.  Native Dynamic keeps eager,
+process-wide pools: the module is bound to its host state by design
+(D-014), and a lazy per-state fill of a static array would let one state's
+strings be used by another.
+
+The unit init functions stay exported (empty in the AOT path) so the
+multi-unit interface and the `-Bsymbolic` link rule of D-014 do not change.
+
+D-017 came from the Interop/LÖVE Native front (its branch numbered it D-016
+before this branch's DYNABI 6 decision existed) and is required for
+`love.thread` states and multi-state hosts.

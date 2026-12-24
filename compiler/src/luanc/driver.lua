@@ -262,7 +262,11 @@ function M.compile_project(entry_source, entry_name, opts)
       for _, l in ipairs(opts.interop.ldflags or {}) do parts[#parts + 1] = l end
       -- The SDK implementation itself is part of the artifact.
       if emitmod then
-        local idir = emitmod.runtime_dir:gsub("/src/luanc/backend/c/runtime$", "/interop")
+        local idir = os.getenv("LUANC_INTEROP_DIR")
+        if not idir or idir == "" then
+          local repo = emitmod.runtime_dir:match("^(.*)/src/luanc/backend/c/runtime$")
+          idir = repo and (repo .. "/interop") or emitmod.runtime_dir:gsub("/runtime$", "")
+        end
         for _, rel in ipairs({ "src/lnc_api.c", "src/lnc_aux.c",
                                "include/luanc/lnc.h", "include/luanc/lnc_aux.h",
                                "include/luanc/lnc_host.h" }) do

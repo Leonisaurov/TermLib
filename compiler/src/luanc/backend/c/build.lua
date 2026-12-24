@@ -120,9 +120,17 @@ function M.build_units(units, opts)
   local interop_dir
   if interop then
     -- An installation sets LUANC_INTEROP_DIR; in a checkout the SDK sits
-    -- next to the compiler (compiler/interop).
+    -- next to the compiler (compiler/interop); in an installed prefix the
+    -- runtime is <prefix>/runtime and the SDK is <prefix> itself.
     interop_dir = os.getenv("LUANC_INTEROP_DIR")
-      or runtime:gsub("/src/luanc/backend/c/runtime$", "/interop")
+    if not interop_dir or interop_dir == "" then
+      local repo = runtime:match("^(.*)/src/luanc/backend/c/runtime$")
+      if repo then
+        interop_dir = repo .. "/interop"
+      else
+        interop_dir = runtime:gsub("/runtime$", "")
+      end
+    end
     cflags = cflags .. " -DLNC_INTEROP=1 -I" .. shquote(interop_dir .. "/include")
     for _, inc in ipairs(interop.include or {}) do
       cflags = cflags .. " -I" .. shquote(inc)

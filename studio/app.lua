@@ -551,13 +551,17 @@ function M.run(root_dir, project_dir)
       output:set_value("a build is already running (F8 cancels it)")
       return
     end
-    local flags, flag_err = backend.flags(state.backend, state.root)
-    if not flags then
-      output:set_value(flag_err)
-      return
-    end
     local extra = ""
-    for _, flag in ipairs(flags) do extra = extra .. " " .. tui.util.shell_quote(flag) end
+    -- LOVE Native tasks use the native SDK/compiler; the conventional backend
+    -- selection flags do not apply to them.
+    if not tostring(task):match("^love ") then
+      local flags, flag_err = backend.flags(state.backend, state.root)
+      if not flags then
+        output:set_value(flag_err)
+        return
+      end
+      for _, flag in ipairs(flags) do extra = extra .. " " .. tui.util.shell_quote(flag) end
+    end
     local interpreter = (arg and arg[-1]) or os.getenv("LUA") or "lua"
     local cmd = tui.util.shell_quote(interpreter) .. " "
       .. tui.util.shell_quote(state.root .. "/bin/luamake")
@@ -1070,29 +1074,34 @@ function M.run(root_dir, project_dir)
     dialog:open(app)
   end
 
+  local function switch_project(value)
+    if not value or value == "" then return end
+    state.project = value
+    explorer:set_path(value)
+    state.git.root = nil
+    state.git.branch = nil
+    state.git.entries = {}
+    state.git.files = {}
+    state.git.count = 0
+    refresh_git()
+    -- Servers are rooted at the project directory: restart them there.
+    for language, client in pairs(state.lsp) do
+      client:shutdown(1)
+      state.lsp[language] = nil
+      state.lsp_ready[language] = nil
+    end
+    for path in pairs(state.lsp_open) do state.lsp_open[path] = nil end
+    state.lsp_diagnostics = {}
+    refresh_status()
+  end
+
   open_project = function()
     local path_input = tui.input{ value = state.project }
     local dialog
     local function apply(value)
       if not value or value == "" then return end
-      state.project = value
-      explorer:set_path(value)
-      state.git.root = nil
-      state.git.branch = nil
-      state.git.entries = {}
-      state.git.files = {}
-      state.git.count = 0
-      refresh_git()
-      -- Servers are rooted at the project directory: restart them there.
-      for language, client in pairs(state.lsp) do
-        client:shutdown(1)
-        state.lsp[language] = nil
-        state.lsp_ready[language] = nil
-      end
-      for path in pairs(state.lsp_open) do state.lsp_open[path] = nil end
-      state.lsp_diagnostics = {}
+      switch_project(value)
       if dialog then dialog:close() end
-      refresh_status()
     end
     path_input.on_submit = apply
     dialog = tui.dialog{
@@ -1108,11 +1117,99 @@ function M.run(root_dir, project_dir)
     dialog:open(app)
   end
 
+  -- LOVE Native lifecycle: create a project, configure engine/SDK, validate,
+  -- build, run, cancel and package through the LuaMake LOVE tasks.
+  local create_love_project = function()
+    local dir_input = tui.input{
+      value = tui.util.join(state.project, "love-game"),
+      placeholder = "new project directory",
+    }
+    local name_input = tui.input{ value = "love-game", placeholder = "project name" }
+    local content = tui.box{ direction = "column" }
+    content:add(tui.label{ text = "Directory" })
+    content:add(dir_input)
+    content:add(tui.label{ text = "Name" })
+    content:add(name_input)
+    local dialog
+    local function create()
+      local dir = dir_input.value
+      local name = name_input.value
+      if not dir or dir == "" then return end
+      local ok, result = pcall(love_native.create, dir, {
+        name = (name and name ~= "") and name or nil,
+        sdk = tui.util.join(state.root, "compiler/interop"),
+      })
+      if not ok then
+        output:set_value("love init failed: " .. tostring(result))
+        return
+      end
+      switch_project(dir)
+      if dialog then dialog:close() end
+      local main = tui.util.join(dir, "main.lua")
+      if tui.util.exists(main) then open_file(main) end
+      output:set_value("created LOVE Native project " .. dir .. " (files: "
+        .. table.concat(result, ", ") .. "). Palette: love-configure, love-check, love-build, love-run, love-package.")
+    end
+    dialog = tui.dialog{
+      title = "New LOVE Native project",
+      width = 66, height = 9, content = content,
+      buttons = {
+        { text = "Create", close = false, on_click = create },
+        { text = "Cancel" },
+      },
+    }
+    dialog:open(app)
+  end
+
+  local configure_love = function()
+    local cfg = love_native.config(state.project)
+    local engine_input = tui.input{ value = cfg.engine or "deps/love", placeholder = "engine source" }
+    local sdk_input = tui.input{
+      value = cfg.sdk or os.getenv("LUANC_INTEROP_DIR") or "compiler/interop",
+      placeholder = "SDK tree or installed prefix",
+    }
+    local build_input = tui.input{ value = cfg.build_dir or "build/love", placeholder = "build dir" }
+    local content = tui.box{ direction = "column" }
+    content:add(tui.label{ text = "Engine source" }); content:add(engine_input)
+    content:add(tui.label{ text = "SDK directory" }); content:add(sdk_input)
+    content:add(tui.label{ text = "Build directory" }); content:add(build_input)
+    local dialog
+    local function apply()
+      local ok, err = pcall(love_native.configure, state.project, {
+        game = cfg.game or ".",
+        engine = engine_input.value or "deps/love",
+        sdk = sdk_input.value or "",
+        build_dir = build_input.value or "build/love",
+      })
+      if not ok then
+        output:set_value("love configure failed: " .. tostring(err))
+        return
+      end
+      if dialog then dialog:close() end
+      local xmake = tui.util.join(state.project, "xmake.lua")
+      if state.files[xmake] and not state.files[xmake].dirty then reload_current() end
+      output:set_value("configured LOVE Native framework in " .. xmake)
+    end
+    dialog = tui.dialog{
+      title = "Configure LOVE Native (framework, engine, SDK)",
+      width = 66, height = 11, content = content,
+      buttons = {
+        { text = "Apply", close = false, on_click = apply },
+        { text = "Cancel" },
+      },
+    }
+    dialog:open(app)
+  end
+
   -- Command palette: one input, commands matched by prefix.
   local COMMANDS = {
     { name = "save", run = function() save_current() end },
-    { name = "build", run = function() run_luamake("build") end },
-    { name = "run", run = function() run_luamake("run hello") end },
+    { name = "build", run = function()
+        run_luamake(love_native.task(state.project, "build") or "build")
+      end },
+    { name = "run", run = function()
+        run_luamake(love_native.task(state.project, "run") or "run hello")
+      end },
     { name = "stop", run = function() cancel_build() end },
     { name = "search", run = function() open_search() end },
     { name = "global-search", run = function() open_global_search() end },
@@ -1130,7 +1227,13 @@ function M.run(root_dir, project_dir)
     { name = "symbols", run = function() open_symbols() end },
     { name = "diagnostic-next", run = function() jump_diagnostic(1) end },
     { name = "diagnostic-prev", run = function() jump_diagnostic(-1) end },
+    { name = "love-new", run = function() create_love_project() end },
+    { name = "love-configure", run = function() configure_love() end },
     { name = "love-check", run = function() run_luamake("love check") end },
+    { name = "love-build", run = function() run_luamake("love build") end },
+    { name = "love-run", run = function() run_luamake("love run") end },
+    { name = "love-package", run = function() run_luamake("love package") end },
+    { name = "love-stop", run = function() cancel_build() end },
     { name = "lsp-restart", run = function() lsp_restart() end },
     { name = "luanc-backend", run = function() toggle_backend() end },
     { name = "git-status", run = function() open_git_status() end },
@@ -1343,8 +1446,12 @@ function M.run(root_dir, project_dir)
   end
   action("Help F1", function() open_help() end)
   action("Save F2", function() save_current() end)
-  action("Build F3", function() run_luamake("build") end)
-  action("Run F4", function() run_luamake("run hello") end)
+  action("Build F3", function()
+    run_luamake(love_native.task(state.project, "build") or "build")
+  end)
+  action("Run F4", function()
+    run_luamake(love_native.task(state.project, "run") or "run hello")
+  end)
   action("Stop F8", function() cancel_build() end)
   action("Find F5", function() open_search() end)
   action("Theme F6", function() cycle_theme() end)
@@ -1399,8 +1506,12 @@ function M.run(root_dir, project_dir)
   local key_actions = {
     help = open_help,
     save = save_current,
-    build = function() run_luamake("build") end,
-    run = function() run_luamake("run hello") end,
+    build = function()
+      run_luamake(love_native.task(state.project, "build") or "build")
+    end,
+    run = function()
+      run_luamake(love_native.task(state.project, "run") or "run hello")
+    end,
     find = open_search,
     theme = cycle_theme,
     project = open_project,
@@ -1552,10 +1663,10 @@ function M.run(root_dir, project_dir)
   end
   refresh_status()
   refresh_git()
-  local love_kind = love_native.detect(state.project)
-  if love_kind then
-    output:set_value("LOVE Native project detected (" .. love_kind
-      .. ", experimental). Palette: love-check.")
+  local love_desc = love_native.describe(state.project)
+  if love_desc then
+    output:set_value(love_desc
+      .. ". Palette: love-check, love-build, love-run, love-package, love-configure.")
   end
   app:run()
 

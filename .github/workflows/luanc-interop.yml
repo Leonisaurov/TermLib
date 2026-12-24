@@ -10,11 +10,23 @@ on:
     paths:
       - "compiler/interop/**"
       - "compiler/src/luanc/backend/c/**"
+      - "luamake/**"
+      - "studio/**"
+      - "tests/test_love.lua"
+      - "tests/test_studio.lua"
+      - "tests/love_lifecycle*.sh"
+      - "docs/love-native.md"
       - ".github/workflows/luanc-interop.yml"
   pull_request:
     paths:
       - "compiler/interop/**"
       - "compiler/src/luanc/backend/c/**"
+      - "luamake/**"
+      - "studio/**"
+      - "tests/test_love.lua"
+      - "tests/test_studio.lua"
+      - "tests/love_lifecycle*.sh"
+      - "docs/love-native.md"
       - ".github/workflows/luanc-interop.yml"
   workflow_dispatch:
 
@@ -253,6 +265,14 @@ jobs:
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+      - name: LuaMake lifecycle (starter, installed SDK, incremental, audit)
+        env:
+          LUA: lua5.4
+          JOBS: "4"
+        run: |
+          bash tests/love_lifecycle.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-lifecycle" \
+            "$RUNNER_TEMP/love-build/build"
       - name: Artifacts (executable, captures, logs)
         if: always()
         uses: actions/upload-artifact@v4
@@ -260,6 +280,13 @@ jobs:
           name: love-native-l1
           if-no-files-found: warn
           path: |
+            ${{ runner.temp }}/love-lifecycle/lifecycle-summary.txt
+            ${{ runner.temp }}/love-lifecycle/*.log
+            ${{ runner.temp }}/love-lifecycle/*.out
+            ${{ runner.temp }}/love-lifecycle/*.err
+            ${{ runner.temp }}/love-lifecycle/*.png
+            ${{ runner.temp }}/love-lifecycle/game-l2/love.project.lua
+            ${{ runner.temp }}/love-build/package/love-native.json
             ${{ runner.temp }}/love-build/love_aot.c
             ${{ runner.temp }}/love-build/game.out
             ${{ runner.temp }}/love-build/game.err
@@ -311,7 +338,14 @@ jobs:
         run: |
           compiler/interop/love/ci_love_native_macos.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
-      - name: Artifacts (log, capture)
+      - name: LuaMake lifecycle (init, check, build, run, package)
+        env:
+          LUA: lua
+          JOBS: "4"
+        run: |
+          bash tests/love_lifecycle_auto.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-lifecycle" "$RUNNER_TEMP/love-build"
+      - name: Artifacts (log, capture, lifecycle)
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -321,6 +355,11 @@ jobs:
             ${{ runner.temp }}/love-build/game.out
             ${{ runner.temp }}/love-build/game.err
             ${{ runner.temp }}/love-build/home/**
+            ${{ runner.temp }}/love-lifecycle/lifecycle-summary.txt
+            ${{ runner.temp }}/love-lifecycle/*.log
+            ${{ runner.temp }}/love-lifecycle/*.out
+            ${{ runner.temp }}/love-lifecycle/*.err
+            ${{ runner.temp }}/love-build/package/love-native.json
 
   love-native-luamake:
     name: LOVE Native (LuaMake lifecycle, Linux x86-64)
@@ -407,6 +446,27 @@ jobs:
         run: |
           compiler/interop/love/ci_love_native.sh \
             "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+      - name: LuaMake lifecycle (init, check, build, run, package, incremental)
+        env:
+          LUA: lua5.4
+          JOBS: "4"
+        run: |
+          bash tests/love_lifecycle.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-lifecycle" \
+            "$RUNNER_TEMP/love-build/build"
+      - name: Artifacts (lifecycle)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-arm64
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-lifecycle/lifecycle-summary.txt
+            ${{ runner.temp }}/love-lifecycle/*.log
+            ${{ runner.temp }}/love-lifecycle/*.out
+            ${{ runner.temp }}/love-lifecycle/*.err
+            ${{ runner.temp }}/love-lifecycle/*.png
+            ${{ runner.temp }}/love-build/package/love-native.json
 
   love-native-windows:
     name: LOVE Native (authentic engine + LuaNC, Windows x86-64)
@@ -464,6 +524,14 @@ jobs:
         run: >-
           pwsh -File compiler/interop/love/run_love_native_windows.ps1
           -DistDir .work/build/dist -DriverDir .work/build/driver
+      - name: LuaMake lifecycle (init, check, build, run, package)
+        shell: msys2 {0}
+        env:
+          LUA: lua
+          JOBS: "4"
+          LOVE_DRIVER_DIR: .work/build/driver
+        run: |
+          bash tests/love_lifecycle_auto.sh .work/love .work/love-lifecycle .work/build
       - name: Artifacts (distribution, AOT registry)
         if: always()
         uses: actions/upload-artifact@v4
@@ -477,3 +545,8 @@ jobs:
             .work/build/lovec.out
             .work/build/run-diag/attach.out
             .work/build/driver/**
+            .work/love-lifecycle/lifecycle-summary.txt
+            .work/love-lifecycle/*.log
+            .work/love-lifecycle/*.out
+            .work/love-lifecycle/*.err
+            .work/build/package/love-native.json
