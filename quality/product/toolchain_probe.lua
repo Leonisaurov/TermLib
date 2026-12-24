@@ -35,7 +35,7 @@ check("cross.resolves-prefixed-toolchain",
   ok and tostring(cross.cc) or tostring(cross))
 check("host.os-reported", type(toolchain.os()) == "string" and #toolchain.os() > 0, tostring(toolchain.os()))
 check("host.arch-reported", type(toolchain.arch()) == "string" and #toolchain.arch() > 0, tostring(toolchain.arch()))
-local okr, spec = pcall(toolchain.resolve, nil, nil)
+local okr, spec = pcall(toolchain.resolve, {}, {})
 check("resolve.returns-toolchain-spec",
   okr and type(spec) == "table" and type(spec.cc) == "string" and #spec.cc > 0,
   okr and tostring(spec.cc) or tostring(spec))

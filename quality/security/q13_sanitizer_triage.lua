@@ -106,7 +106,12 @@ run_case("fallback", jit_src, expected_jit, "LUANC_JIT=0")
 -- 3. Cache refusal host (never enters persistent cache path).
 local perm_src = work .. "/triage_perm_host.lua"
 write(perm_src, [==[
-local f, e = load("return 1", "=triage-perm")
+local done = false
+local f, e = load(function()
+  if done then return nil end
+  done = true
+  return "return 1"
+end, "=triage-perm")
 print("load", f == nil, type(e) == "string")
 io.flush()
 ]==])

@@ -32,6 +32,10 @@ local function note(id, detail)
   print(string.format("INFO %-46s %s", id, detail or ""))
 end
 local function write(p, d) local f = assert(io.open(p, "wb")); f:write(d); f:close() end
+local function read(p)
+  local f = io.open(p, "rb"); if not f then return nil end
+  local d = f:read("*a"); f:close(); return d
+end
 local function q(s) return lab.shquote(s) end
 local runtime = root .. "/compiler/src/luanc/backend/c/runtime"
 local rtc = read(runtime .. "/luanc_rt.c") or ""

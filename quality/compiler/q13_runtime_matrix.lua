@@ -261,7 +261,12 @@ report_pass("fallback.warm-matches-puc", rc5w, out5w, err5w, st5w,
 --    refused (load reports the privacy error); no files are written into it.
 local refusal_src = work .. "/refusal_host.lua"
 write(refusal_src, [[
-local f, e = load("return 1")
+local done = false
+local f, e = load(function()
+  if done then return nil end
+  done = true
+  return "return 1"
+end, "=refusal-perm")
 print("load", f == nil, type(e) == "string",
   (type(e) == "string" and e:find("not private", 1, true) ~= nil) or false)
 ]])

@@ -2091,7 +2091,13 @@ jobs:
             --json="$CI_REPORTS/q13-errors-oracle.json" --md="$CI_REPORTS/q13-errors-oracle.md"
       - name: Official calls/locals/gc in Native Dynamic (900 s timeout budget)
         run: |
-          quality/scripts/record-log.sh q13-official-dynamic env TMPDIR="$QUALITY_TMP" \
+          quality/scripts/record-log.sh q13-official-dynamic env \
+            "TMPDIR=$QUALITY_TMP" \
+            "LUANC_BIN=$LUA $LUANC_ROOT/compiler/tools/luanc.lua" \
+            "LUANC_RUNTIME_DIR=$LUANC_ROOT/compiler/src/luanc/backend/c/runtime" \
+            "CC=cc" \
+            "LUANC_DYNCACHE=$QUALITY_TMP/q13-official-dyncache" \
+            "XDG_CACHE_HOME=$QUALITY_TMP/q13-official-xdg" \
             lua5.4 quality/oracle/run_official.lua --mode=dynamic \
             --files=calls,locals,gc --timeout=900 \
             --baseline=quality/oracle/baseline-dynamic.txt \
@@ -2336,7 +2342,7 @@ jobs:
       - name: Independent terminal input parser fuzz/bounds
         run: |
           quality/scripts/record-log.sh q13-product-input env TMPDIR="$QUALITY_TMP" \
-            "LUA_PATH=$PRODUCT_ROOT/?.lua;$PRODUCT_ROOT/?/init.lua;;" \
+            "LUA_PATH=$PRODUCT_ROOT/src/?.lua;$PRODUCT_ROOT/src/?/init.lua;$PRODUCT_ROOT/?.lua;;" \
             lua5.4 quality/product/input_fuzz.lua \
             --json="$CI_REPORTS/q13-product-input.json" --md="$CI_REPORTS/q13-product-input.md"
       - name: Independent toolchain PATH resolution probe
@@ -2346,7 +2352,7 @@ jobs:
           quality/scripts/record-log.sh q13-product-toolchain env \
             "PATH=$base/bin2:$base/bin1:$PATH" \
             "PROBE_BIN1=$base/bin1" "PROBE_BIN2=$base/bin2" \
-            "LUA_PATH=$PRODUCT_ROOT/?.lua;$PRODUCT_ROOT/?/init.lua;;" \
+            "LUA_PATH=$PRODUCT_ROOT/?.lua;$PRODUCT_ROOT/?/init.lua;$PRODUCT_ROOT/src/?.lua;$PRODUCT_ROOT/src/?/init.lua;;" \
             lua5.4 quality/product/toolchain_probe.lua
       - name: TermLib product suite
         run: quality/scripts/record-log.sh q13-product-termlib lua5.4 "$PRODUCT_ROOT/tests/run.lua"

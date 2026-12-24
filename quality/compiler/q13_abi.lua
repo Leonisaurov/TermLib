@@ -131,7 +131,7 @@ check("runtime supports LUANC_JIT fallback switch",
   rtc:find('getenv("LUANC_JIT")', 1, true) ~= nil)
 check("sanitizer function check confined to JIT call wrapper",
   rtc:find('no_sanitize%("function"%)') ~= nil
-  and rtc:find("lnc_call_lua%(cl%.f%.lfn", 1, true) ~= nil,
+  and rtc:find("lnc_call_lua(cl->f.lfn", 1, true) ~= nil,
   "no_sanitize(\"function\") wrapper around indirect JIT entry")
 local no_sanitize_count = 0
 for _ in rtc:gmatch("no_sanitize") do no_sanitize_count = no_sanitize_count + 1 end

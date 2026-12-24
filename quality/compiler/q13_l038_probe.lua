@@ -49,10 +49,12 @@ local function stat_dir(dir)
   local files = tonumber((out or ""):match("%d+") or "0") or 0
   local _, apparent = shell("du -sb " .. q(dir) .. " 2>/dev/null")
   local _, allocated = shell("du -s -B1 " .. q(dir) .. " 2>/dev/null")
+  local _, fblocks = shell("find " .. q(dir) .. " -type f -printf '%b\\n' 2>/dev/null | awk '{s+=$1} END {print s+0}'")
   return {
     files = files,
     apparent_bytes = tonumber((apparent or ""):match("^(%d+)")) or 0,
-    allocated_bytes = tonumber((allocated or ""):match("^(%d+)")) or 0,
+    total_allocated_bytes = tonumber((allocated or ""):match("^(%d+)")) or 0,
+    file_allocated_bytes = (tonumber((fblocks or ""):match("(%d+)")) or 0) * 512,
   }
 end
 local function cache_breakdown(dir)
@@ -123,7 +125,9 @@ local function measure_run(tag, cache, xdg)
     tag = tag, exit_code = code, wall_ms = wall_ms,
     elapsed_s = tonumber(elapsed), user_s = tonumber(user), sys_s = tonumber(sys),
     maxrss_kb = tonumber(rss), stdout = out, stderr = err,
-    cache_files = stats.files, cache_allocated_bytes = stats.allocated_bytes,
+    cache_files = stats.files,
+    cache_file_allocated_bytes = stats.file_allocated_bytes,
+    cache_total_allocated_bytes = stats.total_allocated_bytes,
     cache_apparent_bytes = stats.apparent_bytes,
     cache_so = breakdown.so, cache_hash = breakdown.hash, cache_tmp = breakdown.tmp,
     cache_lncjit1 = breakdown.lncjit1, script_rc = src_rc,
@@ -148,9 +152,10 @@ check("constructs.cache-is-LNCJIT1-only", cold.cache_lncjit1 > 0
   string.format("so=%d LNCJIT1=%d hash=%d tmp=%d files=%d", cold.cache_so,
     cold.cache_lncjit1, cold.cache_hash, cold.cache_tmp, cold.cache_files))
 check("constructs.cache-within-default-16MiB-budget",
-  cold.cache_allocated_bytes <= opts.budget + 65536,
-  string.format("allocated_bytes=%d apparent_bytes=%d budget=%d files=%d",
-    cold.cache_allocated_bytes, cold.cache_apparent_bytes, opts.budget, cold.cache_files))
+  cold.cache_file_allocated_bytes <= opts.budget + 4096,
+  string.format("file_allocated_bytes=%d total_du=%d apparent_bytes=%d budget=%d files=%d",
+    cold.cache_file_allocated_bytes, cold.cache_total_allocated_bytes,
+    cold.cache_apparent_bytes, opts.budget, cold.cache_files))
 check("constructs.file-count-bounded", cold.cache_files <= 8192,
   string.format("files=%d", cold.cache_files))
 
@@ -158,16 +163,22 @@ local function compact(r)
   return {
     exit_code = r.exit_code, elapsed_s = r.elapsed_s, user_s = r.user_s, sys_s = r.sys_s,
     maxrss_kb = r.maxrss_kb, wall_ms = r.wall_ms, cache_files = r.cache_files,
-    cache_allocated_bytes = r.cache_allocated_bytes, cache_apparent_bytes = r.cache_apparent_bytes,
+    cache_file_allocated_bytes = r.cache_file_allocated_bytes,
+    cache_total_allocated_bytes = r.cache_total_allocated_bytes,
+    cache_apparent_bytes = r.cache_apparent_bytes,
     cache_so = r.cache_so, cache_hash = r.cache_hash, cache_tmp = r.cache_tmp,
     cache_lncjit1 = r.cache_lncjit1, output_matches_puc = r.output_matches_puc,
     derived_wall_ms_per_unique_blob = r.derived_wall_ms_per_unique_blob,
   }
 end
 local cold_report = compact(cold)
-print(string.format("cold: exit=%s elapsed=%.3fs user=%.3fs sys=%.3fs rss=%dKB cache=%d files/%d alloc bytes/%d apparent bytes (so=%d LNC=%d hash=%d tmp=%d)",
+local stem = opts.json:gsub("%.json$", "")
+write(stem .. "-cold.stdout.txt", cold.stdout)
+write(stem .. "-cold.stderr.txt", cold.stderr)
+print(string.format("cold: exit=%s elapsed=%.3fs user=%.3fs sys=%.3fs rss=%dKB cache=%d files/%d file-alloc bytes/%d total-du/%d apparent (so=%d LNC=%d hash=%d tmp=%d)",
   tostring(cold.exit_code), cold.elapsed_s or -1, cold.user_s or -1, cold.sys_s or -1,
-  cold.maxrss_kb or -1, cold.cache_files, cold.cache_allocated_bytes, cold.cache_apparent_bytes,
+  cold.maxrss_kb or -1, cold.cache_files, cold.cache_file_allocated_bytes,
+  cold.cache_total_allocated_bytes, cold.cache_apparent_bytes,
   cold.cache_so, cold.cache_lncjit1, cold.cache_hash, cold.cache_tmp))
 if cold.stderr ~= "" then print("cold stderr tail: " .. cold.stderr:sub(-400)) end
 
@@ -176,24 +187,30 @@ if opts.warm == 1 then
   local warm = measure_run("warm", cache, xdg)
   warm.output_matches_puc = warm.stdout == ref_stdout and warm.exit_code == ref_code
   warm.under_budget = warm.exit_code == 0 and warm.elapsed_s and warm.elapsed_s < opts.timeout
+  write(stem .. "-warm.stdout.txt", warm.stdout)
+  write(stem .. "-warm.stderr.txt", warm.stderr)
+  local dline, dref, dgot = lab.first_diff(ref_stdout, warm.stdout)
   warm_report = compact(warm)
   check("warm.completes-under-budget", warm.under_budget,
-    string.format("exit=%s elapsed=%ss rss=%sKB files=%d alloc=%d", tostring(warm.exit_code),
-      tostring(warm.elapsed_s), tostring(warm.maxrss_kb), warm.cache_files, warm.cache_allocated_bytes))
+    string.format("exit=%s elapsed=%ss rss=%sKB files=%d file_alloc=%d", tostring(warm.exit_code),
+      tostring(warm.elapsed_s), tostring(warm.maxrss_kb), warm.cache_files,
+      warm.cache_file_allocated_bytes))
   check("warm.output-matches-puc", warm.output_matches_puc,
-    string.format("exit=%s ref=%s", tostring(warm.exit_code), tostring(ref_code)))
-  check("warm.cache-stays-bounded", warm.cache_allocated_bytes <= opts.budget + 65536
+    string.format("exit=%s ref=%s first_diff_line=%s ref=%q got=%q err=%q", tostring(warm.exit_code),
+      tostring(ref_code), tostring(dline), tostring(dref), tostring(dgot),
+      warm.stderr:gsub("%s+", " "):sub(1, 120)))
+  check("warm.cache-stays-bounded", warm.cache_file_allocated_bytes <= opts.budget + 4096
     and warm.cache_files <= 8192,
-    string.format("files=%d->%d alloc=%d budget=%d", cold.cache_files, warm.cache_files,
-      warm.cache_allocated_bytes, opts.budget))
+    string.format("files=%d->%d file_alloc=%d budget=%d", cold.cache_files, warm.cache_files,
+      warm.cache_file_allocated_bytes, opts.budget))
 end
 
 local before_files = (stat_dir(cache)).files + (stat_dir(xdg)).files
-local before_bytes = (stat_dir(cache)).allocated_bytes + (stat_dir(xdg)).allocated_bytes
+local before_bytes = (stat_dir(cache)).file_allocated_bytes + (stat_dir(xdg)).file_allocated_bytes
 local crc = lab.exec("rm -rf " .. q(cache) .. " " .. q(xdg), { timeout = 300 })
 local exists = io.open(cache, "r") ~= nil or io.open(xdg, "r") ~= nil
 check("cache.cleanup-effective", crc == 0 and not exists,
-  string.format("removed %d files/%d allocated bytes; remaining=%s", before_files,
+  string.format("removed %d files/%d file-allocated bytes; remaining=%s", before_files,
     before_bytes, tostring(exists)))
 
 local pass, fail = 0, 0
@@ -204,7 +221,7 @@ write(opts.json, json.encode({
   warm_enabled = opts.warm == 1,
   reference = { exit_code = ref_code, stdout_bytes = #ref_stdout },
   cold = cold_report, warm = warm_report,
-  cleanup = { files_removed = before_files, allocated_bytes_removed = before_bytes, effective = not exists },
+  cleanup = { files_removed = before_files, file_allocated_bytes_removed = before_bytes, effective = not exists },
   summary = { total = #checks, pass = pass, fail = fail }, checks = checks,
 }) .. "\n")
 local md = { "# Q13 independent L-038 constructs probe", "",
@@ -212,13 +229,14 @@ local md = { "# Q13 independent L-038 constructs probe", "",
   string.format("- Official file: `%s.lua`; time budget **%d s**; default cache budget **%d bytes** (16 MiB)",
     opts.file, opts.timeout, opts.budget),
   string.format("- Result: **%d checks, %d pass, %d fail**", #checks, pass, fail), "",
-  "| Condition | Exit | Elapsed s | User s | Sys s | Peak RSS KB | Cache files | Alloc bytes | Apparent bytes | LNCJIT1 | Hash sidecars | tmp files |",
-  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |" }
+  "| Condition | Exit | Elapsed s | User s | Sys s | Peak RSS KB | Cache files | File alloc bytes | Total du bytes | Apparent bytes | LNCJIT1 | Hash sidecars | tmp files |",
+  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |" }
 local function row(r)
-  return string.format("| %s | %s | %s | %s | %s | %s | %d | %d | %d | %d | %d | %d |", r.tag,
+  return string.format("| %s | %s | %s | %s | %s | %s | %d | %d | %d | %d | %d | %d | %d |", r.tag,
     tostring(r.exit_code), tostring(r.elapsed_s), tostring(r.user_s), tostring(r.sys_s),
-    tostring(r.maxrss_kb), r.cache_files or 0, r.cache_allocated_bytes or 0,
-    r.cache_apparent_bytes or 0, r.cache_lncjit1 or 0, r.cache_hash or 0, r.cache_tmp or 0)
+    tostring(r.maxrss_kb), r.cache_files or 0, r.cache_file_allocated_bytes or 0,
+    r.cache_total_allocated_bytes or 0, r.cache_apparent_bytes or 0,
+    r.cache_lncjit1 or 0, r.cache_hash or 0, r.cache_tmp or 0)
 end
 cold_report.tag = "cold"; md[#md + 1] = row(cold_report)
 if warm_report then warm_report.tag = "warm"; md[#md + 1] = row(warm_report) end
