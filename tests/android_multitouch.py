@@ -105,8 +105,19 @@ def main():
         raise RuntimeError("no multi-touch input device found (getevent -pl):\n%s" % proc.stdout[:2000])
     def score(d):
         name = d["name"].lower()
-        return (2 if "multi_touch" in name or "touchscreen" in name else
-                1 if "touch" in name else 0, (d["x"][1] - d["x"][0]) + (d["y"][1] - d["y"][0]))
+        m = re.search(r"multi_touch(?:_(\d+))?$", name)
+        if m:
+            suffix = int(m.group(1) or "1")
+            # The emulator registers one multi-touch input device per virtual
+            # display; the primary display touchscreen is *_multi_touch_1.
+            dev_score = 200 - suffix
+        elif "touchscreen" in name:
+            dev_score = 50
+        elif "touch" in name:
+            dev_score = 20
+        else:
+            dev_score = 0
+        return (dev_score, (d["x"][1] - d["x"][0]) + (d["y"][1] - d["y"][0]))
     devices.sort(key=score, reverse=True)
     dev = devices[0]
     print("multitouch: device %s (%s) X=%s Y=%s screen=%dx%d" % (
