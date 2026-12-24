@@ -11,7 +11,10 @@ on:
       - "tests/test_love.lua"
       - "tests/love_android_emulator.sh"
       - "tests/android_multitouch.py"
+      - "tests/android_compare_metrics.py"
       - "tests/png_stats.py"
+      - "docs/ANDROID_NATIVE.md"
+      - "docs/love-native.md"
       - ".github/workflows/love-android.yml"
   workflow_dispatch:
 
@@ -125,8 +128,64 @@ jobs:
             ${{ runner.temp }}/android-game/build/love/android/gamedata/
             ${{ runner.temp }}/sdk-install.log
 
+  build-conventional:
+    name: Build conventional LOVE Android reference (x86_64, LuaJIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install host tools
+        run: sudo apt-get update && sudo apt-get install -y unzip zip patch
+      - name: Install Android SDK packages
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$(command -v sdkmanager || true)"
+          [ -n "$SDKMGR" ] || SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --sdk_root="$SDK" \
+            "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;25.2.9519653" "platform-tools" > "$RUNNER_TEMP/sdk-install.log" 2>&1 ||
+            { tail -80 "$RUNNER_TEMP/sdk-install.log"; exit 1; }
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/25.2.9519653" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/25.2.9519653" >> "$GITHUB_ENV"
+      - name: Pinned unmodified LOVE 11.5 source
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love-conventional"
+          git -C "$RUNNER_TEMP/love-conventional" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love-conventional" checkout -q FETCH_HEAD
+      - name: Build conventional LOVE Android APK (same game, LuaJIT)
+        run: |
+          bash compiler/interop/love/android/love_android_build.sh \
+            "$RUNNER_TEMP/love-conventional" "$RUNNER_TEMP/conventional-build" - \
+            "$GITHUB_WORKSPACE/compiler/interop" x86_64 \
+            --conventional \
+            --game "$GITHUB_WORKSPACE/compiler/interop/examples/love_native_android" \
+            --project-name love_native_android \
+            --app-name "TermLib LOVE Android" \
+            --application-id org.termlib.love_android_test \
+            --version-code 1 --version-name 1.0 \
+            --min-sdk 21 --target-sdk 34 --compile-sdk 34 \
+            --orientation fullSensor --mode debug --jobs 4 \
+            --android-sdk "$ANDROID_SDK_ROOT" --ndk "$ANDROID_NDK_HOME" \
+            --build-tools 34.0.0
+      - name: Artifacts (conventional reference APK + metadata + logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-android-conventional-apks
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/conventional-build/android-conventional/x86_64/
+
   emulator-x86_64:
-    name: Android 14 x86_64 emulator runtime validation
+    name: Android 14 x86_64 emulator runtime validation (Native AOT)
     needs: build-android
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -168,3 +227,58 @@ jobs:
           name: love-android-emulator-x86_64
           if-no-files-found: warn
           path: ${{ runner.temp }}/android-emulator-x86_64/
+
+  emulator-compare:
+    name: Conventional LOVE Android reference run + metrics comparison (x86_64)
+    needs: [emulator-x86_64, build-conventional]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host test tools
+        run: sudo apt-get update && sudo apt-get install -y python3 unzip
+      - uses: actions/download-artifact@v4
+        with:
+          name: love-android-conventional-apks
+          path: artifacts-conventional
+      - uses: actions/download-artifact@v4
+        with:
+          name: love-android-emulator-x86_64
+          path: native-run
+      - name: Locate conventional APK
+        run: |
+          CAPK=$(find artifacts-conventional -type f -name '*x86_64-*debug.apk' | head -1)
+          [ -n "$CAPK" ] || { echo "conventional x86_64 debug APK not found"; find artifacts-conventional -type f | head -40; exit 1; }
+          echo "LOVE_APK_CONVENTIONAL=$CAPK" >> "$GITHUB_ENV"
+          echo "Conventional APK: $CAPK"
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run conventional LOVE reference and compare metrics
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: |
+            bash tests/love_android_emulator.sh "$LOVE_APK_CONVENTIONAL" "$RUNNER_TEMP/android-emulator-conventional" \
+              --label conventional --application-id org.termlib.love_android_test
+            NATIVE_METRICS=$(find native-run -name metrics.json | head -1)
+            [ -n "$NATIVE_METRICS" ] || { echo "native metrics.json artifact not found"; find native-run -type f | head -40; exit 1; }
+            python3 tests/android_compare_metrics.py "$NATIVE_METRICS" \
+              "$RUNNER_TEMP/android-emulator-conventional/metrics.json" \
+              "$RUNNER_TEMP/android-compare.md"
+      - name: Comparison artifacts (conventional evidence + Markdown)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-android-compare
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/android-emulator-conventional/
+            ${{ runner.temp }}/android-compare.md

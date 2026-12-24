@@ -35,6 +35,9 @@
 #   --jobs N                ndk-build parallelism (default: host CPUs)
 #   --love-android-tar FILE local upstream love-android 11.5 tarball
 #   --no-audit              skip the native APK audit (development only)
+#   --conventional          build the unmodified upstream LuaJIT LOVE Android
+#                           APK of the same game for performance comparison
+#                           (requires unpatched LOVE 11.5 source and zip)
 #
 # Environment: JAVA_HOME (JDK 17), GRADLE_USER_HOME, ANDROID_SDK_ROOT,
 #              ANDROID_HOME, ANDROID_NDK_HOME, ANDROID_NDK_ROOT.
@@ -57,7 +60,7 @@ GAME_DIR=""; ASSETS_DIR_ARG=""; PROJECT_NAME=""; APP_NAME=""
 APPLICATION_ID=""; VERSION_CODE=1; VERSION_NAME="1.0"
 MIN_SDK=21; TARGET_SDK=34; COMPILE_SDK=34; ORIENTATION="landscape"
 ICON=""; MODE="debug"; ANDROID_SDK_ARG=""; NDK_ARG=""; BUILD_TOOLS_ARG=""
-JOBS=""; LOVE_ANDROID_TAR_ARG=""; DO_AUDIT=1
+JOBS=""; LOVE_ANDROID_TAR_ARG=""; DO_AUDIT=1; CONVENTIONAL=0
 PERMISSIONS=()
 
 while [ $# -gt 0 ]; do
@@ -82,21 +85,31 @@ while [ $# -gt 0 ]; do
     --jobs) JOBS=$2; shift 2 ;;
     --love-android-tar) LOVE_ANDROID_TAR_ARG=$2; shift 2 ;;
     --no-audit) DO_AUDIT=0; shift ;;
+    --conventional) CONVENTIONAL=1; DO_AUDIT=0; shift ;;
     *) die "unknown option: $1" ;;
   esac
 done
 
 [ -d "$LOVE_SRC" ] || die "love source directory not found: $LOVE_SRC"
 [ -f "$LOVE_SRC/src/love.cpp" ] || die "not a LOVE source tree: $LOVE_SRC"
-[ -f "$REGISTRY" ] || die "AOT registry not found: $REGISTRY"
+if [ "$CONVENTIONAL" = 0 ]; then
+  [ -f "$REGISTRY" ] || die "AOT registry not found: $REGISTRY"
+fi
 [ -d "$SDK_DIR" ] || die "LuaNC SDK directory not found: $SDK_DIR"
 [ -n "$APPLICATION_ID" ] || die "--application-id is required"
+if [ "$CONVENTIONAL" = 1 ]; then
+  [ -n "$GAME_DIR" ] || die "--conventional requires --game (the game's Lua source is packed into game.love)"
+  [ -f "$GAME_DIR/main.lua" ] || die "--conventional needs $GAME_DIR/main.lua"
+  command -v zip >/dev/null 2>&1 || die "--conventional requires zip"
+fi
 case "$MODE" in debug|release) ;; *) die "invalid mode '$MODE' (debug or release)" ;; esac
 if [ -n "$GAME_DIR" ]; then
   [ -d "$GAME_DIR" ] || die "game directory not found: $GAME_DIR"
   GAME_DIR=$(cd "$GAME_DIR" && pwd)
 fi
-[ -n "$GAME_DIR" ] || [ -n "$ASSETS_DIR_ARG" ] || die "either --game or --assets-dir is required"
+if [ "$CONVENTIONAL" = 0 ]; then
+  [ -n "$GAME_DIR" ] || [ -n "$ASSETS_DIR_ARG" ] || die "either --game or --assets-dir is required"
+fi
 if [ -n "$APPLICATION_ID" ] && [[ ! "$APPLICATION_ID" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]]; then
   die "invalid Android application id: $APPLICATION_ID"
 fi
@@ -122,6 +135,9 @@ fi
 LOVE_SRC=$(cd "$LOVE_SRC" && pwd)
 mkdir -p "$BUILD_DIR"
 BUILD_DIR=$(cd "$BUILD_DIR" && pwd)
+if [ "$CONVENTIONAL" = 1 ] && [ "$REGISTRY" = "-" ]; then
+  REGISTRY=/dev/null
+fi
 REGISTRY=$(cd "$(dirname "$REGISTRY")" && pwd)/$(basename "$REGISTRY")
 SDK_DIR=$(cd "$SDK_DIR" && pwd)
 command -v patch >/dev/null 2>&1 || die "patch is required"
@@ -141,20 +157,23 @@ json_escape() {
 }
 
 # ---------------------------------------------------------------- registry --
-IDENTITY=$(sed -n 's@^ \* build identity: @@p' "$REGISTRY" | head -1)
-[ -n "$IDENTITY" ] || die "cannot read the build identity from $REGISTRY"
-case "$IDENTITY" in
-  *"target=android-$ARCH "*|*"target=android-$ARCH") ;;
-  *) die "registry target does not match android-$ARCH: $IDENTITY" ;;
-esac
-case "$IDENTITY" in
-  *"abi=luanc-dynamic-6"*) ;;
-  *) die "registry is not for the accepted DYNABI 6 baseline: $IDENTITY" ;;
-esac
-RUNTIME_ABI=$(printf '%s\n' "$IDENTITY" | sed -n 's/.* abi=\([^ ]*\).*/\1/p')
-RUNTIME_SIGNATURE=$(printf '%s\n' "$IDENTITY" | sed -n 's/.* runtime=\([0-9a-f]*\).*/\1/p')
-[ -n "$RUNTIME_ABI" ] && [ -n "$RUNTIME_SIGNATURE" ] \
-  || die "registry identity lacks abi/runtime: $IDENTITY"
+IDENTITY=""; RUNTIME_ABI=""; RUNTIME_SIGNATURE=""
+if [ "$CONVENTIONAL" = 0 ]; then
+  IDENTITY=$(sed -n 's@^ \* build identity: @@p' "$REGISTRY" | head -1)
+  [ -n "$IDENTITY" ] || die "cannot read the build identity from $REGISTRY"
+  case "$IDENTITY" in
+    *"target=android-$ARCH "*|*"target=android-$ARCH") ;;
+    *) die "registry target does not match android-$ARCH: $IDENTITY" ;;
+  esac
+  case "$IDENTITY" in
+    *"abi=luanc-dynamic-6"*) ;;
+    *) die "registry is not for the accepted DYNABI 6 baseline: $IDENTITY" ;;
+  esac
+  RUNTIME_ABI=$(printf '%s\n' "$IDENTITY" | sed -n 's/.* abi=\([^ ]*\).*/\1/p')
+  RUNTIME_SIGNATURE=$(printf '%s\n' "$IDENTITY" | sed -n 's/.* runtime=\([0-9a-f]*\).*/\1/p')
+  [ -n "$RUNTIME_ABI" ] && [ -n "$RUNTIME_SIGNATURE" ] \
+    || die "registry identity lacks abi/runtime: $IDENTITY"
+fi
 
 # ------------------------------------------------------------- toolchains --
 find_android_sdk() {
@@ -267,7 +286,8 @@ if [ ! -d "$VENDOR/love/src/jni" ]; then
   rm -rf "$EXTRACT"
 fi
 
-STAGE="$BUILD_DIR/android/stage"
+if [ "$CONVENTIONAL" = 1 ]; then STAGE="$BUILD_DIR/android/stage-conventional";
+else STAGE="$BUILD_DIR/android/stage"; fi
 PATCH_PROJECT="$SDK_DIR/love/android/patches/0002-love-android-project.patch"
 [ -f "$PATCH_PROJECT" ] || die "Android project patch not found: $PATCH_PROJECT (incomplete SDK install?)"
 PROJECT_PATCH_SHA=$(sha_file "$PATCH_PROJECT")
@@ -285,29 +305,42 @@ chmod +x "$STAGE/gradlew"
 # ------------------------------------------------------------- engine tree --
 PATCH_LOVE="$SDK_DIR/love/patches/0001-luanc-native.patch"
 PATCH_ANDROID="$SDK_DIR/love/android/patches/0001-love-android-luanc.patch"
-[ -f "$PATCH_LOVE" ] || die "LuaNC LOVE patch not found: $PATCH_LOVE"
-[ -f "$PATCH_ANDROID" ] || die "Android LuaNC patch not found: $PATCH_ANDROID"
-
-ENGINE_HASH=$( { tar -C "$LOVE_SRC" --exclude=.git -cf - . | $SHA_CMD | awk '{print $1}'; \
-                 sha_file "$PATCH_LOVE"; sha_file "$PATCH_ANDROID"; } | $SHA_CMD | awk '{print $1}' )
+if [ "$CONVENTIONAL" = 0 ]; then
+  [ -f "$PATCH_LOVE" ] || die "LuaNC LOVE patch not found: $PATCH_LOVE"
+  [ -f "$PATCH_ANDROID" ] || die "Android LuaNC patch not found: $PATCH_ANDROID"
+  ENGINE_HASH=$( { tar -C "$LOVE_SRC" --exclude=.git -cf - . | $SHA_CMD | awk '{print $1}'; \
+                   sha_file "$PATCH_LOVE"; sha_file "$PATCH_ANDROID"; } | $SHA_CMD | awk '{print $1}' )
+else
+  if grep -q 'LUANC_SDK_DIR' "$LOVE_SRC/CMakeLists.txt" || grep -q 'luanc/include' "$LOVE_SRC/Android.mk"; then
+    die "--conventional needs an unpatched LOVE 11.5 source tree (the LuaNC patches are already applied to $LOVE_SRC)"
+  fi
+  ENGINE_HASH=$( { printf 'conventional\n'; tar -C "$LOVE_SRC" --exclude=.git -cf - . | $SHA_CMD | awk '{print $1}'; } | $SHA_CMD | awk '{print $1}' )
+fi
 ENGINE_DEST="$STAGE/love/src/jni/love"
 ENGINE_MARKER="$STAGE/.luanc-engine"
 if [ ! -d "$ENGINE_DEST" ] || [ ! -f "$ENGINE_MARKER" ] \
    || [ "$(cat "$ENGINE_MARKER" 2>/dev/null || true)" != "$ENGINE_HASH" ]; then
-  note "staging LOVE 11.5 engine source with LuaNC patches"
   rm -rf "$ENGINE_DEST"
   mkdir -p "$ENGINE_DEST"
   tar -C "$LOVE_SRC" --exclude=.git -cf - . | tar -C "$ENGINE_DEST" -xf -
-  if ! grep -q 'LUANC_SDK_DIR' "$ENGINE_DEST/CMakeLists.txt"; then
-    patch -p1 --batch --forward --no-backup-if-mismatch -d "$ENGINE_DEST" < "$PATCH_LOVE" >/dev/null
+  if [ "$CONVENTIONAL" = 0 ]; then
+    note "staging LOVE 11.5 engine source with LuaNC patches"
+    if ! grep -q 'LUANC_SDK_DIR' "$ENGINE_DEST/CMakeLists.txt"; then
+      patch -p1 --batch --forward --no-backup-if-mismatch -d "$ENGINE_DEST" < "$PATCH_LOVE" >/dev/null
+    fi
+    patch -p1 --batch --forward --no-backup-if-mismatch -d "$ENGINE_DEST" < "$PATCH_ANDROID" >/dev/null
+    grep -q 'luanc/include' "$ENGINE_DEST/Android.mk" \
+      || die "the Android LuaNC patch did not modify Android.mk"
+  else
+    note "staging unmodified LOVE 11.5 engine source (conventional LuaJIT reference)"
+    grep -q 'libluajit' "$ENGINE_DEST/Android.mk" \
+      || die "the conventional LOVE Android.mk does not link libluajit"
   fi
-  patch -p1 --batch --forward --no-backup-if-mismatch -d "$ENGINE_DEST" < "$PATCH_ANDROID" >/dev/null
-  grep -q 'luanc/include' "$ENGINE_DEST/Android.mk" \
-    || die "the Android LuaNC patch did not modify Android.mk"
   printf '%s\n' "$ENGINE_HASH" > "$ENGINE_MARKER"
 fi
 
 # --------------------------------------------------------------- LuaNC SDK --
+if [ "$CONVENTIONAL" = 0 ]; then
 note "staging LuaNC runtime, SDK and AOT registry ($ABI)"
 if [ -f "$SDK_DIR/runtime/luanc_rt.h" ]; then RUNTIME_DIR="$SDK_DIR/runtime";
 elif [ -f "$SDK_DIR/../src/luanc/backend/c/runtime/luanc_rt.h" ]; then
@@ -347,20 +380,32 @@ LOCAL_EXPORT_LDLIBS := -lm
 
 include $(BUILD_STATIC_LIBRARY)
 MAKEFILE
+fi
 
 # ------------------------------------------------------------------ assets --
-note "staging game assets (asset-only, no Lua source)"
 EMBED_ASSETS="$STAGE/app/src/embed/assets"
 rm -rf "$EMBED_ASSETS"
 mkdir -p "$EMBED_ASSETS"
-if [ -n "$ASSETS_DIR_ARG" ]; then
-  cp -a "$ASSETS_DIR_ARG/." "$EMBED_ASSETS/"
+if [ "$CONVENTIONAL" = 1 ]; then
+  note "packing the game into assets/game.love (conventional reference)"
+  ( cd "$GAME_DIR" && zip -qr "$EMBED_ASSETS/game.love" . \
+      -x 'love.project.lua' 'xmake.lua' '.git/*' '.luamake/*' 'build/*' '*.pyc' )
+  unzip -Z1 "$EMBED_ASSETS/game.love" | grep -qx 'main.lua' \
+    || die "game.love archive has no main.lua at its root"
+  if [ -n "$(find "$EMBED_ASSETS" -maxdepth 1 -type f ! -name 'game.love' -print -quit)" ]; then
+    die "unexpected file next to game.love in the conventional embed assets"
+  fi
 else
-  tar -C "$GAME_DIR" --exclude='*.lua' --exclude=love.project.lua --exclude='.git' \
-      --exclude='.luamake' --exclude='build' -cf - . | tar -C "$EMBED_ASSETS" -xf -
-fi
-if find "$EMBED_ASSETS" -name '*.lua' | grep -q .; then
-  die "asset staging produced a .lua file; the APK must never contain Lua source"
+  note "staging game assets (asset-only, no Lua source)"
+  if [ -n "$ASSETS_DIR_ARG" ]; then
+    cp -a "$ASSETS_DIR_ARG/." "$EMBED_ASSETS/"
+  else
+    tar -C "$GAME_DIR" --exclude='*.lua' --exclude=love.project.lua --exclude='.git' \
+        --exclude='.luamake' --exclude='build' -cf - . | tar -C "$EMBED_ASSETS" -xf -
+  fi
+  if find "$EMBED_ASSETS" -name '*.lua' | grep -q .; then
+    die "asset staging produced a .lua file; the APK must never contain Lua source"
+  fi
 fi
 
 # ---------------------------------------------------------- application cfg --
@@ -409,7 +454,8 @@ GRADLE_PROPS="$STAGE/gradle.properties"
 printf 'sdk.dir=%s\n' "$ANDROID_SDK" > "$STAGE/local.properties"
 
 # ------------------------------------------------------------------- build --
-OUT_DIR="$BUILD_DIR/android/$ABI"
+if [ "$CONVENTIONAL" = 1 ]; then OUT_DIR="$BUILD_DIR/android-conventional/$ABI";
+else OUT_DIR="$BUILD_DIR/android/$ABI"; fi
 mkdir -p "$OUT_DIR"
 GULOG="$OUT_DIR/gradle.log"
 note "building $MODE APK for $ABI ($APPLICATION_ID)"
@@ -433,7 +479,11 @@ tail -8 "$GULOG" | sed 's/^/  gradle: /' >&2 || true
 FOUND=$(find "$STAGE/app/build/outputs/apk" -type f -name '*.apk' 2>/dev/null | sort | tail -1)
 [ -n "$FOUND" ] && [ -f "$FOUND" ] || die "Gradle produced no APK under $STAGE/app/build/outputs/apk"
 
-APK_OUT="$OUT_DIR/${PROJECT_NAME}-${ABI}-${MODE}.apk"
+if [ "$CONVENTIONAL" = 1 ]; then
+  APK_OUT="$OUT_DIR/${PROJECT_NAME}-${ABI}-conventional-${MODE}.apk"
+else
+  APK_OUT="$OUT_DIR/${PROJECT_NAME}-${ABI}-${MODE}.apk"
+fi
 rm -f "$APK_OUT"
 if [ "$MODE" = release ]; then
   KEYSTORE="$BUILD_DIR/android/luanc-debug.keystore"
@@ -468,10 +518,29 @@ if [ "$DO_AUDIT" = 1 ]; then
   tail -4 "$AUDIT_LOG" | sed 's/^/  audit: /' >&2 || true
 fi
 
+# ----------------------------------------------------------------- licenses --
+LICDIR="$OUT_DIR/licenses"
+rm -rf "$LICDIR"; mkdir -p "$LICDIR"
+[ -f "$LOVE_SRC/license.txt" ] && cp "$LOVE_SRC/license.txt" "$LICDIR/LOVE.txt"
+[ -f "$SDK_DIR/LICENSES.md" ] && cp "$SDK_DIR/LICENSES.md" "$LICDIR/LuaNC-LICENSES.md"
+[ -f "$SDK_DIR/love/android/THIRD-PARTY-LICENSES.md" ] \
+  && cp "$SDK_DIR/love/android/THIRD-PARTY-LICENSES.md" "$LICDIR/THIRD-PARTY-LICENSES.md"
+if [ -d "$STAGE/love/src/jni" ]; then
+  for lic in $(find "$STAGE/love/src/jni" -maxdepth 3 \( -name 'COPYING' -o -name 'LICENSE' \
+      -o -name 'LICENSE.txt' -o -name 'LICENSE.TXT' \) -type f | sort); do
+    parent=$(basename "$(dirname "$lic")")
+    cp "$lic" "$LICDIR/$parent-$(basename "$lic")" 2>/dev/null || true
+  done
+fi
+[ -f "$STAGE/license.txt" ] && cp "$STAGE/license.txt" "$LICDIR/love-android.txt"
+
 # --------------------------------------------------------------- metadata --
 APK_SHA=$(sha_file "$APK_OUT")
 APK_BYTES=$(file_bytes "$APK_OUT")
-REG_SHA=$(sha_file "$REGISTRY")
+REG_SHA=""
+if [ "$CONVENTIONAL" = 0 ]; then
+  REG_SHA=$(sha_file "$REGISTRY")
+fi
 LOVE_VERSION=$(sed -n 's/.*LOVE_VERSION_STRING[[:space:]]*"\([^"]*\)".*/\1/p' "$LOVE_SRC/src/common/version.h" | head -1)
 [ -n "$LOVE_VERSION" ] || LOVE_VERSION="unknown"
 LOVE_COMMIT="unknown"
@@ -499,6 +568,38 @@ for p in "${PERMISSIONS[@]}"; do
 done
 
 META="$OUT_DIR/love-android.json"
+if [ "$CONVENTIONAL" = 1 ]; then
+  {
+    printf '{\n'
+    printf '  "format": "luanc-love-android-conventional",\n'
+    printf '  "version": 1,\n'
+    printf '  "project": "%s",\n' "$(json_escape "$PROJECT_NAME")"
+    printf '  "application_id": "%s",\n' "$(json_escape "$APPLICATION_ID")"
+    printf '  "app_name": "%s",\n' "$(json_escape "$APP_NAME")"
+    printf '  "mode": "%s",\n' "$MODE"
+    printf '  "abi": "%s",\n' "$ABI"
+    printf '  "target": { "os": "android", "arch": "%s" },\n' "$ARCH"
+    printf '  "engine_mode": "conventional-luajit",\n'
+    printf '  "min_sdk": %s,\n' "$MIN_SDK"
+    printf '  "target_sdk": %s,\n' "$TARGET_SDK"
+    printf '  "compile_sdk": %s,\n' "$COMPILE_SDK"
+    printf '  "build_tools": "%s",\n' "$BUILD_TOOLS"
+    printf '  "ndk_version": "%s",\n' "$(json_escape "$NDK_VERSION")"
+    printf '  "gradle_version": "%s",\n' "$(json_escape "$GRADLE_VERSION")"
+    printf '  "love_version": "%s",\n' "$(json_escape "$LOVE_VERSION")"
+    printf '  "love_commit": "%s",\n' "$(json_escape "$LOVE_COMMIT")"
+    printf '  "love_android_commit": "%s",\n' "$LOVE_ANDROID_COMMIT"
+    printf '  "signing": "debug",\n'
+    printf '  "files": [\n'
+    printf '    { "path": "%s", "bytes": %s, "sha256": "%s" }\n' "$(json_escape "$(basename "$APK_OUT")")" "$APK_BYTES" "$APK_SHA"
+    printf '  ]\n'
+    printf '}\n'
+  } > "$META"
+  echo "apk: $APK_OUT"
+  echo "metadata: $META"
+  echo "sha256: $APK_SHA"
+  exit 0
+fi
 {
   printf '{\n'
   printf '  "format": "luanc-love-android",\n'

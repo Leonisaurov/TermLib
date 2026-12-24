@@ -138,6 +138,13 @@ note "install fresh APK"
 INSTALL_OUT=$("${ADB[@]}" install "$APK" 2>&1 | tr -d '\r' || true)
 echo "$INSTALL_OUT"
 echo "$INSTALL_OUT" | grep -q 'Success' || fail "adb install failed"
+CODE_PATH=$("${ADB[@]}" shell pm path "$APP_ID" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -1)
+INSTALLED_APP_KB=0
+if [ -n "$CODE_PATH" ]; then
+  INSTALLED_APP_KB=$("${ADB[@]}" shell "du -sk '$(dirname "$CODE_PATH")' 2>/dev/null | awk '{print \$1}'" | tr -d '\r' || echo 0)
+  [ -n "$INSTALLED_APP_KB" ] || INSTALLED_APP_KB=0
+fi
+note "apk=$(wc -c < "$APK" | tr -d ' ')B installed-app=${INSTALLED_APP_KB}KiB"
 
 # ----------------------------------------------------------- cold start #1 --
 note "cold start: launch and wait for native READY"
@@ -236,7 +243,9 @@ grab
 FRAMES_BEFORE=$(field "$(latest 'TERMLIB_ANDROID STATE')" frames || echo 0)
 FOCUS_BEFORE=$(count_re 'EVENT focus')
 "${ADB[@]}" shell input keyevent KEYCODE_HOME
-wait_re 'EVENT focus value=false' $((FOCUS_BEFORE + 1)) 15 "focus lost on HOME"
+wait_re 'EVENT focus' $((FOCUS_BEFORE + 1)) 15 "focus change on HOME"
+grab
+grep 'EVENT focus' "$LOG" | tail -1 | grep -q 'value=false' || fail "HOME did not deliver focus=false"
 [ -n "$(pid_of)" ] || fail "process died on HOME pause"
 sleep 1
 "${ADB[@]}" shell am start -W -n "$ACTIVITY" > "$WORK/resume.txt" 2>&1 || true
@@ -253,6 +262,7 @@ done
 grab
 FOCUS_AFTER=$(count_re 'EVENT focus')
 [ "$FOCUS_AFTER" -ge $((FOCUS_BEFORE + 2)) ] || fail "focus loss/gain events missing ($FOCUS_BEFORE -> $FOCUS_AFTER)"
+grep 'EVENT focus' "$LOG" | tail -1 | grep -q 'value=true' || fail "resume did not deliver focus=true"
 note "pause/resume verified: frames $FRAMES_BEFORE -> $FRAMES_AFTER, focus events $FOCUS_BEFORE -> $FOCUS_AFTER"
 
 note "orientation/resize"
@@ -335,6 +345,8 @@ FRAME_DEST="$WORK/app-frame.png"
 FRAME_PATH=$(pull_app_file termlib_frame.png "$FRAME_DEST")
 note "engine capture: $FRAME_PATH"
 python3 "$REPO/tests/png_stats.py" "$FRAME_DEST" || fail "engine framebuffer capture is blank/unreadable"
+APP_DATA_KB=$("${ADB[@]}" shell "du -sk /data/data/$APP_ID 2>/dev/null | awk '{print \$1}'" | tr -d '\r' || echo 0)
+[ -n "$APP_DATA_KB" ] || APP_DATA_KB=0
 SAVE_PATH=$("${ADB[@]}" shell "find /data/data/$APP_ID /data/user/0/$APP_ID -name termlib_save.txt 2>/dev/null | head -1" | tr -d '\r' || true)
 [ -n "$SAVE_PATH" ] || fail "persistent save file not found"
 SAVE_VALUE=$("${ADB[@]}" shell "cat '$SAVE_PATH'" | tr -d '\r' || true)
@@ -390,15 +402,17 @@ CPU_PCT=$(awk '
 APK_BYTES=$(wc -c < "$APK" | tr -d ' ')
 python3 - "$METRICS" "$LABEL" "$APK" "$APK_BYTES" "${FIRST_START_MS:-0}" "${FIRST_THIS_MS:-0}" \
   "${SECOND_START_MS:-0}" "$FRAMES" "$ELAPSED" "$GC_KB" "${PSS_KB:-0}" "${CPU_PCT:-0}" \
-  "$MAX_T" "$SAVED_SCORE" "$MUSIC_TELL" <<'PY'
+  "$MAX_T" "$SAVED_SCORE" "$MUSIC_TELL" "$INSTALLED_APP_KB" "$APP_DATA_KB" <<'PY'
 import json, sys
-out, label, apk, apk_bytes, start_ms, this_ms, start2_ms, frames, elapsed, gc_kb, pss_kb, cpu, max_t, score, music = sys.argv[1:16]
+out, label, apk, apk_bytes, start_ms, this_ms, start2_ms, frames, elapsed, gc_kb, pss_kb, cpu, max_t, score, music, installed_kb, data_kb = sys.argv[1:19]
 frames_f = float(frames or 0); elapsed_f = float(elapsed or 0)
 avg_ms = (elapsed_f * 1000.0 / frames_f) if frames_f > 0 else 0.0
 data = {
     "label": label,
     "apk": apk,
     "apk_bytes": int(apk_bytes),
+    "installed_app_kb": int(installed_kb or 0),
+    "app_data_kb": int(data_kb or 0),
     "cold_start_am_total_ms": int(start_ms),
     "cold_start_am_this_ms": int(this_ms),
     "restart_am_total_ms": int(start2_ms),

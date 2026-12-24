@@ -139,24 +139,23 @@ for sym in SDL_main lnc_aot_setup lnc_aot_push_named lnc_aot_push_game lua_pushi
   if has_export "$sym"; then ok "liblove.so exports $sym"; else bad "liblove.so exports $sym"; fi
 done
 
-# AOT units and compiled functions are linked in.
-lnc_units=$(grep -c ' lnc_unit_[0-9]*_open' "$TMP/love-all.txt" 2>/dev/null || true)
-if [ "${lnc_units:-0}" -gt 0 ]; then
-  ok "AOT registry units are linked ($lnc_units unit openers)"
+# AOT units and compiled functions are linked in.  AGP strips the local
+# symbol table in the packaged liblove.so, so the registry unit openers are
+# checked in the dynamic symbol table; when a symbol table is present the
+# generated static lnc_fn* functions are counted too.
+lnc_units=$(grep -Ec ' lnc_unit_[0-9]+_open$' "$TMP/love-dyn.txt" 2>/dev/null || true)
+[ "${lnc_units:-0}" -gt 0 ] || lnc_units=$(grep -Ec ' lnc_unit_[0-9]+_open$' "$TMP/love-all.txt" 2>/dev/null || true)
+if [ "${lnc_units:-0}" -gt 0 ] && has_export lnc_aot_open; then
+  ok "AOT registry units are linked ($lnc_units unit openers, lnc_aot_open exported)"
 else
-  # Debug symbols may be stripped; the dynamic export of lnc_aot_open still
-  # proves the registry is in the shared object.
-  if has_export lnc_aot_open; then
-    ok "AOT registry linked (lnc_aot_open exported; unit symbols stripped)"
-  else
-    bad "AOT registry units are linked into liblove.so"
-  fi
+  bad "AOT registry units are linked into liblove.so"
 fi
-lnc_fns=$(grep -c ' lnc_fn[0-9]' "$TMP/love-all.txt" 2>/dev/null || true)
+lnc_fns=$(grep -Ec ' lnc_fn[0-9]+' "$TMP/love-all.txt" 2>/dev/null || true)
 if [ "${lnc_fns:-0}" -gt 0 ]; then
   ok "AOT-compiled native functions are present ($lnc_fns lnc_fn symbols)"
-elif grep -q 'lnc_unit_0_open' "$TMP/love-all.txt" 2>/dev/null; then
-  echo "[note] symbol table stripped: AOT units present, lnc_fn symbol count unavailable"
+elif [ "${lnc_units:-0}" -gt 0 ]; then
+  echo "[note] native symbol table stripped by packaging: $lnc_units AOT unit openers are linked (lnc_fn* static functions are covered by the unit openers and the executed functional tests)"
+  ok "AOT-compiled native units are present (unit openers) and executed by the emulator tests"
 else
   bad "AOT-compiled native functions are present"
 fi

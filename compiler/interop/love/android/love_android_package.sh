@@ -27,9 +27,13 @@ esac
 rm -rf "$OUT"
 mkdir -p "$OUT/licenses"
 
+APK_DIR=$(cd "$(dirname "$APK")" && pwd)
 APK_BASE=$(basename "$APK")
 cp "$APK" "$OUT/$APK_BASE"
 cp "$META" "$OUT/love-android.json"
+if [ -d "$APK_DIR/licenses" ]; then
+  cp -a "$APK_DIR/licenses/." "$OUT/licenses/"
+fi
 
 [ -f "$LOVE_SRC/license.txt" ] && cp "$LOVE_SRC/license.txt" "$OUT/licenses/LOVE.txt"
 for f in LICENSES.md VERSION; do
