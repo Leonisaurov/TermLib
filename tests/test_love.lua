@@ -60,7 +60,10 @@ io.write("love-native stub-project love=11.5 commit=none optimize=1 abi=luanc-dy
 set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
-printf '#!/bin/sh\nexit 0\n' > "$build/bin/love"
+cat > "$build/bin/love" <<'STUB'
+]] .. t.shell_shebang() .. [[
+exit 0
+STUB
 chmod +x "$build/bin/love"
 echo "executable: $build/bin/love"
 ]])
@@ -298,7 +301,10 @@ io.write("love-native order love=11.5 commit=none optimize=1 abi=luanc-dynamic-6
 set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
-printf '#!/bin/sh\nexit 0\n' > "$build/bin/love"
+cat > "$build/bin/love" <<'STUB'
+]] .. t.shell_shebang() .. [[
+exit 0
+STUB
 chmod +x "$build/bin/love"
 echo "executable: $build/bin/love"
 ]])
