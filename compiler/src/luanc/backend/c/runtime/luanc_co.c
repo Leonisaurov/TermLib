@@ -587,6 +587,11 @@ static void lnc_co_entry(void) {
     if (co->closing) {
       lnc_value err = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
       co->closing = 0;
+      /* A message handler left active by a suspended xpcall applies only
+       * to its protected call; coroutine.close unwinds outside it, so
+       * closing errors are reported raw, like the reference. */
+      S->errhandler = lnc_nilv();
+      S->errhandling = 0;
       S->nny++;
       lnc_unwind_tbc(S, 0, &err);
       S->nny--;
@@ -686,6 +691,10 @@ int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap) 
     /* coroutine.close: unwind this thread on its own stack, then leave for
      * good.  The Lua code that called yield is never resumed. */
     lnc_value err = lnc_nilv();
+    /* Closing runs outside any suspended xpcall: its message handler must
+     * not transform __close errors (reference coroutine.lua:496-512). */
+    S->errhandler = lnc_nilv();
+    S->errhandling = 0;
     S->nny++;
     lnc_unwind_tbc(S, 0, &err);
     S->nny--;

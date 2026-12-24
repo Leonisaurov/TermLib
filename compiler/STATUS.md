@@ -15,9 +15,10 @@ unique dynamic chunk with native CLI + `LUANC_DYNLINK=ld`, warm cache
 ~0.03-0.04 ms).
 Differential 40/40, unit 98/98, dynamic 5/5, dynamic-cache 17/17,
 targeted ASan/UBSan clean, official `locals` passes with the native CLI +
-`ld` in the long budget, `errors` reaches only the `string.dump` boundary,
-official `gc` passes in the 900 s long-budget run (734 s final, 651 s
-earlier), and
+`ld` in the long budget, `coroutine` passes in dynamic mode, `errors`
+reaches only the `string.dump` boundary,
+official `gc` passes in the 900 s long-budget run (646 s last, 651-734 s
+across host states), and
 `constructs` is cost-bound (L-038).  The G9/G10/G11 blocks below are
 historical snapshots.
 

@@ -66,7 +66,10 @@ Read this first if you continue the work in a new session.
   - `__close`: non-closable declarations report the variable name;
     removed/uncallable metamethods raise `metamethod 'close'`;
     `coroutine.wrap` closes pending `<close>` variables on error even
-    though direct `coroutine.resume` leaves them for `coroutine.close`.
+    though direct `coroutine.resume` leaves them for `coroutine.close`;
+    `coroutine.close` clears a message handler left active by a suspended
+    `xpcall` before unwinding, so `__close` errors are raw (official
+    `coroutine.lua:496-512`).
   - GC: `collectgarbage("step", k)` accumulates work and completes a full
     sweep (`dosteps(10) < dosteps(2)`, `dosteps(20000) == 1`); a reentrant
     call from a finalizer validates its option/argument and returns one
@@ -113,10 +116,13 @@ Read this first if you continue the work in a new session.
     boundary (`unable to dump given function`, probe line 339); no
     checkmessage mismatches remain (the two `PROBE assert failed` and
     three `PROBE find failed` entries are expected negative assertions).
+  - Official `coroutine.lua`: PASS in level-1 dynamic mode with native
+    CLI + `ld` (timeout 120; the suspended-`xpcall` handler is cleared
+    for `coroutine.close` unwinding).
   - Official `gc.lua`: PASS in the local long-budget dynamic run with
-    native CLI + `ld` (`--timeout=900`, 734 s wall in the final isolated
-    run, 651 s in an earlier pass, for 17,090 loads / 16,743 unique; full
-    stdout matched).  Short-form check (5,000-load
+    native CLI + `ld` (`--timeout=900`, 646 s wall in the last isolated
+    run, 651-734 s across host-load states, for 17,090 loads / 16,743
+    unique; full stdout matched).  Short-form check (5,000-load
     loop skipped) also matches reference stdout.  `constructs.lua` has
     206,780 loads (205,204 unique valid snippets): the per-chunk external
     C compile makes it impossible within 900 s without abandoning the C

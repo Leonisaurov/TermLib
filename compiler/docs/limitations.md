@@ -247,9 +247,9 @@ evidence.
   `gc.lua` contains 17,090 loads (16,743 unique: a 5,000-chunk `load`
   loop plus syntax fragments); the syntax fragments fail fast and the
   valid chunks need one C compile each.  With the native CLI + `ld` it
-  passes the long-budget run (local PASS at timeout 900: 734 s in the
-  final run, 651 s in an earlier one; `locals.lua` passes well inside the
-  same budget).  `constructs.lua`
+  passes the long-budget run (local PASS at timeout 900: 646 s in the
+  last isolated run, 651-734 s across host states; `locals.lua` passes
+  well inside the same budget).  `constructs.lua`
   generates 206,780 loads (205,204 unique valid snippets): at the
   measured C toolchain floor (~40-50 ms per tiny chunk for `cc`, ~9 ms
   for `ld` plus loader/process overhead) even perfect overhead removal

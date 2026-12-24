@@ -148,6 +148,14 @@ local function constlocal(a)
 end
 show(constlocal(3))
 
+-- a message handler left by a suspended xpcall does not process __close errors
+local c = coroutine.create(function()
+  local x <close> = setmetatable({}, {__close = function() error(134) end})
+  xpcall(coroutine.yield, function() return "XXX" end)
+end)
+coroutine.resume(c)
+print(coroutine.close(c))
+
 -- a load reader that returns a non-string reports the caller's position
 print(pcall(function() return load(function() return {} end) end))
 print("=== done")
