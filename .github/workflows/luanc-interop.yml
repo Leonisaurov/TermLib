@@ -138,7 +138,9 @@ jobs:
 
   macos:
     name: macOS (clang)
-    runs-on: macos-latest
+    # Pinned like the engine job: GitHub's macOS arm64 pool cancels queued
+    # jobs after ~15 min ("not acquired"); a fixed label got runners.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: leafo/gh-actions-lua@v13
