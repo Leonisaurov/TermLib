@@ -124,10 +124,17 @@ Read this first if you continue the work in a new session.
   was not acquired by Runner of type hosted`), not by a test failure.
   The `native` job's separate official diagnostic hit a configuration
   gap (`errors` at binary-chunk load because `LUANC_RUNTIME_DIR` was not
-  set for script-command `LUANC_BIN`); fixed in the workflow, reproduced
-  locally with the env set (`errors` exits 0, only L-033
-  `PASS_STDOUT_DIFF`), and validated in the follow-up `[long]
-  [dynprofile]` run.
+  set for script-command `LUANC_BIN`); fixed in the workflow.  Follow-up
+  run `51665295924` at `f75dd7a`: **15/15 jobs success including macOS
+  (clang)**; diagnostics `official-long` has `gc`/`locals` PASS and
+  `constructs` exit 0 with all assertions passing (adapter
+  `PASS_STDOUT_DIFF` only on the random `_ENV.GLOB1` printed value,
+  line 348; clean PASS in `51660864209`).  That run also found a
+  run-time `load` issue: `literals.lua:125` failed because a leading `#`
+  in a run-time chunk was skipped as a shebang; fixed in the fastlib
+  commit (`no_shebang=true` for raw chunks; `loadfile` still skips
+  shebangs) and `literals.lua` PASSes locally, covered by the
+  `dynamic/host.lua` hash/bang fixture.
 
 ## G13 continuation - in-process JIT for Native Dynamic (historical)
 

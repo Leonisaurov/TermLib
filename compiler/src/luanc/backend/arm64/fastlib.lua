@@ -34,8 +34,11 @@ local function run_pipeline(source, chunkname, optimize, wrap, target_id, strip,
     prof.record(name, os.clock() - t)
     return r
   end
+  -- load() source is never a file: a leading '#' is a syntax error (only
+  -- loadfile skips a shebang, and the runtime blanks it before compiling).
+  local parse_opts = (not wrap) and { no_shebang = true } or nil
   local function pipeline()
-    local chunk = tm("fast:parse", function() return parser.parse(text, chunkname) end)
+    local chunk = tm("fast:parse", function() return parser.parse(text, chunkname, parse_opts) end)
     -- Static load resolution only reacts to the identifier `load`; avoid
     -- two whole-AST traversals when the source cannot contain a load call.
     if source:find("load", 1, true) then
@@ -124,7 +127,7 @@ local function run_pipeline(source, chunkname, optimize, wrap, target_id, strip,
   end
   local ok, result = pcall(pipeline)
   if ok then return result end
-  local ok2, err2 = pcall(parser.parse, source, chunkname)
+  local ok2, err2 = pcall(parser.parse, source, chunkname, parse_opts)
   if not ok2 and diagnostics.is(err2) then
     return nil, diagnostics.render(err2)
   end

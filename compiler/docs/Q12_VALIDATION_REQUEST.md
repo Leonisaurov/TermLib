@@ -30,7 +30,9 @@ revalidation of the new revision.
      stdout (constants, nested closures/upvalues, env replacement,
      varargs, tables, stripped/plain metadata including
      `lastlinedefined`, errors, modes, binary readers, malformed inputs,
-     self `string.dump` round-trips).
+     self `string.dump` round-trips).  Also verify a run-time `load`
+     chunk with a leading `#` is rejected (not a shebang) while `loadfile`
+     still skips one.
    - Confirm supported formats are exactly `LNCBIN1` and stock PUC 5.4
      little-endian 8-byte integer/number bytecode; other PUC versions and
      LuaJIT bytecode are rejected safely.

@@ -50,6 +50,17 @@ print(load(function() return nil end)())
 print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
+-- A non-literal source forces the run-time load() path: a leading '#' is
+-- not a shebang there (the byte-by-byte literals check in the official
+-- suite covers every character; this pins byte 35).
+do
+  local hash_src = "#=1"
+  local hf, he = load(hash_src, "=hash")
+  print("load hash", hf == nil, type(he) == "string")
+  local bang_src = "#!/usr/bin/env lua\nreturn 1"
+  local bf, be = load(bang_src, "=bang")
+  print("load bang", bf == nil, type(be) == "string")
+end
 -- loadfile skips a leading '#' line; load does not (like the reference)
 -- a fixed path: a random one would be a new chunk name every run and the
 -- warm-cache check would recompile it
