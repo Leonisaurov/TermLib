@@ -19,6 +19,7 @@ local HELP = [[
 ## Keys
 - **F1** this help
 - **F2 / Ctrl-S** save the current file
+- **Alt-C** copy the selection (or current line) with OSC 52 when the terminal allows it
 - **F3** build the project with luamake
 - **F4** run the project's default binary with luamake
 - **F5** search in the current editor
@@ -51,6 +52,9 @@ Keys can be rebound per project in `.luamake/studio.lua`
 
 ## Navigation
 Tab moves focus between the menu, explorer, tab bar, editor and output.
+Paste uses the terminal's bracketed paste (or the terminal's own paste key);
+copy sends OSC 52 only when `TERMLIB_OSC52=allow` (clipboard policy is deny by
+default; see `termlib.caps`).
 The explorer opens files with Enter, directories by entering them, and the
 parent directory with Backspace.
 
@@ -544,6 +548,30 @@ function M.run(root_dir, project_dir)
     end
     tabs:invalidate()
     refresh_status()
+  end
+
+  -- Clipboard copy through TermLib's OSC 52 capability (deny by default;
+  -- the user opts in with TERMLIB_OSC52=allow). Paste is handled by the
+  -- terminal's bracketed paste and the editor's on_paste handler.
+  local function copy_current()
+    local editor = current_editor()
+    if not editor then
+      output:set_value("nothing to copy: no editor focused")
+      return
+    end
+    local text = editor:selected_text()
+    if not text or text == "" then
+      text = editor:document():line(editor.cursor.line) or ""
+    end
+    if text == "" then
+      output:set_value("nothing to copy on this line")
+      return
+    end
+    if app:copy(text) then
+      output:set_value(string.format("copied %d bytes to the terminal clipboard (OSC 52)", #text))
+    else
+      output:set_value("clipboard unavailable: OSC 52 is disabled (set TERMLIB_OSC52=allow)")
+    end
   end
 
   run_luamake = function(task)
@@ -1251,6 +1279,7 @@ function M.run(root_dir, project_dir)
   -- Command palette: one input, commands matched by prefix.
   local COMMANDS = {
     { name = "save", run = function() save_current() end },
+    { name = "copy", run = function() copy_current() end },
     { name = "build", run = function()
         run_luamake(love_native.task(state.project, "build") or "build")
       end },
@@ -1523,6 +1552,7 @@ function M.run(root_dir, project_dir)
   local DEFAULT_KEYS = {
     help = "f1",
     save = { "f2", "ctrl+s" },
+    copy = "alt+c",
     build = "f3",
     run = "f4",
     find = "f5",
@@ -1558,6 +1588,7 @@ function M.run(root_dir, project_dir)
   local key_actions = {
     help = open_help,
     save = save_current,
+    copy = copy_current,
     build = function()
       run_luamake(love_native.task(state.project, "build") or "build")
     end,
@@ -1671,7 +1702,21 @@ function M.run(root_dir, project_dir)
   app:every(100, function()
     if next(state.lsp) then lsp_poll() end
   end)
+  local function stop_job(job)
+    if not job then return end
+    if job.state ~= "exited" then
+      job:cancel()
+      job:kill() -- reliable cancellation on quit: never leave build/run children behind
+      job:wait({ timeout_ms = 200, interval = 0.02 })
+    end
+    job:cleanup()
+  end
+
   app.on_quit = function()
+    stop_job(state.job)
+    state.job = nil
+    stop_job(state.git and state.git.job)
+    if state.git then state.git.job = nil end
     for _, client in pairs(state.lsp) do client:shutdown(1) end
   end
 

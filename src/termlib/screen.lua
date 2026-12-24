@@ -156,6 +156,39 @@ function Screen:get(x, y)
   return row and row[x]
 end
 
+-- Place one cluster in the non-ASCII print path with the SGR resolved once.
+-- Mirrors Screen:set's wide-cell invariants and clip handling.
+local function place_cluster(cells, width, height, clip, sgr, px, py, ch, w)
+  if px < 1 or px > width or py < 1 or py > height then return end
+  if clip and (px < clip.x or px >= clip.x + clip.w
+    or py < clip.y or py >= clip.y + clip.h) then return end
+  local row = cells[py]
+  local function clear_at(xx)
+    local c = row[xx]
+    if not c then return end
+    if c.cont then
+      if xx > 1 then clear_cell(row[xx - 1]) end
+      clear_cell(c)
+    elseif c.w == 2 then
+      clear_cell(c)
+      clear_cell(row[xx + 1])
+    end
+  end
+  clear_at(px)
+  if w == 2 then
+    if px + 1 > width then
+      clear_cell(row[px])
+      row[px].ch, row[px].s = " ", sgr
+      return
+    end
+    clear_at(px + 1)
+    put_cell(row[px], ch, sgr, 2, nil)
+    put_cell(row[px + 1], "", sgr, nil, true)
+  else
+    put_cell(row[px], ch, sgr, nil, nil)
+  end
+end
+
 --- Print text at (x, y). Handles grapheme clusters, wide chars and "\n".
 -- Returns the x position after the last character.
 function Screen:print(x, y, text, st)
@@ -198,6 +231,10 @@ function Screen:print(x, y, text, st)
   local cx, cy = x, y
   local start_x = x
   local last_lead = nil
+  local sgr = stylib.sgr(st)
+  local width, height = self.w, self.h
+  local cells = self.cells
+  local clip = self._clip
   for cluster in unicode.clusters(text_s) do
     local first = cluster:byte(1)
     if #cluster == 1 and first and first < 32 then
@@ -214,35 +251,112 @@ function Screen:print(x, y, text, st)
       local w = unicode.width(cluster, self.width_policy)
       if w == 0 then
         if last_lead then
-          local cell = self.cells[cy] and self.cells[cy][last_lead]
+          local cell = cells[cy] and cells[cy][last_lead]
           if cell then cell.ch = cell.ch .. cluster end
         end
       else
-        self:set(cx, cy, cluster, st, w)
+        place_cluster(cells, width, height, clip, sgr, cx, cy, cluster, w)
         last_lead = cx
         cx = cx + w
       end
     end
-    if cx > self.w then break end
+    if cx > width then break end
   end
   return cx
 end
 
+-- Fast cell write for single-width glyphs with the SGR already resolved.
+-- Mirrors Screen:set's wide-cell cleanup and clip handling so fill/hline/vline
+-- avoid one style parse and one method call per cell (borders, backgrounds).
+local function write_plain(self, x, y, ch, sgr)
+  local row = self.cells[y]
+  local cell = row[x]
+  if cell.cont then
+    if x > 1 and row[x - 1] then
+      local prev = row[x - 1]
+      prev.ch, prev.s, prev.w, prev.cont = " ", "", nil, nil
+    end
+    cell.ch, cell.s, cell.w, cell.cont = " ", "", nil, nil
+  elseif cell.w == 2 then
+    cell.ch, cell.s, cell.w, cell.cont = " ", "", nil, nil
+    if row[x + 1] then
+      local next_cell = row[x + 1]
+      next_cell.ch, next_cell.s, next_cell.w, next_cell.cont = " ", "", nil, nil
+    end
+  end
+  cell.ch, cell.s, cell.w, cell.cont = ch, sgr, nil, nil
+end
+
 function Screen:fill(x, y, w, h, ch, st)
   ch = ch or " "
-  for yy = y, y + h - 1 do
-    for xx = x, x + w - 1 do
-      self:set(xx, yy, ch, st, 1)
+  local x1, y1 = math.max(1, x), math.max(1, y)
+  local x2, y2 = math.min(self.w, x + w - 1), math.min(self.h, y + h - 1)
+  local clip = self._clip
+  if clip then
+    x1 = math.max(x1, clip.x)
+    y1 = math.max(y1, clip.y)
+    x2 = math.min(x2, clip.x + clip.w - 1)
+    y2 = math.min(y2, clip.y + clip.h - 1)
+  end
+  if x1 > x2 or y1 > y2 then return end
+  local sgr = stylib.sgr(st)
+  for yy = y1, y2 do
+    local row = self.cells[yy]
+    for xx = x1, x2 do
+      local cell = row[xx]
+      if cell.cont or cell.w == 2 then
+        write_plain(self, xx, yy, ch, sgr)
+      else
+        cell.ch, cell.s, cell.w, cell.cont = ch, sgr, nil, nil
+      end
     end
   end
 end
 
 function Screen:hline(x, y, w, ch, st)
-  for i = 0, w - 1 do self:set(x + i, y, ch, st) end
+  if y < 1 or y > self.h then return end
+  local x1 = math.max(1, x)
+  local x2 = math.min(self.w, x + w - 1)
+  local clip = self._clip
+  if clip then
+    if y < clip.y or y >= clip.y + clip.h then return end
+    x1 = math.max(x1, clip.x)
+    x2 = math.min(x2, clip.x + clip.w - 1)
+  end
+  if x1 > x2 then return end
+  local sgr = stylib.sgr(st)
+  local row = self.cells[y]
+  for xx = x1, x2 do
+    local cell = row[xx]
+    if cell.cont or cell.w == 2 then
+      write_plain(self, xx, y, ch, sgr)
+    else
+      cell.ch, cell.s, cell.w, cell.cont = ch, sgr, nil, nil
+    end
+  end
 end
 
 function Screen:vline(x, y, h, ch, st)
-  for i = 0, h - 1 do self:set(x, y + i, ch, st) end
+  if x < 1 or x > self.w then return end
+  local y1 = math.max(1, y)
+  local y2 = math.min(self.h, y + h - 1)
+  local clip = self._clip
+  if clip then
+    if x < clip.x or x >= clip.x + clip.w then return end
+    y1 = math.max(y1, clip.y)
+    y2 = math.min(y2, clip.y + clip.h - 1)
+  end
+  if y1 > y2 then return end
+  local sgr = stylib.sgr(st)
+  for yy = y1, y2 do
+    local row = self.cells[yy]
+    local cell = row[x]
+    if cell.cont or cell.w == 2 then
+      write_plain(self, x, yy, ch, sgr)
+    else
+      cell.ch, cell.s, cell.w, cell.cont = ch, sgr, nil, nil
+    end
+  end
 end
 
 --- Draw a border box, optionally with a title on the top edge.
@@ -255,14 +369,10 @@ function Screen:box(x, y, w, h, opts)
   self:set(x + w - 1, y, chars.tr, st)
   self:set(x, y + h - 1, chars.bl, st)
   self:set(x + w - 1, y + h - 1, chars.br, st)
-  for i = 1, w - 2 do
-    self:set(x + i, y, chars.h, st)
-    self:set(x + i, y + h - 1, chars.h, st)
-  end
-  for j = 1, h - 2 do
-    self:set(x, y + j, chars.v, st)
-    self:set(x + w - 1, y + j, chars.v, st)
-  end
+  self:hline(x + 1, y, w - 2, chars.h, st)
+  self:hline(x + 1, y + h - 1, w - 2, chars.h, st)
+  self:vline(x, y + 1, h - 2, chars.v, st)
+  self:vline(x + w - 1, y + 1, h - 2, chars.v, st)
   if opts.title and opts.title ~= "" and w > 4 then
     local title = unicode.truncate(opts.title, w - 4)
     local len = unicode.strwidth(title) + 2

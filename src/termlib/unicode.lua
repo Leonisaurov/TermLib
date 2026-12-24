@@ -114,10 +114,10 @@ local function decode_all(s)
   return cps
 end
 
-local function should_break(cps, i)
-  -- break between cps[i] and cps[i + 1]
-  local a, b = cps[i], cps[i + 1]
-  local pa, pb = a.prop, b.prop
+local function should_break_arrays(cps, props, i)
+  -- break between cps[i] and cps[i + 1] (parallel arrays, no per-cp tables)
+  local ca, cb = cps[i], cps[i + 1]
+  local pa, pb = props[i], props[i + 1]
   if pa == "cr" and pb == "lf" then return false end -- GB3
   if pa == "control" or pa == "cr" or pa == "lf" then return true end -- GB4
   if pb == "control" or pb == "cr" or pb == "lf" then return true end -- GB5
@@ -129,11 +129,11 @@ local function should_break(cps, i)
   if pa == "prepend" then return false end -- GB9b
 
   -- GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant
-  if M.incb(b.cp) == "consonant" then
+  if M.incb(cb) == "consonant" then
     local j = i
     local saw_linker = false
     while j >= 1 do
-      local incb = M.incb(cps[j].cp)
+      local incb = M.incb(cps[j])
       if incb == "linker" then
         saw_linker = true
         j = j - 1
@@ -143,19 +143,19 @@ local function should_break(cps, i)
         break
       end
     end
-    if saw_linker and j >= 1 and M.incb(cps[j].cp) == "consonant" then
+    if saw_linker and j >= 1 and M.incb(cps[j]) == "consonant" then
       return false
     end
   end
 
-  if pa == "zwj" and M.is_extended_pictographic(b.cp) then -- GB11
+  if pa == "zwj" and M.is_extended_pictographic(cb) then -- GB11
     local j = i - 1
-    while j >= 1 and cps[j].prop == "extend" do j = j - 1 end
-    if j >= 1 and M.is_extended_pictographic(cps[j].cp) then return false end
+    while j >= 1 and props[j] == "extend" do j = j - 1 end
+    if j >= 1 and M.is_extended_pictographic(cps[j]) then return false end
   end
   if pa == "ri" and pb == "ri" then -- GB12/GB13
     local count, j = 0, i
-    while j >= 1 and cps[j].prop == "ri" do
+    while j >= 1 and props[j] == "ri" do
       count = count + 1
       j = j - 1
     end
@@ -164,11 +164,86 @@ local function should_break(cps, i)
   return true -- GB999
 end
 
+-- Small bounded cache of cluster arrays for non-ASCII strings. Lists,
+-- virtual lists, tables and screen printing split the same row text on every
+-- frame; caching the split avoids repeating UTF-8 decoding and UAX #29
+-- property lookups. Strings are immutable, so entries never go stale; the
+-- cache is cleared wholesale when it grows past the cap and very long text
+-- is never cached.
+local cluster_cache, cluster_cache_count = {}, 0
+local CLUSTER_CACHE_MAX = 512
+local CLUSTER_CACHE_BYTES = 2048
+
+local function build_clusters(s)
+  local n = #s
+  local cps, props, starts = {}, {}, {}
+  local count, i = 0, 1
+  while i <= n do
+    local cp, next_i = utf8.decode(s, i)
+    if not cp then
+      cp = s:byte(i)
+      next_i = i + 1
+    end
+    count = count + 1
+    cps[count] = cp
+    props[count] = M.property(cp)
+    starts[count] = i
+    i = next_i
+  end
+  local texts, out_starts, ends = {}, {}, {}
+  local idx, out_n = 0, 0
+  while idx < count do
+    local first = idx + 1
+    local last = first
+    while last < count do
+      local pa = props[last]
+      local pb = props[last + 1]
+      local break_here
+      if pa == "cr" and pb == "lf" then
+        break_here = false -- GB3
+      elseif pa == "control" or pa == "cr" or pa == "lf" then
+        break_here = true -- GB4
+      elseif pb == "control" or pb == "cr" or pb == "lf" then
+        break_here = true -- GB5
+      elseif pb == "extend" or pb == "zwj" or pb == "spacing" then
+        break_here = false -- GB9/GB9a
+      elseif pa == "prepend" then
+        break_here = false -- GB9b
+      elseif pa == "l" and (pb == "l" or pb == "v" or pb == "lv" or pb == "lvt") then
+        break_here = false -- GB6
+      elseif (pa == "lv" or pa == "v") and (pb == "v" or pb == "t") then
+        break_here = false -- GB7
+      elseif (pa == "lvt" or pa == "t") and pb == "t" then
+        break_here = false -- GB8
+      else
+        -- GB999 breaks by default; only GB9c (Indic conjunct), GB11 (emoji
+        -- ZWJ) and GB12/13 (regional indicators) can suppress it here.
+        if pa == "zwj" or (pa == "ri" and pb == "ri")
+          or M.incb(cps[last + 1]) == "consonant" then
+          break_here = should_break_arrays(cps, props, last)
+        else
+          break_here = true
+        end
+      end
+      if break_here then break end
+      last = last + 1
+    end
+    idx = last
+    out_n = out_n + 1
+    local start_byte = starts[first]
+    local end_byte = (starts[last + 1] and starts[last + 1] - 1) or n
+    out_starts[out_n] = start_byte
+    ends[out_n] = end_byte
+    texts[out_n] = s:sub(start_byte, end_byte)
+  end
+  return { texts = texts, starts = out_starts, ends = ends, n = out_n }
+end
+
 --- Iterate grapheme clusters: returns (cluster_string, start_byte, end_byte).
 function M.clusters(s)
   s = tostring(s)
   -- Printable ASCII is the overwhelmingly common UI text and every byte is
-  -- one cluster: skip the codepoint table allocations entirely.
+  -- one cluster: skip the codepoint/table work entirely.
   if not s:find("[%z\1-\31\127-\255]") then
     local i = 0
     local n = #s
@@ -179,24 +254,30 @@ function M.clusters(s)
       return s:sub(start_byte, start_byte), start_byte, start_byte
     end
   end
-  local cps = decode_all(s)
-  local i = 0
-  return function()
-    if i >= #cps then return nil end
-    local first = i + 1
-    local last = first
-    while last < #cps and not should_break(cps, last) do
-      last = last + 1
+  local entry = cluster_cache[s]
+  if not entry then
+    entry = build_clusters(s)
+    if #s <= CLUSTER_CACHE_BYTES then
+      if cluster_cache_count >= CLUSTER_CACHE_MAX then
+        cluster_cache, cluster_cache_count = {}, 0
+      end
+      cluster_cache[s] = entry
+      cluster_cache_count = cluster_cache_count + 1
     end
-    i = last
-    local start_byte = cps[first].start
-    local end_byte = (cps[last + 1] and cps[last + 1].start - 1) or #s
-    return s:sub(start_byte, end_byte), start_byte, end_byte
+  end
+  local i, n = 0, entry.n
+  local texts, starts, ends = entry.texts, entry.starts, entry.ends
+  return function()
+    if i >= n then return nil end
+    i = i + 1
+    return texts[i], starts[i], ends[i]
   end
 end
 
 --- Number of grapheme clusters.
 function M.len(s)
+  s = tostring(s)
+  if not s:find("[%z\1-\31\127-\255]") then return #s end
   local n = 0
   for _ in M.clusters(s) do n = n + 1 end
   return n
@@ -229,6 +310,7 @@ local function is_emoji_cluster(cps)
 end
 
 local width_cache, width_cache_size = {}, 0
+local width_default, width_default_size = {}, 0
 
 --- Display width of one grapheme cluster under a width policy.
 function M.width(cluster, policy)
@@ -241,8 +323,21 @@ function M.width(cluster, policy)
       return 0
     end
   end
+  local ambiguous = policy and policy.ambiguous or "narrow"
+  local emoji = policy and policy.emoji or "wide"
+  if ambiguous == M.policy.ambiguous and emoji == M.policy.emoji then
+    local cached = width_default[cluster]
+    if cached then return cached end
+    local result = M._width(cluster, M.policy)
+    if width_default_size > 8192 then
+      width_default, width_default_size = {}, 0
+    end
+    width_default[cluster] = result
+    width_default_size = width_default_size + 1
+    return result
+  end
   policy = policy or M.policy
-  local key = (policy.ambiguous or "narrow") .. "/" .. (policy.emoji or "wide") .. "\0" .. cluster
+  local key = ambiguous .. "/" .. emoji .. "\0" .. cluster
   local cached = width_cache[key]
   if cached then return cached end
   local result = M._width(cluster, policy)
@@ -307,13 +402,22 @@ end
 --- Truncate to at most maxw columns without splitting a cluster.
 -- Returns the truncated string and its width.
 function M.truncate(s, maxw, policy)
-  local out, total = {}, 0
+  s = tostring(s)
+  if maxw <= 0 then return "", 0 end
+  -- Printable ASCII (labels, code, paths, log lines): one byte is one
+  -- column, no cluster iteration or width lookups.
+  if not s:find("[%z\1-\31\127-\255]") then
+    if #s <= maxw then return s, #s end
+    return s:sub(1, maxw), maxw
+  end
+  local out, total, broke = {}, 0, false
   for cluster in M.clusters(s) do
     local w = M.width(cluster, policy)
-    if total + w > maxw then break end
+    if total + w > maxw then broke = true; break end
     out[#out + 1] = cluster
     total = total + w
   end
+  if not broke then return s, total end
   return table.concat(out), total
 end
 
@@ -322,6 +426,7 @@ function M.fit(s, width, align, policy)
   align = align or "left"
   local text, w = M.truncate(s, width, policy)
   local pad = math.max(0, width - w)
+  if pad == 0 then return text end
   if align == "right" then
     return string.rep(" ", pad) .. text
   elseif align == "center" then
@@ -333,6 +438,14 @@ end
 
 --- Slice by display columns (cluster-safe).
 function M.slice(s, startw, maxw, policy)
+  s = tostring(s)
+  if maxw <= 0 then return "" end
+  if not s:find("[%z\1-\31\127-\255]") then
+    local start = math.max(0, math.ceil(startw or 0))
+    if start >= #s then return "" end
+    local stop = math.min(#s, start + maxw)
+    return s:sub(start + 1, stop)
+  end
   local out, col, total = {}, 0, 0
   for cluster in M.clusters(s) do
     local w = M.width(cluster, policy)
@@ -356,6 +469,9 @@ M.wide = tables.eaw_wide
 -- visible markers because a widget line is one physical row.
 function M.sanitize(text)
   text = tostring(text)
+  -- Most UI text (file names, code, ASCII logs) has no control bytes at all;
+  -- skip the four gsub passes and return the original string unchanged.
+  if not text:find("[%z\1-\31\127]") then return text end
   text = text:gsub("\r\n", "␤"):gsub("[\r\n]", "␤"):gsub("\t", "→")
   return (text:gsub("[%z\1-\8\11\12\14-\31\127]", "·"))
 end

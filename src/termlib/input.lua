@@ -168,112 +168,149 @@ function Parser:parse(eof)
   if #self.buf == 0 then return EMPTY_EVENTS end
   local events = {}
   local function push(ev) if ev then events[#events + 1] = ev end end
+  local buf = self.buf
+  local len = #buf
+  local pos = 1
+  local keep = nil
 
-  while true do
-    local buf = self.buf
-    if #buf == 0 then break end
-    local b = buf:byte(1)
+  -- Parse in place with a byte cursor: the previous implementation sliced the
+  -- remaining buffer once per character (buf = buf:sub(2)), which is quadratic
+  -- for an unbracketed chunk of typed/pasted text. Only the unconsumed tail is
+  -- copied once at the end.
+  while pos <= len do
+    local b = buf:byte(pos)
 
     if self.paste then
-      -- Collect until ESC[201~. Keep the tail in case the marker is split.
-      local s, e = buf:find("\27[201~", 1, true)
+      local s, e = buf:find("\27[201~", pos, true)
       if s then
-        self.paste[#self.paste + 1] = buf:sub(1, s - 1)
+        self.paste[#self.paste + 1] = buf:sub(pos, s - 1)
         push({ type = "paste", text = table.concat(self.paste) })
         self.paste = nil
-        self.buf = buf:sub(e + 1)
+        pos = e + 1
       else
-        if #buf > 5 then
-          self.paste[#self.paste + 1] = buf:sub(1, #buf - 5)
-          self.buf = buf:sub(#buf - 4)
+        local remaining = buf:sub(pos)
+        if #remaining > 5 then
+          self.paste[#self.paste + 1] = remaining:sub(1, #remaining - 5)
+          keep = remaining:sub(#remaining - 4)
+        else
+          keep = remaining
         end
         break
       end
     elseif b == 27 then
-      if #buf == 1 then
+      if len - pos + 1 == 1 then
         if eof then
           push(key("escape"))
-          self.buf = ""
+          pos = pos + 1
+        else
+          keep = buf:sub(pos)
+          break
         end
-        break
-      end
-      local b2 = buf:byte(2)
-      if b2 == 91 then -- ESC [
-        local final_pos
-        for i = 3, #buf do
-          local c = buf:byte(i)
-          if c >= 0x40 and c <= 0x7E then
-            final_pos = i
+      else
+        local b2 = buf:byte(pos + 1)
+        if b2 == 91 then -- ESC [
+          local final_pos
+          for i = pos + 2, len do
+            local c = buf:byte(i)
+            if c >= 0x40 and c <= 0x7E then
+              final_pos = i
+              break
+            end
+          end
+          if not final_pos then
+            keep = eof and "" or buf:sub(pos)
             break
           end
-        end
-        if not final_pos then
-          if eof then self.buf = "" end
-          break
-        end
-        local params = buf:sub(3, final_pos - 1)
-        local final = buf:sub(final_pos, final_pos)
-        self.buf = buf:sub(final_pos + 1)
-        if final == "~" and params == "200" then
-          self.paste = {}
-        elseif final == "~" and params == "201" then
-          -- stray end of paste: ignore
+          local params = buf:sub(pos + 2, final_pos - 1)
+          local final = buf:sub(final_pos, final_pos)
+          pos = final_pos + 1
+          if final == "~" and params == "200" then
+            self.paste = {}
+          elseif final == "~" and params == "201" then
+            -- stray end of paste: ignore
+          else
+            push(self:csi(params, final))
+          end
+        elseif b2 == 79 then -- ESC O
+          if len - pos + 1 < 3 then
+            keep = eof and "" or buf:sub(pos)
+            break
+          end
+          local c = buf:sub(pos + 2, pos + 2)
+          pos = pos + 3
+          push(key(SS3_KEYS[c] or ("ss3_" .. c)))
         else
-          push(self:csi(params, final))
+          local cp, next_i = utf8.decode(buf, pos + 1)
+          if not cp then
+            keep = eof and "" or buf:sub(pos)
+            break
+          end
+          local ch = buf:sub(pos + 1, next_i - 1)
+          pos = next_i
+          push(self:char_event(ch, { alt = true }))
         end
-      elseif b2 == 79 then -- ESC O
-        if #buf < 3 then
-          if eof then self.buf = "" end
-          break
-        end
-        local c = buf:sub(3, 3)
-        self.buf = buf:sub(4)
-        push(key(SS3_KEYS[c] or ("ss3_" .. c)))
-      else
-        local cp, next_i = utf8.decode(buf, 2)
-        if not cp then
-          if eof then self.buf = "" end
-          break
-        end
-        local ch = buf:sub(2, next_i - 1)
-        self.buf = buf:sub(next_i)
-        push(self:char_event(ch, { alt = true }))
       end
     elseif b == 13 or b == 10 then
-      self.buf = buf:sub(2)
+      pos = pos + 1
       push(key("enter"))
     elseif b == 9 then
-      self.buf = buf:sub(2)
+      pos = pos + 1
       push(key("tab"))
     elseif b == 127 or b == 8 then
-      self.buf = buf:sub(2)
+      pos = pos + 1
       push(key("backspace"))
     elseif b < 32 then
-      self.buf = buf:sub(2)
+      pos = pos + 1
       if b == 0 then
         push(key("space", { ctrl = true }))
       else
         push(key(string.char(b + 96), { ctrl = true }))
       end
     else
-      local cp, next_i = utf8.decode(buf, 1)
+      local cp, next_i
+      if b < 128 then
+        cp, next_i = b, pos + 1 -- printable ASCII: skip utf8.decode
+      else
+        cp, next_i = utf8.decode(buf, pos)
+      end
       if not cp then
-        if not eof and #buf < 4 then break end -- maybe incomplete multibyte
-        self.buf = buf:sub(2)
+        if not eof and (len - pos + 1) < 4 then
+          keep = buf:sub(pos)
+          break -- maybe incomplete multibyte
+        end
+        pos = pos + 1
         push(key("?", { text = "?" }))
       else
-        local ch = buf:sub(1, next_i - 1)
-        self.buf = buf:sub(next_i)
-        push(self:char_event(ch, nil))
+        local ch = buf:sub(pos, next_i - 1)
+        pos = next_i
+        if b >= 65 and b <= 90 then
+          push({ type = "key", key = string.char(b + 32), text = ch, shift = true })
+        elseif b == 32 then
+          push({ type = "key", key = "space", text = " " })
+        else
+          push({ type = "key", key = ch, text = ch })
+        end
       end
     end
   end
+
+  if keep ~= nil then
+    self.buf = keep
+  elseif pos <= len then
+    self.buf = buf:sub(pos)
+  else
+    self.buf = ""
+  end
+  if #events == 0 then return EMPTY_EVENTS end
   return events
 end
-
 function Parser:feed(s)
   if s == nil or s == "" then return EMPTY_EVENTS end
-  self.buf = self.buf .. s
+  if #self.buf == 0 then
+    self.buf = s
+  else
+    self.buf = self.buf .. s
+  end
   return self:parse(false)
 end
 
