@@ -60,7 +60,8 @@ io.write("love-native stub-project love=11.5 commit=none optimize=1 abi=luanc-dy
 set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
-ln -sf "$(type -P true)" "$build/bin/love"
+printf '#!/bin/sh\nexit 0\n' > "$build/bin/love"
+chmod +x "$build/bin/love"
 echo "executable: $build/bin/love"
 ]])
     util.write_file(util.join(root, "love/package_love_native.sh"), [[
@@ -297,7 +298,8 @@ io.write("love-native order love=11.5 commit=none optimize=1 abi=luanc-dynamic-6
 set -euo pipefail
 build=$2
 mkdir -p "$build/bin"
-ln -sf "$(type -P true)" "$build/bin/love"
+printf '#!/bin/sh\nexit 0\n' > "$build/bin/love"
+chmod +x "$build/bin/love"
 echo "executable: $build/bin/love"
 ]])
     util.write_file(util.join(root, "love/package_love_native.sh"), [[
