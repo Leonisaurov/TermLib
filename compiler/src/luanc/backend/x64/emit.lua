@@ -20,7 +20,14 @@ local floor = math.floor
 local char = string.char
 local string_pack = string.pack
 
+local U64_SMALL = {}
+for i = 0, 512 do
+  U64_SMALL[i] = asm_mod.u32(i) .. "\0\0\0\0"
+end
 local function u64num(v)
+  if type(v) == "number" and v == floor(v) and v >= 0 and v <= 512 then
+    return U64_SMALL[v]
+  end
   local lo = v % 4294967296
   local hi = floor(v / 4294967296) % 4294967296
   return asm_mod.u32(lo) .. asm_mod.u32(hi)
@@ -47,6 +54,128 @@ M.H = H
 local HELPER_COUNT = 64
 
 local ABI = { R.rdi, R.rsi, R.rdx, R.rcx, R.r8, R.r9 }
+local E = asm_mod.enc
+
+-- Stable argument spec objects shared across chunks so the whole-call
+-- encoding cache hits for recurring instruction shapes.  Data offsets are
+-- program-local but still pure integers; the encoding cache only stores
+-- full calls without data references (see call()).
+local SLOT_SPECS, IMM_SPECS, DATA_SPECS, IMM64_SPECS = {}, {}, {}, {}
+local CELLPTR_SPECS, CELLVAL_SPECS, FNPTR_SPECS = {}, {}, {}
+local IMM_SPECS_N, DATA_SPECS_N, IMM64_SPECS_N = 0, 0, 0
+local SPEC_CACHE_MAX = 4096
+for n = 0, ir.MAX_SLOTS do
+  SLOT_SPECS[n] = { k = 1, n = n, off = n * 16 }
+end
+
+local CALL_CACHE = {}
+local CALL_CACHE_N = 0
+local CALL_CACHE_MAX = 65536
+local MAY_FAIL = {}
+for opname, info in pairs(ir.OPS) do MAY_FAIL[opname] = info.fail == true end
+
+local function ENC_ARG(reg, spec)
+  local k = spec.k
+  if k == 1 then return E.slot_reg(reg, spec.off)
+  elseif k == 2 then return E.s_reg(reg)
+  elseif k == 3 then return E.mov_r32_imm32(reg, spec.v)
+  elseif k == 4 then return E.data_reg(reg, spec.off)
+  elseif k == 5 then return E.cl_reg(reg)
+  elseif k == 6 then return E.fr_reg(reg)
+  elseif k == 7 then return E.cellsptr_reg(reg, spec.disp)
+  elseif k == 8 then return E.null_reg(reg)
+  elseif k == 9 or k == 10 then return E.mov_r64_imm64(reg, spec.v)
+  elseif k == 11 then return E.args_reg(reg)
+  elseif k == 12 then return E.out_reg(reg)
+  elseif k == 13 then return E.outcap_reg(reg)
+  elseif k == 14 then return E.nargs_reg(reg)
+  elseif k == 15 then return E.fsize_reg(reg)
+  elseif k == 16 then return E.top_reg(reg)
+  elseif k == 17 then return E.rptr_reg(reg)
+  elseif k == 18 then return E.cellsval_reg(reg, spec.disp)
+  end
+  return nil
+end
+
+local function call_fast(asm, hid, s1, s2, s3, s4, s5, s6)
+  local t = CALL_CACHE[hid]
+  local u
+  if t then
+    if s6 then
+      u = t[6] and t[6][s1]
+      u = u and u[s2]; u = u and u[s3]; u = u and u[s4]; u = u and u[s5]
+      u = u and u[s6]
+    elseif s5 then
+      u = t[5] and t[5][s1]
+      u = u and u[s2]; u = u and u[s3]; u = u and u[s4]; u = u and u[s5]
+    elseif s4 then
+      u = t[4] and t[4][s1]
+      u = u and u[s2]; u = u and u[s3]; u = u and u[s4]
+    elseif s3 then
+      u = t[3] and t[3][s1]
+      u = u and u[s2]; u = u and u[s3]
+    elseif s2 then
+      u = t[2] and t[2][s1]
+      u = u and u[s2]
+    elseif s1 then
+      u = t[1] and t[1][s1]
+    else
+      u = t[0]
+    end
+    if u then
+      local parts = asm.parts
+      parts[#parts + 1] = u
+      asm.len = asm.len + #u
+      return
+    end
+  end
+  local callb = E.call_helper(hid * 8)
+  local bytes, arity, keys
+  if s6 then
+    bytes = ENC_ARG(ABI[1], s1) .. ENC_ARG(ABI[2], s2) .. ENC_ARG(ABI[3], s3)
+      .. ENC_ARG(ABI[4], s4) .. ENC_ARG(ABI[5], s5) .. ENC_ARG(ABI[6], s6) .. callb
+    arity = 6; keys = { s1, s2, s3, s4, s5, s6 }
+  elseif s5 then
+    bytes = ENC_ARG(ABI[1], s1) .. ENC_ARG(ABI[2], s2) .. ENC_ARG(ABI[3], s3)
+      .. ENC_ARG(ABI[4], s4) .. ENC_ARG(ABI[5], s5) .. callb
+    arity = 5; keys = { s1, s2, s3, s4, s5 }
+  elseif s4 then
+    bytes = ENC_ARG(ABI[1], s1) .. ENC_ARG(ABI[2], s2) .. ENC_ARG(ABI[3], s3)
+      .. ENC_ARG(ABI[4], s4) .. callb
+    arity = 4; keys = { s1, s2, s3, s4 }
+  elseif s3 then
+    bytes = ENC_ARG(ABI[1], s1) .. ENC_ARG(ABI[2], s2) .. ENC_ARG(ABI[3], s3) .. callb
+    arity = 3; keys = { s1, s2, s3 }
+  elseif s2 then
+    bytes = ENC_ARG(ABI[1], s1) .. ENC_ARG(ABI[2], s2) .. callb
+    arity = 2; keys = { s1, s2 }
+  elseif s1 then
+    bytes = ENC_ARG(ABI[1], s1) .. callb
+    arity = 1; keys = { s1 }
+  else
+    bytes = callb; arity = 0; keys = {}
+  end
+  local parts = asm.parts
+  parts[#parts + 1] = bytes
+  asm.len = asm.len + #bytes
+  if CALL_CACHE_N < CALL_CACHE_MAX then
+    if not t then t = {}; CALL_CACHE[hid] = t end
+    local root = t[arity]
+    if not root then root = {}; t[arity] = root end
+    local curn = root
+    for i = 1, arity do
+      local key = keys[i]
+      if i == arity then
+        if curn[key] == nil then curn[key] = bytes; CALL_CACHE_N = CALL_CACHE_N + 1 end
+      else
+        local nxt = curn[key]
+        if not nxt then nxt = {}; curn[key] = nxt end
+        curn = nxt
+      end
+    end
+  end
+end
+local SPEC_ZERO = { k = 1 } -- placeholder; absent argument uses integer 0
 
 -- Exact 64-bit little-endian encoding of a Lua integer literal source text.
 -- Uses only doubles and floor/mod so the compiler runs on Lua 5.1-5.5.
@@ -148,12 +277,22 @@ end
 
 local function compute_varinfos(fn)
   local origin = {}
+  local ranges_by_slot = {}
+  for _, rg in ipairs(fn.local_ranges or {}) do
+    local list = ranges_by_slot[rg.slot]
+    if not list then list = {}; ranges_by_slot[rg.slot] = list end
+    list[#list + 1] = rg
+  end
   local function slot_name_at(reg, seq)
     local best
     if seq then
-      for _, rg in ipairs(fn.local_ranges or {}) do
-        if rg.slot == reg and rg.start_seq <= seq and seq < (rg.end_seq or math.huge) then
-          if not best or rg.start_seq > best.start_seq then best = rg end
+      local list = ranges_by_slot[reg]
+      if list then
+        for i = 1, #list do
+          local rg = list[i]
+          if rg.start_seq <= seq and seq < (rg.end_seq or math.huge) then
+            if not best or rg.start_seq > best.start_seq then best = rg end
+          end
         end
       end
     end
@@ -218,7 +357,7 @@ local function compute_varinfos(fn)
     for idx, instr in ipairs(block.instrs) do
       local op = instr.op
       local seq = instr.seq
-      if ir.may_fail(op) then
+      if MAY_FAIL[op] then
         if ARITH2[op] and instr.a and instr.b then
           local n1, w1 = reg_origin(instr.a, seq)
           local n2, w2 = reg_origin(instr.b, seq)
@@ -298,10 +437,6 @@ function Emitter:new(lowered, opts)
   self.source_ids = {}
   self.desc_off = {}
   self.cell_count = {}
-  self.slot_specs = {}
-  self.imm_specs = {}
-  self.data_specs = {}
-  self.cell_specs = {}
   self.entry_mode = self.opts.entry_mode or 0
   self.entry_nup = self.opts.entry_nup or 0
   self.source_text = self.opts.source_text
@@ -317,10 +452,22 @@ function Emitter:data_str(s)
   return off
 end
 
+local CSTR_CACHE, CSTR_CACHE_N = {}, 0
+local function cstr_bytes(s)
+  local cached = CSTR_CACHE[s]
+  if cached then return cached end
+  local out = cstring_bytes(s)
+  if #s <= 32 and CSTR_CACHE_N < 1024 then
+    CSTR_CACHE[s] = out
+    CSTR_CACHE_N = CSTR_CACHE_N + 1
+  end
+  return out
+end
+
 function Emitter:data_cstr(s)
   local off = self.cstr_data[s]
   if off then return off end
-  off = self.asm:data_append(cstring_bytes(s))
+  off = self.asm:data_append(cstr_bytes(s))
   self.cstr_data[s] = off
   return off
 end
@@ -328,7 +475,7 @@ end
 function Emitter:data_varinfo(s)
   local off = self.varinfo_data[s]
   if off then return off end
-  off = self.asm:data_append(cstring_bytes(s))
+  off = self.asm:data_append(cstr_bytes(s))
   self.varinfo_data[s] = off
   return off
 end
@@ -356,7 +503,7 @@ function Emitter:build_metadata()
   asm:data_append(string.rep("\0", HELPER_COUNT * 8))
   assert(helper_off == 0)
 
-  local function z8() return "\0\0\0\0\0\0\0\0" end
+  local Z8 = "\0\0\0\0\0\0\0\0"
   for _, fn in ipairs(self.fns) do
     local source_off = self:data_cstr(fn.source or "?")
     local up_ptr = 0
@@ -381,12 +528,13 @@ function Emitter:build_metadata()
     -- 64-byte function descriptor: source, line, params, vararg, nslots,
     -- upname-array pointer, localname-array pointer, owner program.
     local d = asm:data_align(8)
-    asm:data_append(z8()
+    asm:data_append(Z8
       .. u64num(fn.line or 0)
       .. u64num(fn.params or 0)
       .. u64num(fn.is_vararg and 1 or 0)
       .. u64num(nslots)
-      .. z8() .. z8() .. z8())
+      .. Z8 .. Z8 .. Z8
+      .. u64num(fn.lastline or fn.line or 0))
     asm:fixup(0, d, source_off)
     if up_ptr ~= 0 then asm:fixup(0, d + 40, up_ptr) end
     asm:fixup(0, d + 48, lstart)
@@ -407,64 +555,164 @@ function Emitter:build_metadata()
   self.entry_id = entry.id
 end
 
-function Emitter:emit_arg(reg, spec)
-  local a = self.asm
-  local k = spec.k
-  if k == K_SLOT then
-    a:mov_r64_m(reg, R.rbp, -56)
-    local off = spec.off
-    if off ~= 0 then a:add_r64_imm(reg, off) end
-  elseif k == K_S then a:mov_r64_m(reg, R.rbp, -8)
-  elseif k == K_IMM then a:mov_r32_imm32(reg, spec.v)
-  elseif k == K_DATA then a:lea_r64_rip_data(reg, spec.off)
-  elseif k == K_CL then a:mov_r64_m(reg, R.rbp, -16)
-  elseif k == K_FR then a:lea_r64_ebp(reg, -200)
-  elseif k == K_CELLSPTR then a:lea_r64_ebp(reg, self:cells_disp(spec.n))
-  elseif k == K_NULL then a:mov_r32_imm32(reg, 0)
-  elseif k == K_IMM64B or k == K_IMM64N then a:mov_r64_imm64(reg, spec.v)
-  elseif k == K_FNPTR then a:lea_r64_rip_label(reg, "fn:" .. spec.fn)
-  elseif k == K_ARGS then a:mov_r64_m(reg, R.rbp, -24)
-  elseif k == K_OUT then a:mov_r64_m(reg, R.rbp, -40)
-  elseif k == K_OUTCAP then a:mov_r32_m(reg, R.rbp, -48)
-  elseif k == K_NARGS then a:mov_r32_m(reg, R.rbp, -32)
-  elseif k == K_FSIZE then a:mov_r32_m(reg, R.rbp, -64)
-  elseif k == K_TOP then a:mov_r32_m(reg, R.rbp, -72)
-  elseif k == K_RPTR then a:mov_r64_m(reg, R.rbp, -56)
-  elseif k == K_CELLSVAL then a:mov_r64_m(reg, R.rbp, self:cells_disp(spec.n))
-  else error("x64 arg kind " .. tostring(k)) end
+function Emitter:arg_bytes(reg, spec)
+  return ENC_ARG(reg, spec)
+end
+
+function Emitter:emit_arg_slow(reg, spec)
+  if spec.k == K_FNPTR then
+    self.asm:lea_r64_rip_label(reg, "fn:" .. spec.fn)
+  else
+    local b = self:arg_bytes(reg, spec)
+    if not b then error("x64 arg kind " .. tostring(spec.k)) end
+    self.asm:raw(b)
+  end
 end
 
 function Emitter:call(hid, a, b, c, d, e, f)
-  if a then self:emit_arg(ABI[1], a) end
-  if b then self:emit_arg(ABI[2], b) end
-  if c then self:emit_arg(ABI[3], c) end
-  if d then self:emit_arg(ABI[4], d) end
-  if e then self:emit_arg(ABI[5], e) end
-  if f then self:emit_arg(ABI[6], f) end
-  self.asm:call_helper(hid * 8)
+  -- Patched operands (closure function pointers) or data references: no
+  -- whole-call memoization, just cached per-argument encodings.
+  if (a and a.k == K_FNPTR) or (b and b.k == K_FNPTR)
+      or (c and c.k == K_FNPTR) or (d and d.k == K_FNPTR)
+      or (e and e.k == K_FNPTR) or (f and f.k == K_FNPTR)
+      or (a and a.k == K_DATA) or (b and b.k == K_DATA)
+      or (c and c.k == K_DATA) or (d and d.k == K_DATA)
+      or (e and e.k == K_DATA) or (f and f.k == K_DATA) then
+    if a then self:emit_arg_slow(ABI[1], a) end
+    if b then self:emit_arg_slow(ABI[2], b) end
+    if c then self:emit_arg_slow(ABI[3], c) end
+    if d then self:emit_arg_slow(ABI[4], d) end
+    if e then self:emit_arg_slow(ABI[5], e) end
+    if f then self:emit_arg_slow(ABI[6], f) end
+    self.asm:raw(E.call_helper(hid * 8))
+    return
+  end
+  local t = CALL_CACHE[hid]
+  if t then
+    if f then
+      local t6 = t[6]
+      local u = t6 and t6[a]
+      u = u and u[b]; u = u and u[c]; u = u and u[d]; u = u and u[e]
+      u = u and u[f]
+      if u then self.asm:raw(u); return end
+    elseif e then
+      local t5 = t[5]
+      local u = t5 and t5[a]
+      u = u and u[b]; u = u and u[c]; u = u and u[d]; u = u and u[e]
+      if u then self.asm:raw(u); return end
+    elseif d then
+      local t4 = t[4]
+      local u = t4 and t4[a]
+      u = u and u[b]; u = u and u[c]; u = u and u[d]
+      if u then self.asm:raw(u); return end
+    elseif c then
+      local t3 = t[3]
+      local u = t3 and t3[a]
+      u = u and u[b]; u = u and u[c]
+      if u then self.asm:raw(u); return end
+    elseif b then
+      local t2 = t[2]
+      local u = t2 and t2[a]
+      u = u and u[b]
+      if u then self.asm:raw(u); return end
+    elseif a then
+      local t1 = t[1]
+      local u = t1 and t1[a]
+      if u then self.asm:raw(u); return end
+    else
+      local t0 = t[0]
+      if t0 then self.asm:raw(t0); return end
+    end
+  end
+  -- Assemble the bytes for this call.
+  local callb = E.call_helper(hid * 8)
+  local bytes, arity, keys
+  if f then
+    bytes = self:arg_bytes(ABI[1], a) .. self:arg_bytes(ABI[2], b)
+      .. self:arg_bytes(ABI[3], c) .. self:arg_bytes(ABI[4], d)
+      .. self:arg_bytes(ABI[5], e) .. self:arg_bytes(ABI[6], f) .. callb
+    arity = 6; keys = { a, b, c, d, e, f }
+  elseif e then
+    bytes = self:arg_bytes(ABI[1], a) .. self:arg_bytes(ABI[2], b)
+      .. self:arg_bytes(ABI[3], c) .. self:arg_bytes(ABI[4], d)
+      .. self:arg_bytes(ABI[5], e) .. callb
+    arity = 5; keys = { a, b, c, d, e }
+  elseif d then
+    bytes = self:arg_bytes(ABI[1], a) .. self:arg_bytes(ABI[2], b)
+      .. self:arg_bytes(ABI[3], c) .. self:arg_bytes(ABI[4], d) .. callb
+    arity = 4; keys = { a, b, c, d }
+  elseif c then
+    bytes = self:arg_bytes(ABI[1], a) .. self:arg_bytes(ABI[2], b)
+      .. self:arg_bytes(ABI[3], c) .. callb
+    arity = 3; keys = { a, b, c }
+  elseif b then
+    bytes = self:arg_bytes(ABI[1], a) .. self:arg_bytes(ABI[2], b) .. callb
+    arity = 2; keys = { a, b }
+  elseif a then
+    bytes = self:arg_bytes(ABI[1], a) .. callb
+    arity = 1; keys = { a }
+  else
+    bytes = callb; arity = 0; keys = {}
+  end
+  self.asm:raw(bytes)
+  if CALL_CACHE_N < CALL_CACHE_MAX then
+    if not t then t = {}; CALL_CACHE[hid] = t end
+    local root = t[arity]
+    if not root then
+      root = {}
+      t[arity] = root
+    end
+    local curn = root
+    for i = 1, arity do
+      local key = keys[i]
+      if i == arity then
+        if curn[key] == nil then curn[key] = bytes; CALL_CACHE_N = CALL_CACHE_N + 1 end
+      else
+        local nxt = curn[key]
+        if not nxt then nxt = {}; curn[key] = nxt end
+        curn = nxt
+      end
+    end
+  end
 end
 
 function Emitter:slot(n)
-  local t = self.slot_specs[n]
-  if not t then t = { k = K_SLOT, n = n, off = n * 16 }; self.slot_specs[n] = t end
+  local t = SLOT_SPECS[n]
+  if not t then t = { k = K_SLOT, n = n, off = n * 16 }; SLOT_SPECS[n] = t end
   return t
 end
 function Emitter:S() return SPEC_S end
 function Emitter:imm(v)
-  local t = self.imm_specs[v]
-  if not t then t = { k = K_IMM, v = v }; self.imm_specs[v] = t end
+  local t = IMM_SPECS[v]
+  if not t then
+    t = { k = K_IMM, v = v }
+    if IMM_SPECS_N < SPEC_CACHE_MAX then IMM_SPECS[v] = t; IMM_SPECS_N = IMM_SPECS_N + 1 end
+  end
   return t
 end
 function Emitter:dataoff(off)
-  local t = self.data_specs[off]
-  if not t then t = { k = K_DATA, off = off }; self.data_specs[off] = t end
+  local t = DATA_SPECS[off]
+  if not t then
+    t = { k = K_DATA, off = off }
+    if DATA_SPECS_N < SPEC_CACHE_MAX * 2 then DATA_SPECS[off] = t; DATA_SPECS_N = DATA_SPECS_N + 1 end
+  end
+  return t
+end
+function Emitter:imm64(kind, bytes)
+  local key = kind == K_IMM64B and ("b" .. bytes) or ("n" .. bytes)
+  local t = IMM64_SPECS[key]
+  if not t then
+    t = { k = kind, v = bytes }
+    if IMM64_SPECS_N < SPEC_CACHE_MAX then IMM64_SPECS[key] = t; IMM64_SPECS_N = IMM64_SPECS_N + 1 end
+  end
   return t
 end
 function Emitter:null() return SPEC_NULL end
 function Emitter:fr() return SPEC_FR end
 function Emitter:cellsptr(n)
-  local t = self.cell_specs[n]
-  if not t then t = { k = K_CELLSPTR, n = n }; self.cell_specs[n] = t end
+  local disp = self:cells_disp(n)
+  local t = CELLPTR_SPECS[disp]
+  if not t then t = { k = K_CELLSPTR, disp = disp }; CELLPTR_SPECS[disp] = t end
   return t
 end
 function Emitter:rptr() return SPEC_RPTR end
@@ -480,18 +728,316 @@ end
 function Emitter:emit_setwhere(fn, instr)
   if not instr.line or instr.line == self.lastline then return end
   self.lastline = instr.line
+  self.varinfo_clean = true
   local off = self:data_where(fn, instr.line)
-  self:call(H.setwhere, self:S(), self:dataoff(off), self:imm(instr.line))
+  self:call(H.setwhere, SPEC_S, self:dataoff(off), self:imm(instr.line))
 end
 
 function Emitter:emit_varinfo_map(map, idx, op)
-  if map[idx] then
-    local off = self:data_varinfo(map[idx])
-    self:call(H.varinfo, self:S(), self:dataoff(off))
-  elseif ir.may_fail(op) then
-    self:call(H.varinfo, self:S(), self:null())
+  local m = map[idx]
+  if m then
+    local off = self:data_varinfo(m)
+    self:call(H.varinfo, SPEC_S, self:dataoff(off))
+    self.varinfo_clean = false
+  elseif MAY_FAIL[op] then
+    if not self.varinfo_clean then
+      self:call(H.varinfo, SPEC_S, SPEC_NULL)
+    end
   end
 end
+
+local PRO_BASE, PRO_BASE_N = {}, 0
+local PRO_TAIL, PRO_TAIL_N = {}, 0
+local B_PUSH_RBP = "\x55"
+local B_MOV_RBP_RSP = "\x48\x89\xE5"
+local B_LEAVE = "\xC9"
+local B_RET = "\xC3"
+
+-- Per-opcode emission handlers.  A dispatch table replaces a long
+-- if/elseif chain on opcode strings (a large win for the native compiler
+-- itself, where every comparison and method call is a runtime helper).
+local HANDLERS = {}
+
+local function h_move(self, fn, instr, a)
+  call_fast(a, H.move, SLOT_SPECS[instr.dst], SLOT_SPECS[instr.src])
+end
+HANDLERS.MOVE = h_move
+
+local function h_loadk(self, fn, instr, a)
+  local c = fn.consts[instr.k]
+  local kind = c.kind
+  if kind == "nil" then
+    call_fast(a, H.loadnil, SLOT_SPECS[instr.dst])
+  elseif kind == "bool" then
+    call_fast(a, H.loadbool, SLOT_SPECS[instr.dst], self:imm(c.value and 1 or 0))
+  elseif kind == "int" then
+    call_fast(a, H.loadint, SLOT_SPECS[instr.dst], self:imm64(K_IMM64B, int64_bytes(c.text)))
+  elseif kind == "num" then
+    call_fast(a, H.loadnumbits, SLOT_SPECS[instr.dst], self:imm64(K_IMM64B, double_bytes(c.value)))
+  elseif kind == "str" then
+    local off = self:data_str(c.value)
+    self:call(H.loadstr, SPEC_S, SLOT_SPECS[instr.dst], self:dataoff(off), self:imm(#c.value))
+  else
+    error("x64 backend: unknown constant kind " .. tostring(kind))
+  end
+end
+HANDLERS.LOADK = h_loadk
+
+local function h_loadnil(self, fn, instr, a)
+  call_fast(a, H.loadnil, SLOT_SPECS[instr.dst])
+end
+HANDLERS.LOADNIL = h_loadnil
+
+local function h_newtable(self, fn, instr, a)
+  call_fast(a, H.newtable, SPEC_S, SLOT_SPECS[instr.dst])
+end
+HANDLERS.NEWTABLE = h_newtable
+
+local function h_gettable(self, fn, instr, a)
+  call_fast(a, H.gettable, SPEC_S, SLOT_SPECS[instr.dst], SLOT_SPECS[instr.obj], SLOT_SPECS[instr.key])
+end
+HANDLERS.GETTABLE = h_gettable
+
+local function h_settable(self, fn, instr, a)
+  call_fast(a, H.settable, SPEC_S, SLOT_SPECS[instr.table], SLOT_SPECS[instr.key], SLOT_SPECS[instr.value])
+end
+HANDLERS.SETTABLE = h_settable
+
+local function h_getfield(self, fn, instr, a)
+  local c = fn.consts[instr.k]
+  local off = self:data_str(c.value)
+  self:call(H.getfield, SPEC_S, SLOT_SPECS[instr.dst], SLOT_SPECS[instr.obj],
+    self:dataoff(off), self:imm(#c.value))
+end
+HANDLERS.GETFIELD = h_getfield
+
+local function h_setfield(self, fn, instr, a)
+  local c = fn.consts[instr.k]
+  local off = self:data_str(c.value)
+  self:call(H.setfield, SPEC_S, SLOT_SPECS[instr.obj], self:dataoff(off),
+    self:imm(#c.value), SLOT_SPECS[instr.src])
+end
+HANDLERS.SETFIELD = h_setfield
+
+local function h_getupval(self, fn, instr, a)
+  call_fast(a, H.getupval, SPEC_CL, SLOT_SPECS[instr.dst], self:imm(instr.index - 1))
+end
+HANDLERS.GETUPVAL = h_getupval
+
+local function h_setupval(self, fn, instr, a)
+  call_fast(a, H.setupval, SPEC_CL, self:imm(instr.index - 1), SLOT_SPECS[instr.src])
+end
+HANDLERS.SETUPVAL = h_setupval
+
+local function h_newcell(self, fn, instr, a)
+  local src = instr.src and SLOT_SPECS[instr.src] or SPEC_NULL
+  call_fast(a, H.newcell, SPEC_S, self:cellsptr(instr.dst), src)
+end
+HANDLERS.NEWCELL = h_newcell
+
+local function h_getcell(self, fn, instr, a)
+  call_fast(a, H.getcell, SLOT_SPECS[instr.dst], self:cellsptr(instr.cell))
+end
+HANDLERS.GETCELL = h_getcell
+
+local function h_setcell(self, fn, instr, a)
+  call_fast(a, H.setcell, self:cellsptr(instr.cell), SLOT_SPECS[instr.src])
+end
+HANDLERS.SETCELL = h_setcell
+
+local function h_closure(self, fn, instr, a)
+  local target = self.byid[instr.fid]
+  local nup = target and #target.upvalues or 0
+  self:call(H.newclosure, SPEC_S, SLOT_SPECS[instr.dst],
+    { k = K_FNPTR, fn = instr.fid }, self:imm(nup), self:dataoff(self.desc_off[instr.fid]))
+  if target then
+    for i, uv in ipairs(target.upvalues) do
+      if uv.from_local ~= nil then
+        call_fast(a, H.clink_cell, SLOT_SPECS[instr.dst], self:imm(i - 1), self:cellsptr(uv.from_local))
+      else
+        call_fast(a, H.clink_up, SLOT_SPECS[instr.dst], self:imm(i - 1), SPEC_CL,
+          self:imm((uv.from_upvalue or 1) - 1))
+      end
+    end
+  end
+end
+HANDLERS.CLOSURE = h_closure
+
+for opname, hname in pairs(ARITH_BIN) do
+  local hid = H[hname]
+  HANDLERS[opname] = function(self, fn, instr, a)
+    call_fast(a, hid, SPEC_S, SLOT_SPECS[instr.dst], SLOT_SPECS[instr.a], SLOT_SPECS[instr.b])
+  end
+end
+for opname, hname in pairs(ARITH_UN) do
+  local hid = H[hname]
+  HANDLERS[opname] = function(self, fn, instr, a)
+    call_fast(a, hid, SPEC_S, SLOT_SPECS[instr.dst], SLOT_SPECS[instr.a])
+  end
+end
+
+local function h_lnot(self, fn, instr, a)
+  call_fast(a, H.lnot, SLOT_SPECS[instr.dst], SLOT_SPECS[instr.a])
+end
+HANDLERS.NOT = h_lnot
+
+local function h_jmp(self, fn, instr, a)
+  if instr.close_to then
+    self:emit_setwhere(fn, instr)
+    call_fast(a, H.close_to, SPEC_S, SPEC_FR, self:imm(instr.close_to))
+  end
+  call_fast(a, H.hook_count, SPEC_S)
+  a:jmp("b:" .. fn.id .. ":" .. instr.target.id)
+end
+HANDLERS.JMP = h_jmp
+
+local function h_jmpif(self, fn, instr, a)
+  call_fast(a, H.hook_count, SPEC_S)
+  call_fast(a, H.truthy, SLOT_SPECS[instr.cond])
+  a:raw("\x85\xC0")
+  a:jcc(A.CC.jne, "b:" .. fn.id .. ":" .. instr.target.id)
+end
+HANDLERS.JMPIF = h_jmpif
+
+local function h_jmpifnot(self, fn, instr, a)
+  call_fast(a, H.hook_count, SPEC_S)
+  call_fast(a, H.truthy, SLOT_SPECS[instr.cond])
+  a:raw("\x85\xC0")
+  a:jcc(A.CC.je, "b:" .. fn.id .. ":" .. instr.target.id)
+end
+HANDLERS.JMPIFNOT = h_jmpifnot
+
+local function h_call(self, fn, instr, a)
+  if instr.callname then
+    local noff = self:data_cstr(instr.callname)
+    local woff = self:data_cstr(instr.callwhat or "")
+    self:call(H.setcallname, SPEC_S, self:dataoff(noff), self:dataoff(woff), self:imm(0))
+  end
+  a:raw(E.s_reg(R.rdi))
+  self:emit_arg_slow(R.rsi, SLOT_SPECS[instr.base])
+  if instr.nargs and instr.nargs >= 0 then
+    a:raw(E.mov_r32_imm32(R.rdx, instr.nargs))
+  else
+    a:raw(E.top_reg(R.rax))
+    a:raw(E.sub_r32_imm(R.rax, instr.base + 1))
+    a:raw(E.mov_r32_r(R.rdx, R.rax))
+  end
+  a:raw(E.mov_r32_imm32(R.rcx, instr.nres))
+  a:raw(E.call_helper(H.call * 8))
+  if instr.nres == -1 then
+    a:raw(E.add_r32_imm(R.rax, instr.base))
+    a:raw(E.mov_m32_r(R.rbp, -72, R.rax))
+  end
+end
+HANDLERS.CALL = h_call
+
+local function h_tailcall(self, fn, instr, a, epilogue)
+  if instr.callname then
+    local noff = self:data_cstr(instr.callname)
+    local woff = self:data_cstr(instr.callwhat or "")
+    self:call(H.setcallname, SPEC_S, self:dataoff(noff), self:dataoff(woff), self:imm(1))
+  end
+  a:raw(E.s_reg(R.rdi))
+  a:raw(E.fr_reg(R.rsi))
+  self:emit_arg_slow(R.rdx, SLOT_SPECS[instr.base])
+  if instr.nargs and instr.nargs >= 0 then
+    a:raw(E.mov_r32_imm32(R.rcx, instr.nargs))
+  else
+    a:raw(E.top_reg(R.rax))
+    a:raw(E.sub_r32_imm(R.rax, instr.base + 1))
+    a:raw(E.mov_r32_r(R.rcx, R.rax))
+  end
+  a:raw(E.call_helper(H.tailcall * 8))
+  a:raw(E.mov_r32_imm32(R.rax, 4294967295))
+  a:jmp(epilogue)
+end
+HANDLERS.TAILCALL = h_tailcall
+
+local function h_return(self, fn, instr, a, epilogue)
+  a:raw(E.s_reg(R.rdi))
+  a:raw(E.fr_reg(R.rsi))
+  a:raw(E.out_reg(R.rdx))
+  a:raw(E.outcap_reg(R.rcx))
+  self:emit_arg_slow(R.r8, SLOT_SPECS[instr.base])
+  if instr.n >= 0 then
+    a:raw(E.mov_r32_imm32(R.r9, instr.n))
+  else
+    a:raw(E.top_reg(R.rax))
+    a:raw(E.sub_r32_imm(R.rax, instr.base))
+    a:raw(E.mov_r32_r(R.r9, R.rax))
+  end
+  a:raw(E.call_helper(H.ret * 8))
+  a:jmp(epilogue)
+end
+HANDLERS.RETURN = h_return
+
+local function h_vararg(self, fn, instr, a)
+  self:emit_arg_slow(R.rdi, SPEC_ARGS)
+  self:emit_arg_slow(R.rsi, SPEC_NARGS)
+  a:raw(E.mov_r32_imm32(R.rdx, fn.params or 0))
+  self:emit_arg_slow(R.rcx, SLOT_SPECS[instr.dst])
+  a:raw(E.mov_r32_imm32(R.r8, instr.n))
+  a:raw(E.fsize_reg(R.r9))
+  if instr.dst ~= 0 then a:raw(E.sub_r32_imm(R.r9, instr.dst)) end
+  a:raw(E.call_helper(H.vararg * 8))
+  if instr.n == -1 then
+    if instr.dst ~= 0 then a:raw(E.add_r32_imm(R.rax, instr.dst)) end
+    a:raw(E.mov_m32_r(R.rbp, -72, R.rax))
+  end
+end
+HANDLERS.VARARG = h_vararg
+
+local function h_forprep(self, fn, instr, a)
+  call_fast(a, H.forprep, SPEC_S, SLOT_SPECS[instr.base])
+  a:raw("\x85\xC0")
+  a:jcc(A.CC.je, "b:" .. fn.id .. ":" .. instr.target.id)
+end
+HANDLERS.FORPREP = h_forprep
+
+local function h_forloop(self, fn, instr, a)
+  call_fast(a, H.hook_count, SPEC_S)
+  call_fast(a, H.fornext, SPEC_S, SLOT_SPECS[instr.base])
+  a:raw("\x85\xC0")
+  a:jcc(A.CC.jne, "b:" .. fn.id .. ":" .. instr.target.id)
+end
+HANDLERS.FORLOOP = h_forloop
+
+local function h_setlist(self, fn, instr, a)
+  self:emit_arg_slow(R.rdi, SPEC_S)
+  self:emit_arg_slow(R.rsi, SLOT_SPECS[instr.table])
+  a:raw(E.mov_r32_imm32(R.rdx, instr.start))
+  self:emit_arg_slow(R.rcx, SLOT_SPECS[instr.base])
+  if instr.count >= 0 then
+    a:raw(E.mov_r32_imm32(R.r8, instr.count))
+  else
+    a:raw(E.top_reg(R.rax))
+    a:raw(E.sub_r32_imm(R.rax, instr.base))
+    a:raw(E.mov_r32_r(R.r8, R.rax))
+  end
+  a:raw(E.call_helper(H.setlist * 8))
+end
+HANDLERS.SETLIST = h_setlist
+
+local function h_tbc(self, fn, instr, a)
+  call_fast(a, H.tbc, SPEC_S, SPEC_FR, self:imm(instr.slot),
+    self:imm((instr.iscell == 1 or instr.iscell == true) and 1 or 0))
+end
+HANDLERS.TBC = h_tbc
+
+local function h_close(self, fn, instr, a)
+  call_fast(a, H.close_to, SPEC_S, SPEC_FR, self:imm(instr.level))
+end
+HANDLERS.CLOSE = h_close
+
+local function h_scrub(self, fn, instr, a)
+  call_fast(a, H.scrub, SPEC_RPTR, self:imm(instr.base), self:imm(instr.count))
+end
+HANDLERS.SCRUB = h_scrub
+
+local function h_scrubcell(self, fn, instr, a)
+  call_fast(a, H.clearcell, self:cellsptr(instr.slot))
+end
+HANDLERS.SCRUBCELL = h_scrubcell
 
 function Emitter:emit_function(fn)
   local asm = self.asm
@@ -503,310 +1049,161 @@ function Emitter:emit_function(fn)
   local framesize = nslots
   local C = math.max(nslots, 1) * 8
   self.cell_count[fn.id] = math.max(nslots, 1)
-  local used = 200 + C
+  local save12 = -(200 + C + 16)
+  local save13 = -(200 + C + 8)
+  local used = 200 + C + 16
   local frame_size = math.ceil(used / 16) * 16
   self.frame_size = frame_size
 
   -- Fixed local offsets from rbp:
   --   -8 S, -16 cl, -24 args, -32 nargs, -40 out, -48 outcap,
-  --   -56 rptr, -64 fsize, -72 top; fr at -200..-73; cells below.
+  --   -56 rptr, -64 fsize, -72 top; fr at -200..-73; cells below;
+  --   saved r12/r13 below the cell array.
+  --   r12 = data base, r13 = register window r (callee-saved).
   a:label("fn:" .. fn.id)
-  a:push_rbp()
-  a:mov_rbp_rsp()
-  a:sub_rsp_imm(frame_size)
-  a:mov_m64_r(R.rbp, -8, R.rdi)
-  a:mov_m64_r(R.rbp, -16, R.rsi)
-  a:mov_m64_r(R.rbp, -24, R.rdx)
-  a:mov_m32_r(R.rbp, -32, R.rcx)
-  a:mov_m64_r(R.rbp, -40, R.r8)
-  a:mov_m32_r(R.rbp, -48, R.r9)
-
-  -- fsize_
-  if fn.is_vararg then
-    a:mov_r32_m(R.rax, R.rbp, -32)
-    if (fn.params or 0) ~= 0 then a:sub_r32_imm(R.rax, fn.params or 0) end
-    a:test_r32_r(R.rax, R.rax)
-    local ok = "fsok_" .. fn.id
-    a:jcc(A.CC.jns, ok)
-    a:xor_r32_r(R.rax, R.rax)
-    a:label(ok)
-    if framesize ~= 0 then a:add_r32_imm(R.rax, framesize) end
-    a:mov_m32_r(R.rbp, -64, R.rax)
-  else
-    a:mov_m32_imm(R.rbp, -64, framesize)
+  local base = PRO_BASE[C]
+  if not base then
+    base = B_PUSH_RBP .. B_MOV_RBP_RSP .. E.sub_rsp(frame_size)
+      .. E.mov_m64_r(R.rbp, save12, R.r12)
+      .. E.mov_m64_r(R.rbp, save13, R.r13)
+      .. E.mov_m64_r(R.rbp, -8, R.rdi)
+      .. E.mov_m64_r(R.rbp, -16, R.rsi)
+      .. E.mov_m64_r(R.rbp, -24, R.rdx)
+      .. E.mov_m32_r(R.rbp, -32, R.rcx)
+      .. E.mov_m64_r(R.rbp, -40, R.r8)
+      .. E.mov_m32_r(R.rbp, -48, R.r9)
+    if PRO_BASE_N < 512 then PRO_BASE[C] = base; PRO_BASE_N = PRO_BASE_N + 1 end
   end
-
-  -- r = lnc_stack_alloc(S, fsize_)
-  a:mov_r64_m(R.rdi, R.rbp, -8)
-  if fn.is_vararg then a:mov_r32_m(R.rsi, R.rbp, -64)
-  else a:mov_r32_imm32(R.rsi, framesize) end
-  a:call_helper(H.stack_alloc * 8)
-  a:mov_m64_r(R.rbp, -56, R.rax)
-
-  -- zero cells
-  if fn.has_cells then
-    a:lea_r64_ebp(R.rdi, -(200 + C))
-    a:mov_r32_imm32(R.rsi, math.max(framesize, 1))
-    a:call_helper(H.zerocells * 8)
-  end
-
-  -- initregs(r, fsize)
-  a:mov_r64_m(R.rdi, R.rbp, -56)
-  if fn.is_vararg then a:mov_r32_m(R.rsi, R.rbp, -64)
-  else a:mov_r32_imm32(R.rsi, framesize) end
-  a:call_helper(H.initregs * 8)
-
-  -- setparams(r, params, args, nargs)
-  a:mov_r64_m(R.rdi, R.rbp, -56)
-  a:mov_r32_imm32(R.rsi, fn.params or 0)
-  a:mov_r64_m(R.rdx, R.rbp, -24)
-  a:mov_r32_m(R.rcx, R.rbp, -32)
-  a:call_helper(H.setparams * 8)
-
-  -- pushframe(S, &fr, r, n, cells, ncells)
-  a:mov_r64_m(R.rdi, R.rbp, -8)
-  a:lea_r64_ebp(R.rsi, -200)
-  a:mov_r64_m(R.rdx, R.rbp, -56)
-  if fn.is_vararg then a:mov_r32_m(R.rcx, R.rbp, -64)
-  else a:mov_r32_imm32(R.rcx, framesize) end
-  if fn.has_cells then
-    a:lea_r64_ebp(R.r8, -(200 + C))
-    a:mov_r32_imm32(R.r9, math.max(framesize, 1))
-  else
-    a:xor_r32_r(R.r8, R.r8)
-    a:xor_r32_r(R.r9, R.r9)
-  end
-  a:call_helper(H.pushframe * 8)
-
-  -- fr.cl = cl
-  a:lea_r64_ebp(R.rdi, -200)
-  a:mov_r64_m(R.rsi, R.rbp, -16)
-  a:call_helper(H.setframecl * 8)
-
+  a:raw(base)
+  a:lea_r64_rip_data(R.r12, 0)
+  local params = fn.params or 0
+  local has_cells = fn.has_cells and 1 or 0
+  local isvar = fn.is_vararg and 1 or 0
+  local env_code = 0
   if fn.env_slot then
-    if self.opts.env_upvalue then
-      -- Main chunk of a raw load(): _ENV is the first closure upvalue
-      -- (initialized by the loader to the requested environment).
-      self:call(H.getupval, self:cl(), self:slot(fn.env_slot), self:imm(0))
-    else
-      a:mov_r64_m(R.rdi, R.rbp, -8)
-      self:emit_arg(R.rsi, self:slot(fn.env_slot))
-      a:call_helper(H.setenv * 8)
-    end
+    env_code = (self.opts.env_upvalue and 1000 or 2000) + fn.env_slot
   end
-  a:mov_r64_m(R.rdi, R.rbp, -8)
-  a:call_helper(H.entry_hook * 8)
-  a:mov_m32_imm(R.rbp, -72, 0)
+  local shape = ((((params * 4096 + framesize) * 4 + has_cells * 2 + isvar) * 4096) + env_code)
+  local tail = PRO_TAIL[shape]
+  if not tail then
+    local t = {}
+    local function add(x) t[#t + 1] = x end
+    if fn.is_vararg then
+      add(E.nargs_reg(R.rax))
+      if params ~= 0 then add(E.sub_r32_imm(R.rax, params)) end
+      add(E.xor_r32(R.rcx))
+      add("\x85\xC0")
+      add("\x0F\x48\xC1") -- cmovs eax, ecx (clamp extra args to zero)
+      if framesize ~= 0 then add(E.add_r32_imm(R.rax, framesize)) end
+      add(E.mov_m32_r(R.rbp, -64, R.rax))
+    else
+      add(E.mov_m32_imm(R.rbp, -64, framesize))
+    end
+    add(E.s_reg(R.rdi))
+    if fn.is_vararg then add(E.fsize_reg(R.rsi)) else add(E.mov_r32_imm32(R.rsi, framesize)) end
+    add(E.call_helper(H.stack_alloc * 8))
+    add(E.mov_m64_r(R.rbp, -56, R.rax))
+    add(E.mov_r64_r(R.r13, R.rax))
+    if fn.has_cells then
+      add(E.lea_base_disp(R.rdi, R.rbp, -(200 + C)))
+      add(E.mov_r32_imm32(R.rsi, framesize > 0 and framesize or 1))
+      add(E.call_helper(H.zerocells * 8))
+    end
+    add(E.rptr_reg(R.rdi))
+    if fn.is_vararg then add(E.fsize_reg(R.rsi)) else add(E.mov_r32_imm32(R.rsi, framesize)) end
+    add(E.call_helper(H.initregs * 8))
+    add(E.rptr_reg(R.rdi))
+    add(E.mov_r32_imm32(R.rsi, params))
+    add(E.args_reg(R.rdx))
+    add(E.nargs_reg(R.rcx))
+    add(E.call_helper(H.setparams * 8))
+    add(E.s_reg(R.rdi))
+    add(E.fr_reg(R.rsi))
+    add(E.rptr_reg(R.rdx))
+    if fn.is_vararg then add(E.fsize_reg(R.rcx)) else add(E.mov_r32_imm32(R.rcx, framesize)) end
+    if fn.has_cells then
+      add(E.lea_base_disp(R.r8, R.rbp, -(200 + C)))
+      add(E.mov_r32_imm32(R.r9, framesize > 0 and framesize or 1))
+    else
+      add(E.xor_r32(R.r8))
+      add(E.xor_r32(R.r9))
+    end
+    add(E.call_helper(H.pushframe * 8))
+    add(E.fr_reg(R.rdi))
+    add(E.cl_reg(R.rsi))
+    add(E.call_helper(H.setframecl * 8))
+    if fn.env_slot then
+      if self.opts.env_upvalue then
+        add(E.cl_reg(R.rdi))
+        add(E.slot_reg(R.rsi, fn.env_slot * 16))
+        add(E.mov_r32_imm32(R.rdx, 0))
+        add(E.call_helper(H.getupval * 8))
+      else
+        add(E.s_reg(R.rdi))
+        add(E.slot_reg(R.rsi, fn.env_slot * 16))
+        add(E.call_helper(H.setenv * 8))
+      end
+    end
+    add(E.s_reg(R.rdi))
+    add(E.call_helper(H.entry_hook * 8))
+    add(E.mov_m32_imm(R.rbp, -72, 0))
+    tail = table.concat(t)
+    if PRO_TAIL_N < 4096 then PRO_TAIL[shape] = tail; PRO_TAIL_N = PRO_TAIL_N + 1 end
+  end
+  a:raw(tail)
 
   if t0 then prof.record("fast:x64prologue", os.clock() - t0); t0 = os.clock() end
   self.lastline = nil
-  local varinfos = compute_varinfos(fn)
+  local varinfos
+  do
+    local any_fail = false
+    for _, block in ipairs(fn.blocks) do
+      for _, instr in ipairs(block.instrs) do
+        if MAY_FAIL[instr.op] then any_fail = true; break end
+      end
+      if any_fail then break end
+    end
+    varinfos = any_fail and compute_varinfos(fn) or {}
+  end
   if t0 then prof.record("fast:x64varinfo", os.clock() - t0); t0 = os.clock() end
   local epilogue = "ep:" .. fn.id
 
   for _, block in ipairs(fn.blocks) do
     a:label("b:" .. fn.id .. ":" .. block.id)
+    self.varinfo_clean = false
     local vmap = varinfos[block.id] or {}
     for idx, instr in ipairs(block.instrs) do
       local op = instr.op
-      self:emit_setwhere(fn, instr)
-      self:emit_varinfo_map(vmap, idx, op)
-
-      if op == "MOVE" then
-        self:call(H.move, self:slot(instr.dst), self:slot(instr.src))
-      elseif op == "LOADK" then
-        local c = fn.consts[instr.k]
-        if c.kind == "nil" then
-          self:call(H.loadnil, self:slot(instr.dst))
-        elseif c.kind == "bool" then
-          self:call(H.loadbool, self:slot(instr.dst), self:imm(c.value and 1 or 0))
-        elseif c.kind == "int" then
-          self:call(H.loadint, self:slot(instr.dst), { k = K_IMM64B, v = int64_bytes(c.text) })
-        elseif c.kind == "num" then
-          self:call(H.loadnumbits, self:slot(instr.dst), { k = K_IMM64B, v = double_bytes(c.value) })
-        elseif c.kind == "str" then
-          local off = self:data_str(c.value)
-          self:call(H.loadstr, self:S(), self:slot(instr.dst), self:dataoff(off), self:imm(#c.value))
-        else
-          error("x64 backend: unknown constant kind " .. tostring(c.kind))
-        end
-      elseif op == "LOADNIL" then
-        self:call(H.loadnil, self:slot(instr.dst))
-      elseif op == "NEWTABLE" then
-        self:call(H.newtable, self:S(), self:slot(instr.dst))
-      elseif op == "GETTABLE" then
-        self:call(H.gettable, self:S(), self:slot(instr.dst), self:slot(instr.obj), self:slot(instr.key))
-      elseif op == "SETTABLE" then
-        self:call(H.settable, self:S(), self:slot(instr.table), self:slot(instr.key), self:slot(instr.value))
-      elseif op == "GETFIELD" then
-        local c = fn.consts[instr.k]
-        local off = self:data_str(c.value)
-        self:call(H.getfield, self:S(), self:slot(instr.dst), self:slot(instr.obj), self:dataoff(off), self:imm(#c.value))
-      elseif op == "SETFIELD" then
-        local c = fn.consts[instr.k]
-        local off = self:data_str(c.value)
-        self:call(H.setfield, self:S(), self:slot(instr.obj), self:dataoff(off), self:imm(#c.value), self:slot(instr.src))
-      elseif op == "GETUPVAL" then
-        self:call(H.getupval, self:cl(), self:slot(instr.dst), self:imm(instr.index - 1))
-      elseif op == "SETUPVAL" then
-        self:call(H.setupval, self:cl(), self:imm(instr.index - 1), self:slot(instr.src))
-      elseif op == "NEWCELL" then
-        local src = instr.src and self:slot(instr.src) or self:null()
-        self:call(H.newcell, self:S(), self:cellsptr(instr.dst), src)
-      elseif op == "GETCELL" then
-        self:call(H.getcell, self:slot(instr.dst), self:cellsptr(instr.cell))
-      elseif op == "SETCELL" then
-        self:call(H.setcell, self:cellsptr(instr.cell), self:slot(instr.src))
-      elseif op == "CLOSURE" then
-        local target = self.byid[instr.fid]
-        local nup = target and #target.upvalues or 0
-        self:call(H.newclosure, self:S(), self:slot(instr.dst), { k = K_FNPTR, fn = instr.fid }, self:imm(nup), self:dataoff(self.desc_off[instr.fid]))
-        if target then
-          for i, uv in ipairs(target.upvalues) do
-            if uv.from_local ~= nil then
-              self:call(H.clink_cell, self:slot(instr.dst), self:imm(i - 1), self:cellsptr(uv.from_local))
-            else
-              self:call(H.clink_up, self:slot(instr.dst), self:imm(i - 1), self:cl(), self:imm((uv.from_upvalue or 1) - 1))
-            end
-          end
-        end
-      elseif ARITH_BIN[op] then
-        self:call(H[ARITH_BIN[op]], self:S(), self:slot(instr.dst), self:slot(instr.a), self:slot(instr.b))
-      elseif ARITH_UN[op] then
-        self:call(H[ARITH_UN[op]], self:S(), self:slot(instr.dst), self:slot(instr.a))
-      elseif op == "NOT" then
-        self:call(H.lnot, self:slot(instr.dst), self:slot(instr.a))
-      elseif op == "JMP" then
-        if instr.close_to then
-          self:emit_setwhere(fn, instr)
-          self:call(H.close_to, self:S(), self:fr(), self:imm(instr.close_to))
-        end
-        self:call(H.hook_count, self:S())
-        a:jmp("b:" .. fn.id .. ":" .. instr.target.id)
-      elseif op == "JMPIF" or op == "JMPIFNOT" then
-        self:call(H.hook_count, self:S())
-        self:call(H.truthy, self:slot(instr.cond))
-        a:test_r32_r(R.rax, R.rax)
-        if op == "JMPIF" then
-          a:jcc(A.CC.jne, "b:" .. fn.id .. ":" .. instr.target.id)
-        else
-          a:jcc(A.CC.je, "b:" .. fn.id .. ":" .. instr.target.id)
-        end
-      elseif op == "CALL" then
-        if instr.callname then
-          local noff = self:data_cstr(instr.callname)
-          local woff = self:data_cstr(instr.callwhat or "")
-          self:call(H.setcallname, self:S(), self:dataoff(noff), self:dataoff(woff), self:imm(0))
-        end
-        a:mov_r64_m(R.rdi, R.rbp, -8)
-        self:emit_arg(R.rsi, self:slot(instr.base))
-        if instr.nargs and instr.nargs >= 0 then
-          a:mov_r32_imm32(R.rdx, instr.nargs)
-        else
-          a:mov_r32_m(R.rax, R.rbp, -72)
-          a:sub_r32_imm(R.rax, instr.base + 1)
-          a:mov_r32_r(R.rdx, R.rax)
-        end
-        a:mov_r32_imm32(R.rcx, instr.nres)
-        a:call_helper(H.call * 8)
-        if instr.nres == -1 then
-          a:add_r32_imm(R.rax, instr.base)
-          a:mov_m32_r(R.rbp, -72, R.rax)
-        end
-      elseif op == "TAILCALL" then
-        if instr.callname then
-          local noff = self:data_cstr(instr.callname)
-          local woff = self:data_cstr(instr.callwhat or "")
-          self:call(H.setcallname, self:S(), self:dataoff(noff), self:dataoff(woff), self:imm(1))
-        end
-        a:mov_r64_m(R.rdi, R.rbp, -8)
-        a:lea_r64_ebp(R.rsi, -200)
-        self:emit_arg(R.rdx, self:slot(instr.base))
-        if instr.nargs and instr.nargs >= 0 then
-          a:mov_r32_imm32(R.rcx, instr.nargs)
-        else
-          a:mov_r32_m(R.rax, R.rbp, -72)
-          a:sub_r32_imm(R.rax, instr.base + 1)
-          a:mov_r32_r(R.rcx, R.rax)
-        end
-        a:call_helper(H.tailcall * 8)
-        a:mov_r32_imm32(R.rax, 4294967295)
-        a:jmp(epilogue)
-      elseif op == "RETURN" then
-        a:mov_r64_m(R.rdi, R.rbp, -8)
-        a:lea_r64_ebp(R.rsi, -200)
-        a:mov_r64_m(R.rdx, R.rbp, -40)
-        a:mov_r32_m(R.rcx, R.rbp, -48)
-        self:emit_arg(R.r8, self:slot(instr.base))
-        if instr.n >= 0 then
-          a:mov_r32_imm32(R.r9, instr.n)
-        else
-          a:mov_r32_m(R.rax, R.rbp, -72)
-          a:sub_r32_imm(R.rax, instr.base)
-          a:mov_r32_r(R.r9, R.rax)
-        end
-        a:call_helper(H.ret * 8)
-        a:jmp(epilogue)
-      elseif op == "VARARG" then
-        self:emit_arg(R.rdi, self:argsr())
-        self:emit_arg(R.rsi, self:nargsr())
-        a:mov_r32_imm32(R.rdx, fn.params or 0)
-        self:emit_arg(R.rcx, self:slot(instr.dst))
-        a:mov_r32_imm32(R.r8, instr.n)
-        a:mov_r32_m(R.r9, R.rbp, -64)
-        if instr.dst ~= 0 then a:sub_r32_imm(R.r9, instr.dst) end
-        a:call_helper(H.vararg * 8)
-        if instr.n == -1 then
-          if instr.dst ~= 0 then a:add_r32_imm(R.rax, instr.dst) end
-          a:mov_m32_r(R.rbp, -72, R.rax)
-        end
-      elseif op == "FORPREP" then
-        self:call(H.forprep, self:S(), self:slot(instr.base))
-        a:test_r32_r(R.rax, R.rax)
-        a:jcc(A.CC.je, "b:" .. fn.id .. ":" .. instr.target.id)
-      elseif op == "FORLOOP" then
-        self:call(H.hook_count, self:S())
-        self:call(H.fornext, self:S(), self:slot(instr.base))
-        a:test_r32_r(R.rax, R.rax)
-        a:jcc(A.CC.jne, "b:" .. fn.id .. ":" .. instr.target.id)
-      elseif op == "SETLIST" then
-        self:emit_arg(R.rdi, self:S())
-        self:emit_arg(R.rsi, self:slot(instr.table))
-        a:mov_r32_imm32(R.rdx, instr.start)
-        self:emit_arg(R.rcx, self:slot(instr.base))
-        if instr.count >= 0 then
-          a:mov_r32_imm32(R.r8, instr.count)
-        else
-          a:mov_r32_m(R.rax, R.rbp, -72)
-          a:sub_r32_imm(R.rax, instr.base)
-          a:mov_r32_r(R.r8, R.rax)
-        end
-        a:call_helper(H.setlist * 8)
-      elseif op == "TBC" then
-        self:call(H.tbc, self:S(), self:fr(), self:imm(instr.slot), self:imm((instr.iscell == 1 or instr.iscell == true) and 1 or 0))
-      elseif op == "CLOSE" then
-        self:call(H.close_to, self:S(), self:fr(), self:imm(instr.level))
-      elseif op == "SCRUB" then
-        self:call(H.scrub, self:rptr(), self:imm(instr.base), self:imm(instr.count))
-      elseif op == "SCRUBCELL" then
-        self:call(H.clearcell, self:cellsptr(instr.slot))
-      else
+      if instr.line and instr.line ~= self.lastline then
+        self:emit_setwhere(fn, instr)
+      end
+      local m = vmap[idx]
+      if m then
+        local moff = self:data_varinfo(m)
+        self:call(H.varinfo, SPEC_S, self:dataoff(moff))
+        self.varinfo_clean = false
+      elseif MAY_FAIL[op] and not self.varinfo_clean then
+        call_fast(a, H.varinfo, SPEC_S, SPEC_NULL)
+      end
+      local handler = HANDLERS[op]
+      if not handler then
         error("x64 backend: unhandled IR opcode " .. tostring(op))
       end
+      handler(self, fn, instr, a, epilogue)
     end
     if block.next and block.next.id ~= block.id + 1 then
-      self:call(H.hook_count, self:S())
+      call_fast(a, H.hook_count, SPEC_S)
       a:jmp("b:" .. fn.id .. ":" .. block.next.id)
     end
   end
 
   if t0 then prof.record("fast:x64body", os.clock() - t0); t0 = os.clock() end
   -- Fallthrough: pop the frame and return zero results.
-  self:call(H.popframe, self:S(), self:fr())
+  call_fast(a, H.popframe, SPEC_S, SPEC_FR)
   a:mov_r32_imm32(R.rax, 0)
   a:label(epilogue)
-  a:leave()
-  a:ret()
+  a:raw(E.mov_r64_m(R.r12, R.rbp, save12) .. E.mov_r64_m(R.r13, R.rbp, save13)
+    .. B_LEAVE .. B_RET)
   if t0 then prof.record("fast:x64tail", os.clock() - t0) end
 end
 
@@ -839,7 +1236,7 @@ function Emitter:run()
   -- Build the blob.
   local nfixups = #(asm._fixups or {})
   local header = "LNCJIT1\0"
-    .. asm_mod.u32(1)
+    .. asm_mod.u32(3)
     .. asm_mod.u32(#code)
     .. asm_mod.u32(#data)
     .. asm_mod.u32(nfixups)

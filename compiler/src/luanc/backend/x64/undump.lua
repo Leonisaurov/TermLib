@@ -94,7 +94,10 @@ local function parse_chunk(data)
   -- skip/validate header (runtime already checks the first 31 bytes)
   take(31)
   local root_nup = takeb()
+  local depth = 0
   local function parse_func(parent_source)
+    depth = depth + 1
+    if depth > 200 then error("too many nested functions", 0) end
     local source = load_string()
     if source == nil then source = parent_source end
     local proto = {
@@ -148,6 +151,7 @@ local function parse_chunk(data)
     for i = 1, np do
       proto.protos[i] = parse_func(proto.source)
     end
+    depth = depth - 1
     local nli = load_int()
     local li = take(nli)
     proto.lineinfo = {}
@@ -217,6 +221,7 @@ local function assign_ids(root)
     fn.is_vararg = (proto.is_vararg or 0) ~= 0
     fn.nslots = 1
     fn.line = proto.linedefined or 0
+    fn.lastline = proto.lastlinedefined or fn.line
     fn.source = proto.source or "=?"
     for i, kc in ipairs(proto.consts) do
       fn.consts[i] = kc

@@ -34,18 +34,36 @@ local SYMBOLS2 = {
 local SYMBOLS1 = {}
 for c in ("+-*/%^#&~|<>=(){}[];:,."):gmatch(".") do SYMBOLS1[c] = true end
 
-local function is_digit(b) return b >= 48 and b <= 57 end
-local function is_hexdigit(b)
-  return is_digit(b) or (b >= 97 and b <= 102) or (b >= 65 and b <= 70)
+-- Byte classification tables: one table lookup replaces several numeric
+-- comparisons and a function call in the hot scan loops.
+local DIGIT_B, HEX_B, ALPHA_B, ALNUM_B, SPACE_B, NEWLINE_B, CHARS = {}, {}, {}, {}, {}, {}, {}
+for b = 0, 255 do
+  local digit = b >= 48 and b <= 57
+  local alpha = (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 95
+  DIGIT_B[b] = digit
+  HEX_B[b] = digit or (b >= 97 and b <= 102) or (b >= 65 and b <= 70)
+  ALPHA_B[b] = alpha
+  ALNUM_B[b] = alpha or digit
+  SPACE_B[b] = b == 32 or b == 9 or b == 11 or b == 12
+  NEWLINE_B[b] = b == 10 or b == 13
+  CHARS[b] = string.char(b)
 end
-local function is_alpha(b)
-  return (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 95
+local function is_digit(b) return DIGIT_B[b] end
+local function is_hexdigit(b) return HEX_B[b] end
+local function is_alpha(b) return ALPHA_B[b] end
+local function is_alnum(b) return ALNUM_B[b] end
+local function is_space(b) return SPACE_B[b] end
+local function is_newline(b) return NEWLINE_B[b] end
+local byte = string.byte
+local sub = string.sub
+local SYMBOLS1_B = {}
+for b = 0, 255 do
+  local c = CHARS[b]
+  if SYMBOLS1[c] then SYMBOLS1_B[b] = c end
 end
-local function is_alnum(b) return is_alpha(b) or is_digit(b) end
-local function is_space(b)
-  return b == 32 or b == 9 or b == 11 or b == 12
-end
-local function is_newline(b) return b == 10 or b == 13 end
+local SYMBOLS2_FIRST = {}
+for sym in pairs(SYMBOLS2) do SYMBOLS2_FIRST[byte(sym, 1)] = true end
+local ESCAPES = nil
 
 -- How the reference shows a stray byte: printable symbols in quotes, any
 -- other byte as '<\N>' (luaX_token2str).
@@ -162,25 +180,28 @@ function Lexer:peek_char(off)
 end
 
 function Lexer:consume_newline()
-  local first = self.src:sub(self.pos, self.pos)
-  self.pos = self.pos + 1
-  local second = self.src:sub(self.pos, self.pos)
-  if is_newline(string.byte(second) or 0) and second ~= first then
-    self.pos = self.pos + 1
+  local src, pos = self.src, self.pos
+  local first = byte(src, pos) or 0
+  pos = pos + 1
+  local second = byte(src, pos) or 0
+  if NEWLINE_B[second] and second ~= first then
+    pos = pos + 1
   end
+  self.pos = pos
   self.line = self.line + 1
-  self.linestart = self.pos
+  self.linestart = pos
 end
 
 -- Level of a long bracket at the current position, or nil.
 function Lexer:long_bracket_level()
+  local src = self.src
   local p = self.pos + 1
   local level = 0
-  while self.src:sub(p, p) == "=" do
+  while byte(src, p) == 61 do
     level = level + 1
     p = p + 1
   end
-  if self.src:sub(p, p) == "[" then return level, p + 1 end
+  if byte(src, p) == 91 then return level, p + 1 end
   return nil
 end
 
@@ -226,8 +247,12 @@ function Lexer:read_string(delim)
   local start = self.pos
   self.pos = self.pos + 1
   local out = {}
-  local escapes = { a = "\a", b = "\b", f = "\f", n = "\n", r = "\r",
-                    t = "\t", v = "\v", ["\\"] = "\\", ['"'] = '"', ["'"] = "'" }
+  local escapes = ESCAPES
+  if not escapes then
+    escapes = { a = "\a", b = "\b", f = "\f", n = "\n", r = "\r",
+                t = "\t", v = "\v", ["\\"] = "\\", ['"'] = '"', ["'"] = "'" }
+    ESCAPES = escapes
+  end
   -- The reference reports the token read so far: "'" .. text .. "'".  The
   -- exact stop is the last byte the lexer examined (it is part of the
   -- message even when it was not consumed).
@@ -322,44 +347,37 @@ end
 function Lexer:read_numeral()
   local startline = self.line
   local startcol = self.pos - self.linestart + 1
-  local out = {}
-  out[#out + 1] = self.src:sub(self.pos, self.pos)
-  self.pos = self.pos + 1
-  local expo = "eE"
-  if out[1] == "0" then
-    local c = self.src:sub(self.pos, self.pos)
-    if c == "x" or c == "X" then
-      out[#out + 1] = c
-      self.pos = self.pos + 1
-      expo = "pP"
+  local src, n, pos = self.src, self.n, self.pos
+  local start = pos
+  pos = pos + 1
+  local expo1, expo2 = 101, 69 -- "eE"
+  if byte(src, start) == 48 then
+    local c = byte(src, pos)
+    if c == 120 or c == 88 then -- "xX"
+      pos = pos + 1
+      expo1, expo2 = 112, 80 -- "pP"
     end
   end
-  while self.pos <= self.n do
-    local b = string.byte(self.src, self.pos)
-    local c = self.src:sub(self.pos, self.pos)
-    if c == expo:sub(1, 1) or c == expo:sub(2, 2) then
-      out[#out + 1] = c
-      self.pos = self.pos + 1
-      local s = self.src:sub(self.pos, self.pos)
-      if s == "+" or s == "-" then
-        out[#out + 1] = s
-        self.pos = self.pos + 1
-      end
-    elseif is_hexdigit(b) or c == "." then
-      out[#out + 1] = c
-      self.pos = self.pos + 1
+  while pos <= n do
+    local b = byte(src, pos)
+    if b == expo1 or b == expo2 then
+      pos = pos + 1
+      local s = byte(src, pos)
+      if s == 43 or s == 45 then pos = pos + 1 end
+    elseif HEX_B[b] or b == 46 then
+      pos = pos + 1
     else
       break
     end
   end
   -- A numeral touching a letter is malformed, and the letter is part of the
   -- token in the message (llex.c read_numeral).
-  local nb = string.byte(self.src, self.pos)
-  if nb and is_alpha(nb) then
-    out[#out + 1] = self.src:sub(self.pos, self.pos)
-    self.pos = self.pos + 1
+  local nb = byte(src, pos)
+  if nb and ALPHA_B[nb] then
+    pos = pos + 1
   end
-  local text = table.concat(out)
+  self.pos = pos
+  local text = sub(src, start, pos - 1)
   local parsed = parse_number(text)
   if not parsed then
     self:error_at(startline, startcol, "malformed number near '" .. text .. "'")
@@ -368,92 +386,112 @@ function Lexer:read_numeral()
 end
 
 function Lexer:skip_space_and_comments()
+  local src, n = self.src, self.n
+  local pos, line, linestart = self.pos, self.line, self.linestart
   while true do
-    local b = string.byte(self.src, self.pos) or 0
-    if is_space(b) then
-      self.pos = self.pos + 1
-    elseif is_newline(b) then
-      self:consume_newline()
-    elseif b == 45 and self.src:sub(self.pos + 1, self.pos + 1) == "-" then
-      self.pos = self.pos + 2
+    local b = byte(src, pos) or 0
+    if SPACE_B[b] then
+      pos = pos + 1
+    elseif NEWLINE_B[b] then
+      local first = b
+      pos = pos + 1
+      local b2 = byte(src, pos) or 0
+      if NEWLINE_B[b2] and b2 ~= first then pos = pos + 1 end
+      line = line + 1
+      linestart = pos
+    elseif b == 45 and byte(src, pos + 1) == 45 then
+      pos = pos + 2
       local is_long = false
-      if self.src:sub(self.pos, self.pos) == "[" then
-        local level, after = self:long_bracket_level()
-        if level then
-          local startline = self.line
-          self:read_long(level, after, startline, true)
+      if byte(src, pos) == 91 then
+        local p = pos + 1
+        local level = 0
+        while byte(src, p) == 61 do
+          level = level + 1
+          p = p + 1
+        end
+        if byte(src, p) == 91 then
+          self.pos, self.line, self.linestart = pos, line, linestart
+          self:read_long(level, p + 1, line, true)
+          pos, line, linestart = self.pos, self.line, self.linestart
           is_long = true
         end
       end
       if not is_long then
-        while self.pos <= self.n do
-          local c = string.byte(self.src, self.pos)
-          if is_newline(c) then break end
-          self.pos = self.pos + 1
+        while pos <= n do
+          local c = byte(src, pos)
+          if NEWLINE_B[c] then break end
+          pos = pos + 1
         end
       end
     else
-      return
+      break
     end
   end
+  self.pos, self.line, self.linestart = pos, line, linestart
 end
 
 function Lexer:next()
   self:skip_space_and_comments()
-  local line = self.line
-  local col = self.pos - self.linestart + 1
+  local src, n = self.src, self.n
   local pos = self.pos
-  if self.pos > self.n then
-    return { tag = "eof", line = line, col = col, pos = pos }
+  local line = self.line
+  local col = pos - self.linestart + 1
+  if pos > n then
+    return { tag = "eof", line = line, col = col }
   end
-  local b = string.byte(self.src, self.pos)
-  local c = self.src:sub(self.pos, self.pos)
-  if is_alpha(b) or c == "_" then
-    local start = self.pos
-    self.pos = self.pos + 1
-    while self.pos <= self.n and is_alnum(string.byte(self.src, self.pos)) do
-      self.pos = self.pos + 1
+  local b = byte(src, pos)
+  if ALPHA_B[b] then
+    local start = pos
+    pos = pos + 1
+    while pos <= n do
+      local nb = byte(src, pos)
+      if not ALNUM_B[nb] then break end
+      pos = pos + 1
     end
-    local name = self.src:sub(start, self.pos - 1)
+    self.pos = pos
+    local name = sub(src, start, pos - 1)
     local tag = M.KEYWORDS[name] and name or "name"
-    return { tag = tag, value = name, line = line, col = col, pos = pos }
-  elseif is_digit(b) or (c == "." and is_digit(string.byte(self.src, self.pos + 1) or 0)) then
+    return { tag = tag, value = name, line = line, col = col }
+  elseif DIGIT_B[b] or (b == 46 and DIGIT_B[byte(src, pos + 1) or 0]) then
     local num = self:read_numeral()
-    return { tag = "number", value = num, line = line, col = col, pos = pos }
-  elseif c == '"' or c == "'" then
-    local value = self:read_string(c)
+    return { tag = "number", value = num, line = line, col = col }
+  elseif b == 34 or b == 39 then -- quotes
+    local value = self:read_string(CHARS[b])
     -- The raw source text (delimiters included), like the reference lexer
     -- buffer: syntax errors show it verbatim.
-    return { tag = "string", value = value, raw = self.src:sub(pos, self.pos - 1),
-             line = line, col = col, pos = pos }
-  elseif c == "[" then
+    return { tag = "string", value = value, raw = sub(src, pos, self.pos - 1),
+             line = line, col = col }
+  elseif b == 91 then -- '['
+    self.pos = pos
     local level, after = self:long_bracket_level()
     if level then
       local value = self:read_long(level, after, line, false)
-      return { tag = "string", value = value, raw = self.src:sub(pos, self.pos - 1),
-               line = line, col = col, pos = pos, long = true }
+      return { tag = "string", value = value, raw = sub(src, pos, self.pos - 1),
+               line = line, col = col, long = true }
     end
-    self.pos = self.pos + 1
-    return { tag = "[", line = line, col = col, pos = pos }
+    self.pos = pos + 1
+    return { tag = "[", line = line, col = col }
   else
-    local three = self.src:sub(self.pos, self.pos + 2)
-    if SYMBOLS3[three] then
-      self.pos = self.pos + 3
-      return { tag = three, line = line, col = col, pos = pos }
+    if b == 46 and byte(src, pos + 1) == 46 and byte(src, pos + 2) == 46 then
+      self.pos = pos + 3
+      return { tag = "...", line = line, col = col }
     end
-    local two = self.src:sub(self.pos, self.pos + 1)
-    if SYMBOLS2[two] then
-      self.pos = self.pos + 2
-      return { tag = two, line = line, col = col, pos = pos }
+    if SYMBOLS2_FIRST[b] then
+      local two = sub(src, pos, pos + 1)
+      if SYMBOLS2[two] then
+        self.pos = pos + 2
+        return { tag = two, line = line, col = col }
+      end
     end
-    if SYMBOLS1[c] then
-      self.pos = self.pos + 1
-      return { tag = c, line = line, col = col, pos = pos }
+    local one = SYMBOLS1_B[b]
+    if one then
+      self.pos = pos + 1
+      return { tag = one, line = line, col = col }
     end
     -- Any other byte is a single-byte token, like the reference lexer: the
     -- parser reports it (the message escapes non-printable ones).
-    self.pos = self.pos + 1
-    return { tag = c, line = line, col = col, pos = pos }
+    self.pos = pos + 1
+    return { tag = CHARS[b] or string.char(b), line = line, col = col }
   end
 end
 

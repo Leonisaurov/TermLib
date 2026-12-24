@@ -2947,7 +2947,8 @@ static int lib_debug_getinfo(lnc_state *S, lnc_value *args, int nargs, lnc_value
     debug_setfield(S, t, "what", lnc_newstr_c(S,
       !cl || cl->is_c ? "C" : is_main ? "main" : "Lua"));
     debug_setfield(S, t, "linedefined", lnc_intv(cl && !cl->is_c ? cl->linedefined : -1));
-    debug_setfield(S, t, "lastlinedefined", lnc_intv(-1));
+    debug_setfield(S, t, "lastlinedefined",
+      lnc_intv(cl && !cl->is_c ? lnc_jit_fn_lastline(S, (const void *)cl->f.lfn) : -1));
   }
   if (strchr(what, 'l')) {
     debug_setfield(S, t, "currentline", lnc_intv(currentline));

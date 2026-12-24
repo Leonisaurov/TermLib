@@ -76,6 +76,12 @@ jobs:
           CC: gcc
           LUANC_GCSTRESS: "200"
         run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Direct native backend harness (x86-64)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_jit_backend_tests.lua
       - name: LuaMake runs natively (dynamic mode, no Lua interpreter)
         if: matrix.cc == 'gcc'
         env:
@@ -419,6 +425,14 @@ jobs:
           ASAN_OPTIONS: "detect_leaks=0"
           UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
         run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Direct native backend harness under sanitizers
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_jit_backend_tests.lua
       - name: Differential with maximum GC stress under sanitizers
         env:
           LUA: lua
@@ -525,6 +539,22 @@ jobs:
               echo "$name: Bionic output differs from the reference" >&2; exit 1; }
           done
           echo "Bionic execution matches the reference (emulated, not a device)"
+      - name: Direct AArch64 JIT backend (NDK static harness under QEMU)
+        run: |
+          NDK=""
+          for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+            [ -n "$base" ] || continue
+            if [ -d "$base" ]; then NDK=$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1); fi
+            [ -n "$NDK" ] && [ -d "$NDK/toolchains" ] && break
+          done
+          if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LUANC_JIT_TARGET=arm64 \
+          CC="$TC/aarch64-linux-android21-clang" \
+          LUANC_HARNESS_CFLAGS="-static" \
+          LUANC_HARNESS_STUB_DLOPEN=1 \
+          LUANC_RUNNER="qemu-aarch64" \
+            lua compiler/tests/run_jit_backend_tests.lua
 
   # Real TermLib applications in a real PTY: every app is compiled by LuaNC
   # and driven side by side with its interpreted version (the oracle), then

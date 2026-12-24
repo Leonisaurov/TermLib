@@ -5,10 +5,20 @@ detect regressions. They are **not** promises and not compatibility
 evidence.
 
 ```sh
-lua5.4 compiler/benchmarks/run.lua                    # all benchmarks
+lua5.4 compiler/benchmarks/run.lua                    # AOT C backend corpus
 lua5.4 compiler/benchmarks/run.lua fib --runs=5       # one, more samples
 lua5.4 compiler/benchmarks/run.lua --levels=0,1        # chosen levels
+lua5.4 compiler/benchmarks/jit.lua                     # direct JIT vs C/PUC/LuaJIT
+lua5.4 compiler/benchmarks/jit.lua fib --runs=5        # one benchmark
 ```
+
+`jit.lua` measures the direct Native Dynamic backend against the C AOT
+backend, the C-toolchain dynamic fallback, PUC Lua 5.4 and LuaJIT:
+external columns are median process wall time; `dyn-c`/`dyn-jit` are
+warm-execution CPU times on a loaded chunk; `jload` is the direct JIT
+load/compile time per chunk; a cold unique-chunk line compares direct JIT
+load CPU with the C fallback's wall time (fresh cache per run, startup
+subtracted).  Results are environment-dependent and not promises.
 
 `CC` selects the C compiler, `LUA` the reference interpreter. LuaJIT is
 measured when installed. For every cell the harness runs the program

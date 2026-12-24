@@ -80,6 +80,22 @@ do
   local stripped = assert(string.dump(f, true))
   local sg = assert(load(stripped))
   print("dump strip", sg(6, 7), debug.getinfo(sg, "S").source)
+  -- malformed dumps of this runtime's own format are rejected as nil+string
+  local bad = { d:sub(1, #d - 1), d:sub(1, 20), "X" .. d:sub(2),
+    d:sub(1, 4) .. "\85" .. d:sub(6), "" }
+  for i, b in ipairs(bad) do
+    local g, e = load(b, "=bad" .. i, "b")
+    print("badbin", i, g == nil, type(e) == "string")
+  end
+  -- environment replacement through a binary snapshot
+  local ef = assert(load("return function() return X + 1 end"))()
+  local ed = assert(string.dump(ef))
+  local eg = assert(load(ed, "=envbin", "b", { X = 41 }))
+  print("binenv", eg())
+  -- stripped vararg snapshot keeps argument metadata
+  local vf = assert(load("return function(...) return select('#', ...) end"))()
+  local vg = assert(load(string.dump(vf, true), "=stripbin", "b"))
+  print("stripvararg", vg(1, 2, 3), debug.getinfo(vg, "u").isvararg)
 end
 do
   local hex = "1b4c7561540019930d0a1a0a04080878560000000000000000000000287740018d3d7075635f6669787475726580800001048a510000004f0000008000000001811380c4000202000101008181008045010201460100014601010180810100008180818301000283cf000000c6800200c68001008080818082820100028589000000a20000012e000106c8000200c700010080810100008085000000000080818278808581826e830100018081826e8083808a010201000001000000008082856d616b65828a84616464858a81855f454e56"

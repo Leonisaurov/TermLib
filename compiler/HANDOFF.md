@@ -2,7 +2,121 @@
 
 Read this first if you continue the work in a new session.
 
-## G13 continuation - in-process JIT for Native Dynamic (working tree)
+## G14 continuation - stabilization, AArch64, bounded cache and performance
+
+- Branch `feat/lua-native-compiler`; baseline checkpoint pushed: `007d5f4`
+  (`feat(luanc): in-process x86-64 JIT and binary chunks for Native
+  Dynamic [long] [dynprofile]`). This continuation is committed on top of
+  it; implementation commit and final CI run id are recorded in the G14
+  block of `STATUS.md`/`CONFORMANCE.md`.
+- **Executable memory**: `lnc_jit_open_prog` reserves the closure credit
+  before `lnc_newclosure` so a GC cycle cannot release the program mapping
+  while a cached program is being reopened. `lnc_jit_install` validates
+  version/layout/metadata/upvalue count/fixup targets (including overflow
+  checks) before `mprotect(RX)`; AArch64 clears the instruction cache.
+  `compile_binary_chunks` malformed inputs and `jit_harness` reject
+  malformed blobs without crashing. Lua lifecycle test covers reopening
+  under GC, suspended coroutines and retained closures with
+  `LUANC_DYNCACHE_BUDGET=0`.
+- **Storage**: the chunk cache is bounded by `LUANC_DYNCACHE_BUDGET`
+  (allocated bytes, k/m/g suffix; default 16 MiB; 0 disables persistent
+  chunk caching). Oversized caches are pruned once; a full cache admits only
+  entries that fit (no per-chunk eviction churn, bounding peak and
+  cumulative writes); the C fallback obeys the same budget and unlinks
+  unpersisted temp modules after `dlopen`. Official `constructs.lua`
+  peak cache 16.2 MB (16,556 KB sampled peak; 4,082 files, 2,041 `.so`
+  entries; 4.0 MB of payload, 17 MiB allocated finally), down from ~1.6 GB
+  / 205,198 `.so` / 355,749 files on the previous checkpoint. The fastlib cache
+  remains separate under `$XDG_CACHE_HOME/luanc/fastlib`, keyed by ABI,
+  runtime signature, architecture, compiler content and source tree.
+- **Performance**: fastlib is built at `-O2`; the x64 emitter caches
+  argument/call encodings with bounded caches, uses r12 data base and r13
+  value-stack base, combines prologues per shape and replaces the opcode
+  if-chain with handlers; lexer/parser/lowering/verifier were optimized;
+  small `-O1` chunks skip types/DCE (`LUANC_FAST_TIER_MAX=0` disables the
+  lightweight tier; `-O2` keeps the full optimizer). Official
+  `constructs.lua` completes `OK` in 256 s (final local run under the
+  900 s budget; 293 s before no-churn cache admission; previous checkpoint
+  575 s), 206,780 loads / 205,204 unique; soft profile fastcompile mean
+  0.90 ms/chunk (parse 0.18, lower 0.15, x64 0.40, verify 0.06, resolve
+  0.05, fold 0.02; publish 0.058, jitopen 0.018, cache lookup 0.022 ms).
+  Peak RSS of the final run: 103 MB (103,016 KB). Stretch target
+  120 s is not reached (remaining cost is per-unique-chunk
+  parse/lower/verify/emit CPU + GC).
+- **AArch64 direct backend**: `backend/arm64/{asm,emit,fastlib,init}.lua`
+  shares IR, verifier, helper ABI and `LNCJIT1` v3 layout (72-byte
+  descriptor with `lastlinedefined`) with x86-64; AAPCS64, x19/x20 bases,
+  W^X + `__builtin___clear_cache`, PC-relative data, long branches.
+  `run_jit_backend_tests.lua` executes 23 programs + 15 malformed blobs +
+  multi-state + lifecycle under QEMU AArch64 (NDK static Bionic and x64
+  harness both 4/4). Platform boundary: cross-compilation + QEMU
+  execution (emulated Bionic static), not physical ARM64/Android app
+  launch; Apple MAP_JIT entitlements and Windows loaders are not claimed.
+  Full AArch64 fastlib/dlopen dynamic loading is not locally validated
+  (CI job `cross-android` runs the direct harness; `cross-aarch64` still
+  covers the C backend).
+- **Binary chunks**: `run_dynamic_tests.lua` now compares PUC-generated
+  bytecode fixtures line-for-line against PUC stdout (constants, nested
+  closures/upvalues, env replacement, varargs, tables, stripped and plain
+  metadata including `lastlinedefined`, errors, binary/text modes, binary
+  readers, malformed/truncated headers, self `string.dump` round-trips).
+  Supported binary formats are only LuaNC `LNCBIN1` and stock PUC 5.4
+  little-endian 8-byte integer/number bytecode; PUC 5.1-5.3/5.5 and LuaJIT
+  are rejected; undump recursion is capped at 200. `string.dump(f,true)`
+  strips debug names/lines while preserving line metadata.
+- **ABI**: `DYNABI` stays `luanc-dynamic-6`; public `lnc_state`/
+  `lnc_frame`/`lnc_value` layouts and tags did not change; header adds
+  `lnc_jit_fn_lastline` (C-AOT closures still report `lastlinedefined=-1`;
+  JIT source/PUC closures report the real value). Runtime signature is
+  `e6489cbde9343099` on the final sources (it changed again), so dynamic
+  modules, fastlib caches and chunk caches built before this commit must
+  be rebuilt; `LNCJIT1` blob version is 3.
+- **Benchmarks**: `compiler/benchmarks/jit.lua --runs=3` totals (ms)
+  PUC 1065.2, LuaJIT 763.9, C AOT 1324.1, C-dynamic fallback 1157.5,
+  direct JIT 1515.2; cold unique chunk direct JIT 2.632 ms CPU vs
+  121.42 ms wall for the C fallback.  Warm JIT is not faster than the C
+  backend/PUC (boxed helper calls); see `CONFORMANCE.md` for the table.
+- **Unit test count**: 98/98 on this branch. The 100/100 count is on the
+  integration branch (`6aac559`), where `fd437e8` added two
+  `compiler/tests/test_project.lua` tests (`one file under two require
+  names is one module`, `one chunk name with different source is
+  ambiguous`) for integration-only `compile_project` alias/ambiguity
+  diagnostics. This branch never had more than 98 unit tests; no test was
+  removed, renamed, skipped or weakened.
+- **Remaining semantic limits**: L-033 is an implementation-defined C-stack
+  recursion bound (4,654 native vs 999,962 PUC in `errors.lua`); all
+  assertions/exit code pass and the oracle is not relaxed. L-023 remains
+  stop-the-world mark-and-sweep (`LUANC_GCSTATS=1` on `benchmarks/gc.lua`:
+  99 collections, 12.8 ms total, max pause 0.21 ms at ~1.0 MB live; no
+  real incremental/generational mode). L-011 still documents C-stack
+  temporary visibility, `getinfo 'r'`, hook varargs and static temp slots
+  (JIT `lastlinedefined` improved). L-026 strict AOT boundary unchanged.
+  QA-003/QA-035/QA-036 statuses unchanged (historical verdicts preserved).
+- **Validation request**: focused revision-specific request prepared in
+  `compiler/docs/Q12_VALIDATION_REQUEST.md` (independent lab; no verdict
+  claimed here). Historical Q9/Q11 reports are untouched.
+- **Local tests (final checkpoint)**:
+  `lua5.4 compiler/tests/run_tests.lua` 98/98;
+  `run_differential.lua` 40/40;
+  `run_project_tests.lua` 2/2;
+  `run_dynamic_tests.lua` 7/7 (also GC stress 7/7 under LUANC_GCSTRESS=200);
+  `run_dynamic_cache_tests.lua` 19/19;
+  `run_jit_backend_tests.lua` x64 4/4 and arm64/QEMU 4/4;
+  clang ASan+UBSan JIT harness x64 4/4;
+  sanitized dynamic tests 7/7 under clang ASan+UBSan (internal fastlib build unsanitized; host runtime/JIT sanitized);
+  `run_dist_tests.lua` 12/12;
+  strict `aot_audit.lua` passed;
+  official `constructs` OK in 256 s.
+- **CI**: baseline run `51641267746` at `007d5f4` passed unit matrix,
+  differential gcc/clang, distribution, QEMU aarch64, Android Bionic,
+  TermLib PTY apps and diagnostics; it failed the ASan dynamic step on a
+  300 s fastlib-build timeout and macOS was cancelled. Fix: fastlib's
+  internal build strips `LUANC_CFLAGS` (host runtime/JIT stay sanitized),
+  and Clang UBSan's indirect-call metadata check is skipped only around
+  the JIT entry call via `no_sanitize("function")`. Final CI run:
+  final push workflow run from this branch head (triggers `[long] [dynprofile]`; unit matrix, differential gcc/clang, sanitizers + JIT harness, distribution, QEMU AArch64, Android Bionic + direct AArch64 JIT harness, macOS, TermLib PTY apps, diagnostics official long/dynprofile; baseline run `51641267746`)..
+
+## G13 continuation - in-process JIT for Native Dynamic (historical)
 
 - Native Dynamic on Linux x86-64 no longer starts `cc`/`ld` per chunk.
   The host loads an in-process fast compiler module (compiled once by

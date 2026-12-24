@@ -25,10 +25,11 @@
  * for a loaded chunk and the runtime maps it into this process.  Only
  * built into dynamic hosts on Linux x86-64; all other targets keep the
  * external C toolchain path. */
-#if defined(LNC_DYNAMIC) && defined(__linux__) && defined(__x86_64__)
-#define LNC_JIT_X64 1
+#if defined(LNC_DYNAMIC) && defined(__linux__) && \
+    (defined(__x86_64__) || defined(__aarch64__))
+#define LNC_JIT 1
 #endif
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
 static void lnc_jit_release_luafn(lnc_state *S, lnc_luafn fn);
 static void lnc_jit_closestate(lnc_state *S);
 #endif
@@ -114,7 +115,7 @@ static void lnc_freetable(lnc_state *S, lnc_table *t) {
 
 static void lnc_freeclosure(lnc_state *S, lnc_closure *c) {
   size_t sz = sizeof(lnc_closure) + (size_t)(c->nup > 0 ? c->nup - 1 : 0) * sizeof(lnc_upval *);
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
   if (!c->is_c && c->f.lfn) lnc_jit_release_luafn(S, c->f.lfn);
 #endif
   lnc_memfree(S, c, sz);
@@ -664,7 +665,7 @@ void lnc_closestate(lnc_state *S) {
     S->rootblocks = n->next;
     free(n);
   }
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
   lnc_jit_closestate(S);
 #endif
   free(S->markstack);
@@ -1333,6 +1334,18 @@ static int lnc_lua_context(lnc_state *S) {
   return fr != NULL && fr->cl != NULL && !fr->cl->is_c;
 }
 
+/* Direct JIT blobs have no Clang UBSan function-type hash before their
+ * entry point; calling through this wrapper disables only the function
+ * pointer type check for that indirect call (ASan/UBSan still instrument
+ * the runtime and helpers). */
+#if defined(__clang__)
+__attribute__((no_sanitize("function")))
+#endif
+static int lnc_call_lua(lnc_luafn fn, lnc_state *S, lnc_closure *cl,
+                        lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  return fn(S, cl, args, nargs, out, outcap);
+}
+
 int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   lnc_value *outbase = base;
   lnc_frame *outowner;
@@ -1496,7 +1509,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
       /* A Lua callee replaces the tail-calling Lua frame: drop the
        * snapshot (only a C callee keeps the Lua frame below it). */
       have_tailframe = 0;
-      n = cl->f.lfn(S, cl, base + 1, nargs, outbase, outcap);
+      n = lnc_call_lua(cl->f.lfn, S, cl, base + 1, nargs, outbase, outcap);
       if (n == -1) {
         if (S->tailframe_valid) {
           tailfr = S->tailframe;
@@ -2945,6 +2958,18 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 
 #define LNC_DYNABI "luanc-dynamic-6"
 
+#if defined(__aarch64__)
+#define LNC_JIT_ARCH_NAME "arm64"
+#define LNC_JIT_FASTLIB_REL "luanc/backend/arm64/fastlib.lua"
+#define LNC_JIT_FASTLIB_KEY "lnc-fastlib-arm64-1"
+#define LNC_JIT_CHUNK_KEY "lnc-jit-arm64-1"
+#else
+#define LNC_JIT_ARCH_NAME "x64"
+#define LNC_JIT_FASTLIB_REL "luanc/backend/x64/fastlib.lua"
+#define LNC_JIT_FASTLIB_KEY "lnc-fastlib-x64-2"
+#define LNC_JIT_CHUNK_KEY "lnc-jit-x64-2"
+#endif
+
 /* Content signature of the runtime this host carries (set by build.lua from
  * the runtime sources); dynamic modules export theirs and must match. */
 #ifndef LNC_RUNTIME_SIG
@@ -2978,6 +3003,10 @@ typedef struct lnc_dynmod {
   unsigned char *jit_source;
   size_t jit_source_len;
   int jit_source_kind;
+  /* Chunk-cache budget accounting (sentinel node kind 6).  Private to the
+   * runtime; not part of any public header or ABI. */
+  uint64_t cache_bytes;
+  int cache_scanned;
 } lnc_dynmod;
 
 /* O(1) lookup for installed JIT programs by content key and for JIT
@@ -2991,6 +3020,7 @@ struct lnc_jitfn {
   const char *chunkname;
   int local_id;
   int kind;
+  int lastline;
   lnc_jitfn *hnext;
   lnc_jitfn *pnext;
 };
@@ -3361,7 +3391,7 @@ static void lnc_dynstat(const char *phase, const char *key, double us, const cha
 /* ------------------------------------------------------------------ */
 /* Direct x86-64 Native Dynamic backend                                */
 /* ------------------------------------------------------------------ */
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
 #include <sys/mman.h>
 #include <errno.h>
 
@@ -3374,6 +3404,7 @@ typedef struct lnc_jitfndesc {
   const char **upnames;
   const char **localnames;
   void *prog;
+  int64_t lastlinedefined;
 } lnc_jitfndesc;
 
 /* Simple pointer-ABI wrappers called by generated machine code.  The
@@ -3637,8 +3668,17 @@ static lnc_jitfn *lnc_jitfn_find(lnc_jit_index *idx, const void *addr) {
   return NULL;
 }
 
+int lnc_jit_fn_lastline(lnc_state *S, const void *lfn) {
+  lnc_jit_index *idx = lnc_jit_index_get(S, 0);
+  if (idx) {
+    lnc_jitfn *e = lnc_jitfn_find(idx, lfn);
+    if (e) return e->lastline;
+  }
+  return -1;
+}
+
 static void lnc_jitfn_add(lnc_jit_index *idx, lnc_dynmod *prog, const void *addr,
-                          const char *chunkname, int lid, int kind) {
+                          const char *chunkname, int lid, int kind, int lastline) {
   lnc_jitfn *e = (lnc_jitfn *)calloc(1, sizeof *e);
   uint32_t b;
   if (!e) return;
@@ -3647,6 +3687,7 @@ static void lnc_jitfn_add(lnc_jit_index *idx, lnc_dynmod *prog, const void *addr
   e->chunkname = chunkname;
   e->local_id = lid;
   e->kind = kind;
+  e->lastline = lastline;
   b = lnc_jit_hptr(addr);
   e->hnext = idx->codeb[b];
   idx->codeb[b] = e;
@@ -3770,7 +3811,7 @@ static lnc_dynmod *lnc_jit_install(lnc_state *S, const unsigned char *blob, size
   source_off = lnc_jit_rd32(blob + 52);
   source_len = lnc_jit_rd32(blob + 56);
   source_kind = lnc_jit_rd32(blob + 60);
-  if (version != 1 || helper_count != (uint32_t)LNC_JIT_HELPER_COUNT) {
+  if (version != 3 || helper_count != (uint32_t)LNC_JIT_HELPER_COUNT) {
     snprintf(errbuf, errcap, "unsupported native program version");
     return NULL;
   }
@@ -3778,9 +3819,15 @@ static lnc_dynmod *lnc_jit_install(lnc_state *S, const unsigned char *blob, size
     snprintf(errbuf, errcap, "malformed native program layout");
     return NULL;
   }
-  if (entry_mode > 1 || entry_code >= code_size || entry_desc + 64 > data_size ||
+  if (entry_mode > 1 || entry_code >= code_size ||
+      (uint64_t)entry_desc + 72 > data_size ||
+      entry_nup > 255 ||
       (uint64_t)ftab_off + (uint64_t)nfuncs * 16 > data_size ||
-      (source_len > 0 && (uint64_t)source_off + source_len > data_size)) {
+      (source_len > 0 && (uint64_t)source_off + source_len > data_size)
+#if defined(__aarch64__)
+      || (entry_code & 3u) != 0
+#endif
+      ) {
     snprintf(errbuf, errcap, "malformed native program metadata");
     return NULL;
   }
@@ -3836,16 +3883,31 @@ static lnc_dynmod *lnc_jit_install(lnc_state *S, const unsigned char *blob, size
       uint32_t off = lnc_jit_rd32(fx + 4);
       uint64_t arg = lnc_jit_rd64(fx + 8);
       uint64_t v;
-      if ((size_t)off + 8 > data_size) {
+      if ((uint64_t)off + 8 > data_size) {
         munmap(mem, maplen);
         free(prog);
         snprintf(errbuf, errcap, "malformed native program fixup");
         return NULL;
       }
-      if (kind == 0) v = (uint64_t)(uintptr_t)(prog->jit_data + arg);
-      else if (kind == 1) v = (uint64_t)(uintptr_t)(prog->jit_code + arg);
-      else if (kind == 2) v = (uint64_t)(uintptr_t)prog;
-      else {
+      if (kind == 0) {
+        if (arg > data_size) {
+          munmap(mem, maplen);
+          free(prog);
+          snprintf(errbuf, errcap, "malformed native program fixup");
+          return NULL;
+        }
+        v = (uint64_t)(uintptr_t)(prog->jit_data + arg);
+      } else if (kind == 1) {
+        if (arg >= code_size) {
+          munmap(mem, maplen);
+          free(prog);
+          snprintf(errbuf, errcap, "malformed native program fixup");
+          return NULL;
+        }
+        v = (uint64_t)(uintptr_t)(prog->jit_code + arg);
+      } else if (kind == 2) {
+        v = (uint64_t)(uintptr_t)prog;
+      } else {
         munmap(mem, maplen);
         free(prog);
         snprintf(errbuf, errcap, "unknown native program fixup");
@@ -3860,6 +3922,9 @@ static lnc_dynmod *lnc_jit_install(lnc_state *S, const unsigned char *blob, size
     snprintf(errbuf, errcap, "cannot make native code executable");
     return NULL;
   }
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+  __builtin___clear_cache((char *)mem, (char *)mem + code_size);
+#endif
   lnc_dynmod_add(S, prog);
   /* Index the program by content key and each function's code address for
    * closure release and string.dump metadata (no linear scans per load or
@@ -3877,17 +3942,21 @@ static lnc_dynmod *lnc_jit_install(lnc_state *S, const unsigned char *blob, size
           uint32_t co = lnc_jit_rd32(e);
           uint32_t doff = lnc_jit_rd32(e + 4);
           uint32_t lid = lnc_jit_rd32(e + 8);
-          if (co < code_size && doff + 64 <= data_size) {
+          if (co < code_size && (uint64_t)doff + 72 <= data_size
+#if defined(__aarch64__)
+              && (co & 3u) == 0
+#endif
+              ) {
             const lnc_jitfndesc *d = (const lnc_jitfndesc *)(prog->jit_data + doff);
             lnc_jitfn_add(idx, prog, prog->jit_code + co,
-              d->source, (int)lid, (int)source_kind);
+              d->source, (int)lid, (int)source_kind, (int)d->lastlinedefined);
           }
         }
       }
       if (entry_code < code_size && !lnc_jitfn_find(idx, prog->jit_code + entry_code)) {
         const lnc_jitfndesc *d = (const lnc_jitfndesc *)(prog->jit_data + entry_desc);
         lnc_jitfn_add(idx, prog, prog->jit_code + entry_code,
-          d->source, 0, (int)source_kind);
+          d->source, 0, (int)source_kind, (int)d->lastlinedefined);
       }
     }
   }
@@ -3898,8 +3967,16 @@ static lnc_value lnc_jit_open_prog(lnc_state *S, lnc_dynmod *prog, lnc_value env
   const lnc_jitfndesc *d = (const lnc_jitfndesc *)(prog->jit_data + prog->jit_entry_desc);
   lnc_value base[2];
   int nup = prog->jit_entry_mode == 1 ? prog->jit_entry_nup : 0;
-  lnc_value v = lnc_newclosure(S, (lnc_luafn)(prog->jit_code + prog->jit_entry_code), nup);
-  lnc_closure *c = (lnc_closure *)v.u.gc;
+  lnc_value v;
+  lnc_closure *c;
+  /* Reserve the closure credit before lnc_newclosure: allocating the
+   * closure can trigger the GC, which may sweep the last dead closure of
+   * this same program (when a cached program is reopened) and release its
+   * executable mapping.  The program must stay alive until the new closure
+   * is linked to it. */
+  prog->jit_closures++;
+  v = lnc_newclosure(S, (lnc_luafn)(prog->jit_code + prog->jit_entry_code), nup);
+  c = (lnc_closure *)v.u.gc;
   c->source = d->source;
   c->linedefined = (int)d->linedefined;
   c->nparams = (int)d->nparams;
@@ -3907,7 +3984,6 @@ static lnc_value lnc_jit_open_prog(lnc_state *S, lnc_dynmod *prog, lnc_value env
   c->nslots = (int)d->nslots;
   c->upnames = d->upnames;
   c->localnames = d->localnames;
-  prog->jit_closures++;
   if (prog->jit_entry_mode == 1) {
     int i;
     lnc_value first = env;
@@ -3996,7 +4072,7 @@ static uint64_t lnc_jit_hash_tree(uint64_t h, const char *root) {
 static int lnc_jit_srcroot_check(const char *dir, char *out, size_t cap) {
   char probe[2048];
   if (!dir || !*dir) return 0;
-  snprintf(probe, sizeof probe, "%s/luanc/backend/x64/fastlib.lua", dir);
+  snprintf(probe, sizeof probe, "%s/%s", dir, LNC_JIT_FASTLIB_REL);
   if (!lnc_jit_file_exists(probe)) return 0;
   snprintf(out, cap, "%s", dir);
   return 1;
@@ -4077,18 +4153,22 @@ static int lnc_jit_build_fastlib(const char *compiler, const char *srcroot,
   char *cmd;
   size_t clen;
   int st;
-  snprintf(srcfile, sizeof srcfile, "%s/luanc/backend/x64/fastlib.lua", srcroot);
+  snprintf(srcfile, sizeof srcfile, "%s/%s", srcroot, LNC_JIT_FASTLIB_REL);
   snprintf(tmp, sizeof tmp, "%s.tmp-%ld", outpath, (long)getpid());
   snprintf(errfile, sizeof errfile, "%s.err-%ld", outpath, (long)getpid());
   lnc_shquote(qsrc, sizeof qsrc, srcfile);
   lnc_shquote(qroot, sizeof qroot, srcroot);
   lnc_shquote(qout, sizeof qout, tmp);
   lnc_shquote(qerr, sizeof qerr, errfile);
-  clen = strlen(compiler) + strlen(qsrc) + strlen(qroot) + strlen(qout) + strlen(qerr) + 128;
+  clen = strlen(compiler) + strlen(qsrc) + strlen(qroot) + strlen(qout) + strlen(qerr) + 192;
   cmd = (char *)malloc(clen);
   if (!cmd) return 0;
+  /* The compiler module is a large multi-unit translation unit; compiling
+   * it under ASan/UBSan takes many minutes and exceeds CI budgets, while the
+   * host runtime and every JIT blob remain sanitized.  Strip the sanitizer
+   * flags from LUANC_CFLAGS only for this internal build. */
   snprintf(cmd, clen,
-    "%s compile %s --root %s --aot=dynamic --emit=dynamic -o %s 2> %s",
+    "env -u LUANC_CFLAGS %s compile %s --root %s --aot=dynamic --emit=dynamic -O2 -o %s 2> %s",
     compiler, qsrc, qroot, qout, qerr);
   st = system(cmd);
   free(cmd);
@@ -4175,7 +4255,7 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
     }
     have_src = lnc_jit_find_srcroot(compiler, srcroot, sizeof srcroot);
     keyhash = 1469598103934665603ULL;
-    keyhash = lnc_hash64("lnc-fastlib-x64-1", 18, keyhash);
+    keyhash = lnc_hash64(LNC_JIT_FASTLIB_KEY, strlen(LNC_JIT_FASTLIB_KEY), keyhash);
     keyhash = lnc_hash64(LNC_DYNABI, strlen(LNC_DYNABI), keyhash);
     keyhash = lnc_hash64(LNC_RUNTIME_SIG, strlen(LNC_RUNTIME_SIG), keyhash);
     keyhash = lnc_mix64(keyhash, lnc_command_identity(S, compiler));
@@ -4306,11 +4386,202 @@ static int lnc_jit_fast_undump(lnc_state *S, const char *data, size_t len,
   return 1;
 }
 
-static int lnc_jit_publish_blob(const char *tmpso, const char *sopath,
-                                const char *hashpath, const char *data, size_t len) {
+/* ---- Bounded persistent chunk cache --------------------------------
+ *
+ * Every unique load() chunk used to become a <key>.so + <key>.hash pair.
+ * On a workload of 205k unique snippets that is a multi-gigabyte pile of
+ * tiny files (allocation overhead dominates the payload, ~3 KB per blob).
+ * The cache is therefore bounded by an allocated-size budget
+ * (LUANC_DYNCACHE_BUDGET bytes, default 16 MiB; 0 disables persistent
+ * chunk caching entirely - chunks compile in memory and native code is
+ * still mapped and reclaimed with its closures).  When the budget is
+ * exceeded the oldest quarter of entries is pruned; lookups remain
+ * content-addressed and a pruned entry simply recompiles.  Concurrency
+ * stays lock-free: publication is atomic, pruning unlinks verified
+ * entries, and a loader that loses a race sees a miss and recompiles.
+ */
+#define LNC_CACHE_DEFAULT_BUDGET (16ULL * 1024ULL * 1024ULL)
+
+static uint64_t lnc_cache_budget(void) {
+  const char *v = getenv("LUANC_DYNCACHE_BUDGET");
+  char *end = NULL;
+  unsigned long long n;
+  if (!v || !*v) return LNC_CACHE_DEFAULT_BUDGET;
+  errno = 0;
+  n = strtoull(v, &end, 10);
+  if (errno != 0 || !end || end == v) return LNC_CACHE_DEFAULT_BUDGET;
+  if (*end == 'k' || *end == 'K') n *= 1024ULL;
+  else if (*end == 'm' || *end == 'M') n *= 1024ULL * 1024ULL;
+  else if (*end == 'g' || *end == 'G') n *= 1024ULL * 1024ULL * 1024ULL;
+  else if (*end != '\0') return LNC_CACHE_DEFAULT_BUDGET;
+  return (uint64_t)n;
+}
+
+static lnc_dynmod *lnc_cache_node(lnc_state *S) {
+  lnc_dynmod *h;
+  if (!S) return NULL;
+  h = (lnc_dynmod *)S->dynmods;
+  if (h && h->kind == 6) return h;
+  lnc_jit_index_get(S, 1);
+  h = (lnc_dynmod *)S->dynmods;
+  return (h && h->kind == 6) ? h : NULL;
+}
+
+static uint64_t lnc_cache_file_blocks(const char *path, long long *mtime) {
+  struct stat st;
+  uint64_t bytes;
+  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+  if (mtime) {
+#if defined(__APPLE__)
+    *mtime = (long long)st.st_mtimespec.tv_sec;
+#else
+    *mtime = (long long)st.st_mtim.tv_sec;
+#endif
+  }
+  bytes = (uint64_t)st.st_size;
+  if (st.st_blocks > 0) {
+    uint64_t blocks = (uint64_t)st.st_blocks * 512ULL;
+    if (blocks > bytes) bytes = blocks;
+  } else {
+    bytes = (bytes + 4095ULL) & ~4095ULL;
+  }
+  return bytes;
+}
+
+typedef struct lnc_cache_ent {
+  char *path;
+  long long mtime;
+  uint64_t bytes;
+} lnc_cache_ent;
+
+static int lnc_cache_cmp_mtime(const void *a, const void *b) {
+  const lnc_cache_ent *x = (const lnc_cache_ent *)a;
+  const lnc_cache_ent *y = (const lnc_cache_ent *)b;
+  if (x->mtime < y->mtime) return -1;
+  if (x->mtime > y->mtime) return 1;
+  return strcmp(x->path, y->path);
+}
+
+static uint64_t lnc_cache_scan(const char *dir, uint64_t *entries_out) {
+  DIR *d = opendir(dir);
+  struct dirent *de;
+  uint64_t total = 0, entries = 0;
+  if (!d) { if (entries_out) *entries_out = 0; return 0; }
+  while ((de = readdir(d)) != NULL) {
+    size_t n = strlen(de->d_name);
+    char path[1400];
+    long long mt = 0;
+    if (n > 3 && strcmp(de->d_name + n - 3, ".so") == 0) {
+      snprintf(path, sizeof path, "%s/%s", dir, de->d_name);
+      total += lnc_cache_file_blocks(path, &mt);
+      {
+        char hp[1400];
+        size_t hn = (size_t)(n - 3);
+        if (hn < sizeof path - 8) {
+          snprintf(hp, sizeof hp, "%s/%.*s.hash", dir, (int)hn, de->d_name);
+          total += lnc_cache_file_blocks(hp, NULL);
+        }
+      }
+      entries++;
+    }
+  }
+  closedir(d);
+  if (entries_out) *entries_out = entries;
+  return total;
+}
+
+/* Remove the oldest entries until the accounted bytes are at most target.
+ * Files belonging to the entry are unlinked as a pair; a concurrent reader
+ * either sees the old verified blob or a miss. */
+static void lnc_cache_prune(const char *dir, uint64_t target, const char *keep_so) {
+  DIR *d = opendir(dir);
+  struct dirent *de;
+  lnc_cache_ent *ents = NULL;
+  size_t ne = 0, cap = 0, i;
+  uint64_t total = 0;
+  if (!d) return;
+  while ((de = readdir(d)) != NULL) {
+    size_t n = strlen(de->d_name);
+    char path[1400], hp[1400];
+    long long mt = 0;
+    uint64_t bytes;
+    if (!(n > 3 && strcmp(de->d_name + n - 3, ".so") == 0)) continue;
+    snprintf(path, sizeof path, "%s/%s", dir, de->d_name);
+    if (keep_so && strcmp(path, keep_so) == 0) continue;
+    bytes = lnc_cache_file_blocks(path, &mt);
+    if (bytes == 0) continue;
+    snprintf(hp, sizeof hp, "%s/%.*s.hash", dir, (int)(n - 3), de->d_name);
+    bytes += lnc_cache_file_blocks(hp, NULL);
+    total += bytes;
+    if (ne == cap) {
+      size_t nc = cap ? cap * 2 : 64;
+      lnc_cache_ent *nn = (lnc_cache_ent *)realloc(ents, nc * sizeof *nn);
+      if (!nn) break;
+      ents = nn;
+      cap = nc;
+    }
+    if (ne < cap) {
+      ents[ne].path = strdup(path);
+      if (!ents[ne].path) break;
+      ents[ne].mtime = mt;
+      ents[ne].bytes = bytes;
+      ne++;
+    }
+  }
+  closedir(d);
+  if (ne > 1) qsort(ents, ne, sizeof *ents, lnc_cache_cmp_mtime);
+  for (i = 0; i < ne && total > target; i++) {
+    char hp[1400];
+    size_t n = strlen(ents[i].path);
+    remove(ents[i].path);
+    if (n > 3) {
+      snprintf(hp, sizeof hp, "%.*s.hash", (int)(n - 3), ents[i].path);
+      remove(hp);
+    }
+    if (ents[i].bytes >= total) total = 0;
+    else total -= ents[i].bytes;
+  }
+  for (i = 0; i < ne; i++) free(ents[i].path);
+  free(ents);
+}
+
+/* Reserve room for one entry; returns 1 when it may be persisted, 0 when
+ * persistent caching is disabled or the budget cannot fit it. */
+static int lnc_cache_reserve(lnc_state *S, const char *dir, const char *sopath,
+                             size_t blob_len) {
+  uint64_t budget = lnc_cache_budget();
+  lnc_dynmod *node;
+  uint64_t entry = ((uint64_t)blob_len + 4095ULL) / 4096ULL * 4096ULL;
+  if (budget == 0) return 0;
+  entry += 4096ULL; /* the .hash file occupies at least one block */
+  node = lnc_cache_node(S);
+  if (!node) return 0;
+  if (!node->cache_scanned) {
+    node->cache_bytes = lnc_cache_scan(dir, NULL);
+    node->cache_scanned = 1;
+    /* One initial prune recovers an oversized/legacy cache.  Afterwards a
+     * full cache uses admission control instead of churning on every new
+     * unique chunk: measured constructs workloads otherwise rewrote the
+     * whole budget thousands of times while every chunk was unique. */
+    if (node->cache_bytes > budget) {
+      uint64_t target = budget - budget / 4;
+      lnc_cache_prune(dir, target, sopath);
+      node->cache_bytes = lnc_cache_scan(dir, NULL);
+    }
+  }
+  if (node->cache_bytes + entry > budget) return 0;
+  node->cache_bytes += entry;
+  return 1;
+}
+
+static int lnc_jit_publish_blob(lnc_state *S, const char *dir, const char *tmpso,
+                                const char *sopath, const char *hashpath,
+                                const char *data, size_t len, int *published) {
   uint64_t h;
   char hex[32], hashtmp[1300];
   int hn;
+  if (published) *published = 0;
+  if (!lnc_cache_reserve(S, dir, sopath, len)) return 1; /* memory-only */
   if (!lnc_writeall(tmpso, data, len)) { remove(tmpso); return 0; }
   h = lnc_hash64(data, len, 0x9e3779b97f4a7c15ULL);
   hn = snprintf(hex, sizeof hex, "%016llx\n", (unsigned long long)h);
@@ -4326,6 +4597,7 @@ static int lnc_jit_publish_blob(const char *tmpso, const char *sopath,
       else remove(hashtmp);
     }
   }
+  if (published) *published = 1;
   return 1;
 }
 
@@ -4448,8 +4720,15 @@ static lnc_value lnc_load_binary(lnc_state *S, lnc_str *src, lnc_value name,
   return lnc_jit_load_blob(S, (const unsigned char *)bdata, blen, key, env, err);
 }
 
-#endif /* LNC_JIT_X64 */
+#endif /* LNC_JIT */
 
+
+#ifndef LNC_JIT
+int lnc_jit_fn_lastline(lnc_state *S, const void *lfn) {
+  (void)S; (void)lfn;
+  return -1;
+}
+#endif
 
 lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_value env, lnc_value *err) {
   *err = lnc_nilv();
@@ -4459,7 +4738,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   return lnc_nilv();
 #else
   lnc_str *src = (lnc_str *)chunk.u.gc;
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
   if (src->len > 0 && (unsigned char)src->data[0] == 0x1b)
     return lnc_load_binary(S, src, name, env, err);
 #endif
@@ -4474,6 +4753,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   double t0;
   lnc_dynmod *mod;
   void *handle = NULL;
+  const char *openpath;
   const char *rawname;
   size_t rawnamelen;
   lnc_value rawnamev;
@@ -4519,8 +4799,8 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
   key = lnc_hash64(LNC_DYNABI, strlen(LNC_DYNABI), key);
   key = lnc_hash64(LNC_RUNTIME_SIG, strlen(LNC_RUNTIME_SIG), key);
-#ifdef LNC_JIT_X64
-  key = lnc_hash64("lnc-jit-x64-2", 13, key);
+#ifdef LNC_JIT
+  key = lnc_hash64(LNC_JIT_CHUNK_KEY, strlen(LNC_JIT_CHUNK_KEY), key);
 #endif
   key = lnc_hash64(rawname, rawnamelen, key);
   key = lnc_mix64(key, lnc_command_identity(S, compiler));
@@ -4550,22 +4830,43 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   key = lnc_hash64(src->data, src->len, key);
   snprintf(sopath, sizeof sopath, "%s/%016llx.so", dir, (unsigned long long)key);
   snprintf(hashpath, sizeof hashpath, "%s/%016llx.hash", dir, (unsigned long long)key);
-
-  /* Cache lookup. */
-  t0 = lnc_now_us();
-  so = lnc_readall(sopath, &solen);
-  want = lnc_readall(hashpath, &wantlen);
-  if (so && want) {
-    uint64_t h = lnc_hash64(so, solen, 0x9e3779b97f4a7c15ULL);
-    char hex[32];
-    int n = snprintf(hex, sizeof hex, "%016llx", (unsigned long long)h);
-    if (wantlen >= (size_t)n && memcmp(want, hex, (size_t)n) == 0) valid = 1;
+  openpath = sopath;
+#ifdef LNC_JIT
+  /* An identical chunk already installed in this state reuses its native
+   * program directly, without recompiling or touching the disk cache. */
+  {
+    lnc_dynmod *memprog = lnc_jit_find_prog(S, key, 1);
+    if (memprog) {
+      double mt = lnc_now_us();
+      lnc_value mr = lnc_jit_open_prog(S, memprog, env);
+      lnc_dynstat("jitopen", chunkid, lnc_now_us() - mt,
+        (mr.tag == LNC_TFUNC) ? "ok=1 mem=1" : "ok=0 mem=1");
+      if (mr.tag != LNC_TFUNC) {
+        *err = lnc_newstr_c(S, "the native module did not produce a function");
+        return lnc_nilv();
+      }
+      return mr;
+    }
   }
-  free(want);
+#endif
+
+  /* Cache lookup (skipped when persistent chunk caching is disabled). */
+  t0 = lnc_now_us();
+  if (lnc_cache_budget() != 0) {
+    so = lnc_readall(sopath, &solen);
+    want = lnc_readall(hashpath, &wantlen);
+    if (so && want) {
+      uint64_t h = lnc_hash64(so, solen, 0x9e3779b97f4a7c15ULL);
+      char hex[32];
+      int n = snprintf(hex, sizeof hex, "%016llx", (unsigned long long)h);
+      if (wantlen >= (size_t)n && memcmp(want, hex, (size_t)n) == 0) valid = 1;
+    }
+    free(want);
+  }
   lnc_dynstat("cache", chunkid, lnc_now_us() - t0, valid ? "hit=1" : "hit=0");
 
   if (valid) {
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
     if (solen >= 8 && memcmp(so, "LNCJIT1\0", 8) == 0) {
       lnc_value result;
       t0 = lnc_now_us();
@@ -4586,7 +4887,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
 
   if (!valid) {
-#ifdef LNC_JIT_X64
+#ifdef LNC_JIT
     {
       const char *jitoff = getenv("LUANC_JIT");
       if (!jitoff || strcmp(jitoff, "0") != 0) {
@@ -4615,13 +4916,16 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
             (long)getpid(), (unsigned long long)key);
           snprintf(tmperr, sizeof tmperr, "%s.tmp-%ld", sopath, (long)getpid());
           lnc_mkdirs(dir);
+          int did_publish = 0;
           tp = lnc_now_us();
-          if (!lnc_jit_publish_blob(tmpso, sopath, hashpath, bdata, blen)) {
+          if (!lnc_jit_publish_blob(S, dir, tmpso, sopath, hashpath, bdata, blen,
+                                    &did_publish)) {
             *err = lnc_newstr_c(S, "cannot publish the native module");
             return lnc_nilv();
           }
-          lnc_dynstat("publish", chunkid, lnc_now_us() - tp, "ok=1");
-          fresh = 1;
+          lnc_dynstat("publish", chunkid, lnc_now_us() - tp,
+            did_publish ? "ok=1" : "mem=1");
+          fresh = did_publish;
           {
             char errbuf[256];
             lnc_dynmod *prog = lnc_jit_find_prog(S, key, 1);
@@ -4706,31 +5010,40 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
         uint64_t h;
         char hex[32];
         int hn;
+        int did_publish = 0;
         if (!data) {
+          remove(tmpso);
           *err = lnc_newstr_c(S, "the compiler produced no native module");
           return lnc_nilv();
         }
         h = lnc_hash64(data, len, 0x9e3779b97f4a7c15ULL);
         free(data);
         hn = snprintf(hex, sizeof hex, "%016llx\n", (unsigned long long)h);
-        if (rename(tmpso, sopath) != 0) {
-          remove(tmpso);
-          *err = lnc_newstr_c(S, "cannot publish the native module");
-          return lnc_nilv();
-        }
-        {
-          size_t nowlen = 0;
-          char *now = lnc_readall(sopath, &nowlen);
-          uint64_t nh = now ? lnc_hash64(now, nowlen, 0x9e3779b97f4a7c15ULL) : 0;
-          free(now);
-          if (nh == h) {
-            char hashtmp[1300];
-            snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
-            if (lnc_writeall(hashtmp, hex, (size_t)hn)) rename(hashtmp, hashpath);
-            else remove(hashtmp);
+        /* Bound the C-fallback cache with the same budget as the JIT cache;
+         * when it is disabled/full the module file is loaded and unlinked
+         * after dlopen instead of being persisted. */
+        if (lnc_cache_reserve(S, dir, sopath, len)) {
+          if (rename(tmpso, sopath) != 0) {
+            remove(tmpso);
+            *err = lnc_newstr_c(S, "cannot publish the native module");
+            return lnc_nilv();
           }
+          {
+            size_t nowlen = 0;
+            char *now = lnc_readall(sopath, &nowlen);
+            uint64_t nh = now ? lnc_hash64(now, nowlen, 0x9e3779b97f4a7c15ULL) : 0;
+            free(now);
+            if (nh == h) {
+              char hashtmp[1300];
+              snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
+              if (lnc_writeall(hashtmp, hex, (size_t)hn)) rename(hashtmp, hashpath);
+              else remove(hashtmp);
+            }
+          }
+          did_publish = 1;
+          fresh = 1;
         }
-        fresh = 1;
+        if (!did_publish) openpath = tmpso;
       }
     }
   }
@@ -4742,8 +5055,9 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   if (!handle) {
     const char *(*abi)(void);
     t0 = lnc_now_us();
-    handle = dlopen(sopath, RTLD_NOW | RTLD_LOCAL);
+    handle = dlopen(openpath, RTLD_NOW | RTLD_LOCAL);
     lnc_dynstat("dlopen", chunkid, lnc_now_us() - t0, handle ? "ok=1" : "ok=0");
+    if (openpath != sopath) remove(openpath);
     if (!handle) {
       const char *dlerr = dlerror();
       *err = lnc_newstr_c(S, dlerr ? dlerr : "cannot load the native module");

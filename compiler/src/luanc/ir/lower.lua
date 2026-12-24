@@ -102,25 +102,65 @@ end
 
 -- Constants -----------------------------------------------------------
 
+function Lowering:add_const(entry, key)
+  local idx = #self.irfn.consts + 1
+  self.irfn.consts[idx] = entry
+  if key then self.irfn.constmap[key] = idx end
+  return idx
+end
+
 function Lowering:const(entry)
   local key
   if entry.kind == "str" then
-    key = "str:" .. entry.value
-  elseif entry.kind == "int" or entry.kind == "num" then
-    key = entry.kind .. ":" .. entry.text
+    return self:const_string(entry.value)
+  elseif entry.kind == "int" then
+    return self:const_int(entry.text, entry.value)
+  elseif entry.kind == "num" then
+    return self:const_num(entry.text, entry.value)
+  elseif entry.kind == "bool" then
+    return self:const_bool(entry.value)
   else
-    key = entry.kind .. ":" .. tostring(entry.value)
+    return self:const_nil()
   end
-  local existing = self.irfn.constmap[key]
+end
+
+function Lowering:const_nil()
+  if self.const_nil_idx then return self.const_nil_idx end
+  local idx = self:add_const({ kind = "nil" }, "nil:nil")
+  self.const_nil_idx = idx
+  return idx
+end
+
+function Lowering:const_bool(v)
+  local existing = self.const_bools[v]
   if existing then return existing end
-  local idx = #self.irfn.consts + 1
-  self.irfn.consts[idx] = entry
-  self.irfn.constmap[key] = idx
+  local idx = self:add_const({ kind = "bool", value = v }, "bool:" .. tostring(v))
+  self.const_bools[v] = idx
+  return idx
+end
+
+function Lowering:const_int(text, value)
+  local existing = self.const_ints[text]
+  if existing then return existing end
+  local idx = self:add_const({ kind = "int", text = text, value = value }, "int:" .. text)
+  self.const_ints[text] = idx
+  return idx
+end
+
+function Lowering:const_num(text, value)
+  local existing = self.const_nums[text]
+  if existing then return existing end
+  local idx = self:add_const({ kind = "num", text = text, value = value }, "num:" .. text)
+  self.const_nums[text] = idx
   return idx
 end
 
 function Lowering:const_string(s)
-  return self:const({ kind = "str", value = s })
+  local existing = self.const_strs[s]
+  if existing then return existing end
+  local idx = self:add_const({ kind = "str", value = s }, "str:" .. s)
+  self.const_strs[s] = idx
+  return idx
 end
 
 -- Upvalue / variable access -------------------------------------------
@@ -181,27 +221,28 @@ end
 
 -- Expressions ---------------------------------------------------------
 
+local BINOP_IR = {
+  ["+"] = "ADD", ["-"] = "SUB", ["*"] = "MUL", ["/"] = "DIV", ["//"] = "IDIV",
+  ["%"] = "MOD", ["^"] = "POW", ["&"] = "BAND", ["|"] = "BOR", ["~"] = "BXOR",
+  ["<<"] = "SHL", [">>"] = "SHR", [".."] = "CONCAT",
+  ["=="] = "EQ", ["<"] = "LT", ["<="] = "LE",
+}
 function Lowering:emit_binop(node, a, b, dst)
+  local op = node.op
   if node.line then self.line = node.line end
-  if node.op == ".." then
-    self:emit("CONCAT", { dst = dst, a = a, b = b })
-  elseif ARITH[node.op] then
-    self:emit(ARITH[node.op], { dst = dst, a = a, b = b })
-  elseif node.op == "==" then
-    self:emit("EQ", { dst = dst, a = a, b = b })
-  elseif node.op == "~=" then
+  if op == ">" then
+    self:emit("LT", { dst = dst, a = b, b = a })
+  elseif op == ">=" then
+    self:emit("LE", { dst = dst, a = b, b = a })
+  elseif op == "~=" then
     self:emit("EQ", { dst = dst, a = a, b = b })
     self:emit("NOT", { dst = dst, a = dst })
-  elseif node.op == "<" then
-    self:emit("LT", { dst = dst, a = a, b = b })
-  elseif node.op == "<=" then
-    self:emit("LE", { dst = dst, a = a, b = b })
-  elseif node.op == ">" then
-    self:emit("LT", { dst = dst, a = b, b = a })
-  elseif node.op == ">=" then
-    self:emit("LE", { dst = dst, a = b, b = a })
   else
-    self:error(node, "unsupported binary operator '" .. node.op .. "'")
+    local ir_op = BINOP_IR[op]
+    if not ir_op then
+      self:error(node, "unsupported binary operator '" .. op .. "'")
+    end
+    self:emit(ir_op, { dst = dst, a = a, b = b })
   end
 end
 
@@ -211,38 +252,7 @@ function Lowering:lower_into(node, dst)
   self.current_node = node
   local kind = node.kind
   self.last_name, self.last_what = nil, nil
-  if kind == "Nil" then
-    self:emit("LOADK", { dst = dst, k = self:const({ kind = "nil" }) })
-  elseif kind == "True" or kind == "False" then
-    self:emit("LOADK", { dst = dst, k = self:const({ kind = "bool", value = kind == "True" }) })
-  elseif kind == "Number" then
-    local v = node.value
-    self:emit("LOADK", { dst = dst, k = self:const({ kind = v.kind == "int" and "int" or "num", text = v.text, value = v.value }) })
-  elseif kind == "String" then
-    self:emit("LOADK", { dst = dst, k = self:const_string(node.value) })
-  elseif kind == "Vararg" then
-    self:emit("VARARG", { dst = dst, n = 1 })
-  elseif kind == "Name" then
-    self:read_name(node, dst)
-  elseif kind == "Paren" then
-    self:lower_into(node.expr, dst)
-  elseif kind == "Index" then
-    local obj = self:lower_expr(node.obj)
-    if node.key.kind == "String" then
-      self:emit("GETFIELD", { dst = dst, obj = obj, k = self:const_string(node.key.value) })
-      self.last_name, self.last_what = node.key.value, "field"
-    else
-      local key = self:lower_expr(node.key)
-      self:emit("GETTABLE", { dst = dst, obj = obj, key = key })
-    end
-  elseif kind == "Call" then
-    self:ensure_slots(dst, 1)
-    self:lower_call(node, dst, 1)
-  elseif kind == "Function" then
-    self:emit("CLOSURE", { dst = dst, fid = node.info.id })
-  elseif kind == "Table" then
-    self:lower_table(node, dst)
-  elseif kind == "BinOp" then
+  if kind == "BinOp" then
     if node.op == "and" or node.op == "or" then
       self:lower_andor(node, dst)
     elseif dst >= self.temp_base then
@@ -261,6 +271,18 @@ function Lowering:lower_into(node, dst)
       local b = self:lower_expr(node.rhs)
       self:emit_binop(node, a, b, dst)
     end
+  elseif kind == "Name" then
+    self:read_name(node, dst)
+  elseif kind == "Nil" then
+    self:emit("LOADK", { dst = dst, k = self:const_nil() })
+  elseif kind == "Number" then
+    local v = node.value
+    local k = v.kind == "int" and self:const_int(v.text, v.value) or self:const_num(v.text, v.value)
+    self:emit("LOADK", { dst = dst, k = k })
+  elseif kind == "True" or kind == "False" then
+    self:emit("LOADK", { dst = dst, k = self:const_bool(kind == "True") })
+  elseif kind == "Paren" then
+    self:lower_into(node.expr, dst)
   elseif kind == "UnOp" then
     if dst >= self.temp_base then
       local save = self.temp_top
@@ -293,6 +315,26 @@ function Lowering:lower_into(node, dst)
         self:error(node, "unsupported unary operator '" .. node.op .. "'")
       end
     end
+  elseif kind == "String" then
+    self:emit("LOADK", { dst = dst, k = self:const_string(node.value) })
+  elseif kind == "Index" then
+    local obj = self:lower_expr(node.obj)
+    if node.key.kind == "String" then
+      self:emit("GETFIELD", { dst = dst, obj = obj, k = self:const_string(node.key.value) })
+      self.last_name, self.last_what = node.key.value, "field"
+    else
+      local key = self:lower_expr(node.key)
+      self:emit("GETTABLE", { dst = dst, obj = obj, key = key })
+    end
+  elseif kind == "Call" then
+    self:ensure_slots(dst, 1)
+    self:lower_call(node, dst, 1)
+  elseif kind == "Function" then
+    self:emit("CLOSURE", { dst = dst, fid = node.info.id })
+  elseif kind == "Table" then
+    self:lower_table(node, dst)
+  elseif kind == "Vararg" then
+    self:emit("VARARG", { dst = dst, n = 1 })
   else
     self:error(node, "cannot lower expression kind '" .. tostring(kind) .. "'")
   end
@@ -335,7 +377,7 @@ function Lowering:lower_multi_at(node, base, nres)
     if nres > 1 then
       self:ensure_slots(base, nres)
       for i = 1, nres - 1 do
-        self:emit("LOADK", { dst = base + i, k = self:const({ kind = "nil" }) })
+        self:emit("LOADK", { dst = base + i, k = self:const_nil() })
       end
     end
   end
@@ -347,7 +389,7 @@ function Lowering:lower_explist_fixed(exprs, nwant, base)
   for i = 1, nwant do
     local e = exprs[i]
     if not e then
-      self:emit("LOADK", { dst = base + i - 1, k = self:const({ kind = "nil" }) })
+      self:emit("LOADK", { dst = base + i - 1, k = self:const_nil() })
     elseif i < #exprs then
       self:lower_into(e, base + i - 1)
     else
@@ -357,7 +399,7 @@ function Lowering:lower_explist_fixed(exprs, nwant, base)
       else
         self:lower_into(e, base + i - 1)
         for j = 1, remaining - 1 do
-          self:emit("LOADK", { dst = base + i - 1 + j, k = self:const({ kind = "nil" }) })
+          self:emit("LOADK", { dst = base + i - 1 + j, k = self:const_nil() })
         end
       end
       break
@@ -729,7 +771,7 @@ function Lowering:lower_numeric_for(stat)
   if stat.exprs[3] then
     self:lower_into(stat.exprs[3], base + 2)
   else
-    self:emit("LOADK", { dst = base + 2, k = self:const({ kind = "int", text = "1", value = 1 }) })
+    self:emit("LOADK", { dst = base + 2, k = self:const_int("1", 1) })
   end
   local bodyb = self:new_block()
   local exitb = self:new_block()
@@ -1008,18 +1050,18 @@ end
 
 function Lowering:lower_stat(stat)
   local kind = stat.kind
-  if kind == "Local" then self:lower_local(stat)
-  elseif kind == "LocalFunction" then self:lower_local_function(stat)
+  if kind == "If" then self:lower_if(stat)
+  elseif kind == "Local" then self:lower_local(stat)
+  elseif kind == "Return" then self:lower_return(stat)
   elseif kind == "Assign" then self:lower_assign(stat)
   elseif kind == "CallStat" then self:lower_call_stat(stat)
+  elseif kind == "LocalFunction" then self:lower_local_function(stat)
   elseif kind == "Do" then self:lower_block(stat.block)
-  elseif kind == "If" then self:lower_if(stat)
+  elseif kind == "FunctionStat" then self:lower_function_stat(stat)
   elseif kind == "While" then self:lower_while(stat)
   elseif kind == "Repeat" then self:lower_repeat(stat)
   elseif kind == "NumericFor" then self:lower_numeric_for(stat)
   elseif kind == "GenericFor" then self:lower_generic_for(stat)
-  elseif kind == "FunctionStat" then self:lower_function_stat(stat)
-  elseif kind == "Return" then self:lower_return(stat)
   elseif kind == "Break" then self:lower_break(stat)
   elseif kind == "Goto" then self:lower_goto(stat)
   elseif kind == "Label" then
@@ -1037,6 +1079,8 @@ function Lowering:lower_function(fninfo)
   -- Definition line for debug.getinfo/traceback (source identity is
   -- already carried by the chunk name).
   self.irfn.line = fninfo.ast.kind == "Chunk" and 0 or fninfo.ast.line
+  self.irfn.lastline = fninfo.ast.kind == "Chunk" and 0
+    or ((fninfo.ast.body and fninfo.ast.body.line) or fninfo.ast.line)
   self.irfn.is_main = fninfo.is_main
   self.irfn.parent = fninfo.parent and fninfo.parent.id or nil
   self.irfn.params = #fninfo.params
@@ -1056,6 +1100,11 @@ function Lowering:lower_function(fninfo)
   self.line = fninfo.ast.line
   self.seq = 0
   self.irfn.local_ranges = {}
+  self.const_strs = {}
+  self.const_ints = {}
+  self.const_nums = {}
+  self.const_nil_idx = nil
+  self.const_bools = {}
 
   for _, uv in ipairs(fninfo.upvalues) do
     if uv.from.kind == "local" then

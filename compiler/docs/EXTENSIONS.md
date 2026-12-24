@@ -84,6 +84,16 @@ Rules agreed for these:
   `lnc_state`/`lnc_frame` layout, tags or `lnc_value`; `DYNABI` stays
   `luanc-dynamic-6`, while the runtime signature changes, so existing
   dynamic modules and fastlib cache entries must be rebuilt.
+- G14 adds the direct AArch64 backend, bounded chunk caching, binary-chunk
+  metadata (`lastlinedefined`) and the internal `lnc_jit_fn_lastline`
+  helper.  Public structs and tags are still unchanged, so `DYNABI`
+  remains `luanc-dynamic-6`; the runtime signature changes again and all
+  native dynamic modules/fastlibs/caches must be rebuilt.  `LNCJIT1`
+  blobs now carry version 3 (72-byte function descriptors with
+  `lastlinedefined`); blobs of earlier versions are rejected as unsupported versions.
+  Architecture is part of every chunk/fastlib cache key (`x86_64` vs
+  `aarch64`) and of the JIT key prefix (`lnc-jit-x64-2` vs
+  `lnc-jit-arm64-1`), so x86-64 and AArch64 caches never mix.
 - Every runtime export a dynamic module can call is covered by the runtime
   signature hash, and the dynamic cache refuses a module built by another
   runtime or ABI (already tested in `run_dynamic_cache_tests.lua`).
@@ -130,18 +140,35 @@ Artifacts are invalidated by identity, never by timestamp:
   hashes the chunk source and raw chunk name, `DYNABI`, the runtime
   signature, the compiler command *and the content of the compiler binary*,
   the C compiler name, `LUANC_CFLAGS`/`LUANC_OPTIMIZE`/`LUANC_DYNLINK`, the
-  platform and the architecture. On Linux x86-64 an entry is a `LNCJIT1`
-  blob (stored as `<key>.so`) describing code, data, fixups and function
-  metadata; the C-toolchain fallback stores an ELF shared module in the
-  same slot scheme. Each entry is published atomically and verified by
-  its full content hash on use, so an interrupted or concurrent publish is
-  rejected as incomplete (the loader rebuilds it in process).  A compiler
-  upgrade therefore cannot reuse modules it did not produce.  A compiler
-  supplied as an interpreted script identifies only the files named on its
-  command line; an installed native CLI embeds the compiler modules in its
-  content hash.  The fast compiler module itself lives in
+  platform and the architecture. On Linux x86-64 and AArch64 an entry is a
+  `LNCJIT1` version-3 blob (stored as `<key>.so`) describing code, data,
+  fixups and 72-byte function metadata (`lnc_jitfndesc` with
+  `lastlinedefined`); the C-toolchain fallback stores an ELF shared module
+  in the same slot scheme. Each entry is published atomically and verified
+  by its full content hash on use, so an interrupted or concurrent publish
+  is rejected as incomplete (the loader rebuilds it in process).  A
+  compiler upgrade therefore cannot reuse modules it did not produce.  A
+  compiler supplied as an interpreted script identifies only the files
+  named on its command line; an installed native CLI embeds the compiler
+  modules in its content hash.  The fast compiler module itself lives in
   `$XDG_CACHE_HOME/luanc/fastlib/fast-<key>.so`, keyed by `DYNABI`, runtime
-  signature, compiler command content and compiler source-tree content.
+  signature, architecture, compiler command content and compiler
+  source-tree content.
+  The chunk cache is bounded by `LUANC_DYNCACHE_BUDGET` (allocated bytes;
+  suffix `k`/`m`/`g` accepted; default 16 MiB; `0` disables persistent
+  chunk caching). An oversized cache is pruned once at scan time; a full
+  cache uses admission control (new entries that do not fit are compiled
+  in memory without eviction churn), bounding peak and cumulative writes;
+  the C fallback obeys the same budget and unlinks an unpersisted
+  temporary module after `dlopen`. Cache entries use only the legacy
+  `.so` suffix for compatibility and are safe to remove at any time.
+  Binary format contracts: `LNCBIN1` is the dynamic runtime's own source
+  snapshot (standard 31-byte Lua 5.4 header + `LNCBIN1\0` + flags/kind/
+  target id/source/chunk name); standard PUC Lua 5.4 bytecode with
+  little-endian 8-byte integer/number layout is translated to IR and
+  native code (nested protos/upvalues/constants/line and local metadata,
+  stripped chunks, varargs and closures; PUC-loaded functions cannot be
+  re-dumped). No other PUC version or LuaJIT bytecode is supported.
 - **Object cache** (runtime and generated units): objects are keyed by the
   content of the sources and flags that produced them; a runtime edit
   rebuilds them.

@@ -86,21 +86,30 @@ function M.new(tokens, chunkname)
 end
 
 function Parser:peek(off)
-  return self.tokens[self.i + (off or 0)]
+  local tokens = self.tokens
+  local i = self.i
+  if off then return tokens[i + off] end
+  return tokens[i]
 end
 
 function Parser:advance()
-  local tok = self.tokens[self.i]
-  self.i = self.i + 1
+  local i = self.i
+  local tok = self.tokens[i]
+  self.i = i + 1
   return tok
 end
 
 function Parser:check(tag)
-  return self:peek().tag == tag
+  return self.tokens[self.i].tag == tag
 end
 
 function Parser:accept(tag)
-  if self:check(tag) then return self:advance() end
+  local i = self.i
+  local tok = self.tokens[i]
+  if tok and tok.tag == tag then
+    self.i = i + 1
+    return tok
+  end
   return nil
 end
 
@@ -110,11 +119,13 @@ function Parser:error_near(tok, msg)
 end
 
 function Parser:expect(tag, extra)
-  local tok = self:peek()
+  local i = self.i
+  local tok = self.tokens[i]
   if tok.tag ~= tag then
     self:error_near(tok, token_label(tag) .. " expected" .. (extra or ""))
   end
-  return self:advance()
+  self.i = i + 1
+  return tok
 end
 
 -- check_match of the reference: the "(to close X at line N)" complement is
@@ -151,20 +162,26 @@ end
 
 -- block ::= {stat} [retstat]
 function Parser:block()
-  self:enter()
+  local depth = self.depth + 1
+  self.depth = depth
+  if depth > MAX_DEPTH then
+    self:error_near(self.tokens[self.i], "chunk has too many syntax levels")
+  end
   local stats = {}
-  while not BLOCK_FOLLOW[self:peek().tag] do
-    if self:check(";") then
-      self:advance()
-    elseif self:check("return") then
+  local tokens = self.tokens
+  while not BLOCK_FOLLOW[tokens[self.i].tag] do
+    local tag = tokens[self.i].tag
+    if tag == ";" then
+      self.i = self.i + 1
+    elseif tag == "return" then
       stats[#stats + 1] = self:retstat()
       break
     else
       stats[#stats + 1] = self:statement()
     end
   end
-  self:leave()
-  return node("Block", self:peek(), { stats = stats })
+  self.depth = depth - 1
+  return node("Block", tokens[self.i], { stats = stats })
 end
 
 function Parser:retstat()
@@ -381,50 +398,62 @@ function Parser:exp()
 end
 
 function Parser:subexpr(limit)
-  self:enter()
-  local tok = self:peek()
+  local depth = self.depth + 1
+  self.depth = depth
+  local tokens = self.tokens
+  local i = self.i
+  local tok = tokens[i]
+  if depth > MAX_DEPTH then
+    self:error_near(tok, "chunk has too many syntax levels")
+  end
   local e
-  if tok.tag == "not" or tok.tag == "-" or tok.tag == "#" or tok.tag == "~" then
-    self:advance()
-    e = node("UnOp", tok, { op = tok.tag, expr = self:subexpr(UNARY_PRIORITY) })
+  local tag = tok.tag
+  if tag == "not" or tag == "-" or tag == "#" or tag == "~" then
+    self.i = i + 1
+    e = node("UnOp", tok, { op = tag, expr = self:subexpr(UNARY_PRIORITY) })
+    i = self.i
   else
     e = self:simpleexp()
+    i = self.i
   end
   while true do
-    local op = self:peek()
+    local op = tokens[i]
     local prio = BINARY_PRIORITY[op.tag]
     if not prio or prio[1] <= limit then break end
-    self:advance()
+    self.i = i + 1
     local rhs = self:subexpr(prio[2])
+    i = self.i
     e = node("BinOp", op, { op = op.tag, lhs = e, rhs = rhs })
   end
-  self:leave()
+  self.depth = depth - 1
+  self.i = i
   return e
 end
 
 function Parser:simpleexp()
-  local tok = self:peek()
+  local i = self.i
+  local tok = self.tokens[i]
   local tag = tok.tag
   if tag == "number" then
-    self:advance()
+    self.i = i + 1
     return node("Number", tok, { value = tok.value })
   elseif tag == "string" then
-    self:advance()
+    self.i = i + 1
     return node("String", tok, { value = tok.value })
   elseif tag == "nil" then
-    self:advance()
+    self.i = i + 1
     return node("Nil", tok, {})
   elseif tag == "true" then
-    self:advance()
+    self.i = i + 1
     return node("True", tok, {})
   elseif tag == "false" then
-    self:advance()
+    self.i = i + 1
     return node("False", tok, {})
   elseif tag == "..." then
-    self:advance()
+    self.i = i + 1
     return node("Vararg", tok, {})
   elseif tag == "function" then
-    self:advance()
+    self.i = i + 1
     return self:funcbody(tok)
   elseif tag == "{" then
     return self:constructor()
@@ -481,12 +510,14 @@ function Parser:constructor()
 end
 
 function Parser:primaryexp()
-  local tok = self:peek()
-  if tok.tag == "name" then
-    self:advance()
+  local i = self.i
+  local tok = self.tokens[i]
+  local tag = tok.tag
+  if tag == "name" then
+    self.i = i + 1
     return node("Name", tok, { name = tok.value })
-  elseif tok.tag == "(" then
-    self:advance()
+  elseif tag == "(" then
+    self.i = i + 1
     local e = self:exp()
     self:expect(")")
     return node("Paren", tok, { expr = e })
@@ -496,22 +527,25 @@ end
 
 function Parser:suffixedexp()
   local e = self:primaryexp()
+  local tokens = self.tokens
   while true do
-    local tok = self:peek()
-    if tok.tag == "." then
-      self:advance()
+    local i = self.i
+    local tok = tokens[i]
+    local tag = tok.tag
+    if tag == "." then
+      self.i = i + 1
       local name = self:expect("name")
       e = node("Index", tok, { obj = e, key = node("String", name, { value = name.value }) })
-    elseif tok.tag == "[" then
-      self:advance()
+    elseif tag == "[" then
+      self.i = i + 1
       local key = self:exp()
       self:expect("]")
       e = node("Index", tok, { obj = e, key = key })
-    elseif tok.tag == ":" then
-      self:advance()
+    elseif tag == ":" then
+      self.i = i + 1
       local name = self:expect("name")
       e = node("Call", tok, { callee = e, method = name.value, args = self:funcargs() })
-    elseif tok.tag == "(" or tok.tag == "{" or tok.tag == "string" then
+    elseif tag == "(" or tag == "{" or tag == "string" then
       e = node("Call", tok, { callee = e, args = self:funcargs() })
     else
       return e

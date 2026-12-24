@@ -59,11 +59,34 @@ local function run_pipeline(source, chunkname, optimize, wrap, target_id, strip,
     if optimize > 0 then
       tm("fast:fold", function() fold.run(lowered) end)
     end
-    tm("fast:types", function() types.analyze(lowered) end)
+    -- Lightweight tier: for small chunks the type analysis and DCE cost
+    -- more than they save in code size/run time (a dynamic chunk is often
+    -- compiled once and called once).  Skipping them is semantics-
+    -- preserving (they only remove dead instructions); -O2 keeps the full
+    -- optimizing pipeline and LUANC_FAST_TIER_MAX=0 disables this tier.
+    local tier_max = tonumber(os.getenv("LUANC_FAST_TIER_MAX") or "96") or 96
+    local small = false
+    if optimize == 1 and tier_max > 0 then
+      local ninstr = 0
+      for _, fn in ipairs(lowered.functions) do
+        for _, block in ipairs(fn.blocks) do
+          ninstr = ninstr + #block.instrs
+          if ninstr > tier_max then break end
+        end
+        if ninstr > tier_max then break end
+      end
+      small = ninstr <= tier_max
+      if small then
+        lowered.fast_tier = true
+      end
+    end
+    if not small then
+      tm("fast:types", function() types.analyze(lowered) end)
+    end
     if optimize >= 2 then
       tm("fast:cse", function() cse.run(lowered) end)
     end
-    if optimize > 0 then
+    if optimize > 0 and not small then
       tm("fast:dce", function() dce.run(lowered) end)
     end
     local opts = {

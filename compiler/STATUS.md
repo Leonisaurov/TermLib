@@ -4,20 +4,33 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
 what is verified today, not a promise.
 
-**G13 Native Dynamic JIT checkpoint** (working tree on top of `0fec9bd`;
-pending CI): Linux x86-64 dynamic builds compile chunks in process through
-a cached fast compiler module and a direct x86-64 backend (`LNCJIT1`
-blobs mapped executable by the runtime; no interpreter/VM and no C
-compiler per chunk), with the C-toolchain fallback kept for other
-targets.  Raw source chunks are now main functions with an `_ENV` upvalue;
-`string.dump`/`load` and standard PUC Lua 5.4 binary chunks work in
-dynamic mode (`L-026`); official `calls.lua`, `locals.lua` and `gc.lua`
-PASS in the oracle adapter, `errors.lua` exits 0 with every assertion
-passing (oracle PASS_STDOUT_DIFF only for the known L-033 stack-overflow
-call-count line), and `constructs.lua` completes OK locally in 575 s
-(under the 900 s budget; soft profile 2.37 ms per unique chunk).  `DYNABI` remains `luanc-dynamic-6` (public layouts/tags
-unchanged; runtime signature changed, rebuild dynamic modules/fastlibs).
-unit 98/98, dynamic 5/5 (also 5/5 with `LUANC_GCSTRESS=200`), dynamic cache 17/17, differential 40/40, project 2/2, distribution 12/12, strict `aot_audit.lua` passes.  The G12.6/G9/G10/G11 blocks below are historical snapshots.
+**G14 stabilization, performance and portability checkpoint** (branch
+`feat/lua-native-compiler`): the direct x86-64 Native Dynamic JIT is
+hardened (closure-credit GC race fix, validated blob metadata/fixups, W^X
+mapping, executable lifetime tests) and optimized (cached encodings/call
+templates/prologues, r12/r13 bases, lightweight small-function `-O1`
+tier, faster lexer/parser/lowering/verifier).  The persistent chunk cache
+is bounded by `LUANC_DYNCACHE_BUDGET` (default 16 MiB; 0 = memory-only)
+with one-time oversized-cache pruning and lock-free admission (no churn): official `constructs.lua` now completes `OK` in
+256 s (293 s before no-churn cache admission; previous checkpoint 575 s)
+with peak RSS 103 MB and peak cache 16.2 MB / 4,082 files (2,041 `.so` entries vs ~1.6 GB /
+205,198 `.so` / 355,749 files).  An
+AArch64 direct backend shares the IR/metadata/helper ABI and is validated
+by the embedded-blob QEMU harness (23 programs, malformed blobs,
+multi-state, GC lifecycle; NDK static Bionic and x64 4/4 each).  Binary
+chunk compatibility (LNCBIN1 and PUC 5.4 bytecode, metadata/stripped/env/
+varargs/reader/mode/malformed) matches PUC stdout in a differential
+fixture.  `DYNABI` remains `luanc-dynamic-6` (public layouts/tags
+unchanged; additive `lnc_jit_fn_lastline`; runtime signature changed, so
+rebuild dynamic modules/fastlibs; LNCJIT1 blob version 3).  Verified
+locally: unit 98/98, differential 40/40, project 2/2, dynamic 7/7
+(7/7 under LUANC_GCSTRESS=200), dynamic cache 19/19 (budget tests
+included), distribution 12/12, JIT harness x64 4/4 and arm64/QEMU 4/4,
+sanitized clang ASan+UBSan JIT harness 4/4, strict `aot_audit.lua`
+passes.  Official `calls`/`locals`/`gc` PASS and `errors` remains
+`PASS_STDOUT_DIFF` only on the implementation-defined L-033 recursion
+count line.  The G13/G12.6/G9/G10/G11 blocks below are historical
+snapshots.
 
 **G12.6 checkpoint** (local validation at `02223a0` + the G12.6 changes;
 CI run `51501693144` at `9ba5959`: 16/16 jobs success, long gc/locals PASS

@@ -278,3 +278,33 @@ runtime content differs.  The G12.6 runtime also changes the signature
 hash implementation (word-grouped portable hash plus an identical C
 helper inside LuaNC executables), so all pre-G12.6 dynamic caches are
 invalidated by identity.
+
+## D-017 - Bounded chunk cache and lightweight dynamic compile tier
+
+The content-addressed chunk cache is bounded by `LUANC_DYNCACHE_BUDGET`
+(allocated bytes, default 16 MiB; 0 disables persistence).  An oversized
+cache is pruned once at startup; a full cache admits only entries that
+fit (no per-chunk eviction churn: measured constructs otherwise rewrote
+its whole budget for every unique chunk while peak disk stayed bounded).
+The live JIT program index and unmapped programs keep only what reachable
+closures require.  The C fallback obeys the same budget and unlinks an
+unpersisted module after `dlopen`.  For small `-O1` chunk compilations the in-process JIT skips
+the type pass and DCE (which only remove dead instructions and cost more
+than they save for one-shot chunks); `-O2` keeps the full optimizer and
+`LUANC_FAST_TIER_MAX=0` disables the lightweight tier.  The cache keeps
+the legacy `.so`/`.hash` slot names for compatibility, but entries are
+`LNCJIT1` blobs on the direct backends.
+
+## D-018 - Shared IR, per-target direct emitters (x86-64 and AArch64)
+
+The frontend, verifier, optimizer, binary undump translation, metadata
+layout and 64-entry runtime helper ABI are target independent.  Direct
+code generation lives in `backend/x64` and `backend/arm64`; each keeps
+its data base and value-stack pointer in callee-saved registers (r12/r13
+or x19/x20), calls the same helper table through a PC-relative/register
+addressed slot, and maps `LNCJIT1` blobs with write-then-execute
+protection (plus instruction-cache maintenance on AArch64).  Blob
+version 3 carries a 72-byte descriptor including `lastlinedefined`; the
+cache key includes architecture and target-specific JIT prefixes.  The
+C-toolchain path remains the explicit fallback whenever a direct backend
+is unavailable; Android/Apple platform JIT restrictions are not bypassed.

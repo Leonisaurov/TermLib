@@ -20,9 +20,12 @@ evidence.
   Separate compilation (one translation unit per module, content-addressed
   object cache, incremental linking) is implemented (G3.3). Modules
   written in C are not supported.
-- **L-004** Only the C backend exists. Linux x86-64 is the only platform
-  executed locally; ARM64/QEMU and sanitizer runs belong to CI and are not
-  claimed before they are observed.
+- **L-004** AOT artifacts use the C backend (gcc/clang); Native Dynamic
+  has direct backends for Linux x86-64 and Linux AArch64 in addition to
+  the C-toolchain fallback.  x86-64 is executed locally and in CI;
+  AArch64 direct code is validated through the embedded-blob QEMU harness
+  (including static Bionic ARM64), while full AArch64 fastlib/dlopen
+  dynamic loading and Apple/Windows JIT loaders are not locally claimed.
 
 ## Language and runtime
 
@@ -105,6 +108,10 @@ evidence.
   yield where the reference sometimes refuses.  Constant-folded named
   locals keep their value for `getlocal` (DCE preserves active local
   stores).  The official `locals.lua` passes in non-probe dynamic mode.
+  `lastlinedefined` is reported for closures loaded through the Native
+  Dynamic JIT (source or translated PUC 5.4 binary chunks); closures
+  emitted directly by the C AOT backend still report -1 because the
+  C-backend closure layout has no field for it.
   The registry has the internal `__luanc_hash_parts` C helper used by the
   compiler signature module and `__luanc_fastcompiler` for the in-process
   compiler module; they are visible through `debug.getregistry` like any
@@ -149,6 +156,13 @@ evidence.
   (like the reference's closing state).  The official `gc.lua` passes in
   dynamic mode.  There is still no incremental granularity or real
   generational mode: both modes run the same stop-the-world collector.
+  `LUANC_GCSTATS=1` exposes collection counts and the maximum pause;
+  on `compiler/benchmarks/gc.lua` (peak live heap ~1.05 MB) it reports
+  99 collections in 12.8 ms total with a 0.21 ms maximum pause, showing
+  that the pauses are a single mark/sweep over the live heap, not a
+  collection increment.  A real incremental or generational collector
+  would need barrier support on every store path and is intentionally
+  not approximated.
 - **L-024** (resolved) `tostring` honors a metatable `__name` (`type`
   still does not, like the reference). Error messages do not use
   `__name` yet. The entry is kept for numbering continuity.
@@ -177,14 +191,22 @@ evidence.
   an `LNCBIN1` snapshot (strip flag, source kind, function id, source and
   original chunk name) that `load` recompiles natively.  Standard PUC Lua
   5.4 binary chunks are parsed and translated to LuaNC IR and native
-  code.  Residual limits: PUC binary chunks are checked for the 5.4
-  little-endian 8-byte integer/number layout; a function loaded from a
-  PUC binary chunk cannot be re-dumped (its source text is absent); the
-  external C-toolchain fallback on non-x86-64 targets still has the
-  older per-chunk cost model.  Official `calls.lua` passes and `errors.lua`
-  exits 0 with every assertion passing in dynamic mode (the oracle
-  adapter reports PASS_STDOUT_DIFF only for the known L-033 C-stack
-  recursion count line), including binary-chunk and `string.dump` cases.
+  code.  Supported binary formats are exactly: (1) `LNCBIN1` written by
+  dynamic `string.dump` (which wraps the source snapshot in a standard
+  31-byte Lua 5.4 header) and (2) standard PUC Lua 5.4 bytecode with
+  little-endian 8-byte integers/numbers (header version 0x54, format 0,
+  `LUAC_DATA`, sizes 4/8/8).  PUC 5.1-5.3/5.5 and LuaJIT binary chunks
+  are rejected, as are truncated, malformed, wrong-endian, wrong-version
+  or over-deep (>200 nested) chunks.  A function loaded from a PUC
+  binary chunk cannot be re-dumped (its source text is absent); stripped
+  PUC chunks retain their source `=?`/`linedefined`/`lastlinedefined`
+  metadata and `string.dump(f, true)` strips source/local/upvalue names
+  while preserving line/parameter metadata.  The external C-toolchain
+  fallback on non-JIT targets keeps the older per-chunk cost model.
+  Official `calls.lua` passes and `errors.lua` exits 0 with every
+  assertion passing in dynamic mode (the oracle adapter reports
+  PASS_STDOUT_DIFF only for the known L-033 C-stack recursion count
+  line), including binary-chunk and `string.dump` cases.
 - **L-027** The table array part only grows through constructors and raw
   integer writes; `t[#t+1] = v` is correct but may use the hash part and
   be slower.
@@ -204,37 +226,61 @@ evidence.
   but values are still boxed tagged values and every unproven operation is
   the generic checked runtime path (NC5 continues).
 - **L-033** Lua calls are C calls in the generated code, so non-tail
-  recursion depth is bounded by the C stack (roughly 4.6k levels with an
-  8 MB stack; official `errors.lua` measures 4,654 native calls vs
-  999,962 in PUC, which is its only oracle stdout-diff line in dynamic
-  mode) instead of the reference's value-stack bound. The runtime detects
-  exhaustion and raises a catchable "stack overflow" error; it does not
-  crash. A fully iterative call architecture would remove the gap.
+  recursion depth is bounded by the C stack (approximately 4.6k levels
+  with an 8 MB stack; official `errors.lua` measures 4,654 native calls
+  vs 999,962 in PUC, which is its only oracle stdout-diff line in dynamic
+  mode) instead of the reference's value-stack bound.  The count is an
+  implementation-defined recursion limit, not a language semantic: both
+  implementations raise a catchable `"stack overflow"` error, pass every
+  assertion in `errors.lua`, and recover for repeated overflows; PUC's
+  own printed count depends on its `LUAI_MAXSTACK` value-stack limit.  The
+  remaining oracle difference is only that implementation-specific count
+  line; it is not hidden and the oracle is not relaxed.  A fully iterative
+  call architecture would remove the difference at the cost of a large
+  runtime/trampoline redesign.
 
 ## Native Dynamic (G4.3 prototype)
 
-- **L-035** Native Dynamic on Linux x86-64 uses an in-process fast
-  compiler module plus direct x86-64 code generation; the C-toolchain
-  shared-module path remains as a fallback for other platforms or when
-  no fast compiler module is available.  `load` accepts source strings,
-  reader functions, LuaNC `LNCBIN1` binary snapshots and PUC 5.4 binary
-  chunks.  A chunk that `require`s a module absent from the host fails to
-  compile.  JIT program mappings are reclaimed when their last closure is
-  swept; C shared modules stay loaded for the life of the process.
-  Measured per loaded JIT chunk after priming the fast compiler:
-  0.1 KB heap and 48.0 KB RSS (the dynamic test asserts
-  bounded growth).  The cache must be private to the user (refused
-  otherwise) and has no automatic pruning or storage budget: it is
-  content-addressed, so removing it by hand is always safe.  A killed
-  writer can leave `tmp-*` files (never usable: an entry is trusted only
-  when its full content hash matches).  The compiler identity covers the
-  files named by `LUANC_BIN`, not what a wrapper script runs transitively;
-  the `LUANC_FASTLIB` development override is also outside the chunk-cache
-  key and should be paired with a fresh cache.  The fastlib module cache
-  (`$XDG_CACHE_HOME/luanc/fastlib/fast-<hash>.so`) is keyed by ABI,
-  runtime signature, compiler command content and compiler source-tree
-  content.  macOS/Windows loaders are not locally validated; the measured
-  JIT cost is in L-038.
+- **L-035** Native Dynamic on Linux x86-64 and Linux AArch64 uses an
+  in-process fast compiler module plus direct target code generation
+  (`x64/asm.lua`, `x64/emit.lua`, `arm64/asm.lua`, `arm64/emit.lua`); the
+  C-toolchain shared-module path remains as an explicit fallback for
+  other platforms or when no fast compiler module is available.  `load`
+  accepts source strings, reader functions, LuaNC `LNCBIN1` binary
+  snapshots and PUC 5.4 binary chunks.  A chunk that `require`s a module
+  absent from the host fails to compile.  JIT program mappings are
+  reclaimed when their last closure is swept; a closure opened while its
+  program is being reopened reserves its closure credit before GC can
+  release the mapping.  C shared modules stay loaded for the life of the
+  process.  Measured per loaded JIT chunk after priming the fast compiler:
+  about 0.1-0.9 KB heap and 34 KB RSS (the dynamic test asserts bounded
+  growth).  The persistent chunk cache is bounded by
+  `LUANC_DYNCACHE_BUDGET` (allocated-size budget in bytes, suffix
+  `k`/`m`/`g` accepted; default 16 MiB; `0` disables persistent chunk
+  caching so chunks compile in memory and mappings are reclaimed with
+  closures).  An oversized/legacy cache is pruned once at first use; a
+  full cache admits only new entries that fit (no per-chunk eviction
+  churn, keeping both peak and cumulative writes bounded; delete the
+  cache directory to refresh which chunks are cached).  The same budget
+  bounds the C-toolchain fallback, whose module file is unlinked after
+  `dlopen` when not persisted.  The cache must be private to the user
+  (refused otherwise); admission and atomic publication are lock-free, and
+  removing entries by hand is safe.  A killed writer can leave `tmp-*`
+  files (never usable: an entry is trusted only when its full content
+  hash matches).  Compiler identity covers files named by `LUANC_BIN`,
+  not what a wrapper runs transitively; `LUANC_FASTLIB` is outside the
+  chunk-cache key and should be paired with a fresh cache.  The fastlib
+  module cache (`$XDG_CACHE_HOME/luanc/fastlib/fast-<hash>.so`) is keyed
+  by ABI, runtime signature, architecture, compiler command content and
+  compiler source-tree content; `LUANC_CFLAGS` is cleared only for the
+  internal fastlib build because sanitized compilation of that large
+  multi-unit module exceeds CI budgets (host runtime and JIT blobs remain
+  sanitized).  The AArch64 direct backend is validated by the
+  embedded-blob QEMU harness (23 programs, malformed blobs, multi-state
+  isolation and GC lifecycle; also static Bionic via the NDK); full
+  AArch64 fastlib/dlopen dynamic loading and Apple/Windows executable
+  memory restrictions (MAP_JIT/entitlements, VirtualAlloc) are not
+  claimed.  The measured JIT cost is in L-038.
 - **L-036** There is no PUC-Lua C API compatibility: native libraries use
   the LuaNC ABI (D-015). General userdata with metatables and `__gc` for C
   extensions is not implemented yet (`FILE*` is the only userdata).
@@ -244,24 +290,31 @@ evidence.
   the large literal tables of TermLib's `wcwidth`/`unicode_tables` compile;
   other single expressions (a call with hundreds of arguments) can still
   exceed it. Found compiling TermLib applications.
-- **L-038** On Linux x86-64 every distinct run-time `load()` chunk is
-  compiled in process by the fast compiler and emitted as an `LNCJIT1`
-  x86-64 program blob (no C compiler subprocess, no interpreter and no
-  bytecode VM); unique chunks still do not hit the content-addressed
-  chunk cache, but the cost is the frontend/optimizer/emitter instead of
-  a C toolchain.  Measured profile on the construct-shaped workload
-  (5198 misses / 5204 loads): fastcompile mean 2.37 ms/chunk
-  (parse 0.32, lower 0.18, dce 0.29, types 0.15,
-  verify 0.11, x64 1.03, fold 0.03, resolve 0.06),
-  publish 0.105 ms (tmpfs/test cache), warm cache lookup 0.031
-  ms; the small-chunk profile measured fastcompile 0.95 ms/chunk (x64
-  0.44 ms, publish 0.065 ms).  The official `constructs.lua` workload
-  (206,780 loads / 205,204 unique chunks) completed locally in
-  575 s with `OK` under the 900 s budget; its cache held ~1.6 GB
-  (205,198 entries) of `LNCJIT1` blobs (the legacy `.so` suffix remains) and is safe to
-  delete.  Official `gc.lua` and `locals.lua` PASS in the dynamic JIT oracle run
-  (timeout 900).  Residual
-  cost: every unique source chunk still spends ~ms of CPU in parse/lower/
-  optimize/emit and filenames/publish I/O; the C-toolchain fallback keeps
-  the old 40-130 ms/chunk cost on non-x86-64.  The long job remains the
-  budget gate; no test-suite special case or hidden interpreter is used.
+- **L-038** On Linux x86-64 and Linux AArch64 every distinct run-time
+  `load()` chunk is compiled in process by the fast compiler and emitted
+  as an `LNCJIT1` (version-3) target program blob (no C compiler
+  subprocess, no interpreter and no bytecode VM); unique chunks still do
+  not hit the content-addressed chunk cache, but the cost is the
+  frontend/optimizer/emitter instead of a C toolchain.  For small `-O1`
+  chunks the lightweight tier skips the types pass and DCE (`-O2` keeps
+  the full optimizer; `LUANC_FAST_TIER_MAX=0` disables the tier).  Final
+  soft construct-shaped profile (4,664 compiled chunks of 5,204 loads):
+  fastcompile mean 0.90 ms/chunk (parse 0.18, lower 0.15, x64 0.40,
+  verify 0.06, resolve 0.05, fold 0.02), publish 0.058 ms (no-churn
+  cache), jitopen 0.018 ms, cache lookup 0.022 ms; the previous profile
+  was 2.37 ms/chunk (parse 0.32, lower 0.18, dce 0.29, types 0.15,
+  verify 0.11, x64 1.03).  Official `constructs.lua` (206,780 loads /
+  205,204 unique chunks) completed locally in 256 s with `OK`
+  under the 900 s budget (previous checkpoint: 575 s; 293 s before the
+  no-churn cache admission), peak RSS 103 MB (103,016 KB), peak cache
+  16.2 MB (16,556 KB) / 4,082 files (2,048 `.so` entries),
+  down from ~1.6 GB / 205,198 entries / 355,749 files (>99% disk
+  reduction; the legacy `.so` suffix remains).  Official `gc.lua` and
+  `locals.lua` PASS in the dynamic JIT oracle run (timeout 900).
+  Residual cost: every unique source chunk still spends ~1 ms of
+  compile-time CPU in parse/lower/verify/emit plus GC, and the 120 s
+  stretch target is not reached; the C-toolchain fallback keeps the old
+  40-130 ms/chunk cost on non-direct targets and the AArch64 backend has
+  not yet been measured on the official constructs workload.  The long
+  job remains the budget gate; no test-suite special case or hidden
+  interpreter is used.

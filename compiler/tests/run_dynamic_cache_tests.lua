@@ -164,9 +164,10 @@ local function run_host(tag, opts)
   local counter = workdir .. "/counter-" .. tag
   T.run("rm -f " .. T.shquote(counter))
   local bin = opts.bin or write_wrapper(opts.variant or "base", opts.inner)
-  local env = string.format("LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s XDG_CACHE_HOME=%s COUNTER=%s ",
+  local env = string.format("LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s XDG_CACHE_HOME=%s COUNTER=%s %s",
     T.shquote(bin), T.shquote(opts.runtime or runtime), T.shquote(opts.cache or (workdir .. "/cache")),
-    T.shquote(opts.cachehome or (workdir .. "/cachehome")), T.shquote(counter))
+    T.shquote(opts.cachehome or (workdir .. "/cachehome")), T.shquote(counter),
+    opts.budget and ("LUANC_DYNCACHE_BUDGET=" .. T.shquote(tostring(opts.budget)) .. " ") or "")
   local code, out, err = T.capture(nolua .. env .. (opts.timeout and T.timeout_prefix(opts.timeout) or tmo)
     .. T.shquote(opts.exe or ehost),
     workdir .. "/" .. tag .. ".out", workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
@@ -348,6 +349,31 @@ if buildok then
   local c11, o11 = run_host("spaced", { cache = spaced })
   if c11 == "0" and o11 == expected and so_count(spaced) == 2 then ok("cache path with spaces and quotes")
   else fail("spaced cache", string.format("exit %s modules %d", T.exit_label(c11), so_count(spaced))) end
+
+  -- Bounded cache: LUANC_DYNCACHE_BUDGET=0 disables persistent chunk
+  -- caching (chunks compile in memory and executable mappings are reclaimed
+  -- with their closures); no .so/.hash entries are written.
+  local zcache = workdir .. "/cache-budget-zero"
+  local cz, oz = run_host("budget-zero", { cache = zcache, budget = 0 })
+  local cz2, oz2 = run_host("budget-zero-warm", { cache = zcache, budget = 0 })
+  if cz == "0" and cz2 == "0" and oz == expected and oz2 == expected and so_count(zcache) == 0 then
+    ok("bounded cache: budget=0 keeps chunks in memory only")
+  else
+    fail("budget zero", string.format("exit %s/%s modules %d output_match %s",
+      T.exit_label(cz), T.exit_label(cz2), so_count(zcache), tostring(oz == expected and oz2 == expected)))
+  end
+
+  -- A tiny budget refuses to persist entries whose 4 KiB-plus footprint does
+  -- not fit; the program still works and the cache stays bounded.
+  local tcache = workdir .. "/cache-budget-tiny"
+  local ct, ot = run_host("budget-tiny", { cache = tcache, budget = 1024 })
+  local validt = pairs_valid(tcache)
+  if ct == "0" and ot == expected and so_count(tcache) == 0 and validt then
+    ok("bounded cache: tiny budget bounds disk usage")
+  else
+    fail("budget tiny", string.format("exit %s modules %d valid %s",
+      T.exit_label(ct), so_count(tcache), tostring(validt)))
+  end
 
   -- Runtime mismatch: the host carries runtime A, the compiler builds
   -- with a modified runtime B (a cold cache forces the compilation).  The

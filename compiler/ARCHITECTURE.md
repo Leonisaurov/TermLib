@@ -177,20 +177,27 @@ keeps per-module IR and C objects with an incremental cache. The luamake
 package system remains the only package manager; LuaNC does not grow a
 second one.
 
-## 9. Direct x86-64 backend and self-hosting
+## 9. Direct native backends and self-hosting
 
-The C backend remains the AOT code generator.  For Native Dynamic on
-Linux x86-64, `luanc.backend.x64` consumes the same verified IR and emits
-position-independent x86-64 machine code in `LNCJIT1` blobs, which the
-runtime maps executable and binds to a 64-entry helper table.  The
-in-process fast compiler (`x64/fastlib.lua`, itself a LuaNC dynamic
-module cached under the fastlib cache) compiles source and PUC 5.4 binary
-chunks without starting a C compiler; `x64/undump.lua` translates the
-stock 5.4 binary format to IR first.  A C-toolchain fallback remains for
-other targets.
+The C backend remains the AOT code generator and the explicit fallback for
+Native Dynamic.  For Native Dynamic on Linux x86-64, `luanc.backend.x64`
+consumes verified IR and emits position-independent x86-64 machine code in
+`LNCJIT1` version-3 blobs, mapped executable (RW then RX) and bound to a
+64-entry helper table; data base and value-stack pointer live in
+callee-saved r12/r13 with cached instruction encodings.  Linux AArch64
+uses `luanc.backend.arm64` with the same IR, helper ABI, metadata and blob
+container (AAPCS64, x19 data base/x20 frame window, W^X mapping with
+instruction-cache synchronization).  The in-process fast compiler modules
+(`x64/fastlib.lua`, `arm64/fastlib.lua`, LuaNC dynamic modules cached
+under the fastlib cache) compile source and PUC 5.4 binary chunks without
+starting a C compiler; `x64/undump.lua` translates the stock 5.4 binary
+format to IR first.  The persistent chunk cache is bounded by
+`LUANC_DYNCACHE_BUDGET` (default 16 MiB; 0 = memory-only), and program
+mappings are released when their last closure is swept.  The C-toolchain
+fallback remains for other targets.
 
-The IR stays target independent; an ARM64 emitter, LLVM IR or WebAssembly
-can be added without touching the frontend.  The compiler is written in
-Lua compatible with 5.1-5.5 and compiles itself: stage 0 (hosted), stage
-1 (native compiler), stage 2 (native compiler compiling itself), then
-equivalence and reproducibility checks.
+The IR stays target independent; LLVM IR or WebAssembly can be added
+without touching the frontend.  The compiler is written in Lua compatible
+with 5.1-5.5 and compiles itself: stage 0 (hosted), stage 1 (native
+compiler), stage 2 (native compiler compiling itself), then equivalence
+and reproducibility checks.

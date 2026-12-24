@@ -14,6 +14,7 @@
 local M = {}
 
 local path = os.getenv("LUANC_DYNPROFILE")
+local handle
 
 function M.enabled()
   return path ~= nil and path ~= ""
@@ -24,11 +25,16 @@ function M.now()
 end
 
 function M.record(phase, seconds)
-  if not M.enabled() then return end
-  local f = io.open(path, "a")
-  if not f then return end
+  if path == nil or path == "" then return end
+  local f = handle
+  if not f then
+    f = io.open(path, "a")
+    if not f then return end
+    handle = f
+  end
+  -- One open handle per host process: opening/closing per phase distorted
+  -- the measured compiler cost.
   f:write(string.format("front phase=%s us=%.0f\n", phase, (seconds or 0) * 1e6))
-  f:close()
 end
 
 -- Runs f(...) and records its time under `phase`; returns its results.

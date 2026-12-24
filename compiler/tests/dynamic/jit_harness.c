@@ -1,0 +1,150 @@
+/* Embedded JIT backend harness: compiles one runtime translation unit with
+ * the runtime and exercises lnc_jit_install/open/call directly.  Used by
+ * run_jit_backend_tests.lua for x86-64 and (cross/QEMU) AArch64 coverage
+ * of codegen, AAPCS64/X64 ABI, executable-memory lifecycle and malformed
+ * blob rejection.  No dlopen path is needed; a static libc suffices. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#define LNC_DYNAMIC 1
+#include "luanc_rt.c"
+
+#ifdef LNC_HARNESS_STUB_DLOPEN
+void *dlopen(const char *p, int f) { (void)p; (void)f; return NULL; }
+void *dlsym(void *h, const char *n) { (void)h; (void)n; return NULL; }
+int dlclose(void *h) { (void)h; return 0; }
+char *dlerror(void) { return "dlopen unavailable in static harness"; }
+#endif
+
+static unsigned char *read_all(const char *path, size_t *len) {
+  FILE *f = fopen(path, "rb");
+  long n;
+  unsigned char *buf;
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END);
+  n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  if (n < 0) { fclose(f); return NULL; }
+  buf = (unsigned char *)malloc((size_t)n + 1);
+  if (!buf) { fclose(f); return NULL; }
+  if (fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); return NULL; }
+  fclose(f);
+  *len = (size_t)n;
+  return buf;
+}
+
+static long long result_int(lnc_value v) {
+  if (v.tag == LNC_TINT) return v.u.i;
+  if (v.tag == LNC_TBOOL) return v.u.b;
+  if (v.tag == LNC_TNUM) return (long long)v.u.n;
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  size_t len = 0;
+  unsigned char *blob;
+  lnc_state *S;
+  char errbuf[256];
+  if (argc < 3) { fprintf(stderr, "usage: harness <blob> <expect> [args...]\n"); return 2; }
+  blob = read_all(argv[1], &len);
+  if (!blob) { fprintf(stderr, "cannot read %s\n", argv[1]); return 2; }
+
+  if (strcmp(argv[2], "--reject") == 0) {
+    lnc_dynmod *prog;
+    S = lnc_newstate();
+    lnc_openlibs(S);
+    prog = lnc_jit_install(S, blob, len, 1, errbuf, sizeof errbuf);
+    if (prog) printf("LOADED\n");
+    else printf("REJECTED %s\n", errbuf);
+    lnc_closestate(S);
+    free(blob);
+    return prog ? 1 : 0;
+  }
+
+  if (strcmp(argv[2], "--states") == 0) {
+    lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
+    lnc_dynmod *p1, *p2;
+    lnc_value fn, base[2];
+    long long g1, g2, g2b;
+    lnc_openlibs(S1); lnc_openlibs(S2);
+    p1 = lnc_jit_install(S1, blob, len, 1, errbuf, sizeof errbuf);
+    p2 = lnc_jit_install(S2, blob, len, 1, errbuf, sizeof errbuf);
+    if (!p1 || !p2) { printf("FAIL install\n"); return 1; }
+    lnc_setglobal(S1, "XX", lnc_intv(7));
+    lnc_setglobal(S2, "XX", lnc_intv(8));
+    fn = lnc_jit_open_prog(S1, p1, lnc_tablev(S1->globals));
+    base[0] = fn; lnc_call(S1, base, 0, 1); g1 = result_int(base[0]);
+    fn = lnc_jit_open_prog(S2, p2, lnc_tablev(S2->globals));
+    base[0] = fn; lnc_call(S2, base, 0, 1); g2 = result_int(base[0]);
+    lnc_closestate(S1);
+    /* S2 must stay usable after S1 closes. */
+    fn = lnc_jit_open_prog(S2, p2, lnc_tablev(S2->globals));
+    base[0] = fn; lnc_call(S2, base, 0, 1); g2b = result_int(base[0]);
+    lnc_closestate(S2);
+    if (g1 == 8 && g2 == 9 && g2b == 9) printf("OK states %lld %lld %lld\n", g1, g2, g2b);
+    else { printf("FAIL states %lld %lld %lld\n", g1, g2, g2b); free(blob); return 1; }
+    free(blob);
+    return 0;
+  }
+
+  if (strcmp(argv[2], "--lifecycle") == 0) {
+    lnc_dynmod *prog;
+    lnc_value env, base[2];
+    long long sum = 0;
+    int i;
+    S = lnc_newstate();
+    lnc_openlibs(S);
+    prog = lnc_jit_install(S, blob, len, 1, errbuf, sizeof errbuf);
+    if (!prog) { printf("FAIL install %s\n", errbuf); return 1; }
+    env = lnc_tablev(S->globals);
+    for (i = 1; i <= 200; i++) {
+      lnc_value fn;
+      prog = lnc_jit_find_prog(S, 1, 1);
+      if (!prog) {
+        prog = lnc_jit_install(S, blob, len, 1, errbuf, sizeof errbuf);
+        if (!prog) { printf("FAIL reinstall %s\n", errbuf); return 1; }
+      }
+      fn = lnc_jit_open_prog(S, prog, env);
+      if (fn.tag != LNC_TFUNC) { printf("FAIL open\n"); return 1; }
+      base[0] = fn;
+      base[1] = lnc_intv(i);
+      lnc_call(S, base, 1, 1);
+      sum += result_int(base[0]);
+      base[0] = lnc_nilv();
+      if (i % 10 == 0) lnc_fullgc(S);
+    }
+    lnc_fullgc(S);
+    lnc_closestate(S);
+    printf("OK lifecycle %lld\n", sum);
+    free(blob);
+    return 0;
+  }
+
+  S = lnc_newstate();
+  lnc_openlibs(S);
+  {
+    lnc_dynmod *prog = lnc_jit_install(S, blob, len, 1, errbuf, sizeof errbuf);
+    lnc_value fn, base[10];
+    int nargs = argc - 3, i, n;
+    long long expect, got;
+    if (!prog) { printf("install failed: %s\n", errbuf); return 3; }
+    lnc_setglobal(S, "XX", lnc_intv(7));
+    fn = lnc_jit_open_prog(S, prog, lnc_tablev(S->globals));
+    if (fn.tag != LNC_TFUNC) { printf("open failed tag=%d\n", fn.tag); return 4; }
+    /* Keep the entry closure reachable across C-side setup; lnc_call roots
+     * its own argument window, but arbitrary C locals are not GC roots. */
+    lnc_pushroot(S, fn);
+    base[0] = fn;
+    for (i = 0; i < nargs && i < 9; i++) base[i + 1] = lnc_intv(strtoll(argv[3 + i], NULL, 0));
+    n = lnc_call(S, base, nargs, 1);
+    got = result_int(base[0]);
+    expect = strtoll(argv[2], NULL, 0);
+    printf("%s got=%lld tag=%d n=%d expect=%lld\n",
+      (n >= 1 && got == expect) ? "OK" : "FAIL", got, base[0].tag, n, expect);
+    lnc_poproot(S);
+    lnc_closestate(S);
+    free(blob);
+    return (n >= 1 && got == expect) ? 0 : 1;
+  }
+}

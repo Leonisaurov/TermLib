@@ -15,6 +15,36 @@ local SLOT_FIELDS = {
 }
 local SLOT_SET = {}
 for _, f in ipairs(SLOT_FIELDS) do SLOT_SET[f] = true end
+local NSLOT_FIELDS = #SLOT_FIELDS
+local OP_FIELDS = {
+  MOVE = { "dst", "src" },
+  LOADK = { "dst" }, LOADNIL = { "dst" }, NEWTABLE = { "dst" },
+  GETTABLE = { "dst", "obj", "key" }, SETTABLE = { "table", "key", "value" },
+  GETFIELD = { "dst", "obj" }, SETFIELD = { "obj", "src" },
+  SETLIST = { "table" }, GETUPVAL = { "dst" }, SETUPVAL = { "src" },
+  NEWCELL = { "dst", "src" }, GETCELL = { "dst", "cell" },
+  SETCELL = { "cell", "src" }, CLOSURE = { "dst" },
+  ADD = { "dst", "a", "b" }, SUB = { "dst", "a", "b" },
+  MUL = { "dst", "a", "b" }, DIV = { "dst", "a", "b" },
+  IDIV = { "dst", "a", "b" }, MOD = { "dst", "a", "b" },
+  POW = { "dst", "a", "b" }, BAND = { "dst", "a", "b" },
+  BOR = { "dst", "a", "b" }, BXOR = { "dst", "a", "b" },
+  SHL = { "dst", "a", "b" }, SHR = { "dst", "a", "b" },
+  CONCAT = { "dst", "a", "b" },
+  UNM = { "dst", "a" }, BNOT = { "dst", "a" }, LEN = { "dst", "a" },
+  NOT = { "dst", "a" },
+  EQ = { "dst", "a", "b" }, LT = { "dst", "a", "b" }, LE = { "dst", "a", "b" },
+  JMPIF = { "cond" }, JMPIFNOT = { "cond" },
+  CALL = {}, TAILCALL = {}, RETURN = {}, VARARG = { "dst" },
+  FORPREP = {}, FORLOOP = {}, TBC = { "slot" }, CLOSE = {},
+  SCRUB = {}, SCRUBCELL = { "slot" },
+}
+local OPS = ir.OPS
+local TERM, BRANCH = {}, {}
+for k, v in pairs(OPS) do
+  TERM[k] = v.term == true
+  BRANCH[k] = v.branch == true
+end
 
 local function check_block_ref(errors, fn, target, what, instr, blockset)
   if target == nil then
@@ -58,13 +88,28 @@ function M.check(fn)
     local ninstr = #block.instrs
     for idx, instr in ipairs(block.instrs) do
       local op = instr.op
-      if not ir.OPS[op] then
+      if not OPS[op] then
         errors[#errors + 1] = string.format("fn %d B%d: unknown opcode %s", fn.id, block.id, tostring(op))
       end
-      for field, v in pairs(instr) do
-        if SLOT_SET[field] and v ~= nil and not slot_ok(v) then
-          errors[#errors + 1] = string.format("fn %d B%d: %s.%s = %s out of range (nslots=%d)",
-            fn.id, block.id, tostring(op), field, tostring(v), fn.nslots)
+      local flist = OP_FIELDS[op]
+      if flist then
+        local nslots = fn.nslots
+        for fi = 1, #flist do
+          local field = flist[fi]
+          local v = instr[field]
+          if v ~= nil and (type(v) ~= "number" or v < 0 or v >= nslots) then
+            errors[#errors + 1] = string.format("fn %d B%d: %s.%s = %s out of range (nslots=%d)",
+              fn.id, block.id, tostring(op), field, tostring(v), nslots)
+          end
+        end
+      else
+        for fi = 1, NSLOT_FIELDS do
+          local field = SLOT_FIELDS[fi]
+          local v = instr[field]
+          if v ~= nil and not slot_ok(v) then
+            errors[#errors + 1] = string.format("fn %d B%d: %s.%s = %s out of range (nslots=%d)",
+              fn.id, block.id, tostring(op), field, tostring(v), fn.nslots)
+          end
         end
       end
       if instr.base ~= nil then
@@ -110,15 +155,15 @@ function M.check(fn)
           errors[#errors + 1] = string.format("fn %d B%d: CLOSURE bad function id", fn.id, block.id)
         end
       end
-      if instr.target ~= nil or op == "JMP" or ir.is_branch(op) then
+      if instr.target ~= nil or op == "JMP" or BRANCH[op] then
         check_block_ref(errors, fn, instr.target, op .. " target", instr, blockset)
       end
-      if idx == ninstr and ir.is_terminator(op) then
+      if idx == ninstr and TERM[op] then
         if block.next then
           errors[#errors + 1] = string.format("fn %d B%d: terminator %s but block has fallthrough", fn.id, block.id, op)
         end
       end
-      if idx < ninstr and ir.is_terminator(op) then
+      if idx < ninstr and TERM[op] then
         errors[#errors + 1] = string.format("fn %d B%d: instruction after terminator", fn.id, block.id)
       end
     end

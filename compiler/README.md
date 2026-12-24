@@ -64,9 +64,13 @@ lua5.4 tests/run_differential.lua   # compile + compare against lua5.4
 lua5.4 tests/run_project_tests.lua  # multi-module projects
 lua5.4 tests/run_ecosystem_tests.lua # genuine TermLib modules, compiled
 lua5.4 tests/run_selfhost.lua       # the compiler's own modules, compiled
+lua5.4 tests/run_dynamic_tests.lua  # Native Dynamic JIT, binary chunks, lifetime
+lua5.4 tests/run_dynamic_cache_tests.lua  # cache identity/budget/ABI contracts
+lua5.4 tests/run_jit_backend_tests.lua    # x64/AArch64 embedded-blob harness
 lua5.4 tests/fuzz.lua --seed=1 --count=20   # deterministic differential fuzzing
 lua5.4 tools/aot_audit.lua          # strict-AOT artifact audit
 lua5.4 tools/selfhost_audit.lua     # self-compilation inventory
+lua5.4 benchmarks/jit.lua           # direct JIT vs C backend/PUC/LuaJIT
 ```
 
 `LUANC_OPTIMIZE=0|1|2` runs the corpus at another optimization level and
@@ -90,6 +94,8 @@ compiler/
     analysis/    type inference, --explain
     optimize/    constant folding, DCE with liveness
     backend/c/   C emitter, build driver, native runtime
+    backend/x64/ direct x86-64 Native Dynamic backend + fast compiler
+    backend/arm64/ direct AArch64 Native Dynamic backend + fast compiler
   tests/         unit tests + differential corpus
   benchmarks/    comparative measurement harness (not promises)
   examples/      small compilable programs
@@ -114,9 +120,11 @@ The mode is selected with `--aot=`:
   source. Unresolvable dynamic code is a compile-time diagnostic.
 - **D - Native Dynamic** (`--aot=dynamic`): strict plus a loader that
   compiles new chunks at run time and executes them natively in the same
-  state (see `docs/contracts.md` and D-014).  On Linux x86-64 the
-  in-process fast compiler emits x86-64 machine code in `LNCJIT1` blobs
-  mapped by the host; other targets use the C-toolchain module fallback.
+  state (see `docs/contracts.md` and D-014).  On Linux x86-64 and Linux
+  AArch64 the in-process fast compiler emits target machine code in
+  `LNCJIT1` version-3 blobs mapped by the host; other targets use the
+  C-toolchain module fallback.  The persistent chunk cache is bounded by
+  `LUANC_DYNCACHE_BUDGET` (default 16 MiB; 0 = memory-only).
   Needs a LuaNC compiler and, for the fast compiler module or fallback,
   a C toolchain; produced executables are not self-contained.
 

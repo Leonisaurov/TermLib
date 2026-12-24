@@ -712,6 +712,7 @@ lnc_value lnc_newstr_c(lnc_state *S, const char *s);
 lnc_value lnc_metamethod(lnc_state *S, lnc_value v, const char *event);
 lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v);
 void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt);
+int lnc_jit_fn_lastline(lnc_state *S, const void *lfn);
 int lnc_pcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
 int lnc_require(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap);
