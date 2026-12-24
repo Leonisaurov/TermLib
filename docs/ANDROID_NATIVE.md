@@ -52,7 +52,8 @@ conf/main boot).  The Android-specific patch adds:
   in the asset archive.
 
 The same game source also runs under conventional LÖVE 11.5 (the comparison
-build) because the fixture uses only the public LÖVE API.
+build) because the fixture uses only the public LÖVE API; the comparison APK
+stages it as the upstream embedded `assets/` tree (`assets/main.lua`).
 
 ## Build and LuaMake
 

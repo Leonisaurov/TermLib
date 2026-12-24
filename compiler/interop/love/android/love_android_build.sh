@@ -37,7 +37,8 @@
 #   --no-audit              skip the native APK audit (development only)
 #   --conventional          build the unmodified upstream LuaJIT LOVE Android
 #                           APK of the same game for performance comparison
-#                           (requires unpatched LOVE 11.5 source and zip)
+#                           (requires unpatched LOVE 11.5 source; the game is
+#                           staged as the embedded assets tree with main.lua)
 #
 # Environment: JAVA_HOME (JDK 17), GRADLE_USER_HOME, ANDROID_SDK_ROOT,
 #              ANDROID_HOME, ANDROID_NDK_HOME, ANDROID_NDK_ROOT.
@@ -98,9 +99,8 @@ fi
 [ -d "$SDK_DIR" ] || die "LuaNC SDK directory not found: $SDK_DIR"
 [ -n "$APPLICATION_ID" ] || die "--application-id is required"
 if [ "$CONVENTIONAL" = 1 ]; then
-  [ -n "$GAME_DIR" ] || die "--conventional requires --game (the game's Lua source is packed into game.love)"
+  [ -n "$GAME_DIR" ] || die "--conventional requires --game (the game is staged as the embedded assets tree)"
   [ -f "$GAME_DIR/main.lua" ] || die "--conventional needs $GAME_DIR/main.lua"
-  command -v zip >/dev/null 2>&1 || die "--conventional requires zip"
 fi
 case "$MODE" in debug|release) ;; *) die "invalid mode '$MODE' (debug or release)" ;; esac
 if [ -n "$GAME_DIR" ]; then
@@ -391,13 +391,18 @@ EMBED_ASSETS="$STAGE/app/src/embed/assets"
 rm -rf "$EMBED_ASSETS"
 mkdir -p "$EMBED_ASSETS"
 if [ "$CONVENTIONAL" = 1 ]; then
-  note "packing the game into assets/game.love (conventional reference)"
-  ( cd "$GAME_DIR" && zip -qr "$EMBED_ASSETS/game.love" . \
-      -x 'love.project.lua' 'xmake.lua' '.git/*' '.luamake/*' 'build/*' '*.pyc' )
-  unzip -Z1 "$EMBED_ASSETS/game.love" | grep -Eq '^(\./)?main\.lua$' \
-    || die "game.love archive has no main.lua at its root"
-  if [ -n "$(find "$EMBED_ASSETS" -maxdepth 1 -type f ! -name 'game.love' -print -quit)" ]; then
-    die "unexpected file next to game.love in the conventional embed assets"
+  note "staging the game as the embedded LÖVE assets tree (conventional reference)"
+  if [ -n "$ASSETS_DIR_ARG" ]; then
+    cp -a "$ASSETS_DIR_ARG/." "$EMBED_ASSETS/"
+  else
+    tar -C "$GAME_DIR" --exclude='love.project.lua' --exclude='xmake.lua' \
+        --exclude='.git' --exclude='.luamake' --exclude='build' --exclude='*.pyc' \
+        -cf - . | tar -C "$EMBED_ASSETS" -xf -
+  fi
+  [ -f "$EMBED_ASSETS/main.lua" ] \
+    || die "conventional embed assets have no main.lua at the assets root"
+  if find "$EMBED_ASSETS" -maxdepth 1 -type f -name 'game.love' | grep -q .; then
+    die "unexpected game.love in the conventional embed assets tree"
   fi
 else
   note "staging game assets (asset-only, no Lua source)"

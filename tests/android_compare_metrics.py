@@ -55,7 +55,7 @@ def main(argv):
         "Android 14 emulator configuration and debug build mode were used.  The",
         "native APK runs LuaNC AOT code in `liblove.so` (no interpreter); the",
         "reference APK runs the conventional LuaJIT LOVE Android engine with the",
-        "game packed as `assets/game.love`.",
+        "same game staged as the embedded `assets/` tree (`assets/main.lua`).",
         "",
         "| Metric | Native AOT (LuaNC) | Conventional (LuaJIT) | Native / conventional |",
         "| --- | --- | --- | --- |",

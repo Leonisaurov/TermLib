@@ -493,8 +493,13 @@ PSS_KB=$(awk '
   /^ *TOTAL +[0-9]+/ { print $2; exit }
 ' "$WORK/meminfo.txt" 2>/dev/null || echo "")
 CPU_PCT=$(awk -v pid="$PID" '
-  !hdr && /%CPU/ { for (i=1;i<=NF;i++) if ($i ~ /%CPU/) col=i; hdr=1; next }
-  hdr && col > 0 && $1 == pid { v=$col; gsub(/%/,"",v); print v; exit }
+  $1 == pid {
+    for (i = 2; i < NF; i++) {
+      if ($i ~ /^[A-Z]$/ && $(i + 1) ~ /^[0-9]+(\.[0-9]+)?%?$/) {
+        v = $(i + 1); gsub(/%/, "", v); print v; exit
+      }
+    }
+  }
 ' "$WORK/top.txt" 2>/dev/null || echo "")
 APK_BYTES=$(wc -c < "$APK" | tr -d ' ')
 python3 - "$METRICS" "$LABEL" "$APK" "$APK_BYTES" "${FIRST_START_MS:-0}" "${FIRST_THIS_MS:-0}" \
