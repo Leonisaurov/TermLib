@@ -63,6 +63,8 @@ app:push_layer(tui.dialog{
 ## Build and test
 
 ```sh
+lua bin/luamake init myapp     # new conventional Lua project
+lua bin/luamake inspect        # targets and default run target (--json)
 lua bin/luamake build          # bundle + test target + Studio
 lua bin/luamake build hello    # one target
 lua bin/luamake run hello
@@ -106,6 +108,7 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Compatibility](docs/compatibility.md) | Lua interpreters and platforms |
 | [Distribution](docs/distribution.md) | install/uninstall/package, CLI manual, LuaRocks, name conflict |
 | [Tutorial](docs/tutorial.md) | first TermLib application, reactivity, headless tests, extensions |
+| [Quick start](docs/quickstart.md) | five-minute install, `init`, build/run/test, package/relocate, Studio, inspect JSON |
 | [Getting started](docs/getting-started.md) | install (conventional and native), a Lua project, machine code, packages, Studio, the LuaNC backend, strict AOT vs dynamic, migrating from Xmake |
 | [LuaNC integration](docs/luanc.md) | optional native compiler contract and the audit of runtime dependencies |
 | [Stability and security](docs/stability.md) | API stability levels, versioning, trust model |

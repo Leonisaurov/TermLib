@@ -286,6 +286,30 @@ function M.install(project, args, opts)
   end
 end
 
+local PACKAGE_EXCLUDE = {
+  [".git"] = true, [".luamake"] = true, [".xmake"] = true,
+  ["build"] = true, ["checkpoints"] = true, ["corpus"] = true,
+  ["compile_commands.json"] = true, ["__pycache__"] = true,
+}
+
+--- Top-level entries of the project that belong in its source archive.
+-- Keep this generic: a project's own files must not be omitted just because
+-- they are not in a hard-coded list. Generated/cache directories are skipped.
+local function package_entries(project)
+  local out = util.exec_capture("cd " .. util.shell_quote(project.rootdir)
+    .. " && ls -A 2>/dev/null") or ""
+  local entries = {}
+  for name in out:gmatch("[^\n]+") do
+    if name ~= "" and not PACKAGE_EXCLUDE[name]
+      and not name:match("%.tar%.gz$") and not name:match("%.py[co]$")
+      and not name:match("^%.tmp%-") then
+      entries[#entries + 1] = name
+    end
+  end
+  table.sort(entries)
+  return entries
+end
+
 function M.package(project, args, opts)
   if project.framework == "love" then
     return require("luamake.love_task").execute(project, { "package" }, opts)
@@ -293,16 +317,15 @@ function M.package(project, args, opts)
   local name = project.name or "project"
   local ver = project.version or "0.0.0"
   local out = "build/" .. name .. "-" .. ver .. ".tar.gz"
+  local entries = package_entries(project)
+  if #entries == 0 then error("nothing to package", 0) end
   local items = {}
-  for _, item in ipairs({ "xmake.lua", "README.md", "LICENSE", "src", "examples", "docs", "tests", "data", "luamake", "bin", "shared", "studio", "tools", "benchmarks" }) do
-    if util.exists(project:path(item)) then
-      items[#items + 1] = util.shell_quote(item)
-    end
-  end
-  if #items == 0 then error("nothing to package", 0) end
+  for _, item in ipairs(entries) do items[#items + 1] = util.shell_quote(item) end
   util.mkdir_p(project:path("build"))
   local cmd = "cd " .. util.shell_quote(project.rootdir) .. " && tar -czf "
-    .. util.shell_quote(out) .. " " .. table.concat(items, " ")
+    .. util.shell_quote(out)
+    .. " --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX "
+    .. table.concat(items, " ")
   if not util.exec(cmd) then error("tar failed", 0) end
   log.ok("packaged " .. out)
 end
@@ -327,7 +350,65 @@ function M.uninstall(project, args, opts)
   log.ok("uninstalled " .. removed .. " artifact(s) from " .. dest)
 end
 
+local function json_targets(project)
+  local inspect = require("luamake.inspect")
+  local json = require("luamake.json")
+  local list = {}
+  for _, target in ipairs(project.targets or {}) do
+    local rec = inspect.target(project, target.name)
+    local out = {}
+    for key, value in pairs(rec) do
+      out[key] = type(value) == "table" and json.array(value) or value
+    end
+    list[#list + 1] = out
+  end
+  return json.array(list)
+end
+
+--- Machine-readable project overview (`luamake inspect --json` / `list --json`).
+function M.inspect(project, args, opts)
+  opts = opts or {}
+  local info = require("luamake.inspect")
+  local json = require("luamake.json")
+  if opts.json then
+    local summary = info.project(project)
+    local out = {}
+    for key, value in pairs(summary) do
+      out[key] = type(value) == "table" and json.array(value) or value
+    end
+    out.targets = json_targets(project)
+    out.run_target = info.default_run(project)
+    print(json.encode(out))
+    return
+  end
+  local p = info.project(project)
+  p.run_target = info.default_run(project)
+  print("project: " .. tostring(p.name) .. " " .. tostring(p.version or ""))
+  print("root: " .. tostring(p.rootdir))
+  print("mode: " .. tostring(p.mode))
+  if p.run_target then print("run: " .. p.run_target) end
+  print("targets: " .. #p.targets)
+  for _, target in ipairs(project.targets) do
+    print(string.format("  %-16s %-8s %s", target.name, target.kind or "-",
+      target.default and "default" or ""))
+  end
+end
+
 function M.list(project, args, opts)
+  opts = opts or {}
+  if opts.json then
+    local json = require("luamake.json")
+    local info = require("luamake.inspect")
+    local summary = info.project(project)
+    local out = {}
+    for key, value in pairs(summary) do
+      out[key] = type(value) == "table" and json.array(value) or value
+    end
+    out.targets = json_targets(project)
+    out.run_target = info.default_run(project)
+    print(json.encode(out))
+    return
+  end
   print(string.format("%-14s %-7s %-8s %s", "TARGET", "KIND", "DEFAULT", "DEPS"))
   for _, target in ipairs(project.targets) do
     print(string.format("%-14s %-7s %-8s %s",
@@ -341,6 +422,22 @@ function M.list(project, args, opts)
 end
 
 function M.graph(project, args, opts)
+  opts = opts or {}
+  if opts.json then
+    local json = require("luamake.json")
+    local nodes, edges = {}, {}
+    for _, target in ipairs(project.targets) do
+      nodes[#nodes + 1] = target.name
+      for _, dep in ipairs(target.deps) do
+        edges[#edges + 1] = { from = target.name, to = dep }
+      end
+    end
+    print(json.encode({
+      nodes = json.array(nodes),
+      edges = json.array(edges),
+    }))
+    return
+  end
   if opts.dot then
     print("digraph luamake {")
     for _, target in ipairs(project.targets) do
@@ -492,19 +589,28 @@ function M.pkg(project, args, opts)  local pkg = require("luamake.package")
   end
 end
 
---- `luamake init --template love-native [dir]`: write a new project.  There is
--- no xmake.lua yet, so this runs without a project (like pkg init).
+--- `luamake init [--template lua|love-native] [dir]`: write a new project.
+-- There is no xmake.lua yet, so this runs without a project (like pkg init).
 function M.init(positional, opts)
   opts = opts or {}
-  local template = opts.template or (opts.config or {}).template
-  if template ~= "love-native" then
-    error("init needs a template: luamake init --template love-native [dir]", 0)
-  end
+  local template = opts.template or (opts.config or {}).template or "lua"
   local dir = positional[2] or "."
   local name = opts.name or (opts.config or {}).name
-  local files = require("luamake.love").init_project(dir, { name = name })
+  local files
+  if template == "love-native" then
+    files = require("luamake.love").init_project(dir, { name = name })
+  elseif template == "lua" then
+    files = require("luamake.templates").create(dir, { name = name, template = template })
+  else
+    error("unknown init template '" .. tostring(template)
+      .. "' (available: lua, love-native)", 0)
+  end
   log.ok("created " .. dir .. ": " .. table.concat(files, ", "))
-  log.info("next: put the patched LOVE source in deps/love, set LUANC_INTEROP_DIR, then luamake build")
+  if template == "love-native" then
+    log.info("next: put the patched LOVE source in deps/love, set LUANC_INTEROP_DIR, then luamake love check")
+  else
+    log.info("next: cd " .. dir .. " && luamake build && luamake run && luamake test")
+  end
 end
 
 M.tasks = {
@@ -519,6 +625,7 @@ M.tasks = {
   package = M.package,
   pkg = M.pkg,
   cache = M.cache,
+  inspect = M.inspect,
   list = M.list,
   graph = M.graph,
   love = function(project, args, opts)

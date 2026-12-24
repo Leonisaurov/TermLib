@@ -90,6 +90,17 @@ cleanly (only LuaRocks' own manifest remains). The rockspec lists 61 modules;
 modified or published. LuaRocks covers TermLib only; luamake is distributed
 through `install`/the archive instead.
 
+## Onboarding smoke test
+
+`python3 tests/dist_product.py` exercises the whole install-to-application
+workflow from the standalone `luamake` archive in a temporary directory:
+packages twice and checks `SHA256SUMS` is unchanged, verifies and installs into
+a prefix containing spaces, creates a project with the installed `luamake`,
+builds/runs/tests/packages/relocates it, checks `inspect --json`, installs
+again, uninstalls to zero files, reinstalls and verifies `MANIFEST.sha256`.
+Archives exclude `build/`, `.luamake/`, `.xmake/`, `__pycache__` and `*.pyc`,
+so packaging after a local build does not ship generated artifacts.
+
 ## Distribution candidates (`tools/dist.lua`)
 
 The source candidates are built reproducibly (sorted members, zero

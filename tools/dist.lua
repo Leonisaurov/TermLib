@@ -55,9 +55,12 @@ local function copy_member(stage, rel)
   if util.is_dir(source) then
     for _, file in ipairs(util.list_files(source)) do
       local member = util.relative(root, file)
-      -- Never ship local caches/bytecode created by test runs; the archive
-      -- must describe the source tree, not the working directory's history.
-      if not member:match("(^|/)__pycache__/") and not member:match("%.py[co]$") then
+      -- Never ship local build outputs, caches or bytecode created by test
+      -- runs; the archive must describe the source tree, not the working
+      -- directory's history (including apps/*/build and .luamake caches).
+      if not member:match("(^|/)__pycache__/") and not member:match("%.py[co]$")
+        and not member:match("(^|/)build/") and not member:match("(^|/)%.luamake/")
+        and not member:match("(^|/)%.xmake/") then
         local target = util.join(stage, member)
         util.copy_file(file, target)
         copied[#copied + 1] = member

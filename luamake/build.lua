@@ -561,13 +561,98 @@ function M.parse_depfile(text)
   return out
 end
 
---- First line of `<compiler> --version`, cached once per build.
+-- Toolchain probes are cached in `.luamake/toolchain.lua`, keyed by the
+-- compiler command and a cheap stat fingerprint (size+mtime of the resolved
+-- binary, following symlinks). A no-op build therefore runs no compiler at
+-- all, while upgrading or replacing a compiler still invalidates the probes
+-- and all dependent signatures.
+local function probe_cache(ctx)
+  if ctx._probe_values then return ctx._probe_values end
+  local values = {}
+  local text = util.read_file(ctx.project:path(".luamake/toolchain.lua"))
+  if text then
+    local ok, data = pcall(require("luamake.evaluator").load_data, text, "@toolchain")
+    if ok and type(data) == "table" then values = data end
+  end
+  ctx._probe_values = values
+  return values
+end
+
+local function probe_fingerprint(ctx, command)
+  ctx._probe_fingerprints = ctx._probe_fingerprints or {}
+  local cached = ctx._probe_fingerprints[command]
+  if cached then return cached end
+  local out = util.exec_capture("p=$(command -v " .. util.shell_quote(command)
+    .. " 2>/dev/null); [ -n \"$p\" ] || p=" .. util.shell_quote(command)
+    .. "; s=$(stat -Lc '%s:%y' \"$p\" 2>/dev/null || stat -Lf '%z:%Fm' \"$p\" 2>/dev/null)"
+    .. "; printf '%s\n%s' \"$p\" \"$s\"")
+  local path, stat = tostring(out or ""):match("^([^\n]*)\n?([^\n]*)$")
+  path = path or command
+  stat = stat or ""
+  ctx._probe_paths = ctx._probe_paths or {}
+  ctx._probe_paths[command] = path
+  -- A shell wrapper can derive its version from external files; always
+  -- probe it. Real compiler binaries are stable and cached by stat.
+  local dynamic = false
+  local f = io.open(path, "rb")
+  if f then
+    local head = f:read(2)
+    f:close()
+    dynamic = head == "#!"
+  end
+  local fingerprint = command .. "|" .. path .. "|" .. stat .. (dynamic and "|dynamic" or "")
+  ctx._probe_fingerprints[command] = fingerprint
+  return fingerprint
+end
+
+--- Cached toolchain probe of one kind (version/target/name/prefix_map).
+local function cached_probe(ctx, command, kind, compute)
+  local key = kind .. "\0" .. command
+  local values = probe_cache(ctx)
+  local entry = values[key]
+  local fingerprint = probe_fingerprint(ctx, command)
+  local dynamic = fingerprint:match("|dynamic$") ~= nil
+  if not dynamic and type(entry) == "table" and entry.fp == fingerprint and entry.value ~= nil then
+    return entry.value
+  end
+  local value = compute()
+  values[key] = { fp = fingerprint, value = value }
+  ctx._probe_dirty = true
+  return value
+end
+
+local function save_probe_cache(ctx)
+  if not ctx._probe_dirty then return end
+  local values = ctx._probe_values or {}
+  local keys = {}
+  for key in pairs(values) do keys[#keys + 1] = key end
+  table.sort(keys)
+  local lines = { "return {" }
+  for _, key in ipairs(keys) do
+    local entry = values[key]
+    if type(entry) == "table" and entry.value ~= nil then
+      local kind = type(entry.value)
+      local rendered = kind == "boolean" and (entry.value and "true" or "false")
+        or string.format("%q", tostring(entry.value))
+      lines[#lines + 1] = string.format("  [%q] = { fp = %q, value = %s },",
+        key, tostring(entry.fp or ""), rendered)
+    end
+  end
+  lines[#lines + 1] = "}"
+  util.write_file_atomic_if_changed(ctx.project:path(".luamake/toolchain.lua"),
+    table.concat(lines, "\n") .. "\n")
+  ctx._probe_dirty = false
+end
+
+--- First line of `<compiler> --version`, cached per build and across builds.
 local function compiler_version_line(ctx, command)
   ctx.compiler_version_lines = ctx.compiler_version_lines or {}
   local cached = ctx.compiler_version_lines[command]
-  if cached then return cached end
-  local output = util.exec_capture(util.shell_quote(command) .. " --version 2>/dev/null") or ""
-  cached = output:match("^[^\n]*") or ""
+  if cached ~= nil then return cached end
+  cached = cached_probe(ctx, command, "version", function()
+    local output = util.exec_capture(util.shell_quote(command) .. " --version 2>/dev/null") or ""
+    return output:match("^[^\n]*") or ""
+  end)
   ctx.compiler_version_lines[command] = cached
   return cached
 end
@@ -634,8 +719,11 @@ local function compiler_target(ctx, command)
   ctx.compiler_targets = ctx.compiler_targets or {}
   local cached = ctx.compiler_targets[command]
   if cached then return cached end
-  cached = util.trim(util.exec_capture(util.shell_quote(command) .. " -dumpmachine 2>/dev/null") or "")
-  if cached == "" then cached = "unknown" end
+  cached = cached_probe(ctx, command, "target", function()
+    local value = util.trim(util.exec_capture(util.shell_quote(command) .. " -dumpmachine 2>/dev/null") or "")
+    if value == "" then value = "unknown" end
+    return value
+  end)
   ctx.compiler_targets[command] = cached
   return cached
 end
@@ -647,10 +735,12 @@ local function compiler_name(ctx, command)
   ctx.compiler_names = ctx.compiler_names or {}
   local cached = ctx.compiler_names[command]
   if cached then return cached end
-  local resolved = util.trim(util.exec_capture("readlink -f " .. util.shell_quote(command)
-    .. " 2>/dev/null") or "")
-  if resolved == "" then resolved = command end
-  cached = util.basename(resolved)
+  cached = cached_probe(ctx, command, "name", function()
+    local resolved = util.trim(util.exec_capture("readlink -f " .. util.shell_quote(command)
+      .. " 2>/dev/null") or "")
+    if resolved == "" then resolved = command end
+    return util.basename(resolved)
+  end)
   ctx.compiler_names[command] = cached
   return cached
 end
@@ -662,8 +752,10 @@ function supports_prefix_map(ctx, command)
   ctx.prefix_maps = ctx.prefix_maps or {}
   local cached = ctx.prefix_maps[command]
   if cached ~= nil then return cached end
-  cached = util.exec("printf 'int x;\\n' | " .. util.shell_quote(command)
-    .. " -ffile-prefix-map=/x=. -c -x c -o /dev/null - >/dev/null 2>&1")
+  cached = cached_probe(ctx, command, "prefix_map", function()
+    return util.exec("printf 'int x;\\n' | " .. util.shell_quote(command)
+      .. " -ffile-prefix-map=/x=. -c -x c -o /dev/null - >/dev/null 2>&1")
+  end)
   ctx.prefix_maps[command] = cached
   return cached
 end
@@ -944,8 +1036,9 @@ function builders.binary(project, target)
   lines[#lines + 1] = "}, ';') .. ';' .. (package.path or '')"
   lines[#lines + 1] = "dofile(root .. " .. string.format("%q", "/" .. util.normalize(entry)) .. ")"
 
-  util.write_file(project:path(out), table.concat(lines, "\n") .. "\n")
-  util.chmod_x(project:path(out))
+  if util.write_file_if_changed(project:path(out), table.concat(lines, "\n") .. "\n") then
+    util.chmod_x(project:path(out))
+  end
   return { out }
 end
 
@@ -1001,7 +1094,7 @@ function builders.bundle(project, target)
   out[#out + 1] = "end"
   out[#out + 1] = "return require(__entry)"
   local outfile = target:output_file()
-  util.write_file(project:path(outfile), table.concat(out, "\n") .. "\n")
+  util.write_file_if_changed(project:path(outfile), table.concat(out, "\n") .. "\n")
   return { outfile }
 end
 
@@ -1822,7 +1915,7 @@ function M.write_compile_commands(project, entries)
     lines[#lines + 1] = "  }" .. (index < #unique and "," or "")
   end
   lines[#lines + 1] = "]"
-  util.write_file_atomic(project:path("compile_commands.json"), table.concat(lines, "\n") .. "\n")
+  util.write_file_atomic_if_changed(project:path("compile_commands.json"), table.concat(lines, "\n") .. "\n")
   return #unique
 end
 
@@ -1909,6 +2002,7 @@ function M.build(project, targets, opts)
   local ok = scheduler:run(ctx.tasks)
 
   ctx.cache:save()
+  save_probe_cache(ctx)
   if objcache then
     objcache:enforce_budget()
     if opts.objcache_stats or opts.verbose then

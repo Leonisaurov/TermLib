@@ -15,8 +15,12 @@ fix framework-level problems.
 - **Resizable panels**: drag the dividers (or focus one and use the arrows).
 - **Menus** in the top bar (mouse or hotkeys).
 - **Search** in the current file (F5), selecting the first match.
-- **Global command palette** (Ctrl-P): save, build, run, stop, search,
-  diagnostics, theme, project, help, quit, and the LuaNC backend toggle.
+- **Global command palette** (Ctrl-P): save, build, run, test, stop, search,
+  diagnostics, theme, project, new-project, help, quit, and the LuaNC backend
+  toggle. `new-project` creates a conventional Lua project with
+  `luamake init`'s template and opens its `main.lua`; `test` runs the project
+  tests asynchronously. **Run (F4)** asks LuaMake's `inspect.default_run`
+  which binary target to run (never a hard-coded target name).
 - **Diagnostics** (F9): `file:line: message` entries parsed from build output;
   selecting one opens the file at that line.
 - **LSP navigation**: completion (Ctrl-Space), hover, go-to-definition,
@@ -48,7 +52,11 @@ fix framework-level problems.
   navigation (Ctrl-D), file history and commit diffs (Ctrl-H). Tab titles show
   the Git code, the status bar shows the branch and the change count, and a
   file that changed on disk is flagged without ever overwriting the buffer.
-- **Status bar** with project, modified marker, theme and cursor position.
+- **Status bar** with project, modified marker, theme and cursor position;
+  it is only invalidated when its text actually changes (no idle repaint).
+  Git status and external-file checks poll every 5 s (and a non-repository is
+  detected once and then skipped), so an idle Studio spawns no git process and
+  spends no time redrawing the status line.
 
 ## Keys
 

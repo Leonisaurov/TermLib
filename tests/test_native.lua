@@ -193,6 +193,20 @@ target("app")
     t.eq(mtime(exe), before, "executable was not rebuilt")
   end)
 
+  t.it("no-op build leaves cache and compile_commands untouched", function()
+    local function mtime(path)
+      return util.trim(util.exec_capture("stat -c %y " .. util.shell_quote(path)) or "")
+    end
+    local cache_path = util.join(root, ".luamake/cache.lua")
+    local cc_path = util.join(root, "compile_commands.json")
+    local before = { mtime(cache_path), mtime(cc_path) }
+    t.ok(util.exists(util.join(root, ".luamake/toolchain.lua")), "toolchain probes are cached")
+    local project = Project.new(root, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(mtime(cache_path), before[1], "cache file was not rewritten")
+    t.eq(mtime(cc_path), before[2], "compile_commands.json was not rewritten")
+  end)
+
   t.it("rebuilds when a header changes (depfile tracking)", function()
     local cache_before = cache.new(util.join(root, ".luamake/cache.lua"))
     local sig_before = cache_before:get("file:app:src/main.c").sig

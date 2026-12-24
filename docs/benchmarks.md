@@ -391,3 +391,20 @@ scan reports `truncated = true`.
   compaction percentiles only).
 
 These are gaps, not estimates.
+
+
+## Product engineering round (2026-12-24, branch `feat/product-engineering`)
+
+See `docs/HANDOFF_PRODUCT_ENGINEERING.md` for full tables, methodology and
+variability. Summary (medians, Lua 5.4, Linux x86-64, shared host):
+
+- TermLib render full paint 200x60: 2600 -> 1200 µs (2.17x); diff 1353 ->
+  1036 µs; app headless frame 5230 -> 3650 µs; list draw 4696 -> 2496 µs;
+  scroll view 1005 -> 250 µs; peak RSS 18.4 -> 15.3 MB.
+- Controlled idle loop: 1.279 -> 0.570 µs/tick; size polls 602 -> 302.
+- LuaMake no-op: compiler/linker invocations 5 -> 0; cache and
+  `compile_commands.json` not rewritten; single-file edit compiler calls
+  3 -> 2; generic project init/package/relocation fixed.
+- Studio PTY: startup 74 -> 66 ms, idle CPU 130 -> 80 ms per 2 s, RSS
+  8168 -> 7040 KB.
+- Reproduce with `python3 benchmarks/product_bench.py --repeat 3 --json`.

@@ -1,5 +1,21 @@
 # Testing
 
+## Product workflow checks
+
+```sh
+python3 tests/dist_product.py          # package x2, install with spaces, init/build/run/test/package/relocate/uninstall/reinstall
+python3 tests/studio_e2e.py            # PTY IDE flow (build/run/diagnostics/LSP/Git)
+python3 tests/studio_love_e2e.py       # PTY LOVE Native palette lifecycle
+lua5.4 -e 'assert(loadfile("examples/reference/greeter/main.lua"))'
+lua5.4 bin/luamake -P examples/reference/greeter build
+lua5.4 bin/luamake -P examples/reference/greeter test
+```
+
+`tests/dist_product.py` verifies that distribution archives do not include
+`build/` or `.luamake/`, install into a prefix whose path contains spaces,
+and that the installed `luamake` can create a project, build/run/test/package
+it, relocate the package, inspect it as JSON, reinstall and uninstall it.
+
 ## Running the suite
 
 ```sh
@@ -158,3 +174,13 @@ table in [external-projects.md](external-projects.md).
 - The editor stores its text in `document.indexed()` (persistent treap with
   4 KiB pieces and a lazy line index); the measured comparison of line array,
   gap buffer and piece table is in [benchmarks.md](benchmarks.md).
+
+
+## Product-engineering regressions
+
+Targeted tests added with the product-engineering round: `luamake init`
+templates, generic reproducible packaging, changed-only file writes,
+toolchain/no-op cache behavior, `inspect`/`list`/`graph` JSON,
+`default_run` selection, Studio conventional default run target, Unicode ASCII
+fast paths, and Screen cell reuse/rendering. Run `lua5.4 tests/run.lua`
+(764 passed) and the compiler suites (100 passed and 2 multistate passed).

@@ -101,7 +101,7 @@ function Cache:save()
     out[#out + 1] = "  },"
   end
   out[#out + 1] = "}"
-  util.write_file_atomic(self.path, table.concat(out, "\n") .. "\n")
+  util.write_file_atomic_if_changed(self.path, table.concat(out, "\n") .. "\n")
 end
 
 M.Cache = Cache

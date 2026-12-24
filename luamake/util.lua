@@ -53,6 +53,23 @@ function M.write_file(path, data)
   f:close()
 end
 
+--- Write only when the bytes differ. A no-op build must not rewrite
+-- artifacts (compile_commands.json, config headers, launchers) and churn
+-- their mtimes for watchers, packaging or downstream tools.
+function M.write_file_if_changed(path, data)
+  if M.read_file(path) == data then return false end
+  M.write_file(path, data)
+  return true
+end
+
+--- Atomically replace a file (temp file + rename), but only when its bytes
+-- differ. Returns true when the file was written.
+function M.write_file_atomic_if_changed(path, data)
+  if M.read_file(path) == data then return false end
+  M.write_file_atomic(path, data)
+  return true
+end
+
 --- Write a file atomically (temp file + rename) so interrupted builds never
 -- leave half-written metadata behind.
 function M.write_file_atomic(path, data)

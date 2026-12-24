@@ -19,6 +19,7 @@ lua bin/luamake [options] [task] [targets...]
 
 | Task | Description |
 | --- | --- |
+| `init [--template lua|love-native] [DIR]` | create a conventional Lua project (`xmake.lua`, `main.lua`, `src/`, `tests/`, README) or the LÖVE Native template |
 | `build` (default) | build targets (default ones, or the named ones) and their deps |
 | `run` | build, then run the named targets (runs `on_run` for phony targets) |
 | `test` | build and run every `test` target |
@@ -28,8 +29,9 @@ lua bin/luamake [options] [task] [targets...]
 | `uninstall [DIR]` | remove installed outputs from a prefix |
 | `package` | create `build/<project>-<version>.tar.gz` |
 | `pkg <sub>` | package manager: `list`, `install`, `remove`, `update`, `clean` |
-| `list` | targets, kinds, defaults, deps and files |
-| `graph` | dependency graph (`--dot` for Graphviz) |
+| `inspect` | project summary, targets and default run target (`--json` for automation) |
+| `list` | targets, kinds, defaults, deps and files (`--json`) |
+| `graph` | dependency graph (`--dot` for Graphviz, `--json` for nodes/edges) |
 | `version`, `help` | |
 
 Options:
@@ -40,12 +42,13 @@ Options:
 | `-v, --verbose` | verbose output (commands, up-to-date decisions) |
 | `-F, --force` | rebuild even when up to date |
 | `-n, --dry-run` | print what would be done |
-| `-j N` | run up to N build processes in parallel |
+| `-j N`, `--jobs=N` | run up to N build processes in parallel |
 | `-k, --keep-going` | keep building independent targets after a failure |
 | `-m, --mode NAME` | build mode (`debug`, `release`, …) |
 | `--key=value` | set a project option (e.g. `--mode=debug`) |
 | `--offline` | never touch the network during package resolution |
 | `--repo URL` | add a package repository for this invocation |
+| `--json` | machine-readable output for `inspect`, `list` and `graph` |
 | `-h, --help` | usage |
 
 Builds take an advisory lock (the `.luamake/lock` directory, created with an
@@ -198,8 +201,19 @@ target("app")
   flags, toolchain, mode and kind; link tasks by object signatures, link flags
   and dependency signatures.
 - A target whose signature and outputs match is skipped.
-- `.luamake/cache.lua` is written atomically (temp + rename); an interrupted
-  build leaves either the old or the new cache, never a torn file.
+- `.luamake/cache.lua` is written atomically (temp + rename) and only when
+  its content changes; an interrupted build leaves either the old or the new
+  cache, never a torn file. No-op builds do not rewrite `compile_commands.json`,
+  generated config files, launchers or the cache.
+- Toolchain probes (`cc --version`, target triple, prefix-map support) are
+  cached in `.luamake/toolchain.lua`, keyed by the command and the compiler
+  binary's path/size/nanosecond mtime. A no-op build therefore invokes **no
+  compiler or linker**; replacing/upgrading a compiler or using a dynamic shell
+  wrapper invalidates the probes and dependent signatures.
+- `luamake package` archives the project's own top-level files (excluding
+  `build/`, `.luamake/`, `.xmake/`, `.git/`, `checkpoints/`, `corpus/` and
+  caches) with sorted members, fixed mtime/owner and normalized modes; two
+  packages of the same tree are byte-identical and relocatable.
 - File lists are sorted and flags are emitted in a stable order, so builds are
   reproducible for the same inputs.
 - `--force` ignores the cache.
