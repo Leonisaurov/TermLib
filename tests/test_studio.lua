@@ -318,6 +318,116 @@ t.describe("studio love discovery", function()
   end)
 end)
 
+t.describe("studio buildstate", function()
+  local buildstate = require("studio.buildstate")
+
+  t.it("counts lines without inventing one after a final newline", function()
+    t.eq(buildstate.count_lines(""), 0)
+    t.eq(buildstate.count_lines("one"), 1)
+    t.eq(buildstate.count_lines("one\n"), 1)
+    t.eq(buildstate.count_lines("one\ntwo\n"), 2)
+    t.eq(buildstate.count_lines("one\ntwo"), 2)
+    t.eq(buildstate.count_lines("\n\n"), 2)
+  end)
+
+  t.it("describes a running and a cancelling job", function()
+    t.eq(buildstate.running_title("build", 4, 12, false),
+      " Output - luamake build (running 4s, 12 lines, F8 cancels) ")
+    t.contains(buildstate.running_title("build", 4, 12, true), "cancelling...")
+    t.eq(buildstate.running_title("build", -3, 0, false),
+      " Output - luamake build (running 0s, 0 lines, F8 cancels) ")
+  end)
+
+  t.it("reports success and failure distinctly", function()
+    local title, footer, status = buildstate.finished("build", 0, false, 3, 7)
+    t.eq(status, "ok")
+    t.eq(title, " Output - luamake build (exit 0) ")
+    t.contains(footer, "luamake build finished with exit code 0 in 3s, 7 lines")
+    local _, fail_footer, fail_status = buildstate.finished("build", 2, false, 1, 3)
+    t.eq(fail_status, "failed")
+    t.contains(fail_footer, "exit code 2")
+  end)
+
+  t.it("never reports a cancelled job as a successful build", function()
+    local title, footer, status = buildstate.finished("run hello", 0, true, 2, 4)
+    t.eq(status, "cancelled")
+    t.eq(title, " Output - luamake run hello (cancelled) ")
+    t.contains(footer, "luamake run hello cancelled")
+    t.not_contains(footer, "finished with exit code")
+  end)
+end)
+
+t.describe("studio search", function()
+  local search = require("studio.search")
+
+  t.it("matches plain text, optionally ignoring case", function()
+    t.ok(search.find_in_line("Hello World", "World", false))
+    t.eq(search.find_in_line("Hello World", "world", false), nil)
+    t.ok(search.find_in_line("Hello World", "world", true))
+    t.eq(search.find_in_line("Hello", "", false), nil)
+    t.eq(search.find_in_line("Hello", nil, true), nil)
+  end)
+
+  t.it("returns line numbers and honours the limit", function()
+    local text = "alpha\nbeta\nALPHA two\n"
+    local matches = search.match_text(text, "alpha", true)
+    t.eq(#matches, 2)
+    t.eq(matches[1].line, 1)
+    t.eq(matches[2].line, 3)
+    local limited = search.match_text(text, "alpha", true, 1)
+    t.eq(#limited, 1)
+    t.eq(#search.match_text(text, "alpha", true, 0), 0)
+  end)
+
+  t.it("summarises with the matches-for phrase and the limit marker", function()
+    t.eq(search.summary("needle", 3, false), '3 matches for "needle"')
+    t.eq(search.summary("needle", 300, true), '300 matches for "needle" (limit reached)')
+  end)
+end)
+
+t.describe("studio diagnostics", function()
+  local diagnostics = require("studio.diagnostics")
+
+  t.it("merges build and LSP entries in path/line order", function()
+    local entries = diagnostics.collect({
+      { path = "b.c", line = 9, message = "error: b" },
+      { path = "a.lua", line = 2, message = "error: a" },
+    }, {
+      ["a.lua"] = { { range = { start = { line = 0 } }, severity = 2, message = "unused" } },
+    })
+    t.eq(#entries, 3)
+    t.eq(entries[1].path, "a.lua")
+    t.eq(entries[1].line, 1)
+    t.eq(entries[1].message, "warning: unused")
+    t.eq(entries[2].line, 2)
+    t.eq(entries[3].path, "b.c")
+  end)
+
+  t.it("steps to the next and previous entry and wraps around", function()
+    local entries = {
+      { path = "a", line = 1, message = "one" },
+      { path = "a", line = 5, message = "two" },
+      { path = "b", line = 3, message = "three" },
+    }
+    t.eq(diagnostics.neighbor(entries, "a", 1, 1).message, "two")
+    t.eq(diagnostics.neighbor(entries, "a", 5, -1).message, "one")
+    t.eq(diagnostics.neighbor(entries, "b", 3, 1).message, "one")
+    t.eq(diagnostics.neighbor(entries, "a", 1, -1).message, "three")
+    t.eq(diagnostics.neighbor(entries, "zzz", 1, 1).message, "one")
+    t.eq(diagnostics.neighbor(entries, "zzz", 1, -1).message, "three")
+    t.eq(diagnostics.neighbor({}, "a", 1, 1), nil)
+  end)
+
+  t.it("finds an entry's position and labels it", function()
+    local entries = diagnostics.collect({
+      { path = "x.c", line = 4, message = "error: missing" },
+    }, {})
+    t.eq(diagnostics.index_of(entries, entries[1]), 1)
+    t.eq(diagnostics.index_of(entries, { path = "x.c", line = 4, message = "other" }), nil)
+    t.eq(diagnostics.label(entries[1]), "x.c:4  error: missing")
+  end)
+end)
+
 t.describe("studio keybindings", function()
   local keys = require("studio.keys")
   t.it("normalizes chords in a fixed modifier order", function()

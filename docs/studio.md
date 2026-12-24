@@ -55,21 +55,56 @@ fix framework-level problems.
 | F6 | cycle theme |
 | F7 | project directory |
 | F8 | cancel the running build |
-| F9 | diagnostics list |
+| F9 | diagnostics list (Enter opens the file at the line) |
+| Alt-F9 / Alt-Shift-F9 | next / previous diagnostic (wraps, no dialog) |
+| F10 | LSP hover |
+| F11 | fold / unfold the block at the cursor |
+| F12 / Shift-F12 | LSP definition / references |
+| Ctrl-Space | LSP completion |
+| Ctrl-Shift-O | symbols outline of the current file |
+| Ctrl-R | restart the language server |
+| Ctrl-F | global search across the project |
+| Ctrl-T | target inspector |
+| Ctrl-G | dependency graph |
+| Ctrl-K | package list (lockfile view) |
+| Ctrl-B | bookmark the current line |
+| Ctrl-N / Ctrl-Shift-N | next / previous bookmark |
+| Ctrl-Shift-L | select every occurrence of the selection / word |
 | Ctrl-U | Git status (Enter on an entry opens its diff) |
-| Ctrl-D | diff of the current file |
+| Ctrl-D / Ctrl-Shift-D | next occurrence (editor) / diff of the current file |
 | Ctrl-H | history of the current file |
 | Ctrl-P | command palette |
 | Ctrl-Q / Ctrl-C | quit |
 | Tab / Shift-Tab | move focus |
 | Arrows / Home / End / PgUp / PgDn | navigate the focused widget |
 
+Every default chord is listed in the Studio help (F1) and can be rebound per
+project in `.luamake/studio.lua` (`keys = { build = "f5" }`); the palette lists
+every action including `luanc-backend`, `symbols`, `love-check`,
+`diagnostic-next` and `diagnostic-prev`.
+
 ## Builds do not block the UI
 
 `run_luamake` starts the command with `shared.process` and polls it from an
-`app:every` timer. Output is appended progressively into the output panel;
-the event loop keeps processing keys. F8 sends a best-effort cancellation
-(see the documented limits of process cancellation in the architecture doc).
+`app:every` timer. Output is appended progressively into the output panel,
+and the panel is only rewritten when the text really changed; the event loop
+keeps processing keys. The output title and the status bar show the running
+task with elapsed seconds and output lines, then whether it exited with a
+code or was cancelled (a cancelled job is never reported as a successful
+build, whatever exit status the killed process produced). F8 sends a
+best-effort cancellation (see the documented limits of process cancellation
+in the architecture doc).
+
+The workspace state (tabs, cursors, folds, bookmarks, layout, backend, keys)
+is written with the drafts every five seconds and again on a clean exit, so
+a crash loses at most a few seconds.
+
+Global search streams the file list and scans a few files per timer tick
+(`find` runs as a job, never a synchronous walk); the dialog title shows the
+live match count, `Ignore case` is a checkbox in the dialog, and the match
+limit is 300. The same pure helpers live in `studio/search.lua`,
+`studio/symbols.lua`, `studio/diagnostics.lua` and `studio/buildstate.lua`,
+with unit tests in `tests/test_studio.lua`.
 
 The GIF in `captures/studio.gif` shows the help dialog, search, theme change
 and an asynchronous build.
