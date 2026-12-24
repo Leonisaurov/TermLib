@@ -55,6 +55,9 @@ echo 'return "poison"' > "$GAMEDIR/poison.lua"
 HOMEDIR="$BUILD/home"
 rm -rf "$HOMEDIR"; mkdir -p "$HOMEDIR"
 # macOS has no GNU timeout: run in the background and wait with a deadline.
+# No build RPATH by design: the engine library is found where it was built.
+ENGINE_DIR=$(dirname "$(find "$BUILD" -name 'libliblove.dylib' | head -1)")
+DYLD_LIBRARY_PATH="$ENGINE_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
 HOME="$HOMEDIR" LOVE_NATIVE_AUTO_FRAMES=120 "$BIN" "$GAMEDIR" \
   > "$BUILD/game.out" 2> "$BUILD/game.err" &
 GPID=$!
