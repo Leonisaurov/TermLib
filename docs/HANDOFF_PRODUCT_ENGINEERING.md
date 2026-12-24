@@ -158,6 +158,112 @@ checked against the latest remote state:
   the whole manifest before unlinking). `tests/dist_product.py` verifies a
   tampered manifest cannot delete or touch outside files.
 
+## Round 3 — final stabilization and integration readiness
+
+Candidate code commit: `9fb3928` (on top of `133a110`; the docs/request and
+`PRODUCT_PROVENANCE.md` commit is the docs head). Integration base remains
+`79b4cc0`; compiler subtree diff vs `79b4cc0` is empty; DYNABI 6
+(`luanc-dynamic-6`), runtime `e15efcb726b4e995`, header
+`ce4f032c1d64eb6c` unchanged.
+
+### Authoritative CI provenance correction
+
+Authoritative GitHub Actions metadata (`Leonisaurov/TermLib`) resolves the
+previous report's inconsistent matrix run ID:
+
+| Run | Workflow / event | Commit | Result |
+| --- | --- | --- | --- |
+| `51659139693` | `matrix` / push | `133a110` | **success 10/10** (Lua 5.1–5.5, LuaJIT, Studio E2E, real terminals, ARM64 glibc, ARM64 Bionic) |
+| `51659148941` | `G10 integration` / dispatch | `133a110` | **success 4/4** (native contract, distribution incl. product onboarding/reference/budgets, Studio repeat, native distribution incl. reference via `luanc-run`) |
+| `51656624959` | `matrix` / push | `6e086ad` | failure: ARM64 glibc + ARM64 Bionic lock test (fixed in `133a110`, Lua process pid instead of parent pid); other 8 jobs success |
+| `51656632680` | `G10 integration` / dispatch | `6e086ad` | **success 4/4** |
+
+Artifacts for `51659148941`: `termlib-conventional-133a110...` id
+`17797059340` (2,596,033 bytes,
+`sha256:eadb900211410f68b667ac37a893c59b8287af3961e42c9dbd105aee81601e60`);
+`termlib-native-133a110...` id `17798856075` (18,819,262 bytes,
+`sha256:e2804dfd1cb9f7385ba4b7de5e4bf2271ba59cafcedfc2585084216cd437adc9`).
+Final candidate archive sizes/hashes/counts and local validation results are
+recorded in `PRODUCT_PROVENANCE.md` at the repository root (excluded from the
+archives so the recorded hashes remain exactly valid for the holder tree).
+
+### Implemented stabilization
+
+- **Lua installer (`tools/dist_install.lua` + `tools/dist.lua`) is
+  transactional and recoverable** without new dependencies: POSIX-rename
+  staging/rollback journal (`moving_old`, `placing_new`, `committed`,
+  `uninstall_moving`, `uninstall_committed`), atomic manifest write, crash
+  recovery on next install/uninstall/`recover`, unmanaged-file backup/restore,
+  upgrade orphan removal, prefix lock (`PREFIX/.luamake-install.lock`) and
+  package lock (`build/dist/.package.lock`). `native-install`/`uninstall`
+  use the same engine. `tools/dist.lua recover PREFIX` added.
+- **Native C installer (`tools/native_install.c`)** gained the equivalent
+  journaled crash recovery, manifest moved aside/restored, transactional
+  uninstall, stale-owner prefix lock, and `recover PREFIX` command; manifest
+  path confinement retained. Covered by `tests/native_install_check.py`
+  (24 checks: install/upgrade/failed-upgrade rollback/unsafe manifest/all
+  journal phases/concurrent installs/uninstall).
+- **Studio lifecycle**: shared `terminate_job` kills (TERM+KILL), bounded
+  waits and cleans build/run/git/global-search jobs; `tests/studio_process_e2e.py`
+  verifies opt-in OSC 52 copy, palette `test` action and clean quit during an
+  active 30 s target with no leftover process.
+- **Tests**: `tests/test_dist_install.lua` (10 installer recovery/rollback
+  tests, in the main suite), `tests/dist_product.py` (concurrent package and
+  concurrent install coherence, transactional/no-temp checks, `recover`
+  command), `tests/native_install_check.py` (added to g10 distribution CI),
+  `tests/studio_process_e2e.py` (added to matrix Studio CI). Main suite now
+  781 passed, 0 failed, 0 skipped; compiler suites unchanged 100 + 2;
+  bounded soaks `tests/soak.lua 10` and `tests/soak_luamake.lua 10` pass with
+  no orphan/process/temp/hard-leak regression.
+- **CI hardening**: `.github/workflows/matrix.yml` now declares top-level
+  `permissions: contents: read`; action SHA pinning and compiler/interop
+  workflow permissions remain SEC-005 owner/handoff items.
+- **Quality Lab coordination**: `docs/Q13_PRODUCT_VALIDATION_REQUEST.md`
+  requests independent validation of packaging, manifest confinement,
+  installer recovery/concurrency, process lifecycle, cache handling and
+  product trust boundaries, explicitly preserving Q9/Q11/Q12 and stating
+  SEC-007/SEC-008 remain open release blockers for standalone LuaNC Native
+  Dynamic (`007d5f4`); Strict AOT and Native Dynamic stay rejected.
+- **Integration readiness**: `integration/g10-luanc` is still `79b4cc0` and
+  an ancestor of this branch (fast-forward/clean merge expected). The branch
+  does not push to or rewrite other agents' branches. Integration owner steps
+  and candidate validation evidence are recorded below.
+
+### Round 3 verification (local)
+
+```sh
+lua5.4 tests/run.lua                              # 781 passed, 0 failed, 0 skipped
+lua5.4 compiler/tests/run_tests.lua               # 100 passed, 0 failed
+lua5.4 compiler/tests/run_multistate.lua          # 2 passed, 0 failed
+python3 tests/dist_product.py                     # all checks pass
+python3 tests/native_install_check.py             # 24/24 checks pass
+python3 tests/studio_process_e2e.py               # 7/7 checks pass
+python3 tests/reference_apps.py                   # 13 pass, LuaNC SKIP locally
+python3 tools/check_product_budgets.py --repeat 2 # 45 budgets; rerun on quiet host/CI
+lua5.4 tests/soak.lua 10                          # OK, heap growth 0.68 MB
+lua5.4 tests/soak_luamake.lua 10                  # OK, all scenarios/no orphan
+```
+
+### Remaining blockers / limitations
+
+- **SEC-007 (High) and SEC-008 (Medium)** remain CONFIRMED open for the
+  standalone LuaNC direct-JIT candidate `007d5f4` per Q12/Security Lab; Native
+  Dynamic is not security-accepted and Strict AOT/Native Dynamic remain
+  rejected. Do not integrate the compiler candidate or treat green product
+  CI as compiler acceptance. QA-003/035/036 and LuaNC `errors:46`/`gc:122`
+  remain open from the respective reports.
+- The integrated product candidate (`9fb3928` + docs) does not modify
+  compiler/runtime/ABI or Quality Lab files; Q9/Q11/Q12 evidence preserved.
+- POSIX shell/GNU compatible tar/POSIX rename assumptions remain for LuaMake
+  and distribution tooling; Windows is unsupported. Native C installer
+  warnings/path truncation under pathological paths use fixed `MAX_PATH` as
+  before; adversarial path-length review is part of the Q13 request.
+- Independent Quality Lab validation Q13 is requested but not yet executed
+  (external front); functional tests are not security certification.
+- Studio still has no integrated PTY terminal; OSC 52 clipboard write is
+  opt-in only. Shared host load can make single performance samples noisy;
+  budgets are structural/ceiling regressions with headroom and CI repeat 2.
+
 ## Measurements (this round, local)
 
 Full tables in `docs/PRODUCT_BUDGETS.md`. Baseline `2557f95`, Linux x86-64,
@@ -202,16 +308,13 @@ matching the project path.
 - LuaMake remains POSIX-shell based (`find`, `mkdir`, `stat`, `pwd`, `tar`,
   `setsid`, `sleep`); one `stat` shell probe per compiler per build remains on
   no-op builds (no compiler invocation). Windows is not supported.
-- The Lua source installer (`tools/dist.lua install`) copies in place rather
-  than transactional staging; a failed copy is repaired by re-running install.
-  The native C installer is transactional and now validates manifest paths.
-- Manifest path hardening in `tools/native_install.c` and the new reference
-  check through `luanc-run` are covered by local syntax/fixtures and need the
-  existing CI `native-distribution` job (dispatched on this branch); no heavy
-  native build was run on the development host.
-- LuaNC/LÖVE Native remain experimental/opt-in; strict AOT/Native Dynamic
-  remain RECHAZAR from Q9/Q11; Android/device and LÖVE Android remain other
-  fronts. Q9/Q11 evidence is untouched.
+- (Superseded in Round 3) both Lua and native C installers are now
+  transactional/recoverable with journal recovery and prefix locks.
+- (Superseded/updated in Round 3) Manifest path hardening, installer
+  recovery/concurrency and the reference `luanc-run` check are covered by
+  local tests and CI; see Round 3. LuaNC/LÖVE Native remain experimental/
+  opt-in; Strict AOT/Native Dynamic remain rejected and Q12 SEC-007/SEC-008
+  block standalone Native Dynamic; Q9/Q11/Q12 evidence is untouched.
 - Studio has no integrated PTY terminal (evaluated in `docs/studio.md`); OSC
   52 copy is opt-in and there is no system clipboard read. LSP features need
   `lua-language-server`/`clangd` on PATH.
@@ -236,9 +339,15 @@ matching the project path.
    `luanc-run` under the masked-interpreter contract.
 4. Regenerate distribution archives after merge (source/doc bytes changed);
    `tests/dist_product.py` and the budget checker verify reproducible archives,
-   sizes, manifest safety and install/upgrade/relocation/uninstall.
-5. Security review handoff: files and requested scope are listed in
-   `docs/SECURITY_BOUNDARIES.md` (distribution/installer manifest validation,
-   process temp/cleanup changes, Studio clipboard/cancellation, toolchain PATH
-   scan/probe cache, input parser bounds). Preserve Q9/Q11 evidence; report
-   findings separately, never claim certification from functional tests.
+   sizes, manifest safety and install/upgrade/relocation/uninstall. Exact
+   final candidate hashes/sizes/counts are in `PRODUCT_PROVENANCE.md`.
+5. Request Quality Lab Q13 independent validation using
+   `docs/Q13_PRODUCT_VALIDATION_REQUEST.md`; keep SEC-007/SEC-008 release-
+   blocking status for Native Dynamic and preserve Q9/Q11/Q12 evidence.
+6. Security review handoff: files and requested scope are listed in
+   `docs/SECURITY_BOUNDARIES.md` and
+   `docs/Q13_PRODUCT_VALIDATION_REQUEST.md` (transactional installer journal
+   confinement/recovery, native C installer, locks, process temp/cleanup,
+   Studio clipboard/cancellation, toolchain PATH scan/probe cache, input
+   parser bounds). Preserve Q9/Q11/Q12 evidence; report findings separately,
+   never claim certification from functional tests.

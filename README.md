@@ -118,6 +118,8 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Benchmarks](docs/benchmarks.md) | before/after numbers, memory, chart |
 | [Product budgets](docs/PRODUCT_BUDGETS.md) | explicit startup/idle/memory/render/build/distribution budgets and checker |
 | [Security boundaries](docs/SECURITY_BOUNDARIES.md) | product trust boundaries, hardening and security-review handoff (not a certification) |
+| [Q13 validation request](docs/Q13_PRODUCT_VALIDATION_REQUEST.md) | focused independent product stabilization validation request (Quality Lab) |
+| [Product provenance](PRODUCT_PROVENANCE.md) | final candidate archive hashes/sizes, CI run provenance and validation evidence (not shipped in archives) |
 | [Testing](docs/testing.md) | suites, results and gaps |
 | [Studio](docs/studio.md) | the demo IDE, keys and captures |
 

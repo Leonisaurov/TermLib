@@ -75,8 +75,8 @@ while still catching regressions to the pre-optimization behavior.
 | Studio startup to first output | <= 200 ms | ~55 ms |
 | Studio idle CPU per 2 s | <= 150 ms | ~50–60 ms |
 | Studio RSS (minimal project) | <= 12 MB | ~6.9 MB |
-| TermLib source archive size / members | <= 4 MB / 600 | ~2.42 MB / 503 |
-| LuaMake source archive size / members | <= 300 KB / 160 | ~183 KB / 129 |
+| TermLib source archive size / members | <= 4 MB / 600 | ~2.43 MB / ~510 |
+| LuaMake source archive size / members | <= 300 KB / 160 | ~186 KB / ~131 |
 | Source archives exclude `build/`, caches and bytecode | required | verified |
 
 ## Before vs after (this round)
@@ -156,8 +156,8 @@ the archives:
 
 | Archive | Before | After |
 | --- | ---: | ---: |
-| `termlib-0.5.0-dev.tar.gz` | 8.73 MB / 511 members (included app builds) | **~2.42 MB / 503 members** |
-| `luamake-0.5.0-dev.tar.gz` | 179 KB / 129 members | **~183 KB / 129 members** |
+| `termlib-0.5.0-dev.tar.gz` | 8.73 MB / 511 members (included app builds) | **~2.43 MB / ~510 members** |
+| `luamake-0.5.0-dev.tar.gz` | 179 KB / 129 members | **~186 KB / ~131 members** |
 
 Archives are byte-identical across repeated packaging and caller umasks, have
 sorted members with normalized owner/mtime/mode, and carry `MANIFEST.sha256`

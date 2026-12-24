@@ -3,8 +3,10 @@
 ## Product workflow checks
 
 ```sh
-python3 tests/dist_product.py          # reproducible archives, upgrade/repair, relocation, manifest safety, size budgets
+python3 tests/dist_product.py          # reproducible archives, upgrade/repair/relocation, concurrency, manifest safety, size budgets
+python3 tests/native_install_check.py  # C installer recovery/journal/concurrency checks (24 checks)
 python3 tests/reference_apps.py        # greeter + tasks reference projects; optional --luanc PATH
+python3 tests/studio_process_e2e.py    # Studio clipboard, palette test, quit-while-running cleanup
 python3 tools/check_product_budgets.py --repeat 2   # product performance/size budgets
 python3 benchmarks/product_bench.py --repeat 3 --json
 lua5.4 benchmarks/app_workloads.lua    # representative application workloads
@@ -193,8 +195,26 @@ toolchain/no-op cache behavior, `inspect`/`list`/`graph` JSON,
 Unicode/ASCII fast paths, Screen cell reuse/fill/box/hline rendering,
 linear input parsing and split paste markers, shared process temp cleanup,
 environment-change (`CPATH`) invalidation, and cache hash/digest agreement
-with the original algorithms. Run `lua5.4 tests/run.lua` (771 passed, 0
+with the original algorithms. Run `lua5.4 tests/run.lua` (781 passed, 0
 failed, 0 skipped) and the compiler suites (100 passed and 2 multistate
-passed). The Studio PTY flow, distribution smoke, reference apps and budget
-checker are part of the mandatory `g10.yml` distribution job; CI matrix runs
-Lua 5.1–5.5, LuaJIT, real terminals, ARM64 glibc/Bionic and Studio E2E.
+passed). The Studio PTY flows (including `studio_process_e2e.py` clipboard,
+test action and quit-cleanup), distribution smoke, native installer check,
+reference apps and budget checker are part of the mandatory CI jobs; the
+matrix runs Lua 5.1–5.5, LuaJIT, real terminals, ARM64 glibc/Bionic and
+Studio E2E. Transactional installer/journal tests are in
+`tests/test_dist_install.lua` (included in the Lua suite).
+
+
+## Product stabilization round (final integration readiness)
+
+Additional coverage: `tests/test_dist_install.lua` (10 tests for staging
+failure, simulated crashes in staging/moving_old/placing_new/committed/
+uninstall_moving/uninstall_committed, automatic rollback on a real
+filesystem failure, unsafe manifest, unmanaged-file restoration),
+`tests/native_install_check.py` (24 checks including C installer journal
+recovery, failed-upgrade rollback, unsafe manifest, concurrent installs and
+uninstall), `tests/studio_process_e2e.py` (7 checks: OSC 52 copy, palette
+`test`, quit during active long-running target with no leftover process).
+Bounded soaks (`tests/soak.lua 10`, `tests/soak_luamake.lua 10`) pass with no
+heap or orphan regressions. The 45 product budgets remain enforced by
+`tools/check_product_budgets.py`.
