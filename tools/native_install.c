@@ -23,17 +23,21 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MANIFEST "share/luamake-native/installed.manifest"
 #define MANIFEST_TMP "share/luamake-native/installed.manifest.tmp"
 #define STAGE ".luamake-native.stage"
 #define ROLLBACK ".luamake-native.rollback"
+#define PHASE_FILE "phase"
+#define LOCK ".luamake-native.lock"
 #define MAX_PATH 4096
 #define MAX_MEMBERS 65536
 
@@ -263,6 +267,184 @@ static int write_manifest(const char *prefix) {
   return 0;
 }
 
+static void prune_dirs(const char *prefix, char **paths, int count);
+static void prune_manifest_dirs(const char *prefix);
+
+static char *read_text_or_empty(const char *path) {
+  FILE *file = fopen(path, "rb");
+  if (!file) {
+    char *empty = malloc(1);
+    if (!empty) die("malloc", path);
+    empty[0] = '\0';
+    return empty;
+  }
+  if (fseek(file, 0, SEEK_END) != 0) { fclose(file); die("seek", path); }
+  long size = ftell(file);
+  if (size < 0) { fclose(file); die("tell", path); }
+  rewind(file);
+  char *data = malloc((size_t)size + 1);
+  if (!data) die("malloc", path);
+  size_t got = fread(data, 1, (size_t)size, file);
+  data[got] = '\0';
+  fclose(file);
+  return data;
+}
+
+static void write_text_file(const char *path, const char *text) {
+  mkdir_parents(path);
+  FILE *file = fopen(path, "wb");
+  if (!file) die("create", path);
+  size_t len = strlen(text);
+  if (len > 0 && fwrite(text, 1, len, file) != len) die("write", path);
+  if (fclose(file) != 0) die("close", path);
+}
+
+static void write_phase(const char *rollback_dir, const char *phase) {
+  char path[MAX_PATH], tmp[MAX_PATH];
+  join_path(path, sizeof path, rollback_dir, PHASE_FILE);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  write_text_file(tmp, phase);
+  if (rename(tmp, path) != 0) die("rename", path);
+}
+
+static void write_members_file(const char *path, char **members, int count) {
+  mkdir_parents(path);
+  FILE *file = fopen(path, "wb");
+  if (!file) die("create", path);
+  for (int index = 0; index < count; index++) {
+    if (fprintf(file, "%s\n", members[index]) < 0) { fclose(file); die("write", path); }
+  }
+  if (fclose(file) != 0) die("close", path);
+}
+
+static int load_members_file(const char *path, char **list, int *count) {
+  FILE *file = fopen(path, "rb");
+  if (!file) return 0;
+  char line[MAX_PATH];
+  while (fgets(line, sizeof line, file)) {
+    size_t len = strlen(line);
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+    if (len == 0) continue;
+    if (!valid_member(line)) { fclose(file); return -1; }
+    add_member(list, count, line);
+  }
+  fclose(file);
+  return 0;
+}
+
+static void cleanup_transaction(const char *prefix) {
+  char path[MAX_PATH];
+  join_path(path, sizeof path, prefix, ROLLBACK);
+  remove_tree(path);
+  join_path(path, sizeof path, prefix, STAGE);
+  remove_tree(path);
+}
+
+static void restore_manifest(const char *prefix, const char *rollback_dir) {
+  char source[MAX_PATH], target[MAX_PATH];
+  join_path(source, sizeof source, rollback_dir, "installed.manifest");
+  if (!join_exists(source)) return;
+  join_path(target, sizeof target, prefix, MANIFEST);
+  mkdir_parents(target);
+  if (join_exists(target)) unlink(target);
+  if (rename(source, target) != 0) die("rename", target);
+}
+
+static void restore_old_members(const char *prefix, const char *rollback_dir) {
+  for (int index = 0; index < nold; index++) {
+    char source[MAX_PATH], target[MAX_PATH];
+    snprintf(source, sizeof source, "%s/tree/%s", rollback_dir, old_members[index]);
+    if (!join_exists(source)) continue;
+    join_path(target, sizeof target, prefix, old_members[index]);
+    struct stat st;
+    if (lstat(target, &st) == 0) {
+      if (S_ISDIR(st.st_mode)) die("cannot restore over directory", target);
+      unlink(target);
+    }
+    mkdir_parents(target);
+    if (rename(source, target) != 0) die("rename", target);
+  }
+}
+
+static void remove_new_members(const char *prefix) {
+  for (int index = 0; index < nnew; index++) {
+    char path[MAX_PATH];
+    join_path(path, sizeof path, prefix, new_members[index]);
+    struct stat st;
+    if (lstat(path, &st) == 0 && !S_ISDIR(st.st_mode)) unlink(path);
+  }
+}
+
+/* Recover an interrupted install/upgrade/uninstall transaction using the
+ * journal under ROLLBACK. Returns 0 when the prefix is consistent. */
+static int recover_prefix(const char *prefix) {
+  char rollback[MAX_PATH], stage[MAX_PATH], manifest[MAX_PATH];
+  join_path(rollback, sizeof rollback, prefix, ROLLBACK);
+  join_path(stage, sizeof stage, prefix, STAGE);
+  if (!join_exists(rollback)) {
+    if (join_exists(stage)) remove_tree(stage);
+    return 0;
+  }
+  char phase_path[MAX_PATH];
+  snprintf(phase_path, sizeof phase_path, "%s/%s", rollback, PHASE_FILE);
+  char *phase = read_text_or_empty(phase_path);
+  size_t plen = strlen(phase);
+  while (plen > 0 && (phase[plen - 1] == '\n' || phase[plen - 1] == '\r')) phase[--plen] = '\0';
+  if (phase[0] == '\0') {
+    /* Crash before any managed file was moved. */
+    free(phase);
+    cleanup_transaction(prefix);
+    return 0;
+  }
+  nold = 0;
+  nnew = 0;
+  char old_path[MAX_PATH], new_path[MAX_PATH];
+  snprintf(old_path, sizeof old_path, "%s/old.manifest", rollback);
+  snprintf(new_path, sizeof new_path, "%s/new.manifest", rollback);
+  if (load_members_file(old_path, old_members, &nold) != 0
+      || load_members_file(new_path, new_members, &nnew) != 0) {
+    fprintf(stderr, "luamake-native-install: unsafe rollback journal\n");
+    free(phase);
+    return 1;
+  }
+  join_path(manifest, sizeof manifest, prefix, MANIFEST);
+  char *old_text = read_text_or_empty(old_path);
+  char *new_text = read_text_or_empty(new_path);
+  char *current = join_exists(manifest) ? read_text_or_empty(manifest) : NULL;
+  int committed = 0;
+  if (strcmp(phase, "committed") == 0) committed = 1;
+  else if (strcmp(phase, "placing_new") == 0 && current && strcmp(current, new_text) == 0) committed = 1;
+  else if (strcmp(phase, "uninstall_committed") == 0) {
+    if (current && strcmp(current, old_text) == 0) unlink(manifest);
+    prune_dirs(prefix, old_members, nold);
+    prune_manifest_dirs(prefix);
+    free(old_text); free(new_text); free(current); free(phase);
+    free_members(new_members, &nnew);
+    free_members(old_members, &nold);
+    cleanup_transaction(prefix);
+    return 0;
+  } else if (strcmp(phase, "placing_new") == 0) {
+    remove_new_members(prefix);
+    restore_old_members(prefix, rollback);
+    restore_manifest(prefix, rollback);
+  } else if (strcmp(phase, "moving_old") == 0 || strcmp(phase, "uninstall_moving") == 0) {
+    restore_old_members(prefix, rollback);
+    restore_manifest(prefix, rollback);
+  } else {
+    fprintf(stderr, "luamake-native-install: unknown rollback phase: %s\n", phase);
+    free(old_text); free(new_text); free(current); free(phase);
+    return 1;
+  }
+  if (committed) {
+    prune_dirs(prefix, old_members, nold);
+  }
+  free(old_text); free(new_text); free(current); free(phase);
+  free_members(new_members, &nnew);
+  free_members(old_members, &nold);
+  cleanup_transaction(prefix);
+  return 0;
+}
+
 static int in_new_members(const char *rel) {
   for (int index = 0; index < nnew; index++) {
     if (strcmp(new_members[index], rel) == 0) return 1;
@@ -304,26 +486,81 @@ static void prune_dirs(const char *prefix, char **paths, int count) {
   for (int index = 0; index < ndirs; index++) { rmdir(dirs[index]); free(dirs[index]); }
   free(dirs);
 }
+static void prune_manifest_dirs(const char *prefix) {
+  char path[MAX_PATH];
+  join_path(path, sizeof path, prefix, MANIFEST);
+  char *slash = strrchr(path, '/');
+  while (slash && strlen(path) > strlen(prefix)) {
+    *slash = '\0';
+    if (rmdir(path) != 0) break;
+    slash = strrchr(path, '/');
+  }
+}
 
-/* Restore the old installation after a failed apply: remove the new files
- * already moved in, then move the old ones back. */
-static void rollback(const char *prefix, int applied) {
-  char path[MAX_PATH], rollback_path[MAX_PATH];
-  for (int index = applied - 1; index >= 0; index--) {
-    join_path(path, sizeof path, prefix, new_members[index]);
-    unlink(path);
+
+static long read_pid_file(const char *path) {
+  FILE *file = fopen(path, "r");
+  if (!file) return -1;
+  long pid = -1;
+  if (fscanf(file, "%ld", &pid) != 1) pid = -1;
+  fclose(file);
+  return pid;
+}
+
+static void lock_sleep_ms(int ms) {
+  struct timespec ts;
+  ts.tv_sec = ms / 1000;
+  ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+  while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+}
+
+/* Serialize operations on one prefix. The lock directory is created
+ * atomically with mkdir; a dead owner's pid makes it reclaimable. */
+static int acquire_prefix_lock(const char *prefix) {
+  char lockdir[MAX_PATH], pidpath[MAX_PATH];
+  join_path(lockdir, sizeof lockdir, prefix, LOCK);
+  mkdir_all(prefix);
+  int missing_pid = 0;
+  for (int attempt = 0; attempt < 600; attempt++) {
+    if (mkdir(lockdir, 0755) == 0) {
+      join_path(pidpath, sizeof pidpath, lockdir, "pid");
+      char text[64];
+      snprintf(text, sizeof text, "%ld\n", (long)getpid());
+      write_text_file(pidpath, text);
+      return 0;
+    }
+    if (errno != EEXIST) {
+      fprintf(stderr, "luamake-native-install: cannot create lock %s: %s\n",
+              lockdir, strerror(errno));
+      return -1;
+    }
+    join_path(pidpath, sizeof pidpath, lockdir, "pid");
+    long holder = read_pid_file(pidpath);
+    int stale = 0;
+    if (holder > 1) {
+      if (kill((pid_t)holder, 0) != 0 && errno == ESRCH) stale = 1;
+      missing_pid = 0;
+    } else {
+      missing_pid++;
+      if (missing_pid >= 20) stale = 1;
+    }
+    if (stale) {
+      unlink(pidpath);
+      rmdir(lockdir);
+      continue;
+    }
+    lock_sleep_ms(50);
   }
-  for (int index = 0; index < nold; index++) {
-    snprintf(rollback_path, sizeof rollback_path, "%s/%s/%s", prefix, ROLLBACK, old_members[index]);
-    if (!join_exists(rollback_path)) continue;
-    join_path(path, sizeof path, prefix, old_members[index]);
-    mkdir_parents(path);
-    rename(rollback_path, path);
-  }
-  join_path(path, sizeof path, prefix, STAGE);
-  remove_tree(path);
-  join_path(path, sizeof path, prefix, ROLLBACK);
-  remove_tree(path);
+  fprintf(stderr, "luamake-native-install: timed out waiting for prefix lock %s\n", lockdir);
+  return -1;
+}
+
+static void release_prefix_lock(const char *prefix) {
+  char lockdir[MAX_PATH], pidpath[MAX_PATH];
+  join_path(lockdir, sizeof lockdir, prefix, LOCK);
+  join_path(pidpath, sizeof pidpath, lockdir, "pid");
+  unlink(pidpath);
+  rmdir(lockdir);
 }
 
 static int install_tree(const char *tree, const char *prefix) {
@@ -332,43 +569,77 @@ static int install_tree(const char *tree, const char *prefix) {
     fprintf(stderr, "luamake-native-install: not a directory: %s\n", tree);
     return 2;
   }
+  mkdir_all(prefix);
+  if (recover_prefix(prefix) != 0) {
+    fprintf(stderr, "luamake-native-install: cannot recover interrupted transaction\n");
+    return 1;
+  }
   nnew = 0;
   nold = 0;
   collect(tree, "", new_members, &nnew);
-  mkdir_all(prefix);
   if (load_manifest(prefix) != 0) {
     fprintf(stderr, "luamake-native-install: cannot read the installed manifest under %s\n", prefix);
+    free_members(new_members, &nnew);
     return 1;
   }
-  char stage[MAX_PATH], rollback_dir[MAX_PATH];
+  char stage[MAX_PATH], rollback_dir[MAX_PATH], manifest_path[MAX_PATH];
   join_path(stage, sizeof stage, prefix, STAGE);
   join_path(rollback_dir, sizeof rollback_dir, prefix, ROLLBACK);
+  join_path(manifest_path, sizeof manifest_path, prefix, MANIFEST);
   remove_tree(stage);
   remove_tree(rollback_dir);
   mkdir_all(stage);
   if (copy_tree(tree, stage, "") != 0) {
     remove_tree(stage);
+    free_members(new_members, &nnew);
+    free_members(old_members, &nold);
     fprintf(stderr, "luamake-native-install: cannot stage %s\n", tree);
     return 1;
   }
+  mkdir_all(rollback_dir);
+  if (join_exists(manifest_path)) {
+    char saved[MAX_PATH];
+    join_path(saved, sizeof saved, rollback_dir, "installed.manifest");
+    copy_file(manifest_path, saved, 0);
+    char old_manifest[MAX_PATH];
+    join_path(old_manifest, sizeof old_manifest, rollback_dir, "old.manifest");
+    copy_file(manifest_path, old_manifest, 0);
+  } else {
+    char old_manifest[MAX_PATH];
+    join_path(old_manifest, sizeof old_manifest, rollback_dir, "old.manifest");
+    write_text_file(old_manifest, "");
+  }
+  {
+    char new_manifest[MAX_PATH];
+    join_path(new_manifest, sizeof new_manifest, rollback_dir, "new.manifest");
+    write_members_file(new_manifest, new_members, nnew);
+  }
+  write_phase(rollback_dir, "moving_old\n");
+  if (join_exists(manifest_path)) {
+    char saved[MAX_PATH];
+    join_path(saved, sizeof saved, rollback_dir, "installed.manifest");
+    if (rename(manifest_path, saved) != 0) {
+      fprintf(stderr, "luamake-native-install: cannot move manifest aside: %s\n", strerror(errno));
+      recover_prefix(prefix);
+      return 1;
+    }
+  }
   /* Move the old installation aside. A member the user already deleted is
    * skipped; a rename failure restores what was moved. */
-  int moved = 0;
   for (int index = 0; index < nold; index++) {
     char path[MAX_PATH], target[MAX_PATH];
     join_path(path, sizeof path, prefix, old_members[index]);
     if (!join_exists(path)) continue;
-    join_path(target, sizeof target, rollback_dir, old_members[index]);
+    snprintf(target, sizeof target, "%s/tree/%s", rollback_dir, old_members[index]);
     mkdir_parents(target);
     if (rename(path, target) != 0) {
       fprintf(stderr, "luamake-native-install: cannot move %s aside: %s\n",
               path, strerror(errno));
-      rollback(prefix, 0);
+      recover_prefix(prefix);
       return 1;
     }
-    moved++;
   }
-  (void)moved;
+  write_phase(rollback_dir, "placing_new\n");
   /* Put the new files in place. */
   for (int index = 0; index < nnew; index++) {
     char source[MAX_PATH], target[MAX_PATH];
@@ -378,15 +649,16 @@ static int install_tree(const char *tree, const char *prefix) {
     if (rename(source, target) != 0) {
       fprintf(stderr, "luamake-native-install: cannot install %s: %s\n",
               target, strerror(errno));
-      rollback(prefix, index);
+      recover_prefix(prefix);
       return 1;
     }
   }
   if (write_manifest(prefix) != 0) {
     fprintf(stderr, "luamake-native-install: cannot write the manifest under %s\n", prefix);
-    rollback(prefix, nnew);
+    recover_prefix(prefix);
     return 1;
   }
+  write_phase(rollback_dir, "committed\n");
   /* Success: the old files no longer shipped by the tree are orphans. */
   char **orphans = NULL;
   int norphans = 0;
@@ -406,88 +678,93 @@ static int install_tree(const char *tree, const char *prefix) {
   free_members(old_members, &nold);
   return 0;
 }
-
-static void push_dir(char ***dirs, int *count, int *capacity, const char *dir) {
-  if (*count == *capacity) {
-    int next = *capacity ? *capacity * 2 : 64;
-    char **grown = realloc(*dirs, (size_t)next * sizeof **dirs);
-    if (!grown) die("realloc", dir);
-    *dirs = grown;
-    *capacity = next;
-  }
-  (*dirs)[*count] = strdup(dir);
-  if (!(*dirs)[*count]) die("strdup", dir);
-  (*count)++;
-}
-
 static int uninstall_prefix(const char *prefix) {
   char path[MAX_PATH];
   join_path(path, sizeof path, prefix, MANIFEST);
-  FILE *file = fopen(path, "r");
-  if (!file) {
+  if (!join_exists(path)) {
     fprintf(stderr, "luamake-native-install: no installation under %s\n", prefix);
     return 1;
   }
-  fclose(file);
+  if (recover_prefix(prefix) != 0) {
+    fprintf(stderr, "luamake-native-install: cannot recover interrupted transaction\n");
+    return 1;
+  }
+  if (!join_exists(path)) {
+    fprintf(stderr, "luamake-native-install: no installation under %s\n", prefix);
+    return 1;
+  }
   nold = 0;
   if (load_manifest(prefix) != 0) {
     fprintf(stderr, "luamake-native-install: unsafe or unreadable manifest under %s\n", prefix);
     return 1;
   }
-  int removed = 0;
-  char **dirs = NULL;
-  int ndirs = 0, capacity = 0;
-  for (int index = 0; index < nold; index++) {
-    char target[MAX_PATH];
-    join_path(target, sizeof target, prefix, old_members[index]);
-    if (unlink(target) == 0) removed++;
-    char dir[MAX_PATH];
-    snprintf(dir, sizeof dir, "%s", target);
-    char *slash = strrchr(dir, '/');
-    while (slash && strcmp(dir, prefix) != 0) {
-      *slash = '\0';
-      push_dir(&dirs, &ndirs, &capacity, dir);
-      slash = strrchr(dir, '/');
-    }
-  }
-  free_members(old_members, &nold);
-  /* Deepest directories first: insertion by decreasing length. */
-  for (int a = 1; a < ndirs; a++) {
-    char *current = dirs[a];
-    int b = a - 1;
-    while (b >= 0 && strlen(dirs[b]) < strlen(current)) {
-      dirs[b + 1] = dirs[b];
-      b--;
-    }
-    dirs[b + 1] = current;
-  }
-  for (int index = 0; index < ndirs; index++) {
-    rmdir(dirs[index]);
-    free(dirs[index]);
-  }
-  free(dirs);
-  unlink(path);
+  char rollback_dir[MAX_PATH], stage[MAX_PATH];
+  join_path(rollback_dir, sizeof rollback_dir, prefix, ROLLBACK);
+  join_path(stage, sizeof stage, prefix, STAGE);
+  remove_tree(rollback_dir);
+  remove_tree(stage);
+  mkdir_all(rollback_dir);
   {
-    char parent[MAX_PATH];
-    snprintf(parent, sizeof parent, "%s", path);
-    char *slash = strrchr(parent, '/');
-    /* Empty directories below the prefix only: never the prefix or above. */
-    while (slash && strlen(parent) > strlen(prefix)) {
-      *slash = '\0';
-      if (rmdir(parent) != 0) break;
-      slash = strrchr(parent, '/');
+    char old_manifest[MAX_PATH], new_manifest[MAX_PATH];
+    join_path(old_manifest, sizeof old_manifest, rollback_dir, "old.manifest");
+    copy_file(path, old_manifest, 0);
+    join_path(new_manifest, sizeof new_manifest, rollback_dir, "new.manifest");
+    write_text_file(new_manifest, "");
+  }
+  write_phase(rollback_dir, "uninstall_moving\n");
+  {
+    char saved[MAX_PATH];
+    join_path(saved, sizeof saved, rollback_dir, "installed.manifest");
+    if (rename(path, saved) != 0) {
+      fprintf(stderr, "luamake-native-install: cannot move manifest aside: %s\n", strerror(errno));
+      recover_prefix(prefix);
+      return 1;
     }
   }
+  int removed = 0;
+  for (int index = 0; index < nold; index++) {
+    char source[MAX_PATH], target[MAX_PATH];
+    join_path(source, sizeof source, prefix, old_members[index]);
+    if (!join_exists(source)) continue;
+    snprintf(target, sizeof target, "%s/tree/%s", rollback_dir, old_members[index]);
+    mkdir_parents(target);
+    if (rename(source, target) != 0) {
+      fprintf(stderr, "luamake-native-install: cannot move %s aside: %s\n",
+              source, strerror(errno));
+      recover_prefix(prefix);
+      return 1;
+    }
+    removed++;
+  }
+  write_phase(rollback_dir, "uninstall_committed\n");
+  remove_tree(rollback_dir);
+  remove_tree(stage);
+  prune_dirs(prefix, old_members, nold);
+  prune_manifest_dirs(prefix);
+  free_members(old_members, &nold);
   printf("removed %d files from %s\n", removed, prefix);
   return 0;
 }
 int main(int argc, char **argv) {
+  const char *prefix = NULL;
+  int rc = 2;
   if (argc == 4 && strcmp(argv[1], "install") == 0) {
-    return install_tree(argv[2], argv[3]);
+    prefix = argv[3];
+    if (acquire_prefix_lock(prefix) != 0) return 1;
+    rc = install_tree(argv[2], prefix);
+  } else if (argc == 3 && strcmp(argv[1], "uninstall") == 0) {
+    prefix = argv[2];
+    if (acquire_prefix_lock(prefix) != 0) return 1;
+    rc = uninstall_prefix(prefix);
+  } else if (argc == 3 && strcmp(argv[1], "recover") == 0) {
+    prefix = argv[2];
+    if (acquire_prefix_lock(prefix) != 0) return 1;
+    if (recover_prefix(prefix) != 0) rc = 1;
+    else { printf("recovered %s\n", prefix); rc = 0; }
+  } else {
+    fprintf(stderr, "usage: %s install TREE PREFIX | uninstall PREFIX | recover PREFIX\n", argv[0]);
+    return 2;
   }
-  if (argc == 3 && strcmp(argv[1], "uninstall") == 0) {
-    return uninstall_prefix(argv[2]);
-  }
-  fprintf(stderr, "usage: %s install TREE PREFIX | uninstall PREFIX\n", argv[0]);
-  return 2;
+  if (prefix) release_prefix_lock(prefix);
+  return rc;
 }

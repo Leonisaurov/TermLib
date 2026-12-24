@@ -131,6 +131,8 @@ jobs:
         run: python3 tests/dist_product.py
       - name: Reference applications (TermLib + LuaMake workflow)
         run: python3 tests/reference_apps.py
+      - name: Native installer recovery and concurrency checks
+        run: python3 tests/native_install_check.py
       - name: Product performance and size budgets
         run: python3 tools/check_product_budgets.py --repeat 2
       - name: Upload the conventional candidates

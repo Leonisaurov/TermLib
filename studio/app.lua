@@ -192,6 +192,20 @@ function M.run(root_dir, project_dir)
 
   local refresh_status
 
+  -- Cancel/kill a shared-process job and drop its temporary files. A bounded
+  -- wait lets the OS report the status; cleanup is always idempotent.
+  local function terminate_job(job, wait_ms)
+    if not job then return end
+    if job.state ~= "exited" then
+      job:cancel()
+      job:kill()
+      if wait_ms and wait_ms > 0 then
+        job:wait({ timeout_ms = wait_ms, interval = 0.02 })
+      end
+    end
+    job:cleanup()
+  end
+
   -- Parse "file:line: message" lines from build output.
   local function refresh_diagnostics(text)
     local entries = {}
@@ -965,7 +979,7 @@ function M.run(root_dir, project_dir)
     local function stop_scan()
       if not scan then return end
       if scan.timer then app:cancel(scan.timer) end
-      if scan.job then scan.job:cancel(); scan.job:cleanup() end
+      if scan.job then terminate_job(scan.job, 0) end
       scan = nil
     end
 
@@ -1027,8 +1041,7 @@ function M.run(root_dir, project_dir)
       if #results >= search.LIMIT then scan.truncated = true end
       render()
       if scan.truncated and scan.job then
-        scan.job:cancel()
-        scan.job:cleanup()
+        terminate_job(scan.job, 0)
         scan.job = nil
       end
       if not scan.job and (scan.truncated or scan.index > #scan.files) then
@@ -1702,20 +1715,10 @@ function M.run(root_dir, project_dir)
   app:every(100, function()
     if next(state.lsp) then lsp_poll() end
   end)
-  local function stop_job(job)
-    if not job then return end
-    if job.state ~= "exited" then
-      job:cancel()
-      job:kill() -- reliable cancellation on quit: never leave build/run children behind
-      job:wait({ timeout_ms = 200, interval = 0.02 })
-    end
-    job:cleanup()
-  end
-
   app.on_quit = function()
-    stop_job(state.job)
+    terminate_job(state.job, 200)
     state.job = nil
-    stop_job(state.git and state.git.job)
+    terminate_job(state.git and state.git.job, 200)
     if state.git then state.git.job = nil end
     for _, client in pairs(state.lsp) do client:shutdown(1) end
   end

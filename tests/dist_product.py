@@ -102,6 +102,17 @@ def main():
         check("SHA256SUMS matches the archive digests",
               sums_lines.get(term_archive.name) == sha(term_archive)
               and sums_lines.get(lua_archive.name) == sha(lua_archive))
+        # Concurrent packaging runs must serialize and produce the same bytes.
+        p1 = subprocess.Popen([LUA, "tools/dist.lua", "package"], cwd=ROOT,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p2 = subprocess.Popen([LUA, "tools/dist.lua", "package"], cwd=ROOT,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        o1, _ = p1.communicate(timeout=120)
+        o2, _ = p2.communicate(timeout=120)
+        check("concurrent package runs succeed",
+              p1.returncode == 0 and p2.returncode == 0, (o1 or "") + (o2 or ""))
+        check("concurrent package keeps archives byte-identical",
+              (dist / "SHA256SUMS").read_text() == sums1)
 
         t_members, t_names = check_archive(term_archive, "termlib archive", check)
         l_members, l_names = check_archive(lua_archive, "luamake archive", check)
@@ -218,6 +229,34 @@ def main():
         check("unsafe manifest leaves installed files in place", luamake.exists())
         manifest.write_text(good_manifest)
 
+        # Concurrent installs serialize on the prefix lock and leave one
+        # coherent installation (no mixed files, no transaction directories).
+        root_v3 = work / "luamake v3"
+        shutil.copytree(root2, root_v3)
+        with open(root_v3 / "luamake/json.lua", "a") as handle:
+            handle.write("\n-- upgrade marker v3\n")
+        (root_v3 / "luamake/upgrade_marker.lua").write_text("return { version = 3 }\n")
+        q1 = subprocess.Popen([LUA, str(root_v2 / "tools/dist.lua"), "install", str(prefix)],
+                              cwd=root_v2, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+        q2 = subprocess.Popen([LUA, str(root_v3 / "tools/dist.lua"), "install", str(prefix)],
+                              cwd=root_v3, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+        qo1, _ = q1.communicate(timeout=120)
+        qo2, _ = q2.communicate(timeout=120)
+        check("concurrent installs succeed", q1.returncode == 0 and q2.returncode == 0,
+              (qo1 or "") + (qo2 or ""))
+        marker_version = (prefix / "luamake/upgrade_marker.lua").read_text()
+        json_text = (prefix / "luamake/json.lua").read_text()
+        check("concurrent install leaves one coherent version",
+              (("version = 2" in marker_version) and ("upgrade marker v3" not in json_text))
+              or (("version = 3" in marker_version) and ("upgrade marker v3" in json_text)),
+              marker_version + " / " + json_text[-80:])
+        transients = [p.name for p in prefix.glob(".luamake-install.*")]
+        check("no transaction or lock directories remain", not transients, str(transients))
+        check("concurrent install result runs",
+              run([LUA, str(luamake), "--version"], env=env).returncode == 0)
+
         # Uninstall removes every installed file but never user files.
         run([LUA, str(root2 / "tools/dist.lua"), "uninstall", str(prefix)], cwd=root2, env=env)
         leftovers = sorted(str(p.relative_to(prefix)) for p in prefix.rglob("*") if p.is_file())
@@ -228,6 +267,9 @@ def main():
         run([LUA, str(root2 / "tools/dist.lua"), "install", str(prefix)], cwd=root2, env=env)
         check("reinstall after uninstall works",
               run([LUA, str(luamake), "--version"], env=env).returncode == 0)
+        recovered = run([LUA, str(root2 / "tools/dist.lua"), "recover", str(prefix)],
+                        cwd=root2, env=env)
+        check("recover reports a clean prefix", "none" in recovered.stdout, recovered.stdout)
     finally:
         if KEEP:
             print("kept:", work)
