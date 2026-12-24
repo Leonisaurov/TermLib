@@ -1,0 +1,114 @@
+OK      01_numbers                   
+OK      01_numbers                   
+OK      01_numbers                   
+OK      01_numbers                   
+OK      02_strings                   
+OK      02_strings                   
+OK      02_strings                   
+OK      02_strings                   
+OK      03_patterns                  
+OK      03_patterns                  
+OK      03_patterns                  
+OK      03_patterns                  
+OK      04_meta                      
+OK      04_meta                      
+OK      04_meta                      
+OK      04_meta                      
+OK      05_closures                  
+OK      05_closures                  
+OK      05_closures                  
+OK      05_closures                  
+OK      06_coroutines                
+OK      06_coroutines                
+OK      06_coroutines                
+OK      06_coroutines                
+OK      07_weak_finalizers           
+OK      07_weak_finalizers           
+OK      07_weak_finalizers           
+OK      07_weak_finalizers           
+OK      08_gc                        
+OK      08_gc                        
+OK      08_gc                        
+OK      08_gc                        
+OK      09_multi                     
+OK      09_multi                     
+OK      09_multi                     
+OK      09_multi                     
+OK      10_tailcalls                 
+OK      10_tailcalls                 
+OK      10_tailcalls                 
+OK      10_tailcalls                 
+OK      11_utf8                      
+OK      11_utf8                      
+OK      11_utf8                      
+OK      11_utf8                      
+STDOUT_DIFF 12_env_load                  line 36: ref="  <function>" got="  nil"
+STDOUT_DIFF 12_env_load                  line 36: ref="  <function>" got="  nil"
+STDOUT_DIFF 12_env_load                  line 36: ref="  <function>" got="  nil"
+STDOUT_DIFF 12_env_load                  line 36: ref="  <function>" got="  nil"
+OK      13_order                     
+OK      13_order                     
+OK      13_order                     
+OK      13_order                     
+OK      14_tables                    
+OK      14_tables                    
+OK      14_tables                    
+OK      14_tables                    
+OK      15_math                      
+OK      15_math                      
+OK      15_math                      
+OK      15_math                      
+OK      16_goto_close                
+OK      16_goto_close                
+OK      16_goto_close                
+OK      16_goto_close                
+OK      17_format                    
+OK      17_format                    
+OK      17_format                    
+OK      17_format                    
+OK      18_io                        
+OK      18_io                        
+OK      18_io                        
+OK      18_io                        
+OK      19_errors                    
+OK      19_errors                    
+OK      19_errors                    
+OK      19_errors                    
+OK      20_exit_3                    
+OK      20_exit_3                    
+OK      20_exit_3                    
+OK      20_exit_3                    
+OK      21_exit_true                 
+OK      21_exit_true                 
+OK      21_exit_true                 
+OK      21_exit_true                 
+OK      22_exit_false                
+OK      22_exit_false                
+OK      22_exit_false                
+OK      22_exit_false                
+STDOUT_DIFF 23_stdlib_inventory          line 9: ref="package.[config=string cpath=string loaded=table loadlib=function path=string preload=table searchers=table searchpath=function]" got="package.[config=string cpath=string loaded=table loadlib=nil path=string preload=table searchers=table searchpath=function]"
+STDOUT_DIFF 23_stdlib_inventory          line 9: ref="package.[config=string cpath=string loaded=table loadlib=function path=string preload=table searchers=table searchpath=function]" got="package.[config=string cpath=string loaded=table loadlib=nil path=string preload=table searchers=table searchpath=function]"
+STDOUT_DIFF 23_stdlib_inventory          line 9: ref="package.[config=string cpath=string loaded=table loadlib=function path=string preload=table searchers=table searchpath=function]" got="package.[config=string cpath=string loaded=table loadlib=nil path=string preload=table searchers=table searchpath=function]"
+STDOUT_DIFF 23_stdlib_inventory          line 9: ref="package.[config=string cpath=string loaded=table loadlib=function path=string preload=table searchers=table searchpath=function]" got="package.[config=string cpath=string loaded=table loadlib=nil path=string preload=table searchers=table searchpath=function]"
+OK      24_close_multi               
+OK      24_close_multi               
+OK      24_close_multi               
+OK      24_close_multi               
+OK      25_official                  
+OK      25_official                  
+OK      25_official                  
+OK      25_official                  
+KNOWN 12_env_load 0 STDOUT_DIFF
+KNOWN 12_env_load 1 STDOUT_DIFF
+KNOWN 12_env_load 2 STDOUT_DIFF
+KNOWN 12_env_load gc50 STDOUT_DIFF
+KNOWN 23_stdlib_inventory 0 STDOUT_DIFF
+KNOWN 23_stdlib_inventory 1 STDOUT_DIFF
+KNOWN 23_stdlib_inventory 2 STDOUT_DIFF
+KNOWN 23_stdlib_inventory gc50 STDOUT_DIFF
+FIXED 06_coroutines|0|STDOUT_DIFF
+FIXED 06_coroutines|1|STDOUT_DIFF
+FIXED 06_coroutines|2|STDOUT_DIFF
+FIXED 06_coroutines|gc50|STDOUT_DIFF
+
+100 checks, 92 ok, 0 new failures, 8 known failures, 4 fixed

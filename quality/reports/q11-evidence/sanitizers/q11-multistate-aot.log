@@ -1,0 +1,38 @@
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/tests/../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate program ok alpha-beta-gamma
+multistate harness ok (10 cycles)
+ok   multistate builds
+ok   multistate runs
+2 passed, 0 failed

@@ -1,0 +1,5 @@
+PASS           coroutine          
+PASS           closure            
+FAIL           errors             exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/errors.lua:46: assertion failed!
+
+3 files, 2 pass, 0 skip, 1 known, 0 NEW, 1 XPASS

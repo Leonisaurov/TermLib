@@ -1,0 +1,80 @@
+project: /tmp/termlib-studio-e2e-u8si9ke5
+stage explorer_src           offset    3183 time  1.55s
+stage open_module            offset    3392 time  2.17s
+stage click_line3            offset    5373 time  4.91s
+stage ctrl_click_line7       offset    5437 time  5.24s
+stage multi_type             offset    5500 time  5.56s
+stage save_multi             offset    5923 time  5.67s
+stage snap_multi             offset    6254 time  5.90s
+stage multi_undo             offset    6323 time  6.13s
+stage multi_undo2            offset    6658 time  6.30s
+stage save_undo              offset    6808 time  6.48s
+stage snap_undo              offset    7064 time  6.71s
+stage global_search          offset    7184 time  7.11s
+stage query                  offset   10528 time  7.45s
+stage run_search             offset   10866 time  7.86s
+stage focus_results          offset   11385 time  8.91s
+stage open_result            offset   11532 time  9.12s
+stage ctrl_end               offset   14804 time  9.93s
+stage newline                offset   14977 time 10.14s
+stage type_m                 offset   15456 time 10.36s
+stage completion             offset   15692 time 10.71s
+stage wait_completion        offset   18943 time 10.82s
+stage accept_completion      offset   19478 time 12.74s
+stage save_completion        offset   22607 time 12.97s
+stage snap_completion        offset   22927 time 13.20s
+stage close_completion       offset   22988 time 13.44s
+stage targets                offset   23282 time 13.90s
+stage close_targets          offset   26835 time 14.71s
+stage close_targets2         offset   30049 time 15.16s
+stage graph                  offset   30277 time 15.62s
+stage close_graph            offset   33629 time 16.43s
+stage close_graph2           offset   36843 time 16.88s
+stage open_hello             offset   37071 time 17.38s
+stage end_of_file            offset   38652 time 18.03s
+stage new_line               offset   38855 time 18.36s
+stage type_error             offset   39103 time 18.59s
+stage save_broken            offset   39738 time 18.92s
+stage snap_broken            offset   40071 time 19.15s
+stage build_broken           offset   40133 time 19.38s
+stage wait_broken_build      offset   46785 time 40.03s
+stage diagnostics            offset   47231 time 42.34s
+stage close_diag             offset   52792 time 43.17s
+stage undo_error             offset   56616 time 43.72s
+stage save_fixed             offset   57569 time 43.93s
+stage snap_fixed             offset   58478 time 44.17s
+stage build_fixed            offset   58514 time 44.42s
+stage wait_fixed_build       offset   58720 time 44.53s
+stage symbols                offset   59213 time 45.47s
+stage close_symbols          offset   62718 time 45.80s
+stage close_symbols2         offset   66105 time 46.40s
+stage run                    offset   66195 time 47.01s
+stage run_again              offset   67609 time 50.05s
+stage edit_during_run        offset   68121 time 50.37s
+stage save_during_run        offset   68568 time 50.57s
+stage snap_during_run        offset   68976 time 50.82s
+stage cancel_run             offset   69042 time 51.02s
+stage git_status             offset   69513 time 52.55s
+stage git_enter              offset   73345 time 53.38s
+stage close_diff             offset   98568 time 54.39s
+stage close_diff2            offset  109760 time 54.87s
+stage quit                   offset  120960 time 55.36s
+PASS git panel shows branch and files
+PASS diff dialog shows a hunk
+PASS multi-cursor typed on both lines
+PASS undoing both typed characters restored the file
+PASS completion dialog opened
+PASS completion inserted text into the buffer
+PASS global search ran
+PASS targets dialog opened
+PASS dependency graph opened
+PASS broken source really contained the error
+PASS broken build produced a hello.c diagnostic
+PASS fixed source is exactly the original
+PASS rebuild after the fix succeeded
+PASS diagnostics dialog opened
+PASS symbols outline opened
+PASS editor accepted input while the run was active
+PASS run printed its result and finished
+PASS second run was cancelled
+PASS clean exit (Ctrl-Q)

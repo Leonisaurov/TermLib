@@ -1,0 +1,125 @@
+== building the native distribution
+building native LuaNC CLI ...
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from ./compiler/src/luanc/backend/c/runtime/luanc_rt.h:24,
+                 from ./compiler/src/luanc/backend/c/runtime/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at ./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at ./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+native CLI: ./build/native/luanc (28 s)
+building native LuaMake with LuaNC (dynamic mode, -O1) ...
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from ./compiler/src/luanc/backend/c/runtime/luanc_rt.h:24,
+                 from ./compiler/src/luanc/backend/c/runtime/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at ./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at ./compiler/src/luanc/backend/c/runtime/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+native LuaMake: ./build/native/luamake-native (44 s)
+termlib-native-0.5.0-dev.tar.gz  52 files  sha256 b8e187aff5de9bc74c2a782fe441cc660161b205d8ea5cc449141b79e2740001
+ok: 52 files verified
+installed 52 files under /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix
+installed 52 files under /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix
+== upgrade, rollback and user files
+installed 52 files under /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix
+== relocated prefix: /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved
+== C project
+✓ linked hello -> build/bin/hello
+== Lua project through luanc-run
+✓ built app (binary)
+/home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+/home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.h:24,
+                 from /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+/home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+/home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved/share/luanc/runtime/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+== package management
+→ installing mypkg 1.0.0
+✓ installed mypkg 1.0.0
+✓ built pkgapp (binary)
+== applications (interaction, clean exit, termios restored)
+  notes: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  dbexplorer: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  logviewer: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  files: marker=True interacted=True exit=0 termios_restored=True idle_cpu=0%
+  monitor: marker=True interacted=True exit=0 termios_restored=True idle_cpu=1%
+  studio: marker=True interacted=True exit=0 termios_restored=True idle_cpu=8%
+== explicit AOT compilation
+luanc: wrote /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/aot/prog
+== uninstall
+removed 52 files from /home/runner/work/TermLib/TermLib/quality/.work/product/build/native-dist-check/prefix-moved
+native distribution: ok

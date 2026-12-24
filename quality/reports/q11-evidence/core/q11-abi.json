@@ -1,0 +1,25 @@
+{
+  "root": "/home/runner/work/TermLib/TermLib/quality/.work/product",
+  "expected_abi": "luanc-dynamic-6",
+  "emit_abi": "luanc-dynamic-6",
+  "emit_line": 12,
+  "runtime_c_abi": "luanc-dynamic-6",
+  "runtime_c_line": 2940,
+  "runtime_sig": "e15efcb726b4e995",
+  "header_sig": "ce4f032c1d64eb6c",
+  "expected_runtime_sig": "e15efcb726b4e995",
+  "expected_header_sig": "ce4f032c1d64eb6c",
+  "sdk_abi_version": "1",
+  "checks": [
+    {"name": "emit.lua declares the expected ABI", "ok": true, "detail": "line 12: luanc-dynamic-6"},
+    {"name": "luanc_rt.c declares the expected ABI", "ok": true, "detail": "line 2940: luanc-dynamic-6"},
+    {"name": "emit and runtime ABI strings agree", "ok": true, "detail": "luanc-dynamic-6 vs luanc-dynamic-6"},
+    {"name": "integrated runtime signature matches the pin", "ok": true, "detail": "e15efcb726b4e995 expected e15efcb726b4e995"},
+    {"name": "integrated header signature matches the pin", "ok": true, "detail": "ce4f032c1d64eb6c expected ce4f032c1d64eb6c"},
+    {"name": "integrated tree differs from standalone LuaNC 9ba5959 signatures", "ok": true, "detail": "integrated e15efcb726b4e995/ce4f032c1d64eb6c"},
+    {"name": "Interop AOT registry uses the compiler DYNABI contract", "ok": true, "detail": "love_aot.lua references emit.DYNABI"},
+    {"name": "LuaNC CLI version path prints the same ABI contract", "ok": true, "detail": "cli.lua references emit.DYNABI"},
+    {"name": "Interop SDK declares a stable ABI version", "ok": true, "detail": "LNC_ABI_VERSION=1 at line 27"}
+  ],
+  "failures": 0
+}

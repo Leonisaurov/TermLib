@@ -22,6 +22,8 @@ host (see `AGENTS.md`).
 | `deep` | tag `quality-deep-*` | standard + Native Dynamic corpus, seeded fuzzing with reduction, Xmake differential, benchmarks; also LuaNC's PTY regression suites |
 | `all` | tag `quality-all-*` | deep + every file of the official suite |
 | `g11` | tag `quality-g11-*` | integrated product campaign: four LuaMake contract modalities, native distribution, Studio E2E, real terminals, soaks |
+| `q11` | dispatch `profile=q11` | focused integrated DYNABI 6 + Interop validation: ABI/identity, compiler/corpus/official subset, QA-020 launcher, sanitizers, Studio QA-021, distribution reproducibility |
+| `love` | dispatch `profile=love` + `interop_ref` | authentic LÖVE engine build, L1 + L2 + L3 + video + joystick + native audits + portable package run |
 | `interop` | tag `quality-interop-*` | Interop SDK suite, artifact audit and no-regression suite from the published interop tree |
 
 Every campaign step records a report and the **acceptance gate**

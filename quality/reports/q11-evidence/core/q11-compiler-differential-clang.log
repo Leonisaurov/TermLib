@@ -1,0 +1,202 @@
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+ok   01_values
+ok   02_arith
+ok   03_control
+ok   04_functions
+ok   05_tables
+ok   06_strings
+ok   07_meta
+ok   08_errors
+ok   09_gc
+ok   10_multi
+ok   11_goto
+ok   12_closures
+ok   13_patterns
+ok   14_many_results
+ok   15_close
+ok   16_io_utf8
+ok   17_binary_strings
+ok   18_types_soundness
+ok   19_weak
+ok   20_coroutines
+ok   21_finalizers
+ok   22_static_load
+ok   23_stdio_order
+ok   24_big_constructor
+ok   25_io_read
+ok   26_math_lib
+ok   27_table_move
+ok   28_pack
+ok   29_qa_findings
+ok   30_meta_args
+ok   31_eph
+ok   32_gmatch_init
+ok   33_slots
+ok   35_handler_error
+ok   36_pack_platform
+ok   37_coroutine_errors
+ok   38_debug_hooks
+ok   39_error_names
+ok   40_error_handler
+ok   pairs_metamethod
+
+40 passed, 0 failed

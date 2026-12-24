@@ -1,5 +1,89 @@
 # Handoff
 
+## Q11 round (2026-12-24, UTC)
+
+Mission: focused independent validation of the integrated DYNABI 6 + Interop
+product at the final code commit `eb797c0` (requested in the integration
+branch's `docs/Q11_INTEROP_REQUEST.md`); preserve Q9 unchanged.
+
+Pins: product/LuaNC/Interop `eb797c0` (`integration/g10-luanc`; docs head
+`ad5f204`), lab `feat/quality-lab` `ebbf958`, `quality/pins/q11.pin`.
+Identity: **DYNABI 6** (`luanc-dynamic-6`), integrated runtime
+`e15efcb726b4e995`, header `ce4f032c1d64eb6c` (standalone LuaNC `9ba5959`:
+`f68ff7301de03aae` / `b9d2b8cb53836bab`).
+
+### Campaigns and result
+
+- **Q11 focused run 51597901696** (lab `ebbf958`, product `eb797c0`):
+  completed **success**, all four jobs success — core (ABI, compiler,
+  corpus, official subset, Interop, QA-020), sanitizers (ASan/UBSan
+  Interop with and without GC stress 50, multistate, focused official),
+  Studio QA-021, distribution (reproducible archives + native distribution).
+- **LÖVE Native run 51597911609** (`profile=love`, `interop_ref=eb797c0`):
+  job `LOVE Native ...` **success** — authentic engine, L1, L2, L3, video,
+  joystick, native audits and portable package run from its own directory.
+- Raw evidence: `reports/q11-evidence/` (checkpoints, logs, JSON/MD,
+  statuses, provenance, LÖVE logs); report:
+  `reports/Q11_FOCUSED_VALIDATION.md`.
+
+### What the round established
+
+- **QA-020 corrected in the lab**: product contract 4 modalities 22/22,
+  independent launcher probe passes default with `env -u LUA` and interpreter
+  shims masked; explicit `LUA=lua5.4` override still invokes the requested
+  interpreter (exit 99). Q9 failure was the lab job's exported `LUA=lua5.4`
+  inherited by the old probe.
+- **QA-021 corrected in the lab**: `lua-language-server 3.19.4` verified on
+  PATH in its own earlier step; Studio E2E passes 3/3 with 19/19 checks
+  each (completion dialog/insertion included). Q9 failure was
+  `GITHUB_PATH` appended in the same step that ran the E2E.
+- **QA-033 and QA-034 revalidated with executed evidence**: ASan/UBSan
+  Interop 25/25 (also with GC stress 50) includes lume with no error;
+  LÖVE build script is mode `100755`/invoked via bash and the independent
+  LÖVE run passes.
+- **Core results**: TermLib 752/752; compiler tests 100/100; differential
+  gcc/clang 40/40 each; dynamic 5/5; cache/ABI 17/17; LuaMake contract
+  14/14; Interop gcc/clang 25/25 each; install 8/8; audit pass; official
+  focused strict/dynamic 5 files each: 3 pass (coroutine XPASS), 2 known
+  (`errors:46`, `gc:122`), 0 NEW; corpus strict 100 checks (92 ok, 0 new,
+  8 known, 4 fixed), dynamic 8 checks (7 ok, 0 new, 1 known); inherited
+  findings 60 checks (57 pass, 3 XPASS QA-003, 0 new).
+- **Distribution**: archives reproducible across two builds; TermLib 395
+  files `41fa3118...`, LuaMake 76 files `9c573300...` (match `eb797c0`
+  hashes); native distribution check ok (uninstall removed 52 files).
+- **Sanitizers**: Interop clang ASan+UBSan 25/25; GC-stress 25/25;
+  multistate 2/2; focused official `coroutine`/`closure`/`errors`: 2 pass
+  (coroutine XPASS), 1 known (`errors:46`), 0 NEW, no sanitizer error.
+- **LÖVE**: single L3 pass, L1/L2/video/joystick/package all pass;
+  `LOVE_NATIVE_STRESS=0` (100-run L3 stress is owner CI, not re-executed by
+  this lab profile).
+- **Not changed**: QA-003 remains nondeterministic; QA-035/036 are not
+  closed; `errors:46`/`gc:122` remain unresolved LuaNC conformance gaps;
+  Strict LuaNC AOT and Native Dynamic stay REJECT.
+
+### Verdicts / status
+
+Q9 historical verdicts at product `2c4f2f8` (DYNABI 4) are preserved
+unchanged. Q11 is a focused pass at `eb797c0` for its executed scope on
+Linux x86-64: QA-020/021/033/034 corrected with executed evidence; Interop
+SDK and LÖVE Native fronts independently exercised on Linux x86-64 (LÖVE
+remains experimental/opt-in; cross-platform CI is owner evidence, not lab
+evidence). No ecosystem acceptance is declared and no Q10 campaign is
+opened. Nothing merged to `main`; nothing released.
+
+### Next moves
+
+1. Integration front: record Q11 evidence/run IDs in `docs/Q11_INTEROP_REQUEST.md`,
+   `G14_STATE.md`, `HANDOFF_G14.md`, `INTEGRATION_LEDGER.md` and
+   `RELEASE_READINESS_G14.md`, keeping Q9 historical and marking Q11 as
+   focused Linux evidence.
+2. Remaining open items: QA-003, QA-035, QA-036 and LuaNC official gaps
+   (`errors:46`, `gc:122`); macOS/Windows/ARM64 independent lab execution is
+   not available on this Linux lab; Android physical/LÖVE Android remains a
+   separate front.
+3. Any future round needs a concrete trigger and a new pin; do not re-run
+   Q9 or treat CI green as independent acceptance.
+
 ## Q9 round (2026-12-23, UTC)
 
 Mission: accept the new integrated candidate G14 and check whether the ecosystem converges. **The Q9 report and verdicts are at the top of `ACCEPTANCE.md`**; Q8 below it is historical.

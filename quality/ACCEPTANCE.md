@@ -1,3 +1,26 @@
+# Q11 focused validation (2026-12-24)
+
+Focused validation of the integrated DYNABI 6 + Interop product at
+`integration/g10-luanc` `eb797c0` (Quality Lab `feat/quality-lab`
+`ebbf958`) **passed all Q11 gates** (core, sanitizers, Studio, distribution)
+and the independent LÖVE Native job (L1-L3, video, joystick, portable
+package) on Linux x86-64. Runs `51597901696` and `51597911609`; full report
+and evidence: `reports/Q11_FOCUSED_VALIDATION.md` and
+`reports/q11-evidence/`.
+
+Q11 re-executed **QA-020** (PASS; independent launcher probe with `LUA`
+unset/masked interpreters) and **QA-021** (PASS 3/3, 19 checks each with
+`lua-language-server 3.19.4` on PATH), and revalidated QA-033/QA-034 with
+executed evidence. QA-003/035/036 remain open. The Q9 report below is
+**historical and preserved unchanged**: Q9 tested `2c4f2f8` with compiler
+subtree `d560842` (**DYNABI 4**), and its verdicts — including Strict LuaNC
+AOT REJECT, Native Dynamic REJECT, Studio APPROVE WITH CONDITIONS (QA-021),
+native launcher REJECT (QA-020), Interop NOT VERIFIED and LÖVE Native
+REJECT as experimental — are not rewritten. Q11 is a focused round, not a
+full ecosystem acceptance; nothing was merged to `main` or released.
+
+---
+
 # Acceptance matrix and publication report (Q9)
 
 Independent acceptance of the integrated candidate G14, per component. A green

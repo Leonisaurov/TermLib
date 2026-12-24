@@ -1,0 +1,11 @@
+termlib-0.5.0-dev.tar.gz  395 files  sha256 41fa311874de7aa11d9741b58bcab936caa74c1aa07396f6cde0701d6645f5eb
+luamake-0.5.0-dev.tar.gz  76 files  sha256 9c573300ec3bbed826b69cda0be0a76efda3f93101cb078606ba8de49cff811b
+wrote build/dist/SHA256SUMS
+9c573300ec3bbed826b69cda0be0a76efda3f93101cb078606ba8de49cff811b  build/dist/luamake-0.5.0-dev.tar.gz
+41fa311874de7aa11d9741b58bcab936caa74c1aa07396f6cde0701d6645f5eb  build/dist/termlib-0.5.0-dev.tar.gz
+termlib-0.5.0-dev.tar.gz  395 files  sha256 41fa311874de7aa11d9741b58bcab936caa74c1aa07396f6cde0701d6645f5eb
+luamake-0.5.0-dev.tar.gz  76 files  sha256 9c573300ec3bbed826b69cda0be0a76efda3f93101cb078606ba8de49cff811b
+wrote build/dist/SHA256SUMS
+9c573300ec3bbed826b69cda0be0a76efda3f93101cb078606ba8de49cff811b  build/dist/luamake-0.5.0-dev.tar.gz
+41fa311874de7aa11d9741b58bcab936caa74c1aa07396f6cde0701d6645f5eb  build/dist/termlib-0.5.0-dev.tar.gz
+PASS archives reproducible across two consecutive builds

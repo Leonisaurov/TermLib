@@ -1,0 +1,18 @@
+# Q11 focused validation pin: integrated DYNABI 6 product + Interop migration.
+# Q9 (2b18ee9) remains closed and unchanged; this pin is a separate historical
+# evaluation of a new integration checkpoint.
+#
+# Integrated product: integration/g10-luanc eb797c0 (final code commit;
+# docs head ad5f204). Includes the Interop I5 migration, DYNABI 6
+# runtime/D-017, Windows/MSYS2 io.popen fallback, module require-alias fix,
+# platform lifecycle/package fixes, reproducible tar modes, macOS sdl2-compat
+# libSDL3 bundling (a55476f) and the -O0 sanitizer CI build (eb797c0). The
+# compiler tree is the product's own integrated compiler subtree, so the
+# official/corpus runs exercise the exact ships-in-product runtime rather than
+# a separate standalone LuaNC checkout.
+PRODUCT_REF=eb797c0c8deac30ce35fac7b66d9c657bb580670
+LUANC_REF=eb797c0c8deac30ce35fac7b66d9c657bb580670
+INTEROP_REF=eb797c0c8deac30ce35fac7b66d9c657bb580670
+EXPECTED_DYNABI=luanc-dynamic-6
+EXPECTED_RUNTIME_SIG=e15efcb726b4e995
+EXPECTED_HEADER_SIG=ce4f032c1d64eb6c
