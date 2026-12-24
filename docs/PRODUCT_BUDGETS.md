@@ -4,7 +4,9 @@ Explicit product-level budgets for the conventional TermLib + LuaMake +
 Studio toolchain. They are **regression guards**, not Quality Lab acceptance
 or a certification: a green budget run means the measured workload stayed
 inside the documented product envelope on that host. Quality Lab verdicts
-remain separate and unchanged (Q9 historical, Q11 focused Linux x86-64).
+remain separate and unchanged (Q9 historical, Q11 focused Linux x86-64;
+Q12/Security Lab focused on standalone LuaNC `007d5f4`; Q13 product
+stabilization validation requested/in progress, not acceptance).
 
 Enforced by:
 
@@ -77,7 +79,7 @@ while still catching regressions to the pre-optimization behavior.
 | Studio RSS (minimal project) | <= 12 MB | ~6.9 MB |
 | TermLib source archive size / members | <= 4 MB / 600 | ~2.43 MB / ~510 |
 | LuaMake source archive size / members | <= 300 KB / 160 | ~186 KB / ~131 |
-| Source archives exclude `build/`, caches and bytecode | required | verified |
+| Source archives exclude `build/`, caches, generated `compile_commands.json` and bytecode | required | verified |
 
 ## Before vs after (this round)
 
@@ -149,10 +151,12 @@ cumulative change remains 74→55 ms startup, 130→50–60 ms idle CPU,
 
 ### Distribution
 
-Source archives now actually exclude nested `build/`, `.luamake/`, `.xmake/`
-and `__pycache__`/bytecode directories (the previous `(^|/)` Lua pattern did
-not match nested components), so local app/test builds no longer leak into
-the archives:
+Source archives now actually exclude nested `build/`, `.luamake/`, `.xmake/`,
+`__pycache__`/bytecode and generated `compile_commands.json` files (the
+previous `(^|/)` Lua pattern did not match nested components, and the
+integration fix `3e18505` closed the ignored `compile_commands.json` leak
+from reference-app builds), so local app/test builds no longer leak into the
+archives and packaging before or after reference-app tests is byte-identical:
 
 | Archive | Before | After |
 | --- | ---: | ---: |
@@ -163,4 +167,7 @@ Archives are byte-identical across repeated packaging and caller umasks, have
 sorted members with normalized owner/mtime/mode, and carry `MANIFEST.sha256`
 and `SHA256SUMS`. Exact archive hashes belong to the tree they were built
 from; record/regenerate them at the release candidate (see
-[distribution.md](distribution.md)).
+[distribution.md](distribution.md)). The integrated candidate's exact
+clean-tree hashes/sizes/counts are in `PRODUCT_PROVENANCE.md` (excluded from
+the archives), not in this document, so later docs commits do not invalidate
+a recorded value by themselves.

@@ -3,6 +3,40 @@
 Precise list of what is not done, partial, or unverified. Nothing here is
 claimed as implemented elsewhere in the docs.
 
+## Product Engineering integration (current, 2026-12-24 UTC)
+
+- **Q13 independent product validation is pending.** The integrated
+  candidate (`integration/g10-luanc` merge `0653e01` + packaging fix
+  `3e18505`) has its request in
+  [Q13_PRODUCT_VALIDATION_REQUEST.md](Q13_PRODUCT_VALIDATION_REQUEST.md).
+  Quality Lab's observed Q13 pins still name product `133a110`
+  (pre-stabilization) and LuaNC `b9ef892`; they must repin the product to the
+  integrated tree before Q13 can accept transactional installers. Q9/Q11/Q12
+  verdicts are historical and unchanged. Release criteria:
+  [RELEASE_READINESS.md](RELEASE_READINESS.md).
+- **Conventional release is not authorized:** no merge to `main`, no tag, no
+  publication. Exact clean-tree archive hashes/sizes/counts and integration CI
+  runs are recorded in `PRODUCT_PROVENANCE.md` (excluded from archives).
+- **LuaNC experimental:** Q12/Security Lab at standalone `007d5f4` confirmed
+  SEC-007 (High) and SEC-008 (Medium), QA-003/035/036 open and
+  `errors:46`/`gc:122` gaps; Q13 Security Lab evaluates remediation
+  `b9ef892` (no verdict); owner branch tip `c50acb9` is not integrated.
+  Strict AOT and Native Dynamic remain rejected.
+- **LÖVE Android experimental candidate (unintegrated):**
+  `feat/love-android-native` code `aa51255` / handoff docs `2107035`
+  (`docs/ANDROID_NATIVE.md` on its branch) has owner CI `love-android` run
+  `51664101263` green (x86_64 emulator + native APK audits, conventional
+  reference) but no independent Quality Lab validation, no physical ARM64
+  device execution, no ARM64 emulator claim, no coroutine+JNI probe and no
+  release keystore policy. It is not in the integrated tree or any release
+  claim; see [RELEASE_READINESS.md](RELEASE_READINESS.md).
+- **Product limits retained:** POSIX shell/GNU tar/rename assumptions and
+  unsupported Windows for LuaMake/distribution; Studio has no integrated PTY
+  terminal; OSC 52 clipboard write is opt-in (deny by default) with no
+  system clipboard read; Q13 reviews installer journal/symlink/lock
+  confinement, process temp cleanup, PATH scan/probe cache and input fuzzing.
+  SEC-005 action SHA pinning/compiler workflow permissions remain owner items.
+
 ## Generation 9 (open at this checkpoint)
 
 - External corpus: 93 authentic projects ran in CI; 10 were Xmake-buildable
@@ -187,8 +221,10 @@ chart for the 60 s campaign is generated from the CSV samples with
   external-change detection through `editor:changed_on_disk`).
 - No integrated terminal emulator (the output panel is stdout/stderr and is
   presented as such).
-- No clipboard integration (pure Lua has no system clipboard). Keybindings
-  are configurable per project in `.luamake/studio.lua` (`keys`).
+- No system clipboard read; clipboard copy is explicit/opt-in through OSC 52
+  (`TERMLIB_OSC52=allow`, deny by default; `Alt-C` or palette `copy`) and has
+  no readback API. Keybindings are configurable per project in
+  `.luamake/studio.lua` (`keys`).
 - `tests/studio_e2e.py` drives the real PTY flow, including the symbols
   outline (Alt-O). LSP definition navigation and LSP hover are exercised
   manually; the command palette is not driven by the E2E, so the LuaNC

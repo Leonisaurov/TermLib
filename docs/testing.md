@@ -218,3 +218,16 @@ uninstall), `tests/studio_process_e2e.py` (7 checks: OSC 52 copy, palette
 Bounded soaks (`tests/soak.lua 10`, `tests/soak_luamake.lua 10`) pass with no
 heap or orphan regressions. The 45 product budgets remain enforced by
 `tools/check_product_budgets.py`.
+
+## Integration packaging regression
+
+`tests/dist_product.py` also writes a temporary ignored
+`examples/reference/greeter/compile_commands.json` before packaging and
+asserts the archive excludes generated `compile_commands.json` basenames.
+`tools/check_product_budgets.py` excludes `compile_commands.json` from the
+clean-archive budget check, and `g10.yml` asserts the uploaded archive
+`SHA256SUMS` stay identical after reference-app and budget steps. These
+checks back integration fix `3e18505`; the clean integrated candidate's
+exact archive hashes/sizes/counts are in `PRODUCT_PROVENANCE.md` (excluded
+from the archives). Q13 independent validation covers the full scope in
+`Q13_PRODUCT_VALIDATION_REQUEST.md`; functional tests are not acceptance.

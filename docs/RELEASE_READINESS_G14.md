@@ -1,4 +1,10 @@
-# Release-readiness checklist (G14)
+# Release-readiness checklist (G14, historical)
+
+> **Historical G14 checklist.** Current integrated-candidate criteria and
+> status (Product Engineering integration on `integration/g10-luanc`) are in
+> [RELEASE_READINESS.md](RELEASE_READINESS.md), with the component matrix in
+> [INTEGRATION_LEDGER.md](INTEGRATION_LEDGER.md). This G14 evidence and its
+> Q9/Q11 historical verdicts are preserved unchanged.
 
 Candidate: `integration/g10-luanc`, code head `eb797c0` (integrated DYNABI 6
 compiler `9ba5959` merged as `21b013f`, plus the Interop I5 tree migrated

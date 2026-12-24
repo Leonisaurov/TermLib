@@ -140,6 +140,13 @@ LÖVE substitution is ever used.
   Lua program, verified locally in an Android 14 x86_64 emulator (both
   x86_64 and arm64-v8a built; see `docs/ANDROID_PROTOTYPE.md`).  This is an
   Android application prototype for LuaNC, not a LÖVE Native Android app.
+  A separate unintegrated candidate on `feat/love-android-native` (code
+  `aa51255`, handoff docs `2107035`, `docs/ANDROID_NATIVE.md` on that
+  branch) builds the authentic LÖVE 11.5 engine for Android with the LuaNC
+  runtime/SDK and passed its owner's x86_64 API 34 emulator CI
+  (`love-android` run `51664101263`).  It is **not in this integrated tree**,
+  has no independent Quality Lab validation and no physical ARM64 device
+  run; see [RELEASE_READINESS.md](RELEASE_READINESS.md) for its entry gates.
 
 The package manifest has the form:
 
@@ -188,7 +195,7 @@ an external corpus project through the engine scripts.
 | Linux ARM64 | CI | CI | CI (native runner; LuaMake lifecycle + L1-L3) | CI (portable dir) | Interop I5 + integration CI (owner CI green at `ad5f204`); not independently lab-executed (lab is x86-64) |
 | Windows x86-64 | CI (MinGW) | CI | CI (package run with Mesa driver, posted input) | CI (PE directory) | Interop I5 + integration CI (owner CI green at `ad5f204`); independent lab is Linux x86-64 |
 | macOS ARM64 | CI | CI | CI (engine build, AOT L1 run + packaged LuaMake run) | CI (portable directory) | Interop I5 + integration CI (owner CI green at `ad5f204`); input automation unavailable; not independently lab-executed |
-| Android | NDK compile-only (LuaNC/SDK/LÖVE jobs) | not claimed | LuaNC NativeActivity prototype executed on local x86_64 AVD; LÖVE not ported | prototype only (debug-signed APK, local) | local emulator log; physical device not available |
+| Android | NDK compile-only (LuaNC/SDK/LÖVE jobs) | not claimed | integrated LuaNC NativeActivity prototype executed on local x86_64 AVD; separate unintegrated LÖVE Android candidate (`feat/love-android-native`) passed owner x86_64 API 34 emulator CI | prototype only (debug-signed APK); unintegrated LÖVE Android candidate has no physical ARM64 run | local emulator log; physical device and independent validation not available; candidate not in this tree |
 
 Compile-only is never reported as execution. macOS has no Accessibility-free
 synthetic input path on the runner, so its input coverage belongs to Linux

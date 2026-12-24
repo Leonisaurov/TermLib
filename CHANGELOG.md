@@ -4,6 +4,40 @@ All notable changes to TermLib and luamake. The products share a repository
 but keep independent versions in `src/termlib/init.lua` and
 `luamake/init.lua`.
 
+## Product Engineering integration (0.5.0-dev, `integration/g10-luanc`)
+
+- Integrated the validated Product Engineering candidate (`feat/product-engineering`
+  `2c3eefa`, code `7a86ef0`) by merge `0653e01`; compiler subtree/ABI remains
+  DYNABI 6 (`luanc-dynamic-6`, runtime `e15efcb726b4e995`, header
+  `ce4f032c1d64eb6c`).
+- **TermLib/LuaMake/Studio performance and workflows:** linear input parsing,
+  Unicode/screen fast paths, bounded Unicode caches, reused screen cells,
+  single-pass LuaMake hashing/depfile/tokenizer and lower no-op/process/idle
+  overhead; 45 product budgets enforced by `tools/check_product_budgets.py`;
+  Studio OSC 52 clipboard copy (opt-in/deny by default) and job termination on
+  cancel/quit; no integrated PTY terminal.
+- **Reference applications:** `examples/reference/greeter` and `tasks`
+  (TermLib + LuaMake + TUI/CLI/tests/package/relocation, optional experimental
+  LuaNC backend) exercised by `tests/reference_apps.py` and CI.
+- **Transactional installers:** Lua `tools/dist_install.lua` and native C
+  `tools/native_install.c` install/upgrade/uninstall with POSIX-rename
+  staging/rollback journals, crash recovery (`recover PREFIX`), unmanaged-file
+  preservation, manifest path confinement, prefix/package locks and concurrent
+  safety; covered by the Lua suite, `tests/dist_product.py` and
+  `tests/native_install_check.py`.
+- **Reproducible distribution:** source archives exclude nested
+  `build/`, `.luamake/`, `.xmake/`, `__pycache__`, bytecode and generated
+  `compile_commands.json` (`3e18505`), normalize tar metadata/modes across
+  caller umasks, verify manifests and stay byte-identical before/after
+  reference-app and budget checks. Exact clean-tree hashes are in
+  `PRODUCT_PROVENANCE.md`.
+- **Docs/scope:** added `RELEASE_READINESS.md`, updated `INTEGRATION_LEDGER.md`,
+  Q13 handoff, security boundaries and product docs; historical Q9/Q11/Q12
+  verdicts are unchanged and Strict LuaNC AOT/Native Dynamic remain rejected;
+  LÖVE Android remains an unintegrated experimental candidate. Q13
+  independent product validation is pending; no merge to `main`, tag or
+  release.
+
 ## Generation 11 (integration branch `integration/g10-luanc`, PR #1)
 
 ### Integration

@@ -33,7 +33,7 @@ Quality Lab `feat/quality-lab` security/Q12 harness, plus
 
 | Surface | Boundary / control | Evidence in this round | Status |
 | --- | --- | --- | --- |
-| Distribution archives (`tools/dist.lua package`) | Only the project's own source files; nested `build/`, `.luamake/`, `.xmake/`, `__pycache__`, `.pyc/.pyo` excluded; sorted members, zero owner/mtime, normalized modes independent of umask | `tests/dist_product.py` checks members, metadata, umask reproducibility, exclusions and size budgets | enforced by test |
+| Distribution archives (`tools/dist.lua package`) | Only the project's own source files; nested `build/`, `.luamake/`, `.xmake/`, `__pycache__`, generated `compile_commands.json`, `.pyc/.pyo` excluded; sorted members, zero owner/mtime, normalized modes independent of umask | `tests/dist_product.py` checks members, metadata, umask reproducibility, exclusions and size budgets; `3e18505` adds the reference-test `compile_commands.json` probe and CI archive-stability check | enforced by test |
 | Source install/upgrade/uninstall (`tools/dist.lua` + `tools/dist_install.lua`) | Manifest entries validated as normalized relative paths (no absolute path, `..`/`.` component, backslash, NUL). Transactional POSIX-rename install/upgrade/uninstall with stage/rollback journal, crash recovery (`moving_old`, `placing_new`, `committed`, `uninstall_moving`, `uninstall_committed`), unmanaged-file preservation, prefix lock serialization and package lock. Uninstall validates the complete manifest before moving/deleting anything | `tests/test_dist_install.lua` (10 recovery/rollback/failure tests), `tests/dist_product.py` (upgrade/orphan/user-file/unsafe-manifest/tamper/concurrent install+package/recover), `tests/soak_luamake.lua` cleanup scenarios | enforced by tests; hand off for adversarial review |
 | Native distribution installer (`tools/native_install.c`) | Same manifest path confinement in C, journaled crash recovery with `recover PREFIX`, transactional uninstall, prefix lock with stale-owner reclaim (dead pid); unsafe manifest aborts before moving/unlinking files | `tests/native_install_check.py` (24 checks: install/upgrade/failed-upgrade rollback/unsafe manifest/journal states/concurrent installs/uninstall), `tools/dist_native_check.sh` (artifact lifecycle), g10 CI | enforced by tests; C changes still need dedicated adversarial review + native CI rerun |
 | Archive verification (`tools/dist.lua verify`) | Rejects malformed/unsafe/duplicate manifest entries; reads only inside the verified tree; hashes every listed file | `tests/dist_product.py` tampered manifest check; `dist_native_check.sh` | enforced by test |
@@ -63,10 +63,20 @@ Quality Lab `feat/quality-lab` security/Q12 harness, plus
   pin. SEC-001/SEC-002/SEC-003/SEC-006 hardening/trust items remain open or
   documented. Strict AOT and Native Dynamic remain rejected; this product
   branch does not change compiler internals, DYNABI 6, or Q9/Q11/Q12 evidence.
-- This product candidate pins the integrated compiler subtree unchanged from
-  `79b4cc0`/`eb797c0` (runtime `e15efcb726b4e995`, header
-  `ce4f032c1d64eb6c`); no security claim is made for experimental LuaNC/LÖVE
-  Native execution. Product functional tests are regression evidence only.
+- This product candidate (Product Engineering merge `0653e01` plus packaging
+  fix `3e18505`) pins the integrated compiler subtree unchanged from
+  `79b4cc0`/`eb797c0` (DYNABI 6, runtime `e15efcb726b4e995`, header
+  `ce4f032c1d64eb6c`); no security claim is made for experimental
+  LuaNC/LÖVE Native/Android execution. Product functional tests are
+  regression evidence only.
+- **Q13 campaign handoff**: the Quality Lab Q13 security pin still names
+  `PRODUCT_REF=133a110` (pre-stabilization) and LuaNC remediation `b9ef892`;
+  the integration owner updated
+  [Q13_PRODUCT_VALIDATION_REQUEST.md](Q13_PRODUCT_VALIDATION_REQUEST.md) to
+  require repinning the product revision to the integrated tree
+  (`0653e01` + `3e18505`) before Q13 can accept the transactional installers.
+  Q13 has not produced an independent verdict; SEC-007/SEC-008 remain
+  CONFIRMED until that independent security evidence clears them.
 
 ## Round 3 stabilization hardening (review focus)
 

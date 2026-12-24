@@ -1,5 +1,72 @@
 # Integration ledger (G14)
 
+This ledger records integration provenance and acceptance status. The
+current integration round is recorded immediately below; the G14 sections
+after it are historical and preserved (including Q9/Q11/Q12 evidence and
+pins). Nothing in this ledger is a release authorization or an independent
+acceptance created by the integration owner.
+
+## Current integration state — Product Engineering integration (2026-12-24 UTC)
+
+### Integration events and exact identities
+
+| Event | Exact commit | Notes |
+| --- | --- | --- |
+| Integration base | `79b4cc0f843703625baf041d4576785b3799e7db` | previous `integration/g10-luanc`, Q11-integrated product code `eb797c0` + docs |
+| Validated Product Engineering candidate | `2c3eefa715ea3c94a8b4783632272d23ca75d9d3` on `feat/product-engineering` | code `7a86ef07dce29c1b3d2cb1b6d3a92059273292b4`; docs/request/provenance head; own CI green at `2c3eefa` |
+| Product integration merge | `0653e0166f60a2e0653483137c042b5bd3c8baeb` | `--no-ff` merge of `2c3eefa` onto `integration/g10-luanc`; tree identical to `2c3eefa` |
+| Integration-only packaging fix | `3e18505f14dca1268539ac8b974103df0bfa9984` | excludes generated `compile_commands.json` from source archives; adds clean-tree regression probe and CI archive-stability assertion |
+| Compiler subtree | `9ba5959a62c1c0b3293f244d28008e6186cfe3f1` merged as `21b013fd99fa631762dff60d140588584e2e3d3a`, plus Interop integration in `eb797c0` | unchanged by the Product Engineering merge (compiler diff vs `79b4cc0` empty); **DYNABI 6** (`luanc-dynamic-6`), runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c` |
+
+Product branch CI evidence at exact `2c3eefa`:
+- `matrix` push run `51666706397` — **success** (10/10: Lua 5.1–5.5,
+  LuaJIT, Studio E2E, real terminals, ARM64 glibc, ARM64 Bionic/Termux).
+- `G10 integration` workflow_dispatch run `51666712992` — **success** (4/4:
+  native contract, distribution incl. `dist_product.py`,
+  `reference_apps.py`, `native_install_check.py`, 45 budgets, Studio repeat,
+  native distribution incl. reference via `luanc-run`).
+
+### Component acceptance matrix (current)
+
+| Component | Exact identity | ABI / runtime | CI evidence | Security finding | Acceptance verdict | Remaining blocker / readiness |
+| --- | --- | --- | --- | --- | --- | --- |
+| **TermLib conventional** | integrated tree at merge `0653e01` + fix `3e18505` (Product Engineering `7a86ef0`/`2c3eefa`, base `79b4cc0`) | conventional pure Lua, Lua 5.1–5.5/LuaJIT; integrated compiler subtree unchanged **DYNABI 6** (`luanc-dynamic-6`, runtime `e15efcb726b4e995`, header `ce4f032c1d64eb6c`) | product branch `2c3eefa`: matrix `51666706397` + G10 `51666712992` success; integrated head runs recorded in `PRODUCT_PROVENANCE.md` | no new conventional finding; Q13 product trust-boundary review pending; SEC-005 partial (action SHA pinning / compiler workflows) remains owner item | Q9 historical **APROBAR** at `2c4f2f8`; Q11 focused at `eb797c0`; Q13 requested, **no verdict yet** | Q13 independent validation on integrated tree; green integrated CI; owner release authorization |
+| **LuaMake conventional** | same integrated tree (`7a86ef0`/`2c3eefa` + `0653e01`/`3e18505`); `luamake/`, `bin/luamake`, `shared/process.lua` | pure Lua + host C compiler/shell; integrated compiler subtree unchanged DYNABI 6 | same product CI; no-op/incremental/lock/env invalidation tests and 45 budgets in G10 distribution job; local product evidence in `docs/HANDOFF_PRODUCT_ENGINEERING.md` | Q13 review scope: process temp/cancel, toolchain PATH scan/probe cache, package/cache; no new finding yet | Q9 historical **APROBAR** at `2c4f2f8`; Q11 focused at `eb797c0`; Q13 pending | Q13 independent validation; POSIX shell/GNU tar portability limitation; Windows unsupported |
+| **Studio conventional** | same integrated tree; `studio/` + `src/termlib` | conventional pure Lua; integrated compiler subtree unchanged DYNABI 6 | product branch CI (matrix Studio E2E / G10 Studio repeat, `tests/studio_process_e2e.py`, `studio_love_e2e.py`); local 19/19 + process 7/7 evidence in handoff | OSC 52 clipboard deny-by-default/opt-in; process termination teardown under Q13 review; no new finding | Q9 **APROBAR CON CONDICIONES** (QA-021) historical; Q11 re-executed QA-021 PASS 3/3, 19/19; Q13 pending | Q13 pending; no integrated PTY terminal (documented); OSC 52 copy opt-in only, no clipboard read |
+| **Reference applications** | `examples/reference/greeter`, `examples/reference/tasks` on integrated tree | conventional Lua + optional experimental LuaNC backend via `--lua-backend=luanc` | `tests/reference_apps.py` 13 checks in G10 distribution job at `2c3eefa` run `51666712992`; optional `luanc-run` path in G10 native-distribution job | no new finding; optional LuaNC backend remains experimental/out of conventional trust scope | not independently accepted separately; Q13 scope item 6 pending | Q13 independent validation |
+| **Transactional installers & reproducible distribution** | `tools/dist.lua`, `tools/dist_install.lua`, `tools/native_install.c`, `tools/dist_native_check.sh`; integration fix `3e18505` | POSIX Lua/native C; archives include docs (hashes per tree) | `dist_product.py` (49 checks), `native_install_check.py` (24 checks), archive stability CI assertion, native distribution job at `2c3eefa` run `51666712992`; local `dist_product.py` pass after fix `3e18505` | Q13 review requested: manifest confinement, symlink/journal/tamper, lock stale-reclaim, unmanaged-file restore; no independent security verdict yet | Q4/Q7/Q9 historical distribution **APROBAR** at `2c4f2f8`; product stabilization not yet independently accepted | Q13 independent validation; exact clean-tree archive hashes in `PRODUCT_PROVENANCE.md`; Windows unsupported/POSIX tar assumptions |
+| **Performance budgets** | `docs/PRODUCT_BUDGETS.md`, `tools/check_product_budgets.py`, `benchmarks/product_bench.py`, `benchmarks/app_workloads.lua` | conventional; no ABI change | 45 budgets executed in G10 distribution job at `2c3eefa` run `51666712992`; local `45 passed, 0 failed` recorded in handoff | n/a (regression guard, not certification) | not an acceptance; Q13 scope item 7 pending | keep as regression guard; Q13 re-run; shared-host timing caveat documented |
+| **Quality Lab / Q13** | `feat/quality-lab` origin `a1a8bbbfc11e8e7e99d8beec89424dd44a978af5`; local Q13 follow-ups observed in the lab worktree are not pinned here; Q9 `2b18ee9`, Q11 `36bd7b5`, Q12 `f5c2402` | n/a | Q12 final run `51653597309`; Q13 origin `a1a8bbb` matrix runs `51668179852`/`51668185803` success; Q13 workflows `51668195848` failure (security audit/sanitizers) and `51668196140` cancelled/failed jobs at observation; Q13 fixes ongoing | **Q12/Security Lab at `007d5f4`: SEC-007 (High) and SEC-008 (Medium) CONFIRMED open**; SEC-001–003/006 residual/hardening; Q13 evaluating `b9ef892` not yet verdict | Q9 closed historical; Q11 focused pass; Q12 focused pass with open findings; **Q13 not accepted** | Q13 pins `q13.pin`/`q13-security.pin` currently name `PRODUCT_REF=133a110` (predates stabilization) and `LUANC_REF=b9ef892`; repin product to integrated candidate, complete Q13, preserve historical pins/reports |
+| **LuaNC compiler (experimental)** | integrated baseline `9ba5959` merged `21b013f` + Interop hooks in `eb797c0`; candidate branch `feat/lua-native-compiler` tip `c50acb9ce3436203d6782bf537e7a4e7337db41b` (implementation `b9ef8926becccf5e8e9d69d3ce7264ff8eb2c55a`, CI fix `f75dd7a`; Q12 pin `007d5f4`) — **not integrated** | standalone candidate runtime `e6489cbde9343099`, header `14a3c3488b6d6ac6`, DYNABI 6 (`luanc-dynamic-6`), LNCJIT1 v3; integrated baseline runtime `e15efcb726b4e995`, header `ce4f032c1d64eb6c` | candidate `f75dd7a`: luanc `51665295924` + matrix `51665295841` success (15/15 jobs incl. macOS clang); `c50acb9` runs `51671051755`/`51671051895` queued/in progress at observation; Q12 owner CI at `007d5f4` red | **SEC-007 (High)** direct-JIT sanitizer SEGV `lnc_call:1499`, **SEC-008 (Medium)** close-path UAF `lnc_jit_closestate:3738` CONFIRMED at `007d5f4`; Q13 security pin evaluates `b9ef892` (no verdict yet); SEC-001–003/006 open/documented | Q9 **RECHAZAR** Strict AOT/Native Dynamic (DYNABI 4); Q11 focused pass not acceptance; Q12 core focused pass with open findings; **Strict AOT and Native Dynamic remain REJECTED**; Q13 pending | owner must publish clean green checkpoint and independent Q13/security verdict closing SEC-007/008 + QA-003/035/036 + `errors:46`/`gc:122`; do not integrate until gates met; `c50acb9` not the Q13 pin |
+| **Interop SDK / LÖVE Native (experimental, integrated)** | I5 `9c682b9`/docs `aa0bc24` integrated on DYNABI 6 at `eb797c0`; unchanged here | integrated runtime `e15efcb726b4e995`, header `ce4f032c1d64eb6c`; DYNABI 6; SDK ABI 1 | owner CI at `ad5f204` luanc-interop `51597178329` success 12/12; Q11 focused independent validation at `eb797c0` (runs `51597901696`/`51597911609`) Linux x86-64 + LÖVE job pass | no new finding; Q11 QA-033/034 corrected with executed evidence; cross-platform/security review remains scoped | Q4/Q6 own scope APROBAR at `9e300d8`; Q9 NO VERIFICADO; Q11 focused pass (Linux x86-64), not full acceptance; remains experimental/opt-in | no promotion without new independent full-scope acceptance; Android separate candidate |
+| **LÖVE Android (experimental, unintegrated)** | branch `feat/love-android-native` docs head `210703518415f695fb34d6ece013e096b2d868f8`, code `aa51255c281a43f0c3ab46474314f6bc22645aac` — **not in integration tree** | DYNABI 6 (`luanc-dynamic-6`), runtime `e15efcb726b4e995`, SDK ABI 1; authentic LÖVE 11.5 + upstream love-android | owner `love-android` run `51664101263` success at `aa51255` (LUAMake contract, native APK x86_64+arm64 audits, conventional reference APK, x86_64 emulator native+conventional, metrics compare); `matrix` run `51664101285` success; docs-only `2107035` matrix run `51666512421` cancelled by concurrency | native audit verifies APK/no interpreter/no source/no bytecode; **no independent Quality Lab/security validation**; debug signing | **no acceptance verdict**; owner handoff completed in `docs/ANDROID_NATIVE.md` on its branch; experimental/opt-in only | physical ARM64 device not executed; ARM64 emulator not claimed; coroutine+JNI probe missing; controlled release keystore absent; independent Quality Lab validation and integration owner decision required |
+| **Android NativeActivity AOT prototype** | `d5debb0` historical `docs/ANDROID_PROTOTYPE.md` on integration tree | DYNABI 6; local Android 14 x86_64 emulator | local emulator execution recorded, no independent validation | n/a | historical experimental prototype only | superseded by LÖVE Android candidate handoff; not release scope |
+
+### Distribution provenance correction
+
+The Product Engineering `PRODUCT_PROVENANCE.md` recorded
+`termlib-0.5.0-dev.tar.gz` `394355f6...` with 420 files for `2c3eefa`.
+That hash was produced with two ignored generated
+`examples/reference/{greeter,tasks}/compile_commands.json` files present in
+the working tree; a clean checkout packages 418 files and a different hash.
+Integration fix `3e18505` excludes generated `compile_commands.json` from
+source archives and adds a regression probe plus the CI archive-stability
+assertion; the corrected clean-tree hashes, sizes and counts are recorded in
+`PRODUCT_PROVENANCE.md`.
+
+### Q13 coordination handoff
+
+Documented request updated in
+[Q13_PRODUCT_VALIDATION_REQUEST.md](Q13_PRODUCT_VALIDATION_REQUEST.md):
+Quality Lab must repin the product revision to the integrated tree containing
+merge `0653e01` and fix `3e18505` (the lab's existing `q13.pin` names
+`133a110`, which predates the transactional installers and archive fix).
+The Q13 security pin remains on LuaNC `b9ef892` separately; `c50acb9` is not
+implicitly covered. Q9 historical (`2c4f2f8`, DYNABI 4), Q11 focused
+(`eb797c0`) and Q12/Security Lab (`007d5f4`) verdicts/pins/evidence are
+preserved unchanged. Strict AOT and Native Dynamic are rejected until the
+relevant independent acceptance gates approve them.
+
 ## Q9 authoritative checkpoint (Quality Lab `2b18ee9`)
 
 Q9 is closed. The independently tested product was `2c4f2f8` (G14) on

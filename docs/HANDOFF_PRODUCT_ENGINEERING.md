@@ -1,5 +1,18 @@
 # Product engineering handoff
 
+> **Integration status (2026-12-24 UTC).** This candidate is integrated into
+> `integration/g10-luanc` by merge
+> `0653e0166f60a2e0653483137c042b5bd3c8baeb` (tree identical to the validated
+> product head `2c3eefa715ea3c94a8b4783632272d23ca75d9d3`, code
+> `7a86ef07dce29c1b3d2cb1b6d3a92059273292b4`) plus the integration-only
+> packaging fix `3e18505f14dca1268539ac8b974103df0bfa9984` that excludes
+> generated `compile_commands.json` from source archives. Current status,
+> criteria and Q13 handoff are in `INTEGRATION_LEDGER.md`,
+> `RELEASE_READINESS.md` and `Q13_PRODUCT_VALIDATION_REQUEST.md`. The
+> original handoff below is preserved; its archive hash table was corrected
+> as noted in `PRODUCT_PROVENANCE.md` (the recorded `394355f6...` was
+> contaminated by two ignored generated `compile_commands.json` files).
+
 Branch: `feat/product-engineering`, based on validated integration candidate
 `79b4cc0` (product code `eb797c0`). The branch does not touch the
 compiler-core, Android or Quality Lab branches, and does not change the
@@ -183,9 +196,14 @@ Artifacts for `51659148941`: `termlib-conventional-133a110...` id
 `sha256:eadb900211410f68b667ac37a893c59b8287af3961e42c9dbd105aee81601e60`);
 `termlib-native-133a110...` id `17798856075` (18,819,262 bytes,
 `sha256:e2804dfd1cb9f7385ba4b7de5e4bf2271ba59cafcedfc2585084216cd437adc9`).
-Final candidate archive sizes/hashes/counts and local validation results are
-recorded in `PRODUCT_PROVENANCE.md` at the repository root (excluded from the
-archives so the recorded hashes remain exactly valid for the holder tree).
+Final candidate archive sizes/hashes/counts and local validation results were
+recorded in `PRODUCT_PROVENANCE.md` at the repository root. **Integration
+correction:** the product-branch recorded TermLib hash `394355f6...` (420
+files) was computed with two ignored generated
+`examples/reference/*/compile_commands.json` files present; integration fix
+`3e18505` excludes them and the corrected clean-tree hashes/sizes/counts are
+in `PRODUCT_PROVENANCE.md` on the integration branch (excluded from the
+archives).
 
 ### Implemented stabilization
 

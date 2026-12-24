@@ -119,7 +119,10 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Product budgets](docs/PRODUCT_BUDGETS.md) | explicit startup/idle/memory/render/build/distribution budgets and checker |
 | [Security boundaries](docs/SECURITY_BOUNDARIES.md) | product trust boundaries, hardening and security-review handoff (not a certification) |
 | [Q13 validation request](docs/Q13_PRODUCT_VALIDATION_REQUEST.md) | focused independent product stabilization validation request (Quality Lab) |
-| [Product provenance](PRODUCT_PROVENANCE.md) | final candidate archive hashes/sizes, CI run provenance and validation evidence (not shipped in archives) |
+| [Release readiness](docs/RELEASE_READINESS.md) | explicit conventional release gates, separate experimental LuaNC/LÖVE Android criteria and current status |
+| [Integration ledger](docs/INTEGRATION_LEDGER.md) | current component commitments, CI evidence, security findings, acceptance verdicts and blockers (plus historical Q9/Q11/Q12 evidence) |
+| [Integration handoff](docs/HANDOFF_INTEGRATION.md) | resumable Product Engineering integration summary, pending external handoffs and reproduction commands |
+| [Product provenance](PRODUCT_PROVENANCE.md) | exact integrated candidate archive hashes/sizes/counts, CI run provenance and validation evidence (not shipped in archives) |
 | [Testing](docs/testing.md) | suites, results and gaps |
 | [Studio](docs/studio.md) | the demo IDE, keys and captures |
 

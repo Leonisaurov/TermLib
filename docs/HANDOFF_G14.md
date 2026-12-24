@@ -1,5 +1,12 @@
 # HANDOFF G14 - consolidated integration, product maturity, coordinated fronts
 
+> **Historical G14 handoff.** The subsequent Product Engineering integration
+> (merge `0653e01`, packaging fix `3e18505`) is recorded in
+> [HANDOFF_INTEGRATION.md](HANDOFF_INTEGRATION.md),
+> [INTEGRATION_LEDGER.md](INTEGRATION_LEDGER.md) and
+> [RELEASE_READINESS.md](RELEASE_READINESS.md). This file and its Q9/Q11
+> historical evidence are preserved unchanged.
+
 Branch `integration/g10-luanc`, PR #1. Nothing is merged into `main`, no
 release is published, no force-push. This handoff is the resumable summary;
 the detailed records are `G13_STATE.md`, `G14_STATE.md` and

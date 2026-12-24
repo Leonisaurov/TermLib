@@ -1,7 +1,8 @@
 # Focused product stabilization validation request (Q13)
 
 To: the Quality Lab agent (`feat/quality-lab`, worktree `../TermLib-quality`).
-From: the Product Engineering front (`feat/product-engineering`).
+From: the Product Engineering front, handed off and updated by the TermLib
+Integration Owner (`integration/g10-luanc`).
 
 A focused independent validation is requested for the conventional product
 stabilization candidate (TermLib, LuaMake, Studio, distribution/installers,
@@ -11,18 +12,40 @@ or historical report, and it does not modify or reinterpret Q9/Q11/Q12.
 
 | Field | Value |
 | --- | --- |
-| Product code commit | `feat/product-engineering` `7a86ef0` (transactional recoverable installers, concurrency/lifecycle stabilization and tests; docs-only/request/provenance head after it) |
-| Distribution candidate | the tree containing this request (docs head); exact archive hashes/sizes/counts in `PRODUCT_PROVENANCE.md` at the repository root (not shipped inside the archives) |
+| Product code commit | `feat/product-engineering` `7a86ef07dce29c1b3d2cb1b6d3a92059273292b4` (transactional recoverable installers, concurrency/lifecycle stabilization and tests); product branch head `2c3eefa715ea3c94a8b4783632272d23ca75d9d3` (docs/request/provenance over it) |
+| Integrated candidate | `integration/g10-luanc` merge `0653e0166f60a2e0653483137c042b5bd3c8baeb` (integrates `2c3eefa`) plus integration-only packaging fix `3e18505f14dca1268539ac8b974103df0bfa9984` (excludes generated `compile_commands.json` from source archives); the docs tree containing this request is the handoff head |
+| Distribution candidate | the integrated tree; exact clean-tree archive hashes/sizes/counts in `PRODUCT_PROVENANCE.md` at the repository root (not shipped inside the archives) |
 | Previous product baseline | `133a110` (validated product candidate); integration base `79b4cc0` / product code `eb797c0` |
-| Integration branch state | `integration/g10-luanc` remains `79b4cc0` (ancestor; no integration drift at request time) |
+| Integration branch state | `integration/g10-luanc` at the push containing this request; no merge to `main`, no tag, no publication |
 | Compiler baseline | unchanged DYNABI 6 (`luanc-dynamic-6`), integrated runtime `e15efcb726b4e995`, header `ce4f032c1d64eb6c`; compiler subtree diff vs `79b4cc0` is empty |
 | Q9/Q11/Q12 evidence | preserved unchanged; Q9 historical (`2c4f2f8`, DYNABI 4); Q11 focused Linux x86-64 at `eb797c0`; Q12/Security Lab at standalone LuaNC `007d5f4` (not this product tree) |
-| Release blockers | **SEC-007 (High)** and **SEC-008 (Medium)** remain CONFIRMED open for standalone LuaNC `007d5f4` Native Dynamic; Strict AOT and Native Dynamic remain rejected. This request does not ask for compiler acceptance or compiler changes. |
+| Release blockers | **SEC-007 (High)** and **SEC-008 (Medium)** remain CONFIRMED open for standalone LuaNC `007d5f4` Native Dynamic; the separate Q13 Security Lab campaign evaluates remediation candidate `b9ef892` and is not yet a verdict. Strict AOT and Native Dynamic remain rejected. This request does not ask for compiler acceptance or compiler changes. |
+
+## Integration owner handoff update (read first)
+
+At observation the Quality Lab's Q13 pins (`quality/pins/q13.pin` and
+`quality/pins/q13-security.pin` at `feat/quality-lab` `a1a8bbb`) name
+`PRODUCT_REF=133a110d97256a5e2ebfbedde653c1997c54fa4d`, which predates the
+Product Engineering stabilization (transactional/recoverable Lua and native C
+installers, concurrent safety, lifecycle hardening) and predates the clean
+archive fix `3e18505`. Those Q13 jobs are useful baseline evidence, but they
+are **not** the final integrated product candidate. To evaluate this handoff,
+Quality Lab must repin `PRODUCT_REF`/`INTEGRATION_REF` to the integrated
+candidate commit (`integration/g10-luanc` containing merge `0653e01` and fix
+`3e18505`) and keep the Q13 security pin on its stated LuaNC `b9ef892`
+candidate separately; the current LuaNC owner tip `c50acb9` is not pinned and
+is not implicitly covered.
+
+Q9 (historical `2c4f2f8`, DYNABI 4), Q11 focused (`eb797c0`), Q12 focused and
+Security Lab (`007d5f4`) remain historical and unchanged. Q13 must not
+rewrite their pins, reports or verdicts. Strict AOT and Native Dynamic remain
+rejected until the relevant independent acceptance gates approve them.
 
 ## Authoritative CI provenance correction
 
-The previous product report contained an inconsistent matrix run ID. GitHub
-Actions metadata was queried directly (`Leonisaurov/TermLib`):
+GitHub Actions metadata for `Leonisaurov/TermLib` resolves the previous
+product report's inconsistent matrix run ID and records the validated product
+branch candidate:
 
 | Run | Workflow / event | Commit | Result | Jobs |
 | --- | --- | --- | --- | --- |
@@ -30,14 +53,28 @@ Actions metadata was queried directly (`Leonisaurov/TermLib`):
 | `51659148941` | `G10 integration` / workflow_dispatch | `133a110d97256a5e2ebfbedde653c1997c54fa4d` | **success** | 4/4 (native contract, distribution incl. product onboarding/reference/budgets, Studio repeat, native distribution incl. reference via `luanc-run`) |
 | `51656624959` | `matrix` / push | `6e086ad80712c92332a62b7dbef00f573b083d5a` | failure | ARM64 glibc + ARM64 Bionic failed the lock test (fixed by `133a110`: process pid instead of parent pid); all other 8 jobs success |
 | `51656632680` | `G10 integration` / workflow_dispatch | `6e086ad80712c92332a62b7dbef00f573b083d5a` | **success** | 4/4 |
+| `51666706397` | `matrix` / push | `2c3eefa715ea3c94a8b4783632272d23ca75d9d3` | **success** | 10/10 product branch candidate |
+| `51666712992` | `G10 integration` / workflow_dispatch | `2c3eefa715ea3c94a8b4783632272d23ca75d9d3` | **success** | 4/4 product branch candidate (native contract, distribution incl. product onboarding/reference/budgets, Studio repeat, native distribution) |
 
 Artifacts recorded for `51659148941` (GitHub artifact IDs and archive
 digests): `termlib-conventional-133a110...` id `17797059340`, 2,596,033 bytes,
 `sha256:eadb900211410f68b667ac37a893c59b8287af3961e42c9dbd105aee81601e60`;
 `termlib-native-133a110...` id `17798856075`, 18,819,262 bytes,
 `sha256:e2804dfd1cb9f7385ba4b7de5e4bf2271ba59cafcedfc2585084216cd437adc9`.
-Local archive hashes for the final docs candidate are in
-`PRODUCT_PROVENANCE.md`.
+
+### Archive hash correction
+
+The Product Engineering provenance recorded `termlib-0.5.0-dev.tar.gz`
+`394355f6...` (420 files) for `2c3eefa`. That value was computed while two
+ignored `examples/reference/*/compile_commands.json` files generated by
+`tests/reference_apps.py` were present in the working tree; a clean checkout
+packaged 418 files. The integration fix `3e18505` excludes any generated
+`compile_commands.json` from the archive, and CI asserts that archives remain
+byte-identical before and after the reference-app and budget checks. The
+clean integrated candidate's exact hashes/sizes/counts are in
+`PRODUCT_PROVENANCE.md` and must be reproduced by Quality Lab from a clean
+checkout; the old `394355f6...` value is historical and not a valid clean-tree
+hash.
 
 ## Requested independent scope (product boundaries only)
 
@@ -48,11 +85,13 @@ Please validate the candidate product tree independently:
 1. **Packaging and reproducible distribution**
    - `lua tools/dist.lua package` twice and across caller umasks (`0022`,
      `0002`): byte-identical archives and `SHA256SUMS`; sorted tar members,
-     zero owner/mtime, umask-independent modes, no nested `build/`,
-     `.luamake/`, `.xmake/`, `__pycache__` or bytecode; archive size/member
-     budgets in `docs/PRODUCT_BUDGETS.md`.
-   - Verify both `MANIFEST.sha256` files; run the TermLib suite from the
-     unpacked TermLib archive if desired.
+     zero owner/mtime, umask-independent modes; no nested `build/`,
+     `.luamake/`, `.xmake/`, `__pycache__`, generated `compile_commands.json`
+     or bytecode; archive size/member budgets in `docs/PRODUCT_BUDGETS.md`.
+   - Run packaging before and after `tests/reference_apps.py` (which
+     generates ignored `compile_commands.json` files in project roots) and
+     confirm identical archive bytes. Verify both `MANIFEST.sha256` files; run
+     the TermLib suite from the unpacked TermLib archive if desired.
 2. **Manifest confinement and installers**
    - Source installer (`tools/dist.lua` + `tools/dist_install.lua`):
      tampered/duplicate/unsafe manifest entries rejected before any delete;
