@@ -1,0 +1,21 @@
+# Q13 remediation-focused validation pin (2026-12-24).
+#
+# Evaluates the standalone LuaNC remediation candidate b9ef892 (direct
+# x86-64 + AArch64 backends, bounded chunk cache, binary/lifecycle tests), the
+# product-engineering candidate 133a110 based on the Q11-validated integration
+# tree 79b4cc0, and the Q12 previous compiler identity 007d5f4. The docs
+# request commit a067f4f is recorded separately; branch heads are never used
+# as evidence. Historical Q9/Q11/Q12 pins and evidence remain unchanged.
+PRODUCT_REF=133a110d97256a5e2ebfbedde653c1997c54fa4d
+LUANC_REF=b9ef8926becccf5e8e9d69d3ce7264ff8eb2c55a
+REQUEST_DOCS_REF=a067f4f881982a76f0e9851b8a529e495a0414e8
+INTEGRATION_REF=79b4cc0f843703625baf041d4576785b3799e7db
+PREV_LUANC_REF=007d5f4eba1b0d510a12458a1b365374541eb3b0
+EXPECTED_DYNABI=luanc-dynamic-6
+EXPECTED_RUNTIME_SIG=e6489cbde9343099
+EXPECTED_HEADER_SIG=14a3c3488b6d6ac6
+PREV_RUNTIME_SIG=a709aa68cb8224ec
+PREV_HEADER_SIG=a92937fb809c3c75
+Q11_RUNTIME_SIG=e15efcb726b4e995
+Q11_HEADER_SIG=ce4f032c1d64eb6c
+EXPECTED_UNIT_TESTS=98

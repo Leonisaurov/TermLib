@@ -1,11 +1,24 @@
-# TermLib ecosystem security threat model (G13 / Q12 candidate)
+# TermLib ecosystem security threat model (G13 / Q12 historical, Q13 update)
 
-Revision status: applies to the standalone LuaNC candidate `007d5f4` on
-`feat/lua-native-compiler` (DYNABI 6, runtime `a709aa68cb8224ec`, header
-`a92937fb809c3c75`) and to the Q11-validated integration tree `79b4cc0`
-(code `eb797c0`, Interop SDK ABI 1, integrated runtime
-`e15efcb726b4e995`, header `ce4f032c1d64eb6c`). It is a defensive model, not
-an exploitation guide.
+Revision status: this model was written for the Q12 standalone LuaNC
+candidate `007d5f4` on `feat/lua-native-compiler` (DYNABI 6, runtime
+`a709aa68cb8224ec`, header `a92937fb809c3c75`) and the Q11-validated
+integration tree `79b4cc0` (code `eb797c0`, Interop SDK ABI 1, integrated
+runtime `e15efcb726b4e995`, header `ce4f032c1d64eb6c`). Q13 re-evaluates
+candidate `b9ef892` (same DYNABI 6, runtime `e6489cbde9343099`, header
+`14a3c3488b6d6ac6`) with product-engineering `133a110`; the additions below
+cover the bounded chunk cache and AArch64 backend. It is a defensive model,
+not an exploitation guide.
+
+Q13 deltas: the chunk cache now has a default 16 MiB admission budget
+(`LUANC_DYNCACHE_BUDGET`, `0` = memory-only) and reports bounded disk/files;
+the default is not a per-chunk compile quota and retained closures still keep
+RX mappings until GC (L-035). AArch64 direct-backend code uses AAPCS64, W^X
+mapping and `__builtin___clear_cache`; AArch64/QEMU evidence is emulation,
+not physical ARM64/Android validation and does not claim full ARM64
+fastlib/dlopen dynamic loading. The fastlib executable cache is still
+`dlopen`ed without a full-content hash (`SEC-002` open); CI/ecosystem static
+review remains revision-specific. No sandbox or authenticity claim changes.
 
 ## 1. Security model summary
 

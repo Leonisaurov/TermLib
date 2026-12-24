@@ -34,6 +34,11 @@ end
 local function write(p, d) local f = assert(io.open(p, "wb")); f:write(d); f:close() end
 local function q(s) return lab.shquote(s) end
 local runtime = root .. "/compiler/src/luanc/backend/c/runtime"
+local rtc = read(runtime .. "/luanc_rt.c") or ""
+check("cache.default-budget-declared",
+  rtc:find("LNC_CACHE_DEFAULT_BUDGET", 1, true) ~= nil
+  and rtc:find('getenv("LUANC_DYNCACHE_BUDGET")', 1, true) ~= nil,
+  "runtime declares default 16 MiB chunk-cache budget and env override")
 local function env_for(cache, xdg)
   return table.concat({
     "HOME=" .. q(work .. "/home"),
@@ -147,9 +152,10 @@ print("stack", ok, type(err) == "string", tostring(err):find("stack overflow", 1
       string.format("rc=%d out=%q err=%q", src, (sout or ""):gsub("%s+$", ""),
         (serr2 or ""):gsub("%s+", " "):sub(1, 160)))
   end
-  note("cache.no-built-in-budget",
-    "content-addressed chunk cache grows without eviction/budget; measured linear growth over unique chunks; "
-    .. "L-035 documents manual cleanup; applications must set OS quotas/cleanup and must not run untrusted code.")
+  note("cache.default-budget-q13",
+    "default LUANC_DYNCACHE_BUDGET=16 MiB bounds persistent chunk-cache admission/disk growth "
+    .. "(0 = memory-only); no per-chunk compile quota exists and retained closures keep RX mappings "
+    .. "until GC (L-035); applications must set OS quotas/cleanup and must not run untrusted code.")
   note("isolation.not-a-sandbox",
     "resource measurements are not execution isolation: Native Dynamic executes arbitrary Lua/native/I/O "
     .. "within the process user's permissions.")

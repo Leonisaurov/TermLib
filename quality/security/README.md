@@ -15,10 +15,15 @@ compiler is not automatically secure.
   executable cache ownership, atomic publication and trust assumptions.
 - `ECOSYSTEM_INTEROP_REVIEW.md` — Interop SDK, LuaMake, Studio, TermLib, LÖVE
   Native, distribution, dependency provenance and CI review.
+- `RELEASE_BLOCKING_CRITERIA.md` — explicit release-blocking conditions and
+  mandatory evidence for security acceptance.
+- `REMEDIATION_WORKFLOW.md` — report, owner fix, independent re-execution,
+  triage and closure cycle for `SEC-xxx` findings.
 - `../reports/SECURITY_FINDINGS.md` — separate security findings register
   (`SEC-xxx`).
-- `../reports/SECURITY_ASSESSMENT_007d5f4.md` — revision-specific security
-  recommendation (Strict AOT and Native Dynamic evaluated separately).
+- `../reports/SECURITY_ASSESSMENT_007d5f4.md` — Q12 revision-specific
+  security recommendation (Strict AOT and Native Dynamic evaluated
+  separately); Q13 assessment is written after its executed run.
 
 ## Executable infrastructure
 
@@ -32,9 +37,15 @@ compiler is not automatically secure.
 | `quality/security/ecosystem_audit.sh` | Static Interop/runtime contract markers, CI permissions/action pinning and ecosystem trust-boundary evidence |
 | `quality/security/audit.lua` | Existing product/dynamic security probes (data-as-code, cache/privacy, CLI secret non-echo) |
 | `quality/native/audit.lua` | Strict vs Native Dynamic artifact/dependency/symbol audit |
+| `quality/compiler/q13_abi.lua` | Q13 ABI v3, architecture, budget, W^X and sanitizer-scope static contract |
+| `quality/compiler/q13_runtime_matrix.lua` | Independent default/budget-0/tiny/mid/fallback/cache-refusal/corruption/lifecycle matrix |
+| `quality/security/q13_jit_audit.lua` | Q13 JIT/runtime policy audit (static + executable-memory/cache/strict probes) |
+| `quality/security/q13_sanitizer_triage.lua` | Q13 direct/fallback/cache-refusal/budget-0/lifecycle/binary/control sanitizer triage |
+| `quality/product/audit.py`, `pty_audit.py`, `input_fuzz.lua`, `toolchain_probe.lua` | Independent product-engineering manifest/installer/process, Studio OSC 52/cancellation PTY, input parser fuzz and PATH-scan probes |
 
 The workflow profile is `workflow_dispatch profile=security` (pin:
-`quality/pins/security.pin`). It has:
+`quality/pins/security.pin`, Q12 historical) and `profile=q13-security`
+(pin: `quality/pins/q13-security.pin`, Q13 focused security campaign).
 - `Security Lab audit`: ABI, JIT audit, direct-backend verification, fuzz,
   resource probe, product security audit, native audit and ecosystem static
   evidence.
