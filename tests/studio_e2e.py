@@ -377,6 +377,17 @@ def main():
         plain = re.sub(r"\x1b\[[0-9;?<>=]*[A-Za-z~]", "", transcript)
         flat = re.sub(r"\s+", "", plain)
 
+        # The completion popup needs the Lua language server on PATH. Without
+        # it Ctrl-Space cannot open the dialog at all and the assertion fails
+        # for an environment reason, so name it instead of leaving "FAIL
+        # completion dialog opened" to be read as a Studio defect (QA-021:
+        # the long g11 job appends the luals directory to GITHUB_PATH inside
+        # the same step that runs this script, and GITHUB_PATH only affects
+        # subsequent steps; the minimal job exports it in an earlier step).
+        lua_ls = shutil.which("lua-language-server")
+        if not lua_ls:
+            sys.stderr.write("PRECONDITION: lua-language-server is not on PATH; the "
+                             "completion dialog cannot open (QA-021 environment condition)\n")
         checks = [
             ("git panel shows branch and files",
              "Gitstatus(main)" in flat and "scratch.txt" in plain),
@@ -387,7 +398,9 @@ def main():
              and "ZZfunction M.answer" in saved.get("multi_after", "")),
             ("undoing both typed characters restored the file",
              saved.get("multi_undone") == MODULE_LUA),
-            ("completion dialog opened", "Completion (" in plain),
+            ("completion dialog opened" + ("" if lua_ls else
+                                           " [lua-language-server not on PATH]"),
+             "Completion (" in plain),
             ("completion inserted text into the buffer",
              len(saved.get("completion", "")) > len(MODULE_LUA) + 3),
             ("global search ran", "matchesfor" in flat),

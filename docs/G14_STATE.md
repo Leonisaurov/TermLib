@@ -73,6 +73,28 @@ launcher's documented first line honors `$LUA`. The contract probe inherited
 it and exercised the override instead of the artifact's default; it now runs
 the no-interpreter case with `env -u LUA` and checks the override separately.
 
+QA-021 investigation (reproduced): the lab's g11 job downloads
+`lua-language-server` and appends its directory to `GITHUB_PATH` **inside the
+same step** that runs `tests/studio_e2e.py`; `GITHUB_PATH` only affects later
+steps, so the server is not on PATH in that run (the minimal job exports it in
+an earlier step and passes). With the server missing, `open_completion` finds
+no client and never opens the dialog, which matches the recorded g11
+signature exactly. Reproduced locally with the server hidden from PATH:
+
+```
+PATH=/usr/bin:/bin LUA=/usr/bin/lua5.4 python3 tests/studio_e2e.py
+# FAIL completion dialog opened
+# PASS completion inserted text into the buffer   (Enter is a newline)
+# PASS diagnostics dialog opened                  (clangd IS on PATH)
+```
+
+With the server on PATH all 18 checks pass. The E2E now prints a
+`PRECONDITION: lua-language-server is not on PATH` line and labels the check
+`[lua-language-server not on PATH]`, so the next lab run names the condition
+instead of leaving it as a Studio defect. QA-021 stays a documented limitation
+until the lab re-executes it with the server actually exported; the product
+assertion is unchanged.
+
 Pending: a real LOVE build/run/package through the LuaMake interface (G14.2;
 Interop has the implementation, its branch has no green checkpoint yet), a
 build progress indicator beyond the output panel title, and the advanced
@@ -119,14 +141,19 @@ component's approval is never the ecosystem's.
 
 ## G14.6 - Verification of the checkpoint
 
-Head `397bd48` (code identical to `1de14e8`; later commits are docs only):
+**Checkpoint `ab7bb60`** (docs-only over `397bd48`, code identical to
+`1de14e8`; all runs at this head):
 
 | Check | Run | Result |
 | --- | --- | --- |
-| G10 integration: four contract modalities, launcher probe (LUA unset) and override, native distribution | 51473370627 | **success**: 22/22 ×4, probe + override PASS |
-| matrix ×2 (six Lua families, real terminals, ARM64 glibc/Bionic, Studio E2E) | 51473370657, 51473377066 | **success** |
-| Quality lab workflow (suite, corpus quick, inherited findings quick) | 51473377040 | **success** |
-| luanc (compiler at the merged G12 checkpoint: units, differential gcc/clang, ASan+UBSan, cross aarch64, Bionic NDK, distribution, PTY apps) | 51473376993 | all jobs success except `macOS (clang)` **cancelled by the runner** (infrastructure; the same job was green at the owner's checkpoint 978df44) |
-| Corpus selective (raylib-xmake-starter) | 51473377279 | **success**, equivalent-build |
+| G10 integration: four contract modalities, launcher probe (LUA unset) and override, native distribution | 51478937079 | **success**: 22/22 ×4, probe + override PASS |
+| matrix ×2 (six Lua families, real terminals, ARM64 glibc/Bionic, Studio E2E) | 51478937037, 51478943539 | **success** |
+| Quality lab workflow (suite, corpus quick, inherited findings quick) | 51478943446 | **success** |
+| luanc (compiler at the merged G12 checkpoint: units, differential gcc/clang, ASan+UBSan, macOS, cross aarch64, Bionic NDK, distribution, PTY apps) | 51478943475 | **success**, every job incl. `macOS (clang)` (the earlier `397bd48` run 51473376993 had macOS cancelled by the runner; the rerun completed it) |
+| Corpus selective (raylib-xmake-starter) | 51473377279 at `397bd48` | **success**, equivalent-build |
 
 Local: TermLib suite 733/733; `test_studio` 27/27.
+
+The next commits are the G14 Studio round (build progress/cancel states,
+diagnostics navigation, search options, periodic session save) and its
+documentation; their own CI runs decide the new head.
