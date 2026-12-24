@@ -142,7 +142,7 @@ end
 local MANIFEST_FIELDS = {
   format = true, version = true, name = true, entry = true, modules = true,
   assets = true, engine = true, runtime = true, native = true, target = true,
-  optimize = true, identity = true,
+  optimize = true, identity = true, android = true,
 }
 local ENGINE_FIELDS = { love = true, love_commit = true, snippets = true }
 local RUNTIME_FIELDS = { mode = true }

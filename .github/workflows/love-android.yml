@@ -1,0 +1,170 @@
+name: love-android
+
+# Isolated Android Native LOVE development branch.  The validated integration
+# branch and its desktop/emulator evidence are not modified here.
+on:
+  push:
+    branches: [feat/love-android-native]
+    paths:
+      - "compiler/interop/**"
+      - "luamake/**"
+      - "tests/test_love.lua"
+      - "tests/love_android_emulator.sh"
+      - "tests/android_multitouch.py"
+      - "tests/png_stats.py"
+      - ".github/workflows/love-android.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: love-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: LuaMake Android contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.4
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Lua syntax and contract tests
+        env:
+          LUA: lua5.4
+        run: |
+          for f in luamake/love.lua luamake/love_task.lua luamake/cli.lua \
+                   compiler/interop/tools/love_aot.lua; do
+            lua5.4 -e "assert(loadfile('$f'))"
+          done
+          for f in compiler/interop/love/android/*.sh tests/love_android_emulator.sh; do
+            bash -n "$f"
+          done
+          python3 -m py_compile tests/png_stats.py tests/android_multitouch.py
+          lua5.4 -e 'package.path="./?.lua;./src/?.lua;./src/?/init.lua;./tests/?.lua;./apps/?.lua;./apps/dbexplorer/?.lua;./apps/logviewer/?.lua;"..package.path; local h=require("harness"); h.root="."; require("test_love"); h.report()'
+
+  build-android:
+    name: Build Native LOVE Android APKs (arm64-v8a + x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install host tools
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 unzip patch
+      - name: Install Android SDK packages (platform 34, build-tools 34, NDK 25.2.9519653)
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$(command -v sdkmanager || true)"
+          [ -n "$SDKMGR" ] || SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || { echo "sdkmanager not found"; exit 1; }
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --sdk_root="$SDK" \
+            "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;25.2.9519653" "platform-tools" > "$RUNNER_TEMP/sdk-install.log" 2>&1 ||
+            { tail -80 "$RUNNER_TEMP/sdk-install.log"; exit 1; }
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/25.2.9519653" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/25.2.9519653" >> "$GITHUB_ENV"
+      - name: Pinned LOVE 11.5 source with LuaNC patch
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+          git -C "$RUNNER_TEMP/love" apply "$GITHUB_WORKSPACE/compiler/interop/love/patches/0001-luanc-native.patch"
+          git -C "$RUNNER_TEMP/love" status --short
+      - name: Prepare Android test project
+        run: |
+          PROJ="$RUNNER_TEMP/android-game"
+          rm -rf "$PROJ"
+          cp -r "$GITHUB_WORKSPACE/compiler/interop/examples/love_native_android" "$PROJ"
+          cat > "$PROJ/xmake.lua" <<EOF
+          set_framework("love")
+          love_project {
+            game = ".",
+            engine = "$RUNNER_TEMP/love",
+            sdk = "$GITHUB_WORKSPACE/compiler/interop",
+            build_dir = "$PROJ/build/love",
+          }
+          EOF
+          cat "$PROJ/xmake.lua"
+      - name: LuaMake check (Android, both ABIs)
+        env:
+          LUA: lua5.4
+        run: |
+          cd "$RUNNER_TEMP/android-game"
+          lua5.4 "$GITHUB_WORKSPACE/bin/luamake" love check --platform android --abi x86_64
+          lua5.4 "$GITHUB_WORKSPACE/bin/luamake" love check --platform android --abi arm64-v8a
+      - name: Build x86_64 APK (authentic LOVE engine + LuaNC AOT + audit)
+        env:
+          LUA: lua5.4
+        run: |
+          cd "$RUNNER_TEMP/android-game"
+          lua5.4 "$GITHUB_WORKSPACE/bin/luamake" love build --platform android --abi x86_64 \
+            --mode debug -j 4
+      - name: Build arm64-v8a APK (physical-device debug APK + audit)
+        env:
+          LUA: lua5.4
+        run: |
+          cd "$RUNNER_TEMP/android-game"
+          lua5.4 "$GITHUB_WORKSPACE/bin/luamake" love build --platform android --abi arm64-v8a \
+            --mode debug -j 4
+      - name: Artifacts (APKs, metadata, audits, build logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-android-apks
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/android-game/build/love/android/x86_64/
+            ${{ runner.temp }}/android-game/build/love/android/arm64-v8a/
+            ${{ runner.temp }}/android-game/build/love/android/gamedata/
+            ${{ runner.temp }}/sdk-install.log
+
+  emulator-x86_64:
+    name: Android 14 x86_64 emulator runtime validation
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host test tools
+        run: sudo apt-get update && sudo apt-get install -y python3 unzip
+      - uses: actions/download-artifact@v4
+        with:
+          name: love-android-apks
+          path: artifacts
+      - name: Locate x86_64 APK
+        run: |
+          APK=$(find artifacts -type f -name '*x86_64-debug.apk' | head -1)
+          [ -n "$APK" ] || { echo "x86_64 debug APK not found in artifact"; find artifacts -type f | head -40; exit 1; }
+          echo "LOVE_APK=$APK" >> "$GITHUB_ENV"
+          echo "APK selected: $APK"
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Native LOVE Android in an API 34 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: |
+            bash tests/love_android_emulator.sh "$LOVE_APK" "$RUNNER_TEMP/android-emulator-x86_64" \
+              --label native --application-id org.termlib.love_android_test
+      - name: Emulator artifacts (logcat, screenshots, metrics)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-android-emulator-x86_64
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/android-emulator-x86_64/

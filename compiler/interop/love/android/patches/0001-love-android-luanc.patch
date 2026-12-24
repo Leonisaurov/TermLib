@@ -1,0 +1,100 @@
+diff --git a/Android.mk b/Android.mk
+index b43fa6e..170bf14 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -3,7 +3,7 @@ include $(CLEAR_VARS)
+ 
+ LOCAL_MODULE    := liblove
+ 
+-LOCAL_CFLAGS    := -g -DGL_GLEXT_PROTOTYPES -DAL_ALEXT_PROTOTYPES -fvisibility=hidden
++LOCAL_CFLAGS    := -g -DGL_GLEXT_PROTOTYPES -DAL_ALEXT_PROTOTYPES -fvisibility=hidden -DLOVE_LUANC=1
+ LOCAL_CPPFLAGS  := -fvisibility-inlines-hidden
+ 
+ # I don't think there's armeabi-v7a device without NEON instructions in 2018
+@@ -20,7 +20,8 @@ LOCAL_C_INCLUDES  :=  \
+ 	${LOCAL_PATH}/src/libraries/ \
+ 	${LOCAL_PATH}/src/libraries/enet/libenet/include \
+ 	${LOCAL_PATH}/src/libraries/physfs \
+-	${LOCAL_PATH}/src/libraries/glslang/glslang/Include
++	${LOCAL_PATH}/src/libraries/glslang/glslang/Include \
++	${LOCAL_PATH}/../luanc/include
+ 
+ LOCAL_SRC_FILES := \
+ 	$(filter-out \
+@@ -98,12 +99,12 @@ LOCAL_SRC_FILES := \
+ 
+ LOCAL_CXXFLAGS := -std=c++11
+ LOCAL_SHARED_LIBRARIES := libopenal libmpg123 
+-LOCAL_STATIC_LIBRARIES := libvorbis libogg libtheora libmodplug libfreetype libluajit SDL2_static
++LOCAL_STATIC_LIBRARIES := libvorbis libogg libtheora libmodplug libfreetype luanc SDL2_static
+ 
+ # $(info liblove: include dirs $(LOCAL_C_INCLUDES))
+ # $(info liblove: src files $(LOCAL_SRC_FILES))
+ 
+-LOCAL_LDLIBS := -lz -lGLESv1_CM -lGLESv2 -ldl -landroid
++LOCAL_LDLIBS := -lz -lGLESv1_CM -lGLESv2 -ldl -landroid -lm
+ LOCAL_LDFLAGS := -Wl,--allow-multiple-definition
+ 
+ include $(BUILD_SHARED_LIBRARY)
+diff --git a/src/common/android.cpp b/src/common/android.cpp
+index c10ef99..44ad914 100644
+--- a/src/common/android.cpp
++++ b/src/common/android.cpp
+@@ -37,6 +37,13 @@
+ 
+ #include "filesystem/physfs/PhysfsIo.h"
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: the AOT registry identifies this build.  Its presence means
++// the game's Lua is compiled into liblove, so the assets in the APK are the
++// game's asset archive (there is no game.love or main.lua to mount).
++extern "C" const char *lnc_aot_build_identity(void);
++#endif
++
+ namespace love
+ {
+ namespace android
+@@ -740,6 +747,19 @@ bool checkFusedGame(void **physfsIO_Out)
+ 	PHYSFS_Io *&io = *(PHYSFS_Io **) physfsIO_Out;
+ 	AAssetManager *assetManager = getAssetManager();
+ 
++#ifdef LOVE_LUANC
++	// LuaNC Native is always an AOT build: every game module is native code
++	// inside liblove.so and the APK's assets directory is the game's
++	// read-only asset tree (the AAsset archiver, above).  This replaces the
++	// conventional game.love/main.lua detection; there is no Lua source.
++	if (lnc_aot_build_identity() != nullptr)
++	{
++		(void)assetManager;
++		io = nullptr;
++		return true;
++	}
++#endif
++
+ 	// Prefer game.love inside assets/ folder
+ 	AAsset *asset = AAssetManager_open(assetManager, "game.love", AASSET_MODE_RANDOM);
+ 	if (asset)
+diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
+index 946403f..9879689 100644
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -192,8 +192,17 @@ function love.init()
+ 
+ 	-- If config file exists, load it and allow it to update config table.
+ 	local confok, conferr
+-	if (not love.conf) and love.filesystem and love.filesystem.getInfo("conf.lua") then
+-		confok, conferr = pcall(require, "conf")
++	if (not love.conf) and love.filesystem then
++		local hasconf = love.filesystem.getInfo("conf.lua")
++		-- LuaNC Native: conf.lua was compiled as the "conf" module (it is
++		-- not a file in the asset archive).
++		if not hasconf and love._aot_game and package and package.preload
++			and package.preload["conf"] ~= nil then
++			hasconf = true
++		end
++		if hasconf then
++			confok, conferr = pcall(require, "conf")
++		end
+ 	end
+ 
+ 	-- Yes, conf.lua might not exist, but there are other ways of making

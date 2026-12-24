@@ -25,6 +25,31 @@ M.ACCEPTED_ABI = "luanc-dynamic-6"
 -- Targets of the plan, in dependency order (LUAMAKE_LOVE.md, target graph).
 M.TARGETS = { "love_engine", "love_aot", "love_game", "love_assets", "love_package" }
 
+-- Android Native LOVE (experimental, opt-in): supported ABIs and their
+-- target-arch token in the AOT build identity.
+M.ANDROID_ABIS = { "arm64-v8a", "x86_64" }
+M.ANDROID_ARCH = { ["arm64-v8a"] = "arm64", ["x86_64"] = "x86_64" }
+M.ANDROID_TOOLS = {
+  "love/android/love_android_build.sh",
+  "love/android/audit_love_android.sh",
+  "love/android/love_android_package.sh",
+  "love/android/love_android_run.sh",
+  "love/android/patches/0001-love-android-luanc.patch",
+  "love/android/patches/0002-love-android-project.patch",
+}
+
+--- Normalize an Android ABI selection ("all" -> both ABIs).  Returns nil
+-- for an unsupported value (the caller reports the diagnostic).
+function M.android_abi_list(spec)
+  if spec == nil or spec == "" or spec == "all" then
+    return { "arm64-v8a", "x86_64" }
+  end
+  local s = tostring(spec):lower()
+  if s == "arm64-v8a" or s == "arm64" or s == "aarch64" then return { "arm64-v8a" } end
+  if s == "x86_64" or s == "amd64" then return { "x86_64" } end
+  return nil
+end
+
 local function fail(fmt, ...)
   error(string.format(fmt, ...), 0)
 end
@@ -383,9 +408,11 @@ function M.plan(opts)
   local build_dir = util.absolute(opts.build_dir or util.join(game.dir, "build/love"))
   local graph = M.module_graph(game.dir, manifest, { engine, build_dir })
   local sdk_info = M.sdk_info(sdk)
+  local platform = opts.platform and normalize_os(opts.platform) or nil
   return {
     framework = "love",
     experimental = true,
+    platform = platform,
     game = game,
     manifest = manifest,
     engine = engine,
@@ -409,11 +436,22 @@ end
 local MANIFEST_FIELDS = {
   format = true, version = true, name = true, entry = true, modules = true,
   assets = true, engine = true, runtime = true, native = true, target = true,
-  optimize = true, identity = true,
+  optimize = true, identity = true, android = true,
 }
 local ENGINE_FIELDS = { love = true, love_commit = true, snippets = true }
 local RUNTIME_FIELDS = { mode = true }
 local TARGET_FIELDS = { os = true, arch = true }
+local ANDROID_FIELDS = {
+  application_id = true, name = true, version_code = true, version_name = true,
+  min_sdk = true, target_sdk = true, compile_sdk = true, orientation = true,
+  icon = true, permissions = true,
+}
+local ANDROID_ORIENTATIONS = {
+  landscape = true, portrait = true, sensor = true, fullSensor = true,
+  sensorLandscape = true, sensorPortrait = true, unspecified = true,
+  fullUser = true, user = true, userLandscape = true, userPortrait = true,
+  reverseLandscape = true, reversePortrait = true, locked = true, nosensor = true,
+}
 
 local function check_relpath(path, what, errors)
   if type(path) ~= "string" or path == "" then
@@ -457,6 +495,180 @@ local function love_tree_version(love)
   return h:match('LOVE_VERSION_STRING%s+"([^"]+)"')
 end
 
+local function is_integer(v)
+  return type(v) == "number" and v == math.floor(v)
+end
+
+--- Validate and normalize love.project.lua's optional `android` block.
+-- Returns { application_id, name, version_code, version_name, min_sdk,
+-- target_sdk, compile_sdk, orientation, icon (absolute path or nil),
+-- permissions = { ... } }.  Diagnostics go into `errors`.
+function M.android_config(manifest, game_dir, errors)
+  local cfg = {
+    name = manifest and manifest.name or "game",
+    version_code = 1, version_name = "1.0", min_sdk = 21, target_sdk = 34,
+    compile_sdk = 34, orientation = "landscape", permissions = {},
+  }
+  if not manifest or manifest.android == nil then return cfg end
+  local a = manifest.android
+  if type(a) ~= "table" then
+    errors[#errors + 1] = "manifest android must be a table"
+    return cfg
+  end
+  check_fields(a, ANDROID_FIELDS, "android", errors)
+  if type(a.application_id) ~= "string"
+    or not a.application_id:match("^[a-z][a-z0-9_]*%.[a-z][a-z0-9_.]*$") then
+    errors[#errors + 1] = "android.application_id must be a reverse-DNS id such as "
+      .. "\"org.example.game\" (lowercase segments)"
+  else
+    cfg.application_id = a.application_id
+  end
+  if a.name ~= nil then
+    if type(a.name) ~= "string" or a.name == "" then
+      errors[#errors + 1] = "android.name must be a non-empty string"
+    else cfg.name = a.name end
+  end
+  for _, field in ipairs({ "version_code", "min_sdk", "target_sdk", "compile_sdk" }) do
+    if a[field] ~= nil then
+      if not is_integer(a[field]) or a[field] <= 0 then
+        errors[#errors + 1] = string.format("android.%s must be a positive integer", field)
+      else cfg[field] = a[field] end
+    end
+  end
+  if a.version_name ~= nil then
+    if type(a.version_name) ~= "string" or a.version_name == "" then
+      errors[#errors + 1] = "android.version_name must be a non-empty string"
+    else cfg.version_name = a.version_name end
+  end
+  if cfg.min_sdk < 21 then
+    errors[#errors + 1] = string.format("android.min_sdk must be >= 21 (got %s)", tostring(cfg.min_sdk))
+  end
+  if cfg.target_sdk < cfg.min_sdk then
+    errors[#errors + 1] = string.format("android.target_sdk (%s) must be >= android.min_sdk (%s)",
+      tostring(cfg.target_sdk), tostring(cfg.min_sdk))
+  end
+  if cfg.compile_sdk < cfg.target_sdk then
+    errors[#errors + 1] = string.format("android.compile_sdk (%s) must be >= android.target_sdk (%s)",
+      tostring(cfg.compile_sdk), tostring(cfg.target_sdk))
+  end
+  if a.orientation ~= nil then
+    if type(a.orientation) ~= "string" or not ANDROID_ORIENTATIONS[a.orientation] then
+      errors[#errors + 1] = "android.orientation must be one of the Android screenOrientation values"
+    else cfg.orientation = a.orientation end
+  end
+  if a.icon ~= nil then
+    if check_relpath(a.icon, "android.icon", errors) then
+      local p = util.join(game_dir, a.icon)
+      if not util.exists(p) then
+        errors[#errors + 1] = string.format("android.icon not found: %s", a.icon)
+      elseif not a.icon:lower():match("%.png$") then
+        errors[#errors + 1] = "android.icon must be a PNG file: " .. a.icon
+      else cfg.icon = p end
+    end
+  end
+  if a.permissions ~= nil then
+    if type(a.permissions) ~= "table" then
+      errors[#errors + 1] = "android.permissions must be a list of Android permission names"
+    else
+      local seen = {}
+      for i, perm in ipairs(a.permissions) do
+        if type(perm) ~= "string" or not perm:match("^[%w_]+[%w_%.]*%.[%w_]+$") then
+          errors[#errors + 1] = string.format("android.permissions[%d] must be a permission name", i)
+        elseif seen[perm] then
+          errors[#errors + 1] = "android.permissions repeats " .. perm
+        else seen[perm] = true; cfg.permissions[#cfg.permissions + 1] = perm end
+      end
+    end
+  end
+  return cfg
+end
+
+--- Host-side Android toolchain discovery for diagnostics (the build script
+-- script re-discovers the same paths and fails with the same reasons).
+function M.android_toolchain(compile_sdk)
+  local info = { problems = {} }
+  local function add_problem(fmt, ...)
+    info.problems[#info.problems + 1] = string.format(fmt, ...)
+  end
+  local home = os.getenv("HOME") or ""
+  local sdk
+  local sdk_candidates = {
+    os.getenv("ANDROID_SDK_ROOT"), os.getenv("ANDROID_HOME"),
+    "/usr/local/lib/android/sdk", util.join(home, "Android/Sdk"),
+    util.join(home, "opt/android-sdk"),
+  }
+  for _, cand in ipairs(sdk_candidates) do
+    if cand and cand ~= "" and util.is_dir(util.join(cand, "platforms"))
+      and util.is_dir(util.join(cand, "build-tools")) then
+      sdk = cand; break
+    end
+  end
+  if not sdk then
+    add_problem("Android SDK not found (set ANDROID_SDK_ROOT/ANDROID_HOME; need platforms/ and build-tools/)")
+  else
+    info.sdk = util.absolute(sdk)
+    local csdk = tonumber(compile_sdk) or 34
+    if not util.exists(util.join(info.sdk, "platforms/android-" .. csdk .. "/android.jar")) then
+      add_problem("Android platform %d not installed under %s/platforms (sdkmanager \"platforms;android-%d\")",
+        csdk, info.sdk, csdk)
+    end
+    local newest, newest_name
+    local handle = io.popen("ls -1 " .. util.shell_quote(util.join(info.sdk, "build-tools"))
+      .. " 2>/dev/null | sort -V | tail -1")
+    if handle then
+      newest_name = util.trim(handle:read("*a") or ""); handle:close()
+    end
+    if newest_name and newest_name ~= "" then
+      newest = util.join(info.sdk, "build-tools/" .. newest_name)
+      if util.exists(util.join(newest, "apksigner")) then
+        info.build_tools = newest_name
+      end
+    end
+    if not info.build_tools then
+      add_problem("Android build-tools (apksigner/zipalign) not found under %s/build-tools", info.sdk)
+    end
+  end
+  local ndk
+  local ndk_candidates = { os.getenv("ANDROID_NDK_HOME"), os.getenv("ANDROID_NDK_ROOT") }
+  if info.sdk then
+    ndk_candidates[#ndk_candidates + 1] = util.join(info.sdk, "ndk/25.2.9519653")
+    ndk_candidates[#ndk_candidates + 1] = util.join(info.sdk, "ndk")
+  end
+  for _, cand in ipairs(ndk_candidates) do
+    if cand and util.is_dir(util.join(cand, "toolchains")) then
+      ndk = cand; break
+    elseif cand and util.is_dir(cand) then
+      local h = io.popen("ls -1 " .. util.shell_quote(cand) .. "/*/toolchains 2>/dev/null | head -1")
+      if h then
+        local found = util.trim(h:read("*a") or ""); h:close()
+        if found ~= "" then ndk = found:gsub("/toolchains$", ""); break end
+      end
+    end
+  end
+  if not ndk then
+    add_problem("Android NDK not found (install NDK 25.2.9519653 or set ANDROID_NDK_HOME)")
+  else
+    info.ndk = util.absolute(ndk)
+    local props = util.read_file(util.join(info.ndk, "source.properties")) or ""
+    info.ndk_version = util.trim(props:match("Pkg%.Revision%s*=%s*([^\r\n]+)") or "")
+    if info.ndk_version == "" then info.ndk_version = "unknown" end
+  end
+  local java_ok, java_out = pcall(util.exec_capture, "java -version 2>&1")
+  if not java_ok or not java_out or not java_out:match('"17%.') then
+    local first = java_ok and java_out and util.trim(java_out:match("[^\n]+") or "") or "java not found"
+    add_problem("JDK 17 is required by Gradle 8.1/Android Gradle Plugin 8.1.1 (%s)", first)
+  end
+  for _, tool in ipairs({ "patch", "unzip" }) do
+    if not util.exec("command -v " .. tool .. " >/dev/null 2>&1") then
+      add_problem("host tool '%s' not found (needed by the Android build)", tool)
+    end
+  end
+  if not util.exec("command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1") then
+    add_problem("curl or wget not found (needed to fetch the pinned love-android tarball)")
+  end
+  return info
+end
+
 --- Validate the project, its environment and the ABI contract.  Raises one
 -- error listing every diagnostic; returns the plan on success.
 function M.check(plan, opts)
@@ -465,6 +677,11 @@ function M.check(plan, opts)
   local function add(fmt, ...) errors[#errors + 1] = string.format(fmt, ...) end
   local game_dir = plan.game.dir
   local m = plan.manifest
+  local platform = plan.platform or plan.host.os
+  if plan.platform and plan.platform ~= "android" and plan.platform ~= plan.host.os then
+    add("unsupported --platform %q (supported: %s, android)", tostring(plan.platform), plan.host.os)
+  end
+  local is_android = platform == "android"
   if m then
     check_fields(m, MANIFEST_FIELDS, "manifest", errors)
     if m.entry ~= "main.lua" then
@@ -515,17 +732,47 @@ function M.check(plan, opts)
     end
     check_fields(m.target or {}, TARGET_FIELDS, "target", errors)
     local target = m.target or {}
-    if target.os and normalize_os(target.os) ~= plan.host.os then
-      add("target os %q differs from host os %q; LuaMake builds the authentic engine natively (no cross-engine target)",
-        tostring(target.os), plan.host.os)
-    end
-    if target.arch and normalize_arch(target.arch) ~= plan.host.arch then
-      add("target arch %q differs from host arch %q; LuaMake builds the authentic engine natively (no cross-engine target)",
-        tostring(target.arch), plan.host.arch)
+    if is_android then
+      if target.os and normalize_os(target.os) ~= "android" then
+        add("target os %q differs from --platform android; a LÖVE Native project targets one platform at a time (set target.os = \"android\" or remove it)",
+          tostring(target.os))
+      end
+      if target.arch and normalize_arch(target.arch) ~= "arm64"
+        and normalize_arch(target.arch) ~= "x86_64" then
+        add("target arch %q is not an Android ABI architecture (arm64 or x86_64)", tostring(target.arch))
+      end
+      if opts.abi and target.arch then
+        local wanted = M.android_abi_list(opts.abi)
+        if wanted and #wanted == 1 then
+          local ta = normalize_arch(target.arch)
+          local want_arch = M.ANDROID_ARCH[wanted[1]]
+          if ta ~= want_arch then
+            add("manifest target.arch %q does not match --abi %q (target architecture %s)",
+              tostring(target.arch), wanted[1], tostring(want_arch))
+          end
+        end
+      end
+      plan.android_config = M.android_config(m, game_dir, errors)
+      if not plan.android_config.application_id and (m.android == nil or type(m.android) == "table"
+        and m.android.application_id == nil) then
+        add("android.application_id is required for --platform android (set manifest android = { application_id = \"org.example.game\", ... })")
+      end
+    else
+      if target.os and normalize_os(target.os) ~= plan.host.os then
+        add("target os %q differs from host os %q; LuaMake builds the authentic engine natively (no cross-engine target)",
+          tostring(target.os), plan.host.os)
+      end
+      if target.arch and normalize_arch(target.arch) ~= plan.host.arch then
+        add("target arch %q differs from host arch %q; LuaMake builds the authentic engine natively (no cross-engine target)",
+          tostring(target.arch), plan.host.arch)
+      end
     end
     if m.optimize ~= nil and (type(m.optimize) ~= "number" or m.optimize < 0 or m.optimize > 3) then
       add("optimize must be a number 0..3")
     end
+  elseif is_android then
+    plan.android_config = M.android_config(nil, game_dir, errors)
+    add("android.application_id is required for --platform android")
   end
 
   -- Engine validity and patch state.
@@ -537,6 +784,14 @@ function M.check(plan, opts)
   if not cmake:match("LUANC_SDK_DIR") then
     add("engine source at %s does not carry the LuaNC patch set (LUANC_SDK_DIR missing); apply compiler/interop/love/patches/0001-luanc-native.patch",
       plan.engine)
+  end
+  if is_android then
+    if not util.exists(util.join(plan.engine, "Android.mk")) then
+      add("engine source at %s has no Android.mk (not a LÖVE 11.5 source tree)", plan.engine)
+    end
+    if not util.exists(util.join(plan.engine, "src/common/android.cpp")) then
+      add("engine source at %s has no src/common/android.cpp", plan.engine)
+    end
   end
   local tree_version = love_tree_version(plan.engine)
   if not tree_version then
@@ -552,6 +807,18 @@ function M.check(plan, opts)
   end
   if #missing > 0 then
     add("LuaNC Native SDK at %s is incomplete; missing: %s", plan.sdk, table.concat(missing, ", "))
+  end
+  if is_android then
+    local missing_android = {}
+    for _, rel in ipairs(M.ANDROID_TOOLS) do
+      if not util.exists(util.join(plan.sdk, rel)) then
+        missing_android[#missing_android + 1] = rel
+      end
+    end
+    if #missing_android > 0 then
+      add("LuaNC Native SDK at %s lacks the LOVE Android tools: %s (use an SDK tree/prefix that includes compiler/interop/love/android)",
+        plan.sdk, table.concat(missing_android, ", "))
+    end
   end
   local info = plan.sdk_info or {}
   if not util.exists(info.rt_h_path or util.join(plan.sdk, "runtime/luanc_rt.h")) then
@@ -591,26 +858,32 @@ function M.check(plan, opts)
     if not ok or not host or host == "" then
       add("no Lua host to run the SDK tools (set LUA)")
     end
-    local cc = os.getenv("CC")
-    local cc_ok = false
-    if cc and cc ~= "" then
-      cc_ok = tool_exists(cc)
+    if is_android then
+      local at = M.android_toolchain(plan.android_config and plan.android_config.compile_sdk or 34)
+      plan.android_tools = at
+      for _, problem in ipairs(at.problems or {}) do add("%s", problem) end
     else
-      for _, candidate in ipairs({ "cc", "gcc", "clang" }) do
-        if tool_exists(candidate) then cc = candidate; cc_ok = true; break end
+      local cc = os.getenv("CC")
+      local cc_ok = false
+      if cc and cc ~= "" then
+        cc_ok = tool_exists(cc)
+      else
+        for _, candidate in ipairs({ "cc", "gcc", "clang" }) do
+          if tool_exists(candidate) then cc = candidate; cc_ok = true; break end
+        end
       end
-    end
-    if not cc_ok then
-      add("no C compiler found (set CC or install cc/gcc/clang)")
-    end
-    if not tool_exists("cmake") then
-      add("cmake not found (needed to build the authentic LÖVE engine)")
-    end
-    if plan.host.os == "windows" and not tool_exists("ninja") then
-      add("ninja not found (needed by the Windows MinGW engine build)")
-    end
-    if plan.host.os == "macos" and not tool_exists("brew") then
-      add("Homebrew not found (needed for the macOS engine dependencies)")
+      if not cc_ok then
+        add("no C compiler found (set CC or install cc/gcc/clang)")
+      end
+      if not tool_exists("cmake") then
+        add("cmake not found (needed to build the authentic LÖVE engine)")
+      end
+      if plan.host.os == "windows" and not tool_exists("ninja") then
+        add("ninja not found (needed by the Windows MinGW engine build)")
+      end
+      if plan.host.os == "macos" and not tool_exists("brew") then
+        add("Homebrew not found (needed for the macOS engine dependencies)")
+      end
     end
   end
 
@@ -666,6 +939,26 @@ function M.registry(plan, opts)
   else
     cmd[#cmd + 1] = "--game"
     cmd[#cmd + 1] = util.absolute(plan.game.dir)
+  end
+  local target_os = opts.target_os or (plan.platform == "android" and "android" or nil)
+  if target_os then
+    local target_arch = opts.arch
+    if not target_arch or target_arch == "" then
+      target_arch = plan.manifest and plan.manifest.target
+        and normalize_arch(plan.manifest.target.arch or "") or ""
+    end
+    if target_os == "android" then
+      if target_arch ~= "arm64" and target_arch ~= "x86_64" then
+        local abis = M.android_abi_list(opts.abi or "arm64-v8a")
+        target_arch = abis and M.ANDROID_ARCH[abis[1]] or "arm64"
+      end
+    end
+    cmd[#cmd + 1] = "--target-os"
+    cmd[#cmd + 1] = target_os
+    if target_arch ~= "" then
+      cmd[#cmd + 1] = "--target-arch"
+      cmd[#cmd + 1] = target_arch
+    end
   end
   for i, part in ipairs(cmd) do cmd[i] = util.shell_quote(part) end
   -- An installed SDK keeps the runtime at <sdk>/runtime; the compiler
@@ -736,6 +1029,7 @@ M.library_env = library_env
 -- Returns { executable, registry, meta, build_dir, log }.
 function M.build(plan, opts)
   opts = opts or {}
+  if plan.platform == "android" then return M.build_android(plan, opts) end
   M.check(plan, opts)
   local build_dir = util.absolute(plan.build_dir)
   util.mkdir_p(build_dir)
@@ -771,6 +1065,121 @@ function M.build(plan, opts)
   end
   return { executable = exe, registry = registry, meta = meta,
     build_dir = build_dir, log = log }
+end
+
+local function tail_lines(text, count)
+  local tail = {}
+  for line in tostring(text or ""):gmatch("[^\n]+") do
+    tail[#tail + 1] = line
+    if #tail > (count or 30) then table.remove(tail, 1) end
+  end
+  return table.concat(tail, "\n  ")
+end
+
+--- Build one or more Android APKs through the SDK Android tools.  The AOT
+-- registry is generated per ABI (target android-<arch>), the authentic
+-- love-android 11.5 project builds liblove.so with the LuaNC runtime/SDK and
+-- that registry, and the APK is audited before returning.
+function M.build_android(plan, opts)
+  opts = opts or {}
+  M.check(plan, opts)
+  local cfg = plan.android_config
+  local build_dir = util.absolute(plan.build_dir)
+  util.mkdir_p(build_dir)
+  local spec = opts.abi
+  if not spec or spec == "" then
+    local ta = plan.manifest and plan.manifest.target and plan.manifest.target.arch
+    if ta then
+      local na = normalize_arch(ta)
+      spec = na == "arm64" and "arm64-v8a" or (na == "x86_64" and "x86_64" or nil)
+    end
+  end
+  local abis = M.android_abi_list(spec or "arm64-v8a")
+  if not abis then
+    fail("love: unsupported Android ABI %q (supported: arm64-v8a, x86_64, all)", tostring(spec))
+  end
+  local mode = opts.mode or (opts.config and opts.config.mode) or "debug"
+  if mode ~= "debug" and mode ~= "release" then
+    fail("love: invalid Android build mode %q (use debug or release)", tostring(mode))
+  end
+  local script = util.absolute(sdk_tool(plan, "love/android/love_android_build.sh"))
+  local assets_dir, asset_count = M.stage_assets(plan, {
+    dest = util.join(build_dir, "android", "gamedata"),
+  })
+  local tools = plan.android_tools or {}
+  local apks = {}
+  for _, abi in ipairs(abis) do
+    local arch = M.ANDROID_ARCH[abi]
+    local adir = util.join(build_dir, "android", abi)
+    util.mkdir_p(adir)
+    local registry, meta = M.registry(plan, {
+      registry = util.join(adir, "love_aot.c"),
+      meta = util.join(adir, "love_aot.meta"),
+      arch = arch,
+    })
+    local log = util.join(adir, "build.log")
+    local args = {
+      "bash", util.shell_quote(script),
+      util.shell_quote(util.absolute(plan.engine)),
+      util.shell_quote(util.absolute(plan.build_dir)),
+      util.shell_quote(registry), util.shell_quote(util.absolute(plan.sdk)), abi,
+      "--game", util.shell_quote(util.absolute(plan.game.dir)),
+      "--assets-dir", util.shell_quote(assets_dir),
+      "--project-name", util.shell_quote(plan.manifest and plan.manifest.name or "game"),
+      "--app-name", util.shell_quote(cfg.name or "game"),
+      "--application-id", util.shell_quote(cfg.application_id),
+      "--version-code", tostring(cfg.version_code or 1),
+      "--version-name", util.shell_quote(cfg.version_name or "1.0"),
+      "--min-sdk", tostring(cfg.min_sdk or 21),
+      "--target-sdk", tostring(cfg.target_sdk or 34),
+      "--compile-sdk", tostring(cfg.compile_sdk or 34),
+      "--orientation", util.shell_quote(cfg.orientation or "landscape"),
+      "--mode", mode,
+    }
+    if cfg.icon then
+      args[#args + 1] = "--icon"; args[#args + 1] = util.shell_quote(cfg.icon)
+    end
+    for _, perm in ipairs(cfg.permissions or {}) do
+      args[#args + 1] = "--permission"; args[#args + 1] = util.shell_quote(perm)
+    end
+    if tools.sdk then
+      args[#args + 1] = "--android-sdk"; args[#args + 1] = util.shell_quote(tools.sdk)
+    end
+    if tools.ndk then
+      args[#args + 1] = "--ndk"; args[#args + 1] = util.shell_quote(tools.ndk)
+    end
+    if tools.build_tools then
+      args[#args + 1] = "--build-tools"; args[#args + 1] = util.shell_quote(tools.build_tools)
+    end
+    if opts.jobs and tonumber(opts.jobs) and tonumber(opts.jobs) > 0 then
+      args[#args + 1] = "--jobs"; args[#args + 1] = tostring(opts.jobs)
+    end
+    local cmd = table.concat(args, " ")
+    local ok = util.exec(cmd .. " > " .. util.shell_quote(log) .. " 2>&1")
+    local text = util.read_file(log) or ""
+    if not ok then
+      fail("love: Android build failed for %s (log: %s)\n  %s", abi, log, tail_lines(text, 40))
+    end
+    local apk = text:match("apk: ([^\n]+)")
+    local metapath = text:match("metadata: ([^\n]+)")
+    local sha = text:match("sha256: ([0-9a-f]+)")
+    if not apk or not util.exists(apk) then
+      fail("love: the Android build produced no APK for %s (log: %s)", abi, log)
+    end
+    apks[#apks + 1] = {
+      abi = abi, arch = arch, apk = util.absolute(apk),
+      metadata = metapath and util.absolute(metapath) or nil,
+      sha256 = sha, registry = registry, meta = meta,
+      build_dir = adir, log = log, assets = asset_count,
+    }
+  end
+  local artifact = {
+    platform = "android", mode = mode, abis = abis, apks = apks,
+    apk = apks[1].apk, metadata = apks[1].metadata,
+    registry = apks[1].registry, meta = apks[1].meta,
+    build_dir = util.join(build_dir, "android"), log = apks[1].log,
+  }
+  return artifact
 end
 
 --- The asset-only game directory the executable reads through
@@ -841,6 +1250,7 @@ end
 -- Returns the package directory.
 function M.package(plan, artifact, opts)
   opts = opts or {}
+  if plan.platform == "android" then return M.package_android(plan, artifact, opts) end
   M.check(plan, opts)
   local out = util.absolute(opts.out or util.join(plan.build_dir, "package"))
   local data = M.stage_assets(plan)
@@ -906,9 +1316,73 @@ function M.package(plan, artifact, opts)
   return out
 end
 
+--- Package the built Android APK(s): APK + metadata + license notices.
+function M.package_android(plan, artifact, opts)
+  opts = opts or {}
+  M.check(plan, opts)
+  local out_root = util.absolute(opts.out or util.join(plan.build_dir, "package"))
+  local script = util.absolute(sdk_tool(plan, "love/android/love_android_package.sh"))
+  local packages = {}
+  local list = artifact.apks or {}
+  if #list == 0 then fail("love: no built Android APK to package") end
+  for _, entry in ipairs(list) do
+    local outdir = #list == 1 and out_root or util.join(out_root, entry.abi)
+    local log = util.join(entry.build_dir or plan.build_dir, "package.log")
+    util.mkdir_p(util.dirname(log))
+    local cmd = table.concat({
+      "bash", util.shell_quote(script), util.shell_quote(entry.apk),
+      util.shell_quote(entry.metadata or ""), util.shell_quote(outdir),
+      util.shell_quote(util.absolute(plan.engine)), util.shell_quote(util.absolute(plan.sdk)),
+    }, " ")
+    if not util.exec(cmd .. " > " .. util.shell_quote(log) .. " 2>&1") then
+      fail("love: Android packaging failed for %s (log: %s)\n  %s",
+        entry.abi, log, tail_lines(util.read_file(log) or "", 30))
+    end
+    packages[#packages + 1] = outdir
+  end
+  return out_root
+end
+
+--- Run an Android APK through adb (install, start, log output).
+function M.run_android(plan, artifact, opts)
+  opts = opts or {}
+  M.check(plan, opts)
+  local list = artifact.apks or {}
+  if #list == 0 then fail("love: no built Android APK to run") end
+  local entry = list[1]
+  if #list > 1 then
+    local wanted = opts.abi
+    if not wanted or wanted == "" then
+      fail("love: multiple APKs were built; choose one with --abi arm64-v8a or --abi x86_64")
+    end
+    local abis = M.android_abi_list(wanted)
+    entry = nil
+    for _, item in ipairs(list) do
+      if abis and #abis == 1 and item.abi == abis[1] then entry = item end
+    end
+    if not entry then fail("love: no built APK matches --abi %q", tostring(wanted)) end
+  end
+  local script = util.absolute(sdk_tool(plan, "love/android/love_android_run.sh"))
+  local args = {
+    "bash", util.shell_quote(script), util.shell_quote(entry.apk),
+    "--application-id", util.shell_quote(plan.android_config.application_id),
+  }
+  if opts.serial and opts.serial ~= "" then
+    args[#args + 1] = "--serial"; args[#args + 1] = util.shell_quote(opts.serial)
+  end
+  if opts.timeout and tonumber(opts.timeout) and tonumber(opts.timeout) > 0 then
+    args[#args + 1] = "--timeout"; args[#args + 1] = tostring(opts.timeout)
+  end
+  if opts.detach then args[#args + 1] = "--detach" end
+  local cmd = table.concat(args, " ")
+  local ok, code = util.exec(cmd)
+  return ok, code
+end
+
 --- Run the built game with the staged assets.  Returns success, exit code.
 function M.run(plan, artifact, opts)
   opts = opts or {}
+  if plan.platform == "android" then return M.run_android(plan, artifact, opts) end
   M.check(plan, opts)
   local data = M.stage_assets(plan)
   local libpath = M.library_path(util.absolute(plan.build_dir))

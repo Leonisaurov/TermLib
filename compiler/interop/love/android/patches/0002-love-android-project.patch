@@ -1,0 +1,94 @@
+--- a/love/build.gradle
++++ b/love/build.gradle
+@@ -7,22 +7,29 @@
+     // and http://stackoverflow.com/questions/27277433/why-does-gradle-build-my-module-in-release-mode-when-the-app-is-in-debug
+     // defaultPublishConfig "debug"
+     namespace "org.love2d.android"
+-    ndkVersion '25.2.9519653'
++    def luancNdkPath = project.findProperty("luanc.ndkPath")
++    if (luancNdkPath) {
++        ndkPath luancNdkPath
++    } else {
++        ndkVersion project.findProperty("luanc.ndkVersion") ?: '25.2.9519653'
++    }
++    buildToolsVersion project.findProperty("luanc.buildToolsVersion") ?: "34.0.0"
+ 
+     defaultConfig {
+-        minSdk 16
+-        compileSdk 34
+-        targetSdk 34
++        minSdk project.findProperty("luanc.minSdk").toInteger()
++        compileSdk project.findProperty("luanc.compileSdk").toInteger()
++        targetSdk project.findProperty("luanc.targetSdk").toInteger()
+         externalNativeBuild {
+             ndkBuild {
+-                arguments "-j" + Runtime.runtime.availableProcessors()
++                arguments "-j" + (project.findProperty("luanc.jobs") ?: Runtime.runtime.availableProcessors())
+             }
+         }
+         ndk {
+             // Specifies the ABI configurations of your native
+             // libraries Gradle should build and package with your APK.
+             // noinspection ChromeOsAbiSupport
+-            abiFilters 'armeabi-v7a', 'arm64-v8a'
++            def luancAbis = project.findProperty("luanc.abi").toString().split(',')
++            abiFilters(*luancAbis)
+             debugSymbolLevel 'SYMBOL_TABLE'
+         }
+     }
+@@ -66,12 +73,6 @@
+             minifyEnabled true
+             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+         }
+-        debug {
+-            ndk {
+-                // noinspection ChromeOsAbiSupport
+-                abiFilters += 'x86_64'
+-            }
+-        }
+     }
+     flavorDimensions = ['mode']
+     productFlavors {
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -4,15 +4,21 @@
+ 
+ android {
+     namespace "org.love2d.android.executable"
+-    ndkVersion '25.2.9519653'
++    def luancNdkPath = project.findProperty("luanc.ndkPath")
++    if (luancNdkPath) {
++        ndkPath luancNdkPath
++    } else {
++        ndkVersion project.findProperty("luanc.ndkVersion") ?: '25.2.9519653'
++    }
++    buildToolsVersion project.findProperty("luanc.buildToolsVersion") ?: "34.0.0"
+ 
+     defaultConfig {
+         applicationId project.properties["app.application_id"]
+         versionCode project.properties["app.version_code"].toInteger()
+         versionName project.properties["app.version_name"]
+-        minSdk 16
+-        compileSdk 34
+-        targetSdk 34
++        minSdk project.findProperty("luanc.minSdk").toInteger()
++        compileSdk project.findProperty("luanc.compileSdk").toInteger()
++        targetSdk project.findProperty("luanc.targetSdk").toInteger()
+         
+         def getAppName = {
+             def nameArray = project.properties["app.name_byte_array"]
+--- a/love/src/jni/Application.mk
++++ b/love/src/jni/Application.mk
+@@ -2,10 +2,10 @@
+ # See CPLUSPLUS-SUPPORT.html in the NDK documentation for more information
+ # APP_STL := stlport_static 
+ APP_STL := c++_shared
+-APP_ABI := armeabi-v7a
++APP_ABI := arm64-v8a x86_64
+ APP_CPPFLAGS := -frtti
+ APP_LDFLAGS := -llog -landroid -lz -fuse-ld=lld
+-APP_PLATFORM := 10
++APP_PLATFORM := 21
+ NDK_TOOLCHAIN_VERSION := clang
+ 
+ # Fix for building on Windows

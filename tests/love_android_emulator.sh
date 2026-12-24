@@ -1,0 +1,398 @@
+#!/usr/bin/env bash
+# Functional Android emulator/device validation for a LOVE Android APK.
+#
+# Drives the real installed application through adb: cold start, assets,
+# graphics/shader/canvas, single touch, swipe, simultaneous two-finger touch
+# (evdev protocol-B injection), keyboard, audio/music, HOME pause + resume,
+# orientation/resize, QUIT button clean exit, persistent save across a cold
+# restart, Android BACK termination, screenshots and resource metrics.
+#
+# usage:
+#   tests/love_android_emulator.sh <apk> <workdir> [--label NAME]
+#                                  [--application-id ID] [--serial SERIAL]
+#
+# Requires an already booted emulator/device (or ANDROID_SERIAL).  The image
+# must be debuggable with root adb for the two-finger evdev injection
+# (google_apis AOSP emulator image).
+set -euo pipefail
+
+[ $# -ge 2 ] || { echo "usage: tests/love_android_emulator.sh <apk> <workdir> [options]" >&2; exit 2; }
+APK=$1; WORK=$2; shift 2
+LABEL=native; APP_ID=""; SERIAL=${ANDROID_SERIAL:-}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --label) LABEL=$2; shift 2 ;;
+    --application-id) APP_ID=$2; shift 2 ;;
+    --serial) SERIAL=$2; shift 2 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+[ -f "$APK" ] || { echo "APK not found: $APK" >&2; exit 2; }
+APK=$(cd "$(dirname "$APK")" && pwd)/$(basename "$APK")
+mkdir -p "$WORK"
+WORK=$(cd "$WORK" && pwd)
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+if command -v adb >/dev/null 2>&1; then ADB_BIN=adb;
+elif [ -x "${ANDROID_SDK_ROOT:-}/platform-tools/adb" ]; then ADB_BIN="${ANDROID_SDK_ROOT}/platform-tools/adb";
+elif [ -x "${ANDROID_HOME:-}/platform-tools/adb" ]; then ADB_BIN="${ANDROID_HOME}/platform-tools/adb";
+else echo "adb not found on PATH or ANDROID_HOME" >&2; exit 2; fi
+ADB=("$ADB_BIN")
+[ -n "$SERIAL" ] && ADB+=(-s "$SERIAL")
+if [ -z "$APP_ID" ]; then
+  META="$(dirname "$APK")/love-android.json"
+  if [ -f "$META" ]; then
+    APP_ID=$(sed -n 's/.*"application_id": "\([^"]*\)".*/\1/p' "$META" | head -1)
+  fi
+fi
+[ -n "$APP_ID" ] || { echo "application id not given and no love-android.json next to APK" >&2; exit 2; }
+ACTIVITY="$APP_ID/org.love2d.android.GameActivity"
+IDENTITY=termlib_love_android_test
+LOGCAT="$WORK/logcat.txt"
+LOG="$WORK/termlib.log"
+METRICS="$WORK/metrics.json"
+
+fail() {
+  echo "ANDROID-TEST($LABEL) FAIL: $*" >&2
+  "${ADB[@]}" logcat -d -v time 2>/dev/null | grep -E 'TERMLIB_ANDROID|FATAL EXCEPTION|AndroidRuntime|SDL/APP|libc' | tail -160 >&2 || true
+  exit 1
+}
+note() { echo "== [$LABEL] $*"; }
+
+grab() {
+  "${ADB[@]}" logcat -d -v time > "$LOGCAT" 2>/dev/null || true
+  grep 'TERMLIB_ANDROID' "$LOGCAT" > "$LOG" 2>/dev/null || true
+}
+count_re() { grep -c -E "$1" "$LOG" 2>/dev/null || true; }
+latest() { grep -E "$1" "$LOG" 2>/dev/null | tail -1 || true; }
+wait_re() {
+  local pattern=$1 min=$2 timeout=$3 what=$4 deadline=$((SECONDS + $3)) n
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    grab
+    n=$(count_re "$pattern")
+    [ "${n:-0}" -ge "$min" ] && return 0
+    sleep 0.5
+  done
+  fail "timeout after ${timeout}s waiting for $what (pattern '$pattern', wanted >= $min, got ${n:-0})"
+}
+field() {
+  local line=$1 key=$2 tok
+  for tok in $line; do
+    case "$tok" in "$key="*) echo "${tok#*=}"; return 0 ;; esac
+  done
+  return 1
+}
+assert_field() {
+  local line=$1 key=$2 expected=$3 got
+  got=$(field "$line" "$key" || true)
+  [ "$got" = "$expected" ] || fail "expected $key=$expected, got '${got:-<missing>}' in: $line"
+}
+assert_num_gt() {
+  local line=$1 key=$2 min=$3 got
+  got=$(field "$line" "$key" || true)
+  [ -n "$got" ] || fail "missing $key in: $line"
+  awk -v v="$got" -v m="$min" 'BEGIN { exit !(v > m) }' \
+    || fail "expected $key > $min, got $got in: $line"
+}
+start_app() {
+  local out=$1
+  "${ADB[@]}" shell am start -W -n "$ACTIVITY" > "$out" 2>&1 || true
+  tr -d '\r' < "$out"
+  grep -q 'Status: ok' "$out" || { cat "$out" >&2; fail "am start did not succeed"; }
+}
+pid_of() { "${ADB[@]}" shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | awk '{print $1}' || true; }
+screenshot() {
+  local name=$1
+  "${ADB[@]}" exec-out screencap -p > "$WORK/$name" 2>/dev/null || true
+  [ -s "$WORK/$name" ] || fail "screencap $name is empty"
+  python3 "$REPO/tests/png_stats.py" "$WORK/$name" || fail "screenshot $name is blank/unreadable"
+}
+pull_app_file() {
+  local name=$1 dest=$2 path
+  path=$("${ADB[@]}" shell "find /data/data/$APP_ID /data/user/0/$APP_ID -name '$name' 2>/dev/null | head -1" | tr -d '\r' || true)
+  [ -n "$path" ] || fail "app file $name not found under /data/data/$APP_ID"
+  "${ADB[@]}" exec-out cat "$path" > "$dest"
+  [ -s "$dest" ] || fail "app file $name could not be read"
+  echo "$path"
+}
+
+note "setup: wait for device, root adb, screen on, animations off"
+"${ADB[@]}" wait-for-device
+"${ADB[@]}" root >/dev/null 2>&1 || true
+"${ADB[@]}" wait-for-device
+"${ADB[@]}" shell setenforce 0 >/dev/null 2>&1 || true
+"${ADB[@]}" shell input keyevent 224 >/dev/null 2>&1 || true
+"${ADB[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true
+SCREEN=$("${ADB[@]}" shell wm size | tr -d '\r' | sed -n 's/^Physical size: *//p' | head -1)
+[ -n "$SCREEN" ] || SCREEN=$("${ADB[@]}" shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | head -1)
+W=${SCREEN%x*}; H=${SCREEN#*x}
+[ -n "$W" ] && [ -n "$H" ] || fail "cannot read screen size ($SCREEN)"
+note "screen ${W}x${H}"
+
+note "install fresh APK"
+"${ADB[@]}" uninstall "$APP_ID" >/dev/null 2>&1 || true
+"${ADB[@]}" shell rm -rf "/data/data/$APP_ID" >/dev/null 2>&1 || true
+INSTALL_OUT=$("${ADB[@]}" install "$APK" 2>&1 | tr -d '\r' || true)
+echo "$INSTALL_OUT"
+echo "$INSTALL_OUT" | grep -q 'Success' || fail "adb install failed"
+
+# ----------------------------------------------------------- cold start #1 --
+note "cold start: launch and wait for native READY"
+"${ADB[@]}" logcat -c
+START1=$WORK/start1.txt
+start_app "$START1" >/dev/null
+wait_re 'TERMLIB_ANDROID READY' 1 180 "READY from love.load"
+grab
+READY=$(latest 'TERMLIB_ANDROID READY')
+echo "$READY"
+assert_field "$READY" os Android
+assert_field "$READY" identity "$IDENTITY"
+assert_field "$READY" image 32x32
+assert_field "$READY" sheet_frames 4
+assert_field "$READY" canvas true
+assert_field "$READY" shader true
+assert_field "$READY" shader_uniform true
+assert_field "$READY" fonts 2
+assert_num_gt "$READY" audio_blip 0
+assert_num_gt "$READY" music 0
+FIRST_START_MS=$(sed -n 's/^TotalTime: *\([0-9]*\).*/\1/p' "$START1" | head -1)
+FIRST_THIS_MS=$(sed -n 's/^ThisTime: *\([0-9]*\).*/\1/p' "$START1" | head -1)
+note "startup TotalTime=${FIRST_START_MS:-?}ms ThisTime=${FIRST_THIS_MS:-?}ms"
+
+note "rendering + audio/music evidence"
+wait_re 'TERMLIB_ANDROID STATE' 1 30 "first STATE line"
+wait_re 'TERMLIB_ANDROID READY' 2 30 "READY after 30 frames"
+grab
+STATE=$(latest 'TERMLIB_ANDROID STATE')
+assert_num_gt "$STATE" frames 5
+screenshot screen-ready.png
+# Wait for the streaming music clock to advance.
+AUDIO_OK=0
+for _ in $(seq 1 30); do
+  grab
+  T1=$(field "$(latest 'TERMLIB_ANDROID STATE')" music_tell || echo 0)
+  sleep 0.5
+  grab
+  T2=$(field "$(latest 'TERMLIB_ANDROID STATE')" music_tell || echo 0)
+  if awk -v a="$T1" -v b="$T2" 'BEGIN { exit !(a > 0.05 && b > a) }'; then AUDIO_OK=1; break; fi
+done
+[ "$AUDIO_OK" = 1 ] || fail "streaming music did not advance (music_tell=$T1..$T2)"
+note "music stream advanced ${T1}s -> ${T2}s"
+
+note "single touch tap + swipe"
+grab; BEFORE_TOUCH=$(count_re 'EVENT touchpressed')
+"${ADB[@]}" shell input tap $((W / 2)) $((H / 2))
+wait_re 'EVENT touchpressed' $((BEFORE_TOUCH + 1)) 15 "tap touchpressed"
+grab; BEFORE_REL=$(count_re 'EVENT touchreleased'); BEFORE_SCORE=$(field "$(latest 'TERMLIB_ANDROID STATE')" score || echo 0)
+"${ADB[@]}" shell input swipe $((W / 2)) $((H / 2)) $((W / 2 + 90)) $((H / 2 + 60)) 300
+wait_re 'EVENT touchreleased' $((BEFORE_REL + 1)) 15 "swipe touchreleased"
+wait_re 'EVENT touchmoved' 1 15 "swipe touchmoved"
+grab
+STATE=$(latest 'TERMLIB_ANDROID STATE')
+assert_num_gt "$STATE" touch_moves 0
+assert_num_gt "$STATE" touch_releases 0
+assert_num_gt "$STATE" score "$BEFORE_SCORE"
+assert_num_gt "$STATE" saves 0
+assert_num_gt "$STATE" blips 0
+
+note "simultaneous two-finger touch (protocol-B evdev injection)"
+grab
+BEFORE_TP=$(count_re 'EVENT touchpressed')
+BEFORE_TM=$(field "$(latest 'TERMLIB_ANDROID STATE')" touch_moves || echo 0)
+python3 "$REPO/tests/android_multitouch.py" ${SERIAL:+--serial "$SERIAL"} --width "$W" --height "$H" \
+  > "$WORK/multitouch.log" 2>&1 || { cat "$WORK/multitouch.log" >&2; fail "multi-touch injection failed"; }
+cat "$WORK/multitouch.log"
+wait_re 'EVENT touchpressed' $((BEFORE_TP + 2)) 15 "two touchpressed events"
+wait_re 'EVENT touchmoved' 1 15 "two-finger touchmoved"
+grab
+# Wait for a STATE tick after the multi-touch so max_touches is observed.
+MAX_T=0
+for _ in $(seq 1 20); do
+  grab
+  STATE=$(latest 'TERMLIB_ANDROID STATE')
+  MAX_T=$(field "$STATE" max_touches || echo 0)
+  [ "${MAX_T:-0}" -ge 2 ] && break
+  sleep 0.5
+done
+[ "${MAX_T:-0}" -ge 2 ] || fail "SD card/Lua did not observe two simultaneous touches (max_touches=${MAX_T:-?})"
+assert_num_gt "$STATE" touches 2
+note "multi-touch observed: max_touches=$MAX_T"
+
+note "keyboard input"
+grab; BEFORE_KEY=$(count_re 'EVENT keypressed')
+"${ADB[@]}" shell input keyevent KEYCODE_DPAD_RIGHT
+wait_re 'EVENT keypressed' $((BEFORE_KEY + 1)) 15 "D-pad right keypressed"
+"${ADB[@]}" shell input keyevent KEYCODE_DPAD_LEFT
+wait_re 'EVENT keypressed' $((BEFORE_KEY + 2)) 15 "D-pad left keypressed"
+grab
+grep -q 'keypressed key=right' "$LOG" || fail "LÖVE did not receive the right key"
+grep -q 'keypressed key=left' "$LOG" || fail "LÖVE did not receive the left key"
+
+note "pause/resume: HOME then foreground"
+grab
+FRAMES_BEFORE=$(field "$(latest 'TERMLIB_ANDROID STATE')" frames || echo 0)
+FOCUS_BEFORE=$(count_re 'EVENT focus')
+"${ADB[@]}" shell input keyevent KEYCODE_HOME
+wait_re 'EVENT focus value=false' $((FOCUS_BEFORE + 1)) 15 "focus lost on HOME"
+[ -n "$(pid_of)" ] || fail "process died on HOME pause"
+sleep 1
+"${ADB[@]}" shell am start -W -n "$ACTIVITY" > "$WORK/resume.txt" 2>&1 || true
+grep -q 'Status: ok' "$WORK/resume.txt" || { cat "$WORK/resume.txt" >&2; fail "resume am start failed"; }
+# The app must render again (frames advance) and report focus/visible changes.
+RESUMED=0
+for _ in $(seq 1 30); do
+  grab
+  FRAMES_AFTER=$(field "$(latest 'TERMLIB_ANDROID STATE')" frames || echo 0)
+  if [ "${FRAMES_AFTER:-0}" -gt $((FRAMES_BEFORE + 5)) ]; then RESUMED=1; break; fi
+  sleep 0.5
+done
+[ "$RESUMED" = 1 ] || fail "frames did not resume after pause/resume ($FRAMES_BEFORE -> ${FRAMES_AFTER:-?})"
+grab
+FOCUS_AFTER=$(count_re 'EVENT focus')
+[ "$FOCUS_AFTER" -ge $((FOCUS_BEFORE + 2)) ] || fail "focus loss/gain events missing ($FOCUS_BEFORE -> $FOCUS_AFTER)"
+note "pause/resume verified: frames $FRAMES_BEFORE -> $FRAMES_AFTER, focus events $FOCUS_BEFORE -> $FOCUS_AFTER"
+
+note "orientation/resize"
+grab
+RESIZE_BEFORE=$(count_re 'EVENT resize')
+WIN_BEFORE=$(field "$(latest 'TERMLIB_ANDROID STATE')" window || echo "")
+"${ADB[@]}" emu rotate >/dev/null 2>&1 || true
+ROTATED=0
+for _ in $(seq 1 30); do
+  grab
+  RESIZE_AFTER=$(count_re 'EVENT resize')
+  if [ "${RESIZE_AFTER:-0}" -gt "${RESIZE_BEFORE:-0}" ]; then ROTATED=1; break; fi
+  sleep 0.5
+done
+if [ "$ROTATED" = 0 ]; then
+  # Fallback: a locked user rotation / forced display rotation.
+  "${ADB[@]}" shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+  "${ADB[@]}" shell settings put system user_rotation 1 >/dev/null 2>&1 || true
+  "${ADB[@]}" shell cmd window user-rotation lock 1 >/dev/null 2>&1 || true
+  for _ in $(seq 1 20); do
+    grab
+    RESIZE_AFTER=$(count_re 'EVENT resize')
+    if [ "${RESIZE_AFTER:-0}" -gt "${RESIZE_BEFORE:-0}" ]; then ROTATED=1; break; fi
+    sleep 0.5
+  done
+fi
+[ "$ROTATED" = 1 ] || fail "orientation change did not produce a LÖVE resize event (resize count ${RESIZE_BEFORE:-0})"
+sleep 1
+grab
+WIN_AFTER=$(field "$(latest 'TERMLIB_ANDROID STATE')" window || echo "")
+[ "$WIN_BEFORE" != "$WIN_AFTER" ] || fail "window dimensions did not change after rotation ($WIN_BEFORE -> $WIN_AFTER)"
+note "orientation/resize verified: $WIN_BEFORE -> $WIN_AFTER"
+sleep 1
+screenshot screen-rotated.png
+
+note "collect resource metrics"
+PID=$(pid_of)
+"${ADB[@]}" shell dumpsys meminfo "$APP_ID" > "$WORK/meminfo.txt" 2>/dev/null || true
+"${ADB[@]}" shell top -b -n 1 -p "$PID" > "$WORK/top.txt" 2>/dev/null || true
+grab
+STATE=$(latest 'TERMLIB_ANDROID STATE')
+FRAMES=$(field "$STATE" frames || echo 0)
+ELAPSED=$(field "$STATE" elapsed || echo 0)
+GC_KB=$(field "$STATE" gc_kb || echo 0)
+MUSIC_TELL=$(field "$STATE" music_tell || echo 0)
+
+note "clean exit through the in-game QUIT button"
+grab
+FINAL_BEFORE=$(count_re 'TERMLIB_ANDROID FINAL')
+QUITBTN=$(field "$(latest 'TERMLIB_ANDROID STATE')" quitbtn || true)
+[ -n "$QUITBTN" ] || fail "no quitbtn coordinates in STATE"
+QX=${QUITBTN%,*}; QY=${QUITBTN#*,}
+"${ADB[@]}" shell input tap "$QX" "$QY"
+wait_re 'TERMLIB_ANDROID FINAL' $((FINAL_BEFORE + 1)) 15 "FINAL line after QUIT"
+grab
+FINAL1=$(latest 'TERMLIB_ANDROID FINAL')
+echo "$FINAL1"
+assert_field "$FINAL1" reason quit-button
+SAVED_SCORE=$(field "$FINAL1" score || echo 0)
+[ "${SAVED_SCORE:-0}" -gt 0 ] || fail "no score accumulated before exit"
+# Process must end after the quit action.
+GONE=0
+for _ in $(seq 1 30); do [ -z "$(pid_of)" ] && { GONE=1; break; }; sleep 0.5; done
+[ "$GONE" = 1 ] || fail "process did not exit after QUIT button"
+# The engine screenshot and the save file exist in the app's persistent storage.
+FRAME_DEST="$WORK/app-frame.png"
+FRAME_PATH=$(pull_app_file termlib_frame.png "$FRAME_DEST")
+note "engine capture: $FRAME_PATH"
+python3 "$REPO/tests/png_stats.py" "$FRAME_DEST" || fail "engine framebuffer capture is blank/unreadable"
+SAVE_PATH=$("${ADB[@]}" shell "find /data/data/$APP_ID /data/user/0/$APP_ID -name termlib_save.txt 2>/dev/null | head -1" | tr -d '\r' || true)
+[ -n "$SAVE_PATH" ] || fail "persistent save file not found"
+SAVE_VALUE=$("${ADB[@]}" shell "cat '$SAVE_PATH'" | tr -d '\r' || true)
+[ "$SAVE_VALUE" = "$SAVED_SCORE" ] || fail "save file '$SAVE_VALUE' != FINAL score $SAVED_SCORE"
+note "persistent save file: $SAVE_PATH = $SAVE_VALUE"
+"${ADB[@]}" logcat -d -v time > "$WORK/logcat-run1.txt" 2>/dev/null || true
+
+note "cold restart #2: persistent save must be loaded"
+"${ADB[@]}" logcat -c
+START2=$WORK/start2.txt
+start_app "$START2" >/dev/null
+wait_re 'TERMLIB_ANDROID READY' 1 180 "READY after restart"
+wait_re 'TERMLIB_ANDROID READY' 2 30 "READY (frame 30) after restart"
+grab
+READY2=$(latest 'TERMLIB_ANDROID READY')
+assert_num_gt "$READY2" loaded_score $((SAVED_SCORE - 1))
+note "restart loaded persistent score $(field "$READY2" loaded_score || echo '?') (saved $SAVED_SCORE)"
+SECOND_START_MS=$(sed -n 's/^TotalTime: *\([0-9]*\).*/\1/p' "$START2" | head -1)
+note "warm/cold restart TotalTime=${SECOND_START_MS:-?}ms"
+screenshot screen-restarted.png
+
+note "Android BACK button terminates the activity cleanly"
+"${ADB[@]}" shell input keyevent KEYCODE_BACK
+BACK_GONE=0
+for _ in $(seq 1 30); do [ -z "$(pid_of)" ] && { BACK_GONE=1; break; }; sleep 0.5; done
+[ "$BACK_GONE" = 1 ] || fail "process did not end after Android BACK"
+grab
+if grep -Eq 'FATAL EXCEPTION|AndroidRuntime: *FATAL|Fatal signal|SIGSEGV' "$LOGCAT"; then
+  fail "crash signature in logcat after BACK"
+fi
+"${ADB[@]}" logcat -d -v time > "$WORK/logcat-run2.txt" 2>/dev/null || true
+note "BACK termination verified: no crash signature, process ended"
+
+# ---------------------------------------------------------------- metrics --
+PSS_KB=$(awk '
+  /TOTAL PSS:/ { for (i=1;i<=NF;i++) if ($i=="PSS:") { print $(i+1); exit } }
+  /^ *TOTAL +[0-9]+/ { print $2; exit }
+' "$WORK/meminfo.txt" 2>/dev/null || echo "")
+CPU_PCT=$(awk '
+  /%CPU/ && /TIME\+/ { next }
+  { for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+%$/) { print $i; exit } }
+' "$WORK/top.txt" 2>/dev/null || echo "")
+APK_BYTES=$(wc -c < "$APK" | tr -d ' ')
+python3 - "$METRICS" "$LABEL" "$APK" "$APK_BYTES" "${FIRST_START_MS:-0}" "${FIRST_THIS_MS:-0}" \
+  "${SECOND_START_MS:-0}" "$FRAMES" "$ELAPSED" "$GC_KB" "${PSS_KB:-0}" "${CPU_PCT:-0}" \
+  "$MAX_T" "$SAVED_SCORE" "$MUSIC_TELL" <<'PY'
+import json, sys
+out, label, apk, apk_bytes, start_ms, this_ms, start2_ms, frames, elapsed, gc_kb, pss_kb, cpu, max_t, score, music = sys.argv[1:16]
+frames_f = float(frames or 0); elapsed_f = float(elapsed or 0)
+avg_ms = (elapsed_f * 1000.0 / frames_f) if frames_f > 0 else 0.0
+data = {
+    "label": label,
+    "apk": apk,
+    "apk_bytes": int(apk_bytes),
+    "cold_start_am_total_ms": int(start_ms),
+    "cold_start_am_this_ms": int(this_ms),
+    "restart_am_total_ms": int(start2_ms),
+    "game_frames": int(frames_f),
+    "game_elapsed_s": elapsed_f,
+    "avg_frame_ms": round(avg_ms, 3),
+    "game_gc_kb": int(float(gc_kb or 0)),
+    "mem_total_pss_kb": int(pss_kb) if pss_kb.isdigit() else 0,
+    "cpu_percent": cpu,
+    "max_simultaneous_touches": int(max_t),
+    "final_score": int(score),
+    "music_tell_s": float(music or 0),
+    "screenshots": ["screen-ready.png", "screen-rotated.png", "screen-restarted.png", "app-frame.png"],
+}
+with open(out, "w") as fh:
+    json.dump(data, fh, indent=2)
+    fh.write("\n")
+print("METRICS " + json.dumps(data, separators=(",", ":")))
+PY
+echo "ANDROID-TEST($LABEL): PASS (apk=$(basename "$APK"), cold=${FIRST_START_MS:-?}ms, max_touches=$MAX_T, score=$SAVED_SCORE)"

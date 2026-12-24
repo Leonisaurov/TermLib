@@ -115,8 +115,15 @@ function M.parse_args(argv)
       opts.luanc_root = a:match("=(.*)$")
     elseif a:match("^%-%-[%w_]+=") then
       local k, v = a:match("^%-%-([%w_]+)=(.*)$")
-      opts.config = opts.config or {}
-      opts.config[k] = v
+      if k == "platform" then opts.platform = v
+      elseif k == "abi" then opts.abi = v
+      elseif k == "serial" then opts.serial = v
+      elseif k == "timeout" then opts.timeout = tonumber(v) or 0
+      elseif k == "out" or k == "output" then opts.out = v
+      else
+        opts.config = opts.config or {}
+        opts.config[k] = v
+      end
     elseif a == "--offline" then
       opts.offline = true
     elseif a == "--objcache" then
@@ -175,6 +182,35 @@ function M.parse_args(argv)
     elseif a == "--repo" then
       i = i + 1
       opts.repo = argv[i]
+    elseif a == "--platform" then
+      i = i + 1
+      opts.platform = argv[i]
+    elseif a:match("^%-%-platform=") then
+      opts.platform = a:match("=(.*)$")
+    elseif a == "--abi" then
+      i = i + 1
+      opts.abi = argv[i]
+    elseif a:match("^%-%-abi=") then
+      opts.abi = a:match("=(.*)$")
+    elseif a == "--serial" then
+      i = i + 1
+      opts.serial = argv[i]
+    elseif a:match("^%-%-serial=") then
+      opts.serial = a:match("=(.*)$")
+    elseif a == "--timeout" then
+      i = i + 1
+      opts.timeout = tonumber(argv[i]) or 0
+    elseif a:match("^%-%-timeout=") then
+      opts.timeout = tonumber(a:match("=(.*)$")) or 0
+    elseif a == "--detach" then
+      opts.detach = true
+    elseif a == "--out" or a == "--output" then
+      i = i + 1
+      opts.out = argv[i]
+    elseif a:match("^%-%-out=") then
+      opts.out = a:match("=(.*)$")
+    elseif a:match("^%-%-output=") then
+      opts.out = a:match("=(.*)$")
     elseif a == "-F" or a == "--force" then
       opts.force = true
     elseif a == "-n" or a == "--dry-run" then
