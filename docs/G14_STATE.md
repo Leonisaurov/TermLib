@@ -83,13 +83,20 @@ only, and QA-021's context-dependent assertion stays in the E2E.
 ## G14.4 - Xmake compatibility
 
 Pending corpus projects and their classification (G12 campaign: 24/30
-equivalent): raylib-xmake-starter (libxcb source build needs `python3-xcbgen`
-while the Xmake side used cached packages - environment-dependent),
-benchbox and xmake-template (they use Xmake's internal modules - a Xmake
-internal dependency, not a general LuaMake gap), AmelieHeinrich_Termina and
-ttp (both sides fail), pybind11_xmake (LuaMake built it, Xmake failed).
-Priority is a general capability over a per-project exception, and the next
-run must be a symmetric campaign in Actions.
+equivalent), with the class that matters for the next run:
+
+| Project | Class | Cause / next step |
+| --- | --- | --- |
+| raylib-xmake-starter | **infrastructure** | the libxcb source build needs `python3-xcbgen`; it was missing from the corpus image. Added to `.github/workflows/corpus.yml`; a selective run verifies it |
+| benchbox | Xmake internals | the Boost recipe imports xmake-repo's own `cmake/install.lua`; not a public Xmake gap |
+| xmake-template | Xmake internals | the project itself imports Xmake's internal modules (`core.project.config`) |
+| AmelieHeinrich_Termina | infrastructure / both-fail | GLFW C sources do not compile in the runner; Xmake fails identically, so this is not a LuaMake incompatibility |
+| ttp | both-fail | `tbox dev` is a git-branch version Xmake cannot build either |
+| pybind11_xmake | divergent | LuaMake built it and the Xmake side failed in that run; environment, not a LuaMake incompatibility |
+
+No per-project exception was added: the only change here is a general build
+dependency of the image. The next campaign must be symmetric and run in
+Actions (`workflow_dispatch`, `manifest=corpus/g10_manifest.lua`).
 
 ## G14.5 - Distribution preparation
 
