@@ -280,6 +280,13 @@ one.  Reproduce the stress run with:
 
 ### CI state (I5)
 
+**Full matrix green in run 51511073378 on `9c682b9`** (11 jobs): LOVE Native
+Linux x86-64, native Linux ARM64, Windows x86-64 distribution and macOS
+arm64; interop gcc and clang; ASan + UBSan + GC stress; QEMU aarch64; the
+Android and Windows compile jobs; and the macOS interop suite (after a
+rerun of a job GitHub had cancelled in the arm64 runner queue, a capacity
+incident, not a product result).
+
 Run **51245312991** on `bcf27bf` has the LOVE Native (Linux) job **green**:
 L1 (`input: 3 key moves, paddle 270.0 -> 439.4`), L2, L3 (threads, channels,
 thread errors and restart verified) and the new `L3 stress: 8 runs under GC
