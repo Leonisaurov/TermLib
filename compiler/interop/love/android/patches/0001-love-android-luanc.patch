@@ -76,10 +76,10 @@ index c10ef99..44ad914 100644
  	if (asset)
 diff --git a/src/common/android_luanc.cpp b/src/common/android_luanc.cpp
 new file mode 100644
-index 0000000..78ce2cd
+index 0000000..d09254c
 --- /dev/null
 +++ b/src/common/android_luanc.cpp
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,296 @@
 +/**
 + * Copyright (c) 2006-2023 LOVE Development Team
 + *
@@ -105,38 +105,41 @@ index 0000000..78ce2cd
 +#if defined(LOVE_ANDROID) && defined(LOVE_LUANC)
 +
 +#include <SDL.h>
++#include <jni.h>
 +#include <pthread.h>
 +#include <stdint.h>
-+#include <atomic>
++#include <stddef.h>
++#include <string.h>
 +
 +extern "C" {
 +	#include <lua.h>
 +}
 +
-+#include "luanc/lnc_host.h"
-+
-+extern "C" int love_android_bridge_call(lua_State *L, lua_CFunction fn, void *bridge_sp);
-+
 +/*
-+ * LuaNC executes game coroutines on separately mmap'ed C stacks.  ART only
-+ * allows a JNI transition from the pthread stack it recorded for the calling
-+ * thread; a JNI call made directly from a coroutine stack is rejected as a
++ * LuaNC runs game coroutines on separately mmap'ed C stacks.  ART only accepts
++ * a JNI transition from the pthread stack it recorded for the calling thread;
++ * a JNI call made directly from a coroutine stack fails as a JNI
 + * StackOverflowError before the Java method runs.
 + *
-+ * LÖVE's Android backend and SDL reach JNI through many engine wrappers.
-+ * Rather than special-casing individual APIs, the SDK's C-function trampoline
-+ * has a host hook: every C function called from Lua can be run on a small
-+ * bridge area inside the host pthread's own stack mapping when the current
-+ * stack is not the host stack.  The Lua value stack is heap storage, so only
-+ * the C stack moves; return values, errors and longjmps are unchanged.
++ * Rather than moving Lua C functions (which could disturb LuaNC's own C-stack
++ * accounting for nested lua_call/lua_pcall), this bridge moves only the JNI
++ * call.  SDL's Android_JNI_GetEnv stores a per-thread proxy JNIEnv whose table
++ * has one generated stub per JNINativeInterface entry (android_luanc_jni.cpp).
++ * Each stub loads the real JNI function from the real env and:
++ *   - on the host pthread stack, tail-calls it unchanged;
++ *   - on a foreign (coroutine) stack, switches the CPU stack to a bridge area
++ *     inside the calling pthread's own stack mapping, copies the stack-passed
++ *     arguments, calls the real JNI function with the real env, restores the
++ *     coroutine stack and returns the result unchanged.
++ * The bridge area sits in the unused part of the pthread stack below active
++ * host frames (above the stack guard), so ART's VerifyStack/stack bounds and
++ * Java frames are all inside the recorded pthread bounds.  The Lua value stack
++ * is heap storage, so no Lua state changes.
 + *
-+ * A second part of the hook wraps the runtime's coroutine.resume/wrap/close
-+ * functions.  When one is entered on the host pthread stack, its frame
-+ * address is recorded as the anchor from which the bridge stack is carved.
-+ * Nested coroutine resumes (already on a coroutine stack) keep the outer
-+ * host anchor.  The anchor is a live frame while any coroutine below it is
-+ * running, so the bridge area is always in the unused part of the pthread
-+ * stack below the active host frames and inside ART's stack bounds.
++ * The runtime's coroutine.resume/wrap/close functions are wrapped to record
++ * a live host frame anchor on entry.  Nested coroutine resumes keep the outer
++ * host anchor (or a nested bridge anchor when entered from a bridge stack).
++ * No DYNABI runtime source, signature, or header identity changes.
 + */
 +
 +namespace
@@ -149,8 +152,38 @@ index 0000000..78ce2cd
 +	bool valid;
 +};
 +
++/*
++ * Layout is read directly by the generated proxy stubs:
++ *   +0  functions pointer (JNIEnv's first word)
++ *   +8  real JNIEnv*
++ *   +16 pthread stack low bound
++ *   +24 pthread stack high bound
++ *   +32 bridge stack pointer (16-aligned, 0 when no live anchor)
++ */
++struct LncJniProxyEnv
++{
++	const JNINativeInterface *functions;
++	JNIEnv *real;
++	uintptr_t stack_low;
++	uintptr_t stack_high;
++	uintptr_t bridge_sp;
++};
++
++static_assert(offsetof(LncJniProxyEnv, functions) == 0, "proxy env layout");
++static_assert(offsetof(LncJniProxyEnv, real) == 8, "proxy env layout");
++static_assert(offsetof(LncJniProxyEnv, stack_low) == 16, "proxy env layout");
++static_assert(offsetof(LncJniProxyEnv, stack_high) == 24, "proxy env layout");
++static_assert(offsetof(LncJniProxyEnv, bridge_sp) == 32, "proxy env layout");
++
++static const size_t kJniProxyStubTableSize = 240;
++static_assert((sizeof(JNINativeInterface) / sizeof(void *)) >= 4 + 229 &&
++              (sizeof(JNINativeInterface) / sizeof(void *)) <= 4 + kJniProxyStubTableSize,
++              "unexpected JNINativeInterface size");
++extern "C" const void *const lnc_jni_proxy_stub_table[kJniProxyStubTableSize];
++
 +static thread_local HostStack tls_host_stack = {0, 0, false};
 +static thread_local void *tls_host_anchor = nullptr;
++static thread_local LncJniProxyEnv tls_proxy_env = {nullptr, nullptr, 0, 0, 0};
 +
 +static const uintptr_t kBridgeGap = 32 * 1024;
 +static const uintptr_t kBridgeReserve = 64 * 1024;
@@ -183,6 +216,22 @@ index 0000000..78ce2cd
 +	return stack.valid && p >= stack.low && p < stack.high;
 +}
 +
++static uintptr_t computeBridge()
++{
++	HostStack &stack = getHostStack();
++	if (!stack.valid || tls_host_anchor == nullptr)
++		return 0;
++	uintptr_t bridge = ((uintptr_t)tls_host_anchor - kBridgeGap) & ~(uintptr_t)15;
++	if (bridge <= stack.low + kBridgeReserve)
++		return 0;
++	return bridge;
++}
++
++static void refreshProxyBridge()
++{
++	tls_proxy_env.bridge_sp = computeBridge();
++}
++
 +static bool enterAnchor(const void *marker, void **previous)
 +{
 +	if (!isHostStackAddress(marker))
@@ -190,131 +239,62 @@ index 0000000..78ce2cd
 +	if (previous != nullptr)
 +		*previous = tls_host_anchor;
 +	tls_host_anchor = const_cast<void *>(marker);
++	refreshProxyBridge();
 +	return true;
 +}
 +
 +static void leaveAnchor(bool changed, void *previous)
 +{
 +	if (changed)
++	{
 +		tls_host_anchor = previous;
++		refreshProxyBridge();
++	}
 +}
++
++static pthread_mutex_t g_jni_proxy_mutex = PTHREAD_MUTEX_INITIALIZER;
++static JNINativeInterface g_jni_proxy_table;
++static bool g_jni_proxy_ready = false;
 +
 +} // namespace
 +
 +/*
-+ * int love_android_bridge_call(lua_State *L, lua_CFunction fn, void *sp)
-+ *
-+ * Switch RSP/SP to `sp` (16-byte aligned), call fn(L), then restore the
-+ * coroutine stack and return fn's result.  Only callee-saved registers are
-+ * stored on the coroutine stack and restored on return; on each Android ABI
-+ * the single argument and integer result use the standard C ABI.
++ * Called by SDL's Android_JNI_SetEnv/GetEnv (SDL_android.c) to wrap the real
++ * JNIEnv of the calling thread.  Keeps one thread-local proxy env and builds
++ * one process-wide proxy function table from the real table, replacing every
++ * JNI function entry with its generated stack-aware stub.
 + */
-+__asm__(
-+#if defined(__x86_64__)
-+	".text\n"
-+	".p2align 4\n"
-+	".globl love_android_bridge_call\n"
-+	".type love_android_bridge_call, @function\n"
-+	"love_android_bridge_call:\n"
-+	"  pushq %rbp\n"
-+	"  movq %rsp, %rbp\n"
-+	"  pushq %rbx\n"
-+	"  pushq %r12\n"
-+	"  pushq %r13\n"
-+	"  pushq %r14\n"
-+	"  pushq %r15\n"
-+	"  movq %rsp, %r12\n"
-+	"  movq %rdi, %r13\n"
-+	"  movq %rsi, %r14\n"
-+	"  movq %rdx, %rsp\n"
-+	"  andq $-16, %rsp\n"
-+	"  xorq %rbp, %rbp\n"
-+	"  movq %r13, %rdi\n"
-+	"  call *%r14\n"
-+	"  movq %r12, %rsp\n"
-+	"  popq %r15\n"
-+	"  popq %r14\n"
-+	"  popq %r13\n"
-+	"  popq %r12\n"
-+	"  popq %rbx\n"
-+	"  popq %rbp\n"
-+	"  ret\n"
-+	".size love_android_bridge_call, .-love_android_bridge_call\n"
-+#elif defined(__aarch64__)
-+	".text\n"
-+	".p2align 2\n"
-+	".globl love_android_bridge_call\n"
-+	".type love_android_bridge_call, %function\n"
-+	"love_android_bridge_call:\n"
-+	"  sub sp, sp, #160\n"
-+	"  stp x19, x20, [sp, #0]\n"
-+	"  stp x21, x22, [sp, #16]\n"
-+	"  stp x23, x24, [sp, #32]\n"
-+	"  stp x25, x26, [sp, #48]\n"
-+	"  stp x27, x28, [sp, #64]\n"
-+	"  stp x29, x30, [sp, #80]\n"
-+	"  stp d8, d9, [sp, #96]\n"
-+	"  stp d10, d11, [sp, #112]\n"
-+	"  stp d12, d13, [sp, #128]\n"
-+	"  stp d14, d15, [sp, #144]\n"
-+	"  mov x19, sp\n"
-+	"  mov x20, x0\n"
-+	"  mov x21, x1\n"
-+	"  mov sp, x2\n"
-+	"  mov x29, #0\n"
-+	"  mov x0, x20\n"
-+	"  blr x21\n"
-+	"  mov sp, x19\n"
-+	"  ldp x19, x20, [sp, #0]\n"
-+	"  ldp x21, x22, [sp, #16]\n"
-+	"  ldp x23, x24, [sp, #32]\n"
-+	"  ldp x25, x26, [sp, #48]\n"
-+	"  ldp x27, x28, [sp, #64]\n"
-+	"  ldp x29, x30, [sp, #80]\n"
-+	"  ldp d8, d9, [sp, #96]\n"
-+	"  ldp d10, d11, [sp, #112]\n"
-+	"  ldp d12, d13, [sp, #128]\n"
-+	"  ldp d14, d15, [sp, #144]\n"
-+	"  add sp, sp, #160\n"
-+	"  ret\n"
-+	".size love_android_bridge_call, .-love_android_bridge_call\n"
-+#else
-+	".text\n"
-+#endif
-+);
-+
-+extern "C" int love_android_luanc_invoke(lua_State *L, lua_CFunction fn)
++extern "C" __attribute__((visibility("default")))
++JNIEnv *lnc_android_jni_proxy_wrap(JNIEnv *real)
 +{
-+	volatile char marker;
-+	if (isHostStackAddress((const void *)&marker))
-+		return fn(L);
++	if (real == nullptr)
++		return nullptr;
 +
-+	void *anchor = tls_host_anchor;
++	if (!g_jni_proxy_ready)
++	{
++		pthread_mutex_lock(&g_jni_proxy_mutex);
++		if (!g_jni_proxy_ready)
++		{
++			const JNINativeInterface *real_functions =
++				*reinterpret_cast<const JNINativeInterface *const *>(
++					reinterpret_cast<const void *>(real));
++			memcpy(&g_jni_proxy_table, real_functions, sizeof(g_jni_proxy_table));
++			void **entries = reinterpret_cast<void **>(&g_jni_proxy_table);
++			size_t function_count = sizeof(JNINativeInterface) / sizeof(void *) - 4;
++			for (size_t i = 0; i < function_count; i++)
++				entries[4 + i] = const_cast<void *>(lnc_jni_proxy_stub_table[i]);
++			g_jni_proxy_ready = true;
++		}
++		pthread_mutex_unlock(&g_jni_proxy_mutex);
++	}
++
 +	HostStack &stack = getHostStack();
-+	if (anchor == nullptr || !stack.valid)
-+	{
-+		SDL_Log("LuaNC Android: coroutine C call has no live host stack anchor");
-+		return fn(L);
-+	}
-+
-+	uintptr_t bridge = ((uintptr_t)anchor - kBridgeGap) & ~(uintptr_t)15;
-+	if (bridge <= stack.low + kBridgeReserve)
-+	{
-+		SDL_Log("LuaNC Android: no room for coroutine C-call bridge stack");
-+		return fn(L);
-+	}
-+
-+#if defined(__x86_64__) || defined(__aarch64__)
-+	{
-+		static std::atomic<bool> logged(false);
-+		bool expected = false;
-+		if (logged.compare_exchange_strong(expected, true))
-+			SDL_Log("LuaNC Android: coroutine C-call host-stack bridge engaged");
-+		return love_android_bridge_call(L, fn, (void *)bridge);
-+	}
-+#else
-+	return fn(L);
-+#endif
++	tls_proxy_env.functions = &g_jni_proxy_table;
++	tls_proxy_env.real = real;
++	tls_proxy_env.stack_low = stack.valid ? stack.low : 0;
++	tls_proxy_env.stack_high = stack.valid ? stack.high : 0;
++	tls_proxy_env.bridge_sp = computeBridge();
++	return reinterpret_cast<JNIEnv *>(&tls_proxy_env);
 +}
 +
 +namespace
@@ -390,13 +370,3518 @@ index 0000000..78ce2cd
 +
 +extern "C" void love_android_luanc_install(lua_State *L)
 +{
-+	lnc_set_c_call_bridge(love_android_luanc_invoke);
 +	wrapCoroutineField(L, "resume", coResumeProxy);
 +	wrapCoroutineField(L, "close", coCloseProxy);
 +	wrapCoroutineField(L, "wrap", coWrapProxy);
 +}
 +
 +#endif // LOVE_ANDROID && LOVE_LUANC
+diff --git a/src/common/android_luanc_jni.cpp b/src/common/android_luanc_jni.cpp
+new file mode 100644
+index 0000000..b4d350d
+--- /dev/null
++++ b/src/common/android_luanc_jni.cpp
+@@ -0,0 +1,3500 @@
++/** Generated JNIEnv proxy stubs for the Android LuaNC host-stack bridge. */
++/* One stub per JNINativeInterface entry; each tail-calls the real JNI
++ * function directly on the host stack, or on a bridge area inside the host
++ * pthread stack when called from a LuaNC coroutine stack. */
++#if defined(__x86_64__)
++__asm__(R"LNCJNI(
++.text
++.p2align 4
++lnc_jni_stub_0:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 32(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_1:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 40(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_2:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 48(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_3:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 56(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_4:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 64(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_5:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 72(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_6:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 80(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_7:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 88(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_8:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 96(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_9:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 104(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_10:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 112(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_11:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 120(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_12:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 128(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_13:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 136(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_14:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 144(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_15:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 152(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_16:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 160(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_17:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 168(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_18:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 176(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_19:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 184(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_20:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 192(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_21:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 200(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_22:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 208(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_23:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 216(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_24:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 224(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_25:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 232(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_26:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 240(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_27:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 248(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_28:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 256(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_29:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 264(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_30:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 272(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_31:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 280(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_32:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 288(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_33:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 296(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_34:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 304(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_35:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 312(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_36:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 320(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_37:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 328(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_38:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 336(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_39:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 344(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_40:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 352(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_41:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 360(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_42:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 368(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_43:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 376(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_44:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 384(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_45:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 392(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_46:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 400(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_47:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 408(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_48:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 416(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_49:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 424(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_50:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 432(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_51:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 440(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_52:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 448(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_53:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 456(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_54:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 464(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_55:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 472(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_56:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 480(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_57:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 488(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_58:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 496(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_59:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 504(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_60:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 512(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_61:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 520(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_62:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 528(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_63:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 536(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_64:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 544(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_65:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 552(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_66:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 560(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_67:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 568(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_68:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 576(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_69:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 584(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_70:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 592(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_71:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 600(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_72:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 608(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_73:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 616(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_74:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 624(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_75:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 632(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_76:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 640(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_77:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 648(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_78:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 656(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_79:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 664(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_80:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 672(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_81:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 680(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_82:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 688(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_83:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 696(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_84:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 704(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_85:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 712(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_86:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 720(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_87:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 728(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_88:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 736(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_89:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 744(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_90:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 752(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_91:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 760(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_92:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 768(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_93:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 776(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_94:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 784(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_95:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 792(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_96:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 800(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_97:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 808(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_98:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 816(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_99:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 824(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_100:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 832(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_101:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 840(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_102:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 848(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_103:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 856(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_104:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 864(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_105:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 872(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_106:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 880(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_107:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 888(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_108:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 896(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_109:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 904(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_110:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 912(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_111:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 920(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_112:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 928(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_113:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 936(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_114:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 944(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_115:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 952(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_116:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 960(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_117:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 968(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_118:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 976(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_119:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 984(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_120:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 992(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_121:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1000(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_122:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1008(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_123:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1016(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_124:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1024(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_125:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1032(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_126:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1040(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_127:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1048(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_128:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1056(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_129:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1064(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_130:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1072(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_131:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1080(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_132:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1088(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_133:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1096(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_134:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1104(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_135:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1112(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_136:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1120(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_137:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1128(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_138:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1136(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_139:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1144(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_140:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1152(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_141:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1160(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_142:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1168(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_143:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1176(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_144:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1184(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_145:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1192(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_146:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1200(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_147:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1208(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_148:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1216(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_149:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1224(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_150:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1232(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_151:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1240(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_152:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1248(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_153:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1256(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_154:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1264(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_155:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1272(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_156:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1280(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_157:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1288(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_158:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1296(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_159:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1304(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_160:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1312(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_161:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1320(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_162:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1328(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_163:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1336(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_164:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1344(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_165:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1352(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_166:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1360(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_167:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1368(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_168:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1376(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_169:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1384(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_170:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1392(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_171:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1400(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_172:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1408(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_173:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1416(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_174:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1424(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_175:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1432(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_176:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1440(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_177:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1448(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_178:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1456(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_179:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1464(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_180:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1472(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_181:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1480(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_182:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1488(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_183:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1496(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_184:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1504(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_185:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1512(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_186:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1520(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_187:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1528(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_188:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1536(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_189:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1544(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_190:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1552(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_191:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1560(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_192:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1568(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_193:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1576(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_194:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1584(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_195:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1592(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_196:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1600(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_197:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1608(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_198:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1616(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_199:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1624(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_200:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1632(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_201:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1640(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_202:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1648(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_203:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1656(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_204:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1664(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_205:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1672(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_206:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1680(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_207:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1688(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_208:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1696(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_209:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1704(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_210:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1712(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_211:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1720(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_212:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1728(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_213:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1736(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_214:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1744(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_215:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1752(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_216:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1760(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_217:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1768(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_218:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1776(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_219:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1784(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_220:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1792(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_221:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1800(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_222:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1808(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_223:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1816(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_224:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1824(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_225:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1832(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_226:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1840(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_227:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1848(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_228:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1856(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_229:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1864(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_230:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1872(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_231:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1880(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_232:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1888(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_233:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1896(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_234:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1904(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_235:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1912(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_236:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1920(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_237:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1928(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_238:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1936(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_stub_239:
++  movq 8(%rdi), %r11
++  movq (%r11), %r11
++  movq 1944(%r11), %r11
++  jmp lnc_jni_proxy_common
++.p2align 4
++lnc_jni_proxy_common:
++  movq %rsp, %r10
++  cmpq 16(%rdi), %r10
++  jb .Lproxy_foreign
++  cmpq 24(%rdi), %r10
++  jb .Lproxy_host
++.Lproxy_foreign:
++  movq 32(%rdi), %r10
++  testq %r10, %r10
++  jz .Lproxy_host
++  xchgq %r10, %rsp
++  movq %r10, 128(%rsp)
++  movq %rax, 152(%rsp)
++  movq 8(%r10), %rax
++  movq %rax, 0(%rsp)
++  movq 16(%r10), %rax
++  movq %rax, 8(%rsp)
++  movq 24(%r10), %rax
++  movq %rax, 16(%rsp)
++  movq 32(%r10), %rax
++  movq %rax, 24(%rsp)
++  movq 40(%r10), %rax
++  movq %rax, 32(%rsp)
++  movq 48(%r10), %rax
++  movq %rax, 40(%rsp)
++  movq 56(%r10), %rax
++  movq %rax, 48(%rsp)
++  movq 64(%r10), %rax
++  movq %rax, 56(%rsp)
++  movq 72(%r10), %rax
++  movq %rax, 64(%rsp)
++  movq 80(%r10), %rax
++  movq %rax, 72(%rsp)
++  movq 88(%r10), %rax
++  movq %rax, 80(%rsp)
++  movq 96(%r10), %rax
++  movq %rax, 88(%rsp)
++  movq 104(%r10), %rax
++  movq %rax, 96(%rsp)
++  movq 112(%r10), %rax
++  movq %rax, 104(%rsp)
++  movq 120(%r10), %rax
++  movq %rax, 112(%rsp)
++  movq 128(%r10), %rax
++  movq %rax, 120(%rsp)
++  movq 152(%rsp), %rax
++  movq 8(%rdi), %r10
++  movq %r10, %rdi
++  call *%r11
++  movq 128(%rsp), %r10
++  movq %r10, %rsp
++  ret
++.p2align 4
++.Lproxy_host:
++  movq 8(%rdi), %rdi
++  jmp *%r11
++.section .data,"aw",@progbits
++.p2align 3
++.globl lnc_jni_proxy_stub_table
++.hidden lnc_jni_proxy_stub_table
++lnc_jni_proxy_stub_table:
++  .quad lnc_jni_stub_0
++  .quad lnc_jni_stub_1
++  .quad lnc_jni_stub_2
++  .quad lnc_jni_stub_3
++  .quad lnc_jni_stub_4
++  .quad lnc_jni_stub_5
++  .quad lnc_jni_stub_6
++  .quad lnc_jni_stub_7
++  .quad lnc_jni_stub_8
++  .quad lnc_jni_stub_9
++  .quad lnc_jni_stub_10
++  .quad lnc_jni_stub_11
++  .quad lnc_jni_stub_12
++  .quad lnc_jni_stub_13
++  .quad lnc_jni_stub_14
++  .quad lnc_jni_stub_15
++  .quad lnc_jni_stub_16
++  .quad lnc_jni_stub_17
++  .quad lnc_jni_stub_18
++  .quad lnc_jni_stub_19
++  .quad lnc_jni_stub_20
++  .quad lnc_jni_stub_21
++  .quad lnc_jni_stub_22
++  .quad lnc_jni_stub_23
++  .quad lnc_jni_stub_24
++  .quad lnc_jni_stub_25
++  .quad lnc_jni_stub_26
++  .quad lnc_jni_stub_27
++  .quad lnc_jni_stub_28
++  .quad lnc_jni_stub_29
++  .quad lnc_jni_stub_30
++  .quad lnc_jni_stub_31
++  .quad lnc_jni_stub_32
++  .quad lnc_jni_stub_33
++  .quad lnc_jni_stub_34
++  .quad lnc_jni_stub_35
++  .quad lnc_jni_stub_36
++  .quad lnc_jni_stub_37
++  .quad lnc_jni_stub_38
++  .quad lnc_jni_stub_39
++  .quad lnc_jni_stub_40
++  .quad lnc_jni_stub_41
++  .quad lnc_jni_stub_42
++  .quad lnc_jni_stub_43
++  .quad lnc_jni_stub_44
++  .quad lnc_jni_stub_45
++  .quad lnc_jni_stub_46
++  .quad lnc_jni_stub_47
++  .quad lnc_jni_stub_48
++  .quad lnc_jni_stub_49
++  .quad lnc_jni_stub_50
++  .quad lnc_jni_stub_51
++  .quad lnc_jni_stub_52
++  .quad lnc_jni_stub_53
++  .quad lnc_jni_stub_54
++  .quad lnc_jni_stub_55
++  .quad lnc_jni_stub_56
++  .quad lnc_jni_stub_57
++  .quad lnc_jni_stub_58
++  .quad lnc_jni_stub_59
++  .quad lnc_jni_stub_60
++  .quad lnc_jni_stub_61
++  .quad lnc_jni_stub_62
++  .quad lnc_jni_stub_63
++  .quad lnc_jni_stub_64
++  .quad lnc_jni_stub_65
++  .quad lnc_jni_stub_66
++  .quad lnc_jni_stub_67
++  .quad lnc_jni_stub_68
++  .quad lnc_jni_stub_69
++  .quad lnc_jni_stub_70
++  .quad lnc_jni_stub_71
++  .quad lnc_jni_stub_72
++  .quad lnc_jni_stub_73
++  .quad lnc_jni_stub_74
++  .quad lnc_jni_stub_75
++  .quad lnc_jni_stub_76
++  .quad lnc_jni_stub_77
++  .quad lnc_jni_stub_78
++  .quad lnc_jni_stub_79
++  .quad lnc_jni_stub_80
++  .quad lnc_jni_stub_81
++  .quad lnc_jni_stub_82
++  .quad lnc_jni_stub_83
++  .quad lnc_jni_stub_84
++  .quad lnc_jni_stub_85
++  .quad lnc_jni_stub_86
++  .quad lnc_jni_stub_87
++  .quad lnc_jni_stub_88
++  .quad lnc_jni_stub_89
++  .quad lnc_jni_stub_90
++  .quad lnc_jni_stub_91
++  .quad lnc_jni_stub_92
++  .quad lnc_jni_stub_93
++  .quad lnc_jni_stub_94
++  .quad lnc_jni_stub_95
++  .quad lnc_jni_stub_96
++  .quad lnc_jni_stub_97
++  .quad lnc_jni_stub_98
++  .quad lnc_jni_stub_99
++  .quad lnc_jni_stub_100
++  .quad lnc_jni_stub_101
++  .quad lnc_jni_stub_102
++  .quad lnc_jni_stub_103
++  .quad lnc_jni_stub_104
++  .quad lnc_jni_stub_105
++  .quad lnc_jni_stub_106
++  .quad lnc_jni_stub_107
++  .quad lnc_jni_stub_108
++  .quad lnc_jni_stub_109
++  .quad lnc_jni_stub_110
++  .quad lnc_jni_stub_111
++  .quad lnc_jni_stub_112
++  .quad lnc_jni_stub_113
++  .quad lnc_jni_stub_114
++  .quad lnc_jni_stub_115
++  .quad lnc_jni_stub_116
++  .quad lnc_jni_stub_117
++  .quad lnc_jni_stub_118
++  .quad lnc_jni_stub_119
++  .quad lnc_jni_stub_120
++  .quad lnc_jni_stub_121
++  .quad lnc_jni_stub_122
++  .quad lnc_jni_stub_123
++  .quad lnc_jni_stub_124
++  .quad lnc_jni_stub_125
++  .quad lnc_jni_stub_126
++  .quad lnc_jni_stub_127
++  .quad lnc_jni_stub_128
++  .quad lnc_jni_stub_129
++  .quad lnc_jni_stub_130
++  .quad lnc_jni_stub_131
++  .quad lnc_jni_stub_132
++  .quad lnc_jni_stub_133
++  .quad lnc_jni_stub_134
++  .quad lnc_jni_stub_135
++  .quad lnc_jni_stub_136
++  .quad lnc_jni_stub_137
++  .quad lnc_jni_stub_138
++  .quad lnc_jni_stub_139
++  .quad lnc_jni_stub_140
++  .quad lnc_jni_stub_141
++  .quad lnc_jni_stub_142
++  .quad lnc_jni_stub_143
++  .quad lnc_jni_stub_144
++  .quad lnc_jni_stub_145
++  .quad lnc_jni_stub_146
++  .quad lnc_jni_stub_147
++  .quad lnc_jni_stub_148
++  .quad lnc_jni_stub_149
++  .quad lnc_jni_stub_150
++  .quad lnc_jni_stub_151
++  .quad lnc_jni_stub_152
++  .quad lnc_jni_stub_153
++  .quad lnc_jni_stub_154
++  .quad lnc_jni_stub_155
++  .quad lnc_jni_stub_156
++  .quad lnc_jni_stub_157
++  .quad lnc_jni_stub_158
++  .quad lnc_jni_stub_159
++  .quad lnc_jni_stub_160
++  .quad lnc_jni_stub_161
++  .quad lnc_jni_stub_162
++  .quad lnc_jni_stub_163
++  .quad lnc_jni_stub_164
++  .quad lnc_jni_stub_165
++  .quad lnc_jni_stub_166
++  .quad lnc_jni_stub_167
++  .quad lnc_jni_stub_168
++  .quad lnc_jni_stub_169
++  .quad lnc_jni_stub_170
++  .quad lnc_jni_stub_171
++  .quad lnc_jni_stub_172
++  .quad lnc_jni_stub_173
++  .quad lnc_jni_stub_174
++  .quad lnc_jni_stub_175
++  .quad lnc_jni_stub_176
++  .quad lnc_jni_stub_177
++  .quad lnc_jni_stub_178
++  .quad lnc_jni_stub_179
++  .quad lnc_jni_stub_180
++  .quad lnc_jni_stub_181
++  .quad lnc_jni_stub_182
++  .quad lnc_jni_stub_183
++  .quad lnc_jni_stub_184
++  .quad lnc_jni_stub_185
++  .quad lnc_jni_stub_186
++  .quad lnc_jni_stub_187
++  .quad lnc_jni_stub_188
++  .quad lnc_jni_stub_189
++  .quad lnc_jni_stub_190
++  .quad lnc_jni_stub_191
++  .quad lnc_jni_stub_192
++  .quad lnc_jni_stub_193
++  .quad lnc_jni_stub_194
++  .quad lnc_jni_stub_195
++  .quad lnc_jni_stub_196
++  .quad lnc_jni_stub_197
++  .quad lnc_jni_stub_198
++  .quad lnc_jni_stub_199
++  .quad lnc_jni_stub_200
++  .quad lnc_jni_stub_201
++  .quad lnc_jni_stub_202
++  .quad lnc_jni_stub_203
++  .quad lnc_jni_stub_204
++  .quad lnc_jni_stub_205
++  .quad lnc_jni_stub_206
++  .quad lnc_jni_stub_207
++  .quad lnc_jni_stub_208
++  .quad lnc_jni_stub_209
++  .quad lnc_jni_stub_210
++  .quad lnc_jni_stub_211
++  .quad lnc_jni_stub_212
++  .quad lnc_jni_stub_213
++  .quad lnc_jni_stub_214
++  .quad lnc_jni_stub_215
++  .quad lnc_jni_stub_216
++  .quad lnc_jni_stub_217
++  .quad lnc_jni_stub_218
++  .quad lnc_jni_stub_219
++  .quad lnc_jni_stub_220
++  .quad lnc_jni_stub_221
++  .quad lnc_jni_stub_222
++  .quad lnc_jni_stub_223
++  .quad lnc_jni_stub_224
++  .quad lnc_jni_stub_225
++  .quad lnc_jni_stub_226
++  .quad lnc_jni_stub_227
++  .quad lnc_jni_stub_228
++  .quad lnc_jni_stub_229
++  .quad lnc_jni_stub_230
++  .quad lnc_jni_stub_231
++  .quad lnc_jni_stub_232
++  .quad lnc_jni_stub_233
++  .quad lnc_jni_stub_234
++  .quad lnc_jni_stub_235
++  .quad lnc_jni_stub_236
++  .quad lnc_jni_stub_237
++  .quad lnc_jni_stub_238
++  .quad lnc_jni_stub_239
++)LNCJNI");
++#elif defined(__aarch64__)
++__asm__(R"LNCJNI(
++.text
++.p2align 2
++lnc_jni_stub_0:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #32]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_1:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #40]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_2:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #48]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_3:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #56]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_4:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #64]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_5:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #72]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_6:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #80]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_7:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #88]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_8:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #96]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_9:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #104]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_10:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #112]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_11:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #120]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_12:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #128]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_13:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #136]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_14:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #144]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_15:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #152]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_16:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #160]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_17:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #168]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_18:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #176]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_19:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #184]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_20:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #192]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_21:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #200]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_22:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #208]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_23:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #216]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_24:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #224]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_25:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #232]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_26:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #240]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_27:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #248]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_28:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #256]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_29:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #264]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_30:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #272]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_31:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #280]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_32:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #288]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_33:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #296]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_34:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #304]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_35:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #312]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_36:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #320]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_37:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #328]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_38:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #336]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_39:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #344]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_40:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #352]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_41:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #360]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_42:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #368]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_43:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #376]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_44:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #384]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_45:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #392]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_46:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #400]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_47:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #408]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_48:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #416]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_49:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #424]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_50:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #432]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_51:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #440]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_52:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #448]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_53:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #456]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_54:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #464]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_55:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #472]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_56:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #480]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_57:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #488]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_58:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #496]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_59:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #504]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_60:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #512]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_61:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #520]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_62:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #528]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_63:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #536]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_64:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #544]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_65:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #552]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_66:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #560]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_67:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #568]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_68:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #576]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_69:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #584]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_70:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #592]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_71:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #600]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_72:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #608]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_73:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #616]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_74:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #624]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_75:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #632]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_76:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #640]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_77:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #648]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_78:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #656]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_79:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #664]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_80:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #672]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_81:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #680]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_82:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #688]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_83:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #696]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_84:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #704]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_85:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #712]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_86:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #720]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_87:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #728]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_88:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #736]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_89:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #744]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_90:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #752]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_91:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #760]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_92:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #768]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_93:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #776]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_94:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #784]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_95:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #792]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_96:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #800]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_97:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #808]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_98:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #816]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_99:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #824]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_100:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #832]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_101:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #840]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_102:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #848]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_103:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #856]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_104:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #864]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_105:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #872]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_106:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #880]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_107:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #888]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_108:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #896]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_109:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #904]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_110:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #912]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_111:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #920]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_112:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #928]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_113:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #936]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_114:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #944]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_115:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #952]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_116:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #960]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_117:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #968]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_118:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #976]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_119:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #984]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_120:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #992]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_121:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1000]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_122:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1008]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_123:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1016]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_124:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1024]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_125:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1032]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_126:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1040]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_127:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1048]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_128:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1056]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_129:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1064]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_130:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1072]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_131:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1080]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_132:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1088]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_133:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1096]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_134:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1104]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_135:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1112]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_136:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1120]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_137:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1128]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_138:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1136]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_139:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1144]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_140:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1152]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_141:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1160]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_142:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1168]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_143:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1176]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_144:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1184]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_145:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1192]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_146:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1200]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_147:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1208]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_148:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1216]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_149:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1224]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_150:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1232]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_151:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1240]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_152:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1248]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_153:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1256]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_154:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1264]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_155:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1272]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_156:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1280]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_157:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1288]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_158:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1296]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_159:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1304]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_160:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1312]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_161:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1320]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_162:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1328]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_163:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1336]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_164:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1344]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_165:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1352]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_166:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1360]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_167:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1368]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_168:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1376]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_169:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1384]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_170:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1392]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_171:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1400]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_172:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1408]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_173:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1416]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_174:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1424]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_175:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1432]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_176:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1440]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_177:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1448]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_178:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1456]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_179:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1464]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_180:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1472]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_181:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1480]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_182:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1488]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_183:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1496]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_184:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1504]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_185:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1512]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_186:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1520]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_187:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1528]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_188:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1536]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_189:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1544]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_190:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1552]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_191:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1560]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_192:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1568]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_193:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1576]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_194:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1584]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_195:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1592]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_196:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1600]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_197:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1608]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_198:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1616]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_199:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1624]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_200:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1632]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_201:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1640]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_202:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1648]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_203:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1656]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_204:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1664]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_205:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1672]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_206:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1680]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_207:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1688]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_208:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1696]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_209:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1704]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_210:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1712]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_211:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1720]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_212:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1728]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_213:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1736]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_214:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1744]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_215:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1752]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_216:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1760]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_217:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1768]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_218:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1776]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_219:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1784]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_220:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1792]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_221:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1800]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_222:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1808]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_223:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1816]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_224:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1824]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_225:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1832]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_226:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1840]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_227:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1848]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_228:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1856]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_229:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1864]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_230:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1872]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_231:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1880]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_232:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1888]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_233:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1896]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_234:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1904]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_235:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1912]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_236:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1920]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_237:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1928]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_238:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1936]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_stub_239:
++  ldr x16, [x0, #8]
++  ldr x17, [x16, #0]
++  ldr x17, [x17, #1944]
++  b lnc_jni_proxy_common
++.p2align 2
++lnc_jni_proxy_common:
++  mov x12, sp
++  ldr x10, [x0, #16]
++  cmp x12, x10
++  b.lo .Lproxy_foreign
++  ldr x10, [x0, #24]
++  cmp x12, x10
++  b.lo .Lproxy_host
++.Lproxy_foreign:
++  ldr x13, [x0, #32]
++  cbz x13, .Lproxy_host
++  mov x10, sp
++  mov sp, x13
++  str x10, [sp, #128]
++  str x30, [sp, #136]
++  ldr x11, [x10, #0]
++  str x11, [sp, #0]
++  ldr x11, [x10, #8]
++  str x11, [sp, #8]
++  ldr x11, [x10, #16]
++  str x11, [sp, #16]
++  ldr x11, [x10, #24]
++  str x11, [sp, #24]
++  ldr x11, [x10, #32]
++  str x11, [sp, #32]
++  ldr x11, [x10, #40]
++  str x11, [sp, #40]
++  ldr x11, [x10, #48]
++  str x11, [sp, #48]
++  ldr x11, [x10, #56]
++  str x11, [sp, #56]
++  ldr x11, [x10, #64]
++  str x11, [sp, #64]
++  ldr x11, [x10, #72]
++  str x11, [sp, #72]
++  ldr x11, [x10, #80]
++  str x11, [sp, #80]
++  ldr x11, [x10, #88]
++  str x11, [sp, #88]
++  ldr x11, [x10, #96]
++  str x11, [sp, #96]
++  ldr x11, [x10, #104]
++  str x11, [sp, #104]
++  ldr x11, [x10, #112]
++  str x11, [sp, #112]
++  ldr x11, [x10, #120]
++  str x11, [sp, #120]
++  ldr x9, [x0, #8]
++  mov x0, x9
++  blr x17
++  ldr x10, [sp, #128]
++  ldr x30, [sp, #136]
++  mov sp, x10
++  ret
++.p2align 2
++.Lproxy_host:
++  ldr x9, [x0, #8]
++  mov x0, x9
++  br x17
++.section .data,"aw",@progbits
++.p2align 3
++.globl lnc_jni_proxy_stub_table
++.hidden lnc_jni_proxy_stub_table
++lnc_jni_proxy_stub_table:
++  .xword lnc_jni_stub_0
++  .xword lnc_jni_stub_1
++  .xword lnc_jni_stub_2
++  .xword lnc_jni_stub_3
++  .xword lnc_jni_stub_4
++  .xword lnc_jni_stub_5
++  .xword lnc_jni_stub_6
++  .xword lnc_jni_stub_7
++  .xword lnc_jni_stub_8
++  .xword lnc_jni_stub_9
++  .xword lnc_jni_stub_10
++  .xword lnc_jni_stub_11
++  .xword lnc_jni_stub_12
++  .xword lnc_jni_stub_13
++  .xword lnc_jni_stub_14
++  .xword lnc_jni_stub_15
++  .xword lnc_jni_stub_16
++  .xword lnc_jni_stub_17
++  .xword lnc_jni_stub_18
++  .xword lnc_jni_stub_19
++  .xword lnc_jni_stub_20
++  .xword lnc_jni_stub_21
++  .xword lnc_jni_stub_22
++  .xword lnc_jni_stub_23
++  .xword lnc_jni_stub_24
++  .xword lnc_jni_stub_25
++  .xword lnc_jni_stub_26
++  .xword lnc_jni_stub_27
++  .xword lnc_jni_stub_28
++  .xword lnc_jni_stub_29
++  .xword lnc_jni_stub_30
++  .xword lnc_jni_stub_31
++  .xword lnc_jni_stub_32
++  .xword lnc_jni_stub_33
++  .xword lnc_jni_stub_34
++  .xword lnc_jni_stub_35
++  .xword lnc_jni_stub_36
++  .xword lnc_jni_stub_37
++  .xword lnc_jni_stub_38
++  .xword lnc_jni_stub_39
++  .xword lnc_jni_stub_40
++  .xword lnc_jni_stub_41
++  .xword lnc_jni_stub_42
++  .xword lnc_jni_stub_43
++  .xword lnc_jni_stub_44
++  .xword lnc_jni_stub_45
++  .xword lnc_jni_stub_46
++  .xword lnc_jni_stub_47
++  .xword lnc_jni_stub_48
++  .xword lnc_jni_stub_49
++  .xword lnc_jni_stub_50
++  .xword lnc_jni_stub_51
++  .xword lnc_jni_stub_52
++  .xword lnc_jni_stub_53
++  .xword lnc_jni_stub_54
++  .xword lnc_jni_stub_55
++  .xword lnc_jni_stub_56
++  .xword lnc_jni_stub_57
++  .xword lnc_jni_stub_58
++  .xword lnc_jni_stub_59
++  .xword lnc_jni_stub_60
++  .xword lnc_jni_stub_61
++  .xword lnc_jni_stub_62
++  .xword lnc_jni_stub_63
++  .xword lnc_jni_stub_64
++  .xword lnc_jni_stub_65
++  .xword lnc_jni_stub_66
++  .xword lnc_jni_stub_67
++  .xword lnc_jni_stub_68
++  .xword lnc_jni_stub_69
++  .xword lnc_jni_stub_70
++  .xword lnc_jni_stub_71
++  .xword lnc_jni_stub_72
++  .xword lnc_jni_stub_73
++  .xword lnc_jni_stub_74
++  .xword lnc_jni_stub_75
++  .xword lnc_jni_stub_76
++  .xword lnc_jni_stub_77
++  .xword lnc_jni_stub_78
++  .xword lnc_jni_stub_79
++  .xword lnc_jni_stub_80
++  .xword lnc_jni_stub_81
++  .xword lnc_jni_stub_82
++  .xword lnc_jni_stub_83
++  .xword lnc_jni_stub_84
++  .xword lnc_jni_stub_85
++  .xword lnc_jni_stub_86
++  .xword lnc_jni_stub_87
++  .xword lnc_jni_stub_88
++  .xword lnc_jni_stub_89
++  .xword lnc_jni_stub_90
++  .xword lnc_jni_stub_91
++  .xword lnc_jni_stub_92
++  .xword lnc_jni_stub_93
++  .xword lnc_jni_stub_94
++  .xword lnc_jni_stub_95
++  .xword lnc_jni_stub_96
++  .xword lnc_jni_stub_97
++  .xword lnc_jni_stub_98
++  .xword lnc_jni_stub_99
++  .xword lnc_jni_stub_100
++  .xword lnc_jni_stub_101
++  .xword lnc_jni_stub_102
++  .xword lnc_jni_stub_103
++  .xword lnc_jni_stub_104
++  .xword lnc_jni_stub_105
++  .xword lnc_jni_stub_106
++  .xword lnc_jni_stub_107
++  .xword lnc_jni_stub_108
++  .xword lnc_jni_stub_109
++  .xword lnc_jni_stub_110
++  .xword lnc_jni_stub_111
++  .xword lnc_jni_stub_112
++  .xword lnc_jni_stub_113
++  .xword lnc_jni_stub_114
++  .xword lnc_jni_stub_115
++  .xword lnc_jni_stub_116
++  .xword lnc_jni_stub_117
++  .xword lnc_jni_stub_118
++  .xword lnc_jni_stub_119
++  .xword lnc_jni_stub_120
++  .xword lnc_jni_stub_121
++  .xword lnc_jni_stub_122
++  .xword lnc_jni_stub_123
++  .xword lnc_jni_stub_124
++  .xword lnc_jni_stub_125
++  .xword lnc_jni_stub_126
++  .xword lnc_jni_stub_127
++  .xword lnc_jni_stub_128
++  .xword lnc_jni_stub_129
++  .xword lnc_jni_stub_130
++  .xword lnc_jni_stub_131
++  .xword lnc_jni_stub_132
++  .xword lnc_jni_stub_133
++  .xword lnc_jni_stub_134
++  .xword lnc_jni_stub_135
++  .xword lnc_jni_stub_136
++  .xword lnc_jni_stub_137
++  .xword lnc_jni_stub_138
++  .xword lnc_jni_stub_139
++  .xword lnc_jni_stub_140
++  .xword lnc_jni_stub_141
++  .xword lnc_jni_stub_142
++  .xword lnc_jni_stub_143
++  .xword lnc_jni_stub_144
++  .xword lnc_jni_stub_145
++  .xword lnc_jni_stub_146
++  .xword lnc_jni_stub_147
++  .xword lnc_jni_stub_148
++  .xword lnc_jni_stub_149
++  .xword lnc_jni_stub_150
++  .xword lnc_jni_stub_151
++  .xword lnc_jni_stub_152
++  .xword lnc_jni_stub_153
++  .xword lnc_jni_stub_154
++  .xword lnc_jni_stub_155
++  .xword lnc_jni_stub_156
++  .xword lnc_jni_stub_157
++  .xword lnc_jni_stub_158
++  .xword lnc_jni_stub_159
++  .xword lnc_jni_stub_160
++  .xword lnc_jni_stub_161
++  .xword lnc_jni_stub_162
++  .xword lnc_jni_stub_163
++  .xword lnc_jni_stub_164
++  .xword lnc_jni_stub_165
++  .xword lnc_jni_stub_166
++  .xword lnc_jni_stub_167
++  .xword lnc_jni_stub_168
++  .xword lnc_jni_stub_169
++  .xword lnc_jni_stub_170
++  .xword lnc_jni_stub_171
++  .xword lnc_jni_stub_172
++  .xword lnc_jni_stub_173
++  .xword lnc_jni_stub_174
++  .xword lnc_jni_stub_175
++  .xword lnc_jni_stub_176
++  .xword lnc_jni_stub_177
++  .xword lnc_jni_stub_178
++  .xword lnc_jni_stub_179
++  .xword lnc_jni_stub_180
++  .xword lnc_jni_stub_181
++  .xword lnc_jni_stub_182
++  .xword lnc_jni_stub_183
++  .xword lnc_jni_stub_184
++  .xword lnc_jni_stub_185
++  .xword lnc_jni_stub_186
++  .xword lnc_jni_stub_187
++  .xword lnc_jni_stub_188
++  .xword lnc_jni_stub_189
++  .xword lnc_jni_stub_190
++  .xword lnc_jni_stub_191
++  .xword lnc_jni_stub_192
++  .xword lnc_jni_stub_193
++  .xword lnc_jni_stub_194
++  .xword lnc_jni_stub_195
++  .xword lnc_jni_stub_196
++  .xword lnc_jni_stub_197
++  .xword lnc_jni_stub_198
++  .xword lnc_jni_stub_199
++  .xword lnc_jni_stub_200
++  .xword lnc_jni_stub_201
++  .xword lnc_jni_stub_202
++  .xword lnc_jni_stub_203
++  .xword lnc_jni_stub_204
++  .xword lnc_jni_stub_205
++  .xword lnc_jni_stub_206
++  .xword lnc_jni_stub_207
++  .xword lnc_jni_stub_208
++  .xword lnc_jni_stub_209
++  .xword lnc_jni_stub_210
++  .xword lnc_jni_stub_211
++  .xword lnc_jni_stub_212
++  .xword lnc_jni_stub_213
++  .xword lnc_jni_stub_214
++  .xword lnc_jni_stub_215
++  .xword lnc_jni_stub_216
++  .xword lnc_jni_stub_217
++  .xword lnc_jni_stub_218
++  .xword lnc_jni_stub_219
++  .xword lnc_jni_stub_220
++  .xword lnc_jni_stub_221
++  .xword lnc_jni_stub_222
++  .xword lnc_jni_stub_223
++  .xword lnc_jni_stub_224
++  .xword lnc_jni_stub_225
++  .xword lnc_jni_stub_226
++  .xword lnc_jni_stub_227
++  .xword lnc_jni_stub_228
++  .xword lnc_jni_stub_229
++  .xword lnc_jni_stub_230
++  .xword lnc_jni_stub_231
++  .xword lnc_jni_stub_232
++  .xword lnc_jni_stub_233
++  .xword lnc_jni_stub_234
++  .xword lnc_jni_stub_235
++  .xword lnc_jni_stub_236
++  .xword lnc_jni_stub_237
++  .xword lnc_jni_stub_238
++  .xword lnc_jni_stub_239
++)LNCJNI");
++#endif
 diff --git a/src/love.cpp b/src/love.cpp
 index e8b7a8c..0fe69aa 100644
 --- a/src/love.cpp

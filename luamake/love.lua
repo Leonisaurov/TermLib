@@ -36,6 +36,7 @@ M.ANDROID_TOOLS = {
   "love/android/love_android_run.sh",
   "love/android/patches/0001-love-android-luanc.patch",
   "love/android/patches/0002-love-android-project.patch",
+  "love/android/patches/0003-sdl-android-luanc-jni-proxy.patch",
 }
 
 --- Normalize an Android ABI selection ("all" -> both ABIs).  Returns nil

@@ -43,7 +43,7 @@ the measured frame loop:
   `love.window.getSafeArea`) across yields and thus also exercises the
   host-stack C-call bridge;
 - **independent Lua logic**: a pure-Lua deterministic arithmetic loop
-  (`20,000` iterations per frame) timed around the call, reported as
+  (`50,000` iterations per frame) timed around the call, reported as
   `lua_logic_ops_s` independent of rendering/audio/vsync;
 - **cleanup**: music stopped, source/batch/canvas/shader/physics/coroutine
   references released, `collectgarbage("collect")` run and timed/reported as

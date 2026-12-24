@@ -309,11 +309,13 @@ chmod +x "$STAGE/gradlew"
 # ------------------------------------------------------------- engine tree --
 PATCH_LOVE="$SDK_DIR/love/patches/0001-luanc-native.patch"
 PATCH_ANDROID="$SDK_DIR/love/android/patches/0001-love-android-luanc.patch"
+PATCH_SDL="$SDK_DIR/love/android/patches/0003-sdl-android-luanc-jni-proxy.patch"
 if [ "$CONVENTIONAL" = 0 ]; then
   [ -f "$PATCH_LOVE" ] || die "LuaNC LOVE patch not found: $PATCH_LOVE"
   [ -f "$PATCH_ANDROID" ] || die "Android LuaNC patch not found: $PATCH_ANDROID"
+  [ -f "$PATCH_SDL" ] || die "Android SDL JNI-proxy patch not found: $PATCH_SDL"
   ENGINE_HASH=$( { tar -C "$LOVE_SRC" --exclude=.git -cf - . | $SHA_CMD | awk '{print $1}'; \
-                   sha_file "$PATCH_LOVE"; sha_file "$PATCH_ANDROID"; } | $SHA_CMD | awk '{print $1}' )
+                   sha_file "$PATCH_LOVE"; sha_file "$PATCH_ANDROID"; sha_file "$PATCH_SDL"; } | $SHA_CMD | awk '{print $1}' )
 else
   if grep -q 'LUANC_SDK_DIR' "$LOVE_SRC/CMakeLists.txt" || grep -q 'luanc/include' "$LOVE_SRC/Android.mk"; then
     die "--conventional needs an unpatched LOVE 11.5 source tree (the LuaNC patches are already applied to $LOVE_SRC)"
@@ -341,6 +343,21 @@ if [ ! -d "$ENGINE_DEST" ] || [ ! -f "$ENGINE_MARKER" ] \
       || die "the conventional LOVE Android.mk does not link libluajit"
   fi
   printf '%s\n' "$ENGINE_HASH" > "$ENGINE_MARKER"
+fi
+
+# ------------------------------------------- SDL2 JNIEnv proxy (LuaNC) ------
+if [ "$CONVENTIONAL" = 0 ]; then
+  SDL_DEST="$STAGE/love/src/jni/SDL2"
+  SDL_MARKER="$STAGE/.luanc-sdl-patch"
+  SDL_PATCH_SHA=$(sha_file "$PATCH_SDL")
+  if [ ! -f "$SDL_MARKER" ] || [ "$(cat "$SDL_MARKER" 2>/dev/null || true)" != "$SDL_PATCH_SHA" ]; then
+    [ -f "$SDL_DEST/src/core/android/SDL_android.c" ] \
+      || die "staged SDL2 source not found for JNI-proxy patch: $SDL_DEST"
+    cp "$VENDOR/love/src/jni/SDL2/src/core/android/SDL_android.c" \
+       "$SDL_DEST/src/core/android/SDL_android.c"
+    patch -p1 --batch --forward --no-backup-if-mismatch -d "$SDL_DEST" < "$PATCH_SDL" >/dev/null
+    printf '%s\n' "$SDL_PATCH_SHA" > "$SDL_MARKER"
+  fi
 fi
 
 # --------------------------------------------------------------- LuaNC SDK --

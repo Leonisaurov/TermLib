@@ -1,0 +1,37 @@
+--- a/src/core/android/SDL_android.c
++++ b/src/core/android/SDL_android.c
+@@ -50,6 +50,12 @@
+ #include <unistd.h>
+ #include <dlfcn.h>
+ 
++/* LuaNC Android host-stack JNIEnv proxy (src/common/android_luanc.cpp).
++ * Android_JNI_GetEnv returns this proxy to SDL and LOVE Java callers; its
++ * generated function table moves JNI calls made from LuaNC coroutine stacks
++ * onto a bridge inside the calling pthread stack before invoking ART. */
++extern JNIEnv *lnc_android_jni_proxy_wrap(JNIEnv *env);
++
+ #define SDL_JAVA_PREFIX                               org_libsdl_app
+ #define CONCAT1(prefix, class, function)              CONCAT2(prefix, class, function)
+ #define CONCAT2(prefix, class, function)              Java_##prefix##_##class##_##function
+@@ -408,7 +414,11 @@
+ /* Set local storage value */
+ static int Android_JNI_SetEnv(JNIEnv *env)
+ {
+-    int status = pthread_setspecific(mThreadKey, env);
++    int status;
++    if (env != NULL) {
++        env = lnc_android_jni_proxy_wrap(env);
++    }
++    status = pthread_setspecific(mThreadKey, env);
+     if (status < 0) {
+         __android_log_print(ANDROID_LOG_ERROR, "SDL", "Failed pthread_setspecific() in Android_JNI_SetEnv() (err=%d)", status);
+     }
+@@ -444,7 +454,7 @@
+         }
+     }
+ 
+-    return env;
++    return (JNIEnv *)pthread_getspecific(mThreadKey);
+ }
+ 
+ /* Set up an external thread for using JNI with Android_JNI_GetEnv() */

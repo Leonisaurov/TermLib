@@ -499,6 +499,7 @@ printf 'package-noop\n' > "$out/README.txt"
     w("love/android/love_android_run.sh", "#!/bin/sh\necho run-stub \"$@\" > \"$LOVE_ANDROID_RUN_LOG\"\nexit 0\n")
     w("love/android/patches/0001-love-android-luanc.patch", "-- patch\n")
     w("love/android/patches/0002-love-android-project.patch", "-- patch\n")
+    w("love/android/patches/0003-sdl-android-luanc-jni-proxy.patch", "-- patch\n")
     w("runtime/luanc_rt.h", "/* runtime */\n")
     w("runtime/luanc_rt.c", '#define LNC_DYNABI "luanc-dynamic-6"\n')
     w("share/luanc/src/luanc/backend/c/emit.lua",

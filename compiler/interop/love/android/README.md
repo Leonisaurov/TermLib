@@ -34,22 +34,24 @@ Patches (in `patches/`, applied only to the Android staging copy):
      stack, so JNI calls from LÖVE engine callbacks stay inside the pthread
      bounds ART requires (a foreign stack makes ART raise
      `StackOverflowError`);
-   - `src/common/android_luanc.cpp` (new, automatically compiled by the
-     `src/common/*.cpp` wildcard): general LuaNC coroutine→host-stack bridge.
-     LuaNC runs game coroutines on mmap'ed stacks; every C function called
-     from Lua goes through the SDK trampoline hook
-     `lnc_set_c_call_bridge` (`compiler/interop/src/lnc_api.c`).  On Android
-     the hook detects a foreign coroutine stack, switches only the C stack
-     to a bridge area inside the calling pthread's own stack mapping (the
-     Lua value stack is heap storage), calls the original C function, and
-     restores the coroutine stack.  `coroutine.resume`/`wrap`/`close` are
-     wrapped with host-anchor guards so nested coroutine activity keeps a
-     live host frame as the bridge base.  This is generic for LÖVE APIs and
-     native C closures, covers JNI-backed APIs called after yields, in nested
-     coroutines, after errors and through `coroutine.wrap`/`close`, and does
-     not change DYNABI 6, the runtime sources or runtime signature
-     `e15efcb726b4e995`.  `LuaThread.cpp` installs the same guard on worker
-     Lua states.
+   - `src/common/android_luanc.cpp` + generated
+     `src/common/android_luanc_jni.cpp` (both automatically compiled by the
+     `src/common/*.cpp` wildcard): general LuaNC coroutine→host-stack JNI
+     bridge.  LuaNC runs game coroutines on mmap'ed stacks; ART rejects JNI
+     transitions whose SP is outside the calling pthread's bounds.  Instead
+     of moving Lua C functions (which could disturb LuaNC's C-stack
+     accounting for nested `lua_call`/`lua_pcall`), the engine installs a
+     per-thread proxy `JNIEnv` (wrapped in `Android_JNI_SetEnv/GetEnv` by
+     `0003-sdl-android-luanc-jni-proxy.patch`) whose function table has one
+     generated stub per `JNINativeInterface` entry.  Each stub calls the
+     real JNI function directly on the host pthread stack, or on a bridge
+     area inside the calling pthread's own stack mapping when invoked from a
+     coroutine stack (copying stack-passed args and preserving varargs/ABI
+     registers), then restores the coroutine stack.  `coroutine.resume`/
+     `wrap`/`close` are wrapped with host-anchor guards so nested coroutine
+     activity keeps a live host frame as the bridge base; no runtime source,
+     SDK ABI, DYNABI 6 identity or runtime signature `e15efcb726b4e995` is
+     changed.  `LuaThread.cpp` installs the same guard on worker Lua states.
 2. `0002-love-android-project.patch` (love-android Gradle/NDK project):
    configurable ABI, min/target/compile SDK, build-tools, NDK path/version
    and ndk-build job count; API 21 / arm64-v8a + x86_64 defaults; the
@@ -57,6 +59,12 @@ Patches (in `patches/`, applied only to the Android staging copy):
    (`uiMode`, `density`, `fontScale`, `locale`, `colorMode`, `mcc`/`mnc`, …)
    so late-boot system configuration updates do not relaunch/recreate the
    game Activity and lose its native thread.
+
+3. `0003-sdl-android-luanc-jni-proxy.patch` (SDL2 source, applied to the
+   staged `love/src/jni/SDL2` tree by the builder): `SDL_android.c`
+   `Android_JNI_SetEnv/GetEnv` wraps/stores the per-thread proxy JNIEnv from
+   `lnc_android_jni_proxy_wrap` so SDL, LÖVE and PhysFS JNI calls made from
+   Lua coroutines traverse the host-stack JNI bridge.
 
 The app flavor is upstream `embedNoRecord`: `GameActivity` is the authentic
 LÖVE Android entry point (`getLibraries` = `c++_shared`, `mpg123`, `openal`,

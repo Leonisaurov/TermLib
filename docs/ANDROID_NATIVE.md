@@ -62,26 +62,28 @@ conf/main boot).  The Android-specific patch adds:
   outside the calling pthread's bounds with `StackOverflowError`.  The
   shared patch also loads a compiled `conf.lua` from the AOT
   `package.preload` registry when no `conf.lua` file exists in assets.
-- `src/common/android_luanc.cpp` (new, built by the `src/common/*.cpp`
-  wildcard) + the SDK trampoline hook `lnc_set_c_call_bridge` in
-  `compiler/interop/src/lnc_api.c`: a general coroutine→host-stack C-call
-  bridge.  Every Lua C function (`lua_CFunction` closure from the SDK
-  trampoline, including all LÖVE API wrappers and native C modules) runs
-  through the hook.  On Android, if the current C stack is a LuaNC mmap
-  coroutine stack, the hook switches only the C stack to a bridge area
-  inside the calling pthread's own stack mapping (below the active host
-  frames, above the stack guard, verified against `pthread_getattr_np`
-  bounds), calls the function, and restores the coroutine stack; the Lua
-  value stack lives on the heap so no Lua value moves.  `coroutine.resume`,
-  `coroutine.wrap` and `coroutine.close` are wrapped to record a live host
-  frame anchor on entry (nested coroutine resumes keep an outer host anchor,
-  or a nested bridge stack when entered through a bridge), and worker
-  `LuaThread` states install the same guards.  Host calls are direct with no
-  stack switch; Lua errors/longjmps unwind normally on the coroutine stack.
-  This fixes game-created coroutines calling JNI-backed LÖVE APIs without
-  changing DYNABI 6, any runtime source (`luanc_rt.c`/`luanc_lib.c`/
-  `luanc_co.c`/`luanc_pattern.c`), the runtime signature
-  `e15efcb726b4e995` or the header identity `ce4f032c1d64eb6c`.
+- `src/common/android_luanc.cpp` + generated `src/common/android_luanc_jni.cpp`
+  (built by the `src/common/*.cpp` wildcard) and
+  `0003-sdl-android-luanc-jni-proxy.patch` (applied to staged SDL2):
+  general coroutine→host-stack JNIEnv bridge.  LuaNC coroutines execute on
+  mmap'ed C stacks, while ART only accepts JNI transitions from the calling
+  pthread's stack bounds.  SDL's `Android_JNI_SetEnv/GetEnv` wraps and
+  returns a per-thread proxy `JNIEnv` whose copied `JNINativeInterface`
+  table replaces all JNI entries with generated stubs.  Each stub resolves
+  the real function and env, tail-calls directly on the host pthread stack
+  (host path), or on a coroutine switches SP to a bridge area inside the
+  same pthread stack mapping (below active host frames, above the stack
+  guard, checked with `pthread_getattr_np`), copies stack-passed arguments
+  (up to 16 slots), preserves varargs/AArch64/x86-64 ABI argument and return
+  registers, calls the real JNI function, restores the coroutine stack and
+  returns.  Lua C functions themselves stay on the coroutine stack, so
+  LuaNC's own C-stack accounting and nested Lua calls (`print`, `luax_convobj`,
+  callbacks) work normally.  `coroutine.resume`/`wrap`/`close` wrappers record
+  a live host frame anchor on entry (nested coroutine resumes keep the outer
+  host anchor/bridge), and worker `LuaThread` states install the same guards.
+  No runtime source (`luanc_rt.c`/`luanc_lib.c`/`luanc_co.c`/
+  `luanc_pattern.c`), SDK source/ABI, DYNABI 6, runtime signature
+  `e15efcb726b4e995` or header identity `ce4f032c1d64eb6c` is changed.
 - `0002-love-android-project.patch` keeps `GameActivity` across all common
   configuration changes (`uiMode`, `density`, `locale`, `colorMode`,
   `mcc`/`mnc`, …) so late-boot system configuration updates do not recreate
@@ -397,9 +399,9 @@ software-GL evidence and is separate from physical ARM64 evidence.
   `d75018e3dda128db41cfa89f9f71786d87f3a8a17c02f0fd6952d0c550a2e687`.
 - LuaNC Native: integrated DYNABI 6 (`luanc-dynamic-6`) runtime signature
   `e15efcb726b4e995`, header identity `ce4f032c1d64eb6c`, ABI 1.  The
-  coroutine→host-stack bridge adds an SDK trampoline hook in
-  `compiler/interop/src/lnc_api.c` and an Android engine file; it does not
-  edit DYNABI runtime sources or change the runtime signature.
+  coroutine→host-stack bridge adds generated JNIEnv proxy stubs in the
+  Android engine/SDL2 patches; it does not edit DYNABI runtime or SDK
+  sources and does not change the runtime signature.
 - Build: NDK 25.2.9519653 (recorded actual revision), Gradle 8.1, AGP
   8.1.1, compile/target SDK 34, build-tools 34.0.0, minSdk 21.
 - The Android track is an **experimental/opt-in** extension of the six
@@ -448,11 +450,12 @@ software-GL evidence and is separate from physical ARM64 evidence.
     functional metrics are not performance claims.  Repeated methodology,
     workload definitions and raw artifacts are in
     [ANDROID_BENCHMARKS.md](ANDROID_BENCHMARKS.md).
-  - The host/workload bridge uses a bounded area inside the calling pthread
-    stack (Android process stack), preserving Lua value/heap state; it does
-    not change coroutine semantics.  A bridge-depth/stack-bound failure logs
-    `LuaNC Android` diagnostics; physical ARM64 stress/long-run evidence is
-    still needed to characterize device-specific stack margins.
+  - The JNIEnv proxy switches only JNI calls made from a coroutine stack to
+    a bounded bridge area inside the calling pthread stack (copying up to 16
+    stack argument slots and preserving ABI/varargs registers); Lua C
+    functions remain on the coroutine stack, so Lua value/heap state and
+    LuaNC C-stack accounting are unchanged.  Physical ARM64 stress/long-run
+    evidence is still needed to characterize device-specific stack use.
   - Debug-signed APKs only; release signing gate and publication require the
     external-key, owner-authorized process in [ANDROID_SIGNING.md](ANDROID_SIGNING.md).
   - Historical Q9/Q11/Q12 verdicts and SEC-007/SEC-008 status are untouched;
