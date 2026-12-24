@@ -120,8 +120,38 @@ while [ "${#queue[@]}" -gt 0 ]; do
     cp -L "$src" "$OUT/lib/$base"
     chmod u+w "$OUT/lib/$base"
     queue+=("$OUT/lib/$base")
+    # Homebrew's sdl2 is now sdl2-compat, which dlopens libSDL3.dylib
+    # relative to itself (@loader_path/libSDL3.dylib) instead of linking
+    # it, so otool -L never reveals it. Bundle SDL3 next to libSDL2 and
+    # queue it so its own dependencies are copied and rewritten too.
+    case "$base" in
+      libSDL2-2.0.0.dylib|libSDL2.dylib)
+        if ! already_copied libSDL3.dylib; then
+          sdl3=""
+          sdl3=$(find_lib libSDL3.dylib || find_lib libSDL3.0.dylib || true)
+          if [ -n "$sdl3" ] && [ -f "$sdl3" ]; then
+            add_extra_dir "$(dirname "$sdl3")"
+            copied="$copied
+libSDL3.dylib
+"
+            cp -L "$sdl3" "$OUT/lib/libSDL3.dylib"
+            chmod u+w "$OUT/lib/libSDL3.dylib"
+            queue+=("$OUT/lib/libSDL3.dylib")
+          fi
+        fi
+        ;;
+    esac
   done < <(otool -L "$file" 2>/dev/null | tail -n +2 | awk '{print $1}')
 done
+
+# sdl2-compat cannot start without SDL3; refuse a package that would show
+# an error dialog at run time instead of failing here.
+if [ -f "$OUT/lib/libSDL2-2.0.0.dylib" ] \
+   && grep -a -q 'libSDL3.dylib' "$OUT/lib/libSDL2-2.0.0.dylib" \
+   && [ ! -f "$OUT/lib/libSDL3.dylib" ]; then
+  echo "package: sdl2-compat requires libSDL3.dylib but it was not found" >&2
+  exit 1
+fi
 
 # Rewrite install names and add an rpath so the package resolves its own
 # libraries from any directory (no build-tree reference remains).
