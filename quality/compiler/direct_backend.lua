@@ -364,7 +364,7 @@ print("fallback", a(), f(21))
   if check("fallback.compile", fb_exe ~= nil and fb_exe ~= "", tostring(fberr or "")) then
     local fcache, fxdg = work .. "/cache-fallback", work .. "/xdg-fallback"
     reset_counter()
-    local frc, fout, ferr = run_with(fb_exe, make_env(fcache, fxdg), 180)
+    local frc, fout, ferr = run_with(fb_exe, make_env(fcache, fxdg, "LUANC_JIT=0"), 180)
     local inv_fb = counter()
     check("fallback.output-matches-puc", frc == 0 and fout == fb_ref_out,
       string.format("rc=%d out=%q err=%q", frc, (fout or ""):gsub("%s+$", ""),
@@ -377,7 +377,7 @@ print("fallback", a(), f(21))
     end
     check("fallback.uses-ELF-fallback", elf_count >= 2 and jit_count == 0,
       string.format("ELF=%d LNCJIT1=%d invocations=%d", elf_count, jit_count, inv_fb))
-    local fwrc, fwout = run_with(fb_exe, make_env(fcache, fxdg), 120)
+    local fwrc, fwout = run_with(fb_exe, make_env(fcache, fxdg, "LUANC_JIT=0"), 120)
     check("fallback.warm-reuses-cache", fwrc == 0 and fwout == fb_ref_out and counter() == inv_fb,
       string.format("rc=%d invocations=%d", fwrc, counter()))
 
