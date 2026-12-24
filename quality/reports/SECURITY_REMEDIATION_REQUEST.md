@@ -1,7 +1,49 @@
 # Security remediation requests — LuaNC / ecosystem owners
 
-From: Quality Lab Security Lab. Date: 2026-12-24. This file is a defensive,
-actionable request; no exploit payloads are included.
+From: Quality Lab Security Lab. Last revision: 2026-12-24 (Q13 at compiler
+`b9ef892`, product-engineering `133a110`, integration `79b4cc0`). This file
+is a defensive, actionable request; no exploit payloads are included. The
+cycle is documented in `../security/REMEDIATION_WORKFLOW.md` and blocking
+criteria in `../security/RELEASE_BLOCKING_CRITERIA.md`.
+
+## Q13 verification update (compiler `b9ef892`, Security run `51671982172`)
+
+- **SEC-007 — FIXED/VERIFIED.** The `no_sanitize("function")` wrapper around
+  `lnc_call_lua` removes the direct-JIT sanitizer crash: clang and gcc
+  ASan+UBSan at `-O0` both complete the direct-JIT triage, sanitized dynamic
+  tests (7/7) and sanitized x86-64 JIT harness (4/4) with exact expected
+  output and no sanitizer diagnostic. Keep the regression and the documented
+  scope note (internal fastlib build strips `LUANC_CFLAGS`).
+- **SEC-008 — STILL OPEN (blocking).** Under both clang and gcc ASan+UBSan,
+  `lnc_jit_closestate` still reports `heap-use-after-free` at
+  `compiler/src/luanc/backend/c/runtime/luanc_rt.c:3779:21` (freed at
+  `:3773:7`) on cache-refusal / close-with-kind-5 hosts. Fix the
+  `head->kind` dereference after the free loop and add a sanitized
+  regression; then rerun the Q13 security sanitizer gate.
+- **SEC-001 — partially mitigated.** Default chunk-cache admission now bounds
+  allocated cache-file bytes to 16 MiB (`LUANC_DYNCACHE_BUDGET`, `0` =
+  memory-only); official `constructs.lua` stayed within the 900 s budget with
+  2,041 LNCJIT1 blobs/4,082 files. There is still no per-chunk compile quota
+  and retained closures keep RX mappings until GC; document remaining limits.
+- **SEC-002 — OPEN (low hardening).** Fastlib `.so` still `dlopen`s without
+  a full-content hash; add sidecar/content verification before `dlopen`.
+- **SEC-003 — PARTIAL.** LNCJIT1 v3 checks now use 64-bit
+  descriptor/table/source and fixup bounds; alignment/overlap/count caps remain
+  to harden and test.
+- **SEC-009–SEC-013 — product-engineering hardening findings (low; see
+  register).** Manifest symlink traversal in Lua/native uninstall and native
+  stage/rollback cleanup; trailing-slash and embedded-NUL C manifest parsing.
+  Prefix ownership is the documented trust boundary, but these should be
+  confined to the prefix as defense-in-depth.
+- **SEC-005 — OPEN (low).** Compiler/product/integration workflows still lack
+  top-level `permissions:` (`luanc.yml`, `matrix.yml`, `luanc-interop.yml`)
+  and use six action@tag references. Set least privilege and pin actions.
+- **QA-003/QA-035/QA-036:** Q13 repeats the deterministic stress; QA-036
+  `calls.lua` dynamic remains a timeout under GC stress while the official
+  `calls/locals/gc` dynamic subset passes (XPASS) in the normal adapter.
+  Do not close intermittent findings from a clean run.
+
+## Q12 historical requests (compiler `007d5f4`)
 
 ## To the LuaNC compiler owner (`feat/lua-native-compiler` `007d5f4`)
 

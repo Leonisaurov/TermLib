@@ -1,0 +1,6 @@
+ok   x64 direct execution (23 programs)
+ok   x64 malformed blobs rejected (15 mutations)
+ok   x64 multiple states isolated
+ok   x64 GC/reopen lifecycle
+
+4 passed, 0 failed

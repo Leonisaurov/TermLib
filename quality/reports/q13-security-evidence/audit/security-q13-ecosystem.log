@@ -1,0 +1,36 @@
+# Ecosystem / Interop static security evidence
+integration tree: /home/runner/work/TermLib/TermLib/quality/.work/interop
+integration ref: 79b4cc0f843703625baf041d4576785b3799e7db
+quality lab ref: a75b88f1aa9d38f431116d827d00e8417e24d5b8
+PASS interop.sdk-source-present
+PASS interop.runtime-abi-check-present
+PASS interop.runtime-signature-check-present
+PASS interop.dynamic-cache-private-check-present
+PASS interop.sdk-api-locks-present
+INFO interop.native-trust: ABI/runtime signature checks prevent accidental mixing, not malicious native modules; a loaded .so runs with process privileges (not a sandbox).
+# Ecosystem process/trust observations
+INFO luamake.subprocess: build/package commands use the project's configured compilers and scripts; treat project files as trusted input.
+INFO studio.project: opening/building a project can spawn configured tools and compilers; treat project files as trusted input.
+INFO termlib.terminal: terminal rendering/input is an application surface, not an OS sandbox; applications choose what files/processes to expose.
+INFO love.assets: LÖVE Native loads game assets through the authentic engine; asset parsing is native-engine attack surface (experimental/opt-in).
+INFO distribution: archive creation is content-selected and reproducible; extraction of untrusted archives remains the caller's filesystem boundary.
+# CI workflow permission/Pinning observations
+PASS ci.permissions-top-level .github/workflows/corpus.yml
+INFO ci.permissions-top-level .github/workflows/matrix.yml (not set; repository default applies)
+PASS ci.permissions-top-level .github/workflows/quality.yml
+PASS ci.permissions-top-level quality/.work/interop/.github/workflows/corpus.yml
+PASS ci.permissions-top-level quality/.work/interop/.github/workflows/g10.yml
+INFO ci.permissions-top-level quality/.work/interop/.github/workflows/luanc-interop.yml (not set; repository default applies)
+INFO ci.permissions-top-level quality/.work/interop/.github/workflows/luanc.yml (not set; repository default applies)
+INFO ci.permissions-top-level quality/.work/interop/.github/workflows/matrix.yml (not set; repository default applies)
+PASS ci.permissions-top-level quality/.work/interop/.github/workflows/quality.yml
+INFO ci.actions-not-sha-pinned: 6 distinct action@tag references (supply-chain hardening: pin to commit SHAs where practical).
+INFO ci.no-release-publish: no workflow in the audited trees pushes images/releases or merges to main; production publication requires owner action.
+# Third-party dependency provenance notes
+INFO provenance.file quality/.work/interop/compiler/interop/README.md
+INFO provenance.file quality/.work/interop/docs/love-native.md
+INFO provenance.file quality/oracle/OFFICIAL.lock
+INFO deps.vendored-tests: compiler/tests/vendor carries provenance; large test suite (official Lua 5.4.9) is hash-pinned and fetched, not vendored.
+INFO deps.system-native: libSDL2/OpenAL/freetype/Homebrew dylibs come from CI image/package manager; packaging copies and audits runtime deps.
+
+summary: pass=5 fail=0 info=13

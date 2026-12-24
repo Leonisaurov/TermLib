@@ -1,0 +1,14 @@
+ok   distribution tarball built
+ok   installs by extracting into a clean prefix
+ok   checksums verify
+ok   installed CLI reports its version
+ok   compiles and runs a standalone program
+ok   compiles a project from its manifest
+ok   dynamic loading works and the cache is reused
+ok   luanc run matches the interpreter (args and exit code)
+ok   luanc run --aot=dynamic compiles at run time
+ok   the installed CLI rebuilds itself
+ok   native LuaMake builds with the installed CLI
+ok   uninstall removes every installed file
+
+12 passed, 0 failed

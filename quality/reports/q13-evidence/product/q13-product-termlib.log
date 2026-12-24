@@ -1,0 +1,170 @@
+GraphemeBreakTest 15.1.0: 1187 cases, 0 skipped (surrogates), 0 failed
+warning: xmake.lua defines no targets; nothing to build
+✓ built mathx (bundle)
+✓ built hello (binary)
+✓ built hello (binary)
+✓ built mathx (bundle)
+✓ built hello (binary)
+✓ built mathx (bundle)
+✓ built hello (binary)
+→ removed build/lib
+→ removed build/bin
+✓ clean
+✓ clean
+✓ built lib (bundle)
+✓ installed lib/lib.lua -> /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/install/prefix/lib/lib.lua
+✓ built checks (test)
+✓ built tool (binary)
+✓ installed lib/lib.lua -> /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/install/prefix/lib/lib.lua
+✓ installed bin/tool -> /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/install/prefix/bin/tool
+→ removed /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/install/prefix/lib/lib.lua
+→ removed /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/install/prefix/bin/tool
+✓ uninstalled 2 artifact(s) from /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/install/prefix
+✓ built lib (bundle)
+✓ created /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/init-lua: README.md, main.lua, src/demo.lua, tests/run.lua, xmake.lua
+next: cd /home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/fixtures/run-55ee5c944c70/init-lua && luamake build && luamake run && luamake test
+✓ packaged build/hello-0.2.0.tar.gz
+✓ linked mathx -> build/lib/libmathx.a
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked mathx -> build/lib/libmathx.a
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked mathx -> build/lib/libmathx.a
+✓ linked app -> build/bin/app
+✓ linked mathx -> build/lib/libmathx.a
+✓ linked app -> build/bin/app
+✓ linked mathx -> build/lib/libmathx.a
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked greet -> build/lib/libgreet.so
+✓ linked app -> build/bin/app
+✓ linked mathx -> build/lib/libmathx.a
+✓ linked app -> build/bin/app
+error: cc broken main.c failed
+  command: cd '/home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/native/run-55ee5c89b370/broken' && gcc -c 'main.c' -o 'build/bin/obj/broken/main_c-452566.o' -MMD -MF 'build/bin/obj/broken/main_c-452566.o.d' -O2 -DNDEBUG
+  main.c: In function ‘main’:
+  main.c:1:18: error: unknown type name ‘this’
+      1 | int main(void) { this is not C }
+        |                  ^~~~
+  main.c:1:26: error: expected ‘=’, ‘,’, ‘;’, ‘asm’ or ‘__attribute__’ before ‘not’
+      1 | int main(void) { this is not C }
+        |                          ^~~
+  main.c:1:26: error: expected declaration or statement at end of input
+error: link broken failed
+  command: cd '/home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/native/run-55ee5c89b370/broken' && gcc -o 'build/bin/broken' 'build/bin/obj/broken/main_c-452566.o'
+  a dependency failed
+✓ generated value
+✓ linked app -> build/bin/app
+✓ generated value
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ generated value
+✓ linked app -> build/bin/app
+error: generate app value failed
+  generator 'value' failed: .../build/tests/native/run-55ee5c89b370/generator/xmake.lua:9: boom
+error: cc app build/gen/value.c failed
+  command: cd '/home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/native/run-55ee5c89b370/generator' && gcc -c 'build/gen/value.c' -o 'build/bin/obj/app/build_gen_value_c-6792ec.o' -MMD -MF 'build/bin/obj/app/build_gen_value_c-6792ec.o.d' -O2 -DNDEBUG
+  a dependency failed
+error: cc app src/main.c failed
+  command: cd '/home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/native/run-55ee5c89b370/generator' && gcc -c 'src/main.c' -o 'build/bin/obj/app/src_main_c-1fd009.o' -MMD -MF 'build/bin/obj/app/src_main_c-1fd009.o.d' -O2 -DNDEBUG
+  a dependency failed
+error: link app failed
+  command: cd '/home/runner/work/TermLib/TermLib/quality/.work/product/build/tests/native/run-55ee5c89b370/generator' && gcc -o 'build/bin/app' 'build/bin/obj/app/build_gen_value_c-6792ec.o' 'build/bin/obj/app/src_main_c-1fd009.o'
+  a dependency failed
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ linked app -> build/bin/app
+✓ built app (binary)
+→ running app
+→ installing foo 1.2.0
+✓ installed foo 1.2.0
+→ installing bar 2.0.0
+✓ installed bar 2.0.0
+warning: package resolution: the preferred constraints cannot all be met; keeping a valid solution
+→ installing zipfoo 3.0.0
+✓ installed zipfoo 3.0.0
+→ installing zipfoo 3.0.0
+→ downloading http://127.0.0.1:1/nope.tar.gz
+curl: (7) Failed to connect to 127.0.0.1 port 1 after 0 ms: Could not connect to server
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing baz 1.0.0
+✓ installed baz 1.0.0
+→ installing bar 1.0.0
+✓ installed bar 1.0.0
+→ installing foo 2.0.0
+✓ installed foo 2.0.0
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing hello 1.0.0
+→ building hello 1.0.0 from source
+✓ installed hello 1.0.0
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing foo 1.0.0
+✓ installed foo 1.0.0
+→ installing luaq 1.0.0
+→ building luaq 1.0.0 from source
+✓ installed luaq 1.0.0
+✓ built app (binary)
+→ installing luaq 1.0.0
+→ building luaq 1.0.0 from source
+✓ installed luaq 1.0.0
+→ installing mathx 1.0.0
+→ building mathx 1.0.0 from source
+✓ installed mathx 1.0.0
+✓ linked app -> build/bin/app
+→ installing mathx 1.0.0
+→ building mathx 1.0.0 from source
+✓ installed mathx 1.0.0
+warning: xmake.lua defines no targets; nothing to build
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+✓ linked modapp -> build/bin/modapp
+771 passed, 0 failed, 0 skipped

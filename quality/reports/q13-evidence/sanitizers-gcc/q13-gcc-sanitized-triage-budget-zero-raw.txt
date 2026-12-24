@@ -1,0 +1,6 @@
+rc=0
+--stdout--
+memory-only	40	3	43
+
+--stderr--
+

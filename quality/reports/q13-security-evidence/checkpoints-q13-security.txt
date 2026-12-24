@@ -1,0 +1,22 @@
+Q13 Security Lab final run: 51671982172 (event workflow_dispatch) at lab a75b88f
+Workflow: Quality lab; profile q13-security; pin quality/pins/q13-security.pin
+Pin SHA256: 9f177aa78feac84c7ade2533c1b183eda0657003cd329d23c799626a644ce133
+Pins: PRODUCT_REF=133a110d97256a5e2ebfbedde653c1997c54fa4d
+      LUANC_REF=b9ef8926becccf5e8e9d69d3ce7264ff8eb2c55a
+      INTEGRATION_REF=79b4cc0f843703625baf041d4576785b3799e7db
+      REQUEST_DOCS_REF=a067f4f881982a76f0e9851b8a529e495a0414e8
+      EXPECTED_DYNABI=luanc-dynamic-6
+      EXPECTED_RUNTIME_SIG=e6489cbde9343099
+      EXPECTED_HEADER_SIG=14a3c3488b6d6ac6
+Job 159726348528 Q13 Security Lab audit (JIT, runtime, fuzz, resources, product, ecosystem): SUCCESS
+  security-q13-abi=0; security-q13-jit-audit=0; security-q13-runtime=0; security-q13-direct=0
+  security-q13-fuzz=0; security-q13-resources=0; security-q13-product-audit=0
+  security-q13-product-boundary=0; security-q13-native-audit=0; security-q13-ecosystem=0
+Job 159726348883 Q13 Security Lab sanitizers (clang): FAILURE (SEC-008 close-path UAF; SEC-007 fixed)
+  security-q13-clang-dynamic=0; security-q13-clang-cache=1; security-q13-clang-fuzz=1;
+  security-q13-clang-jit-harness=0; security-q13-clang-jit-audit=1;
+  security-q13-clang-runtime=1; security-q13-clang-triage=1
+Job 159726348941 Q13 Security Lab sanitizers (gcc): FAILURE (SEC-008 close-path UAF; SEC-007 fixed)
+  security-q13-gcc-dynamic=0; security-q13-gcc-cache=1; security-q13-gcc-fuzz=1;
+  security-q13-gcc-jit-harness=0; security-q13-gcc-jit-audit=1;
+  security-q13-gcc-runtime=1; security-q13-gcc-triage=1

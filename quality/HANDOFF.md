@@ -1,5 +1,109 @@
 # Handoff
 
+## Q13 remediation round (2026-12-24, UTC)
+
+Mission: focused independent validation of standalone LuaNC remediation
+candidate `b9ef892` (x86-64 + AArch64 direct backends, LNCJIT1 v3, bounded
+cache, binary/lifecycle tests), product-engineering `133a110` on integration
+`79b4cc0`, and a permanent Security Lab assessment; preserve Q9/Q11/Q12
+pins, evidence and verdicts unchanged.
+
+Pins: compiler `b9ef8926becccf5e8e9d69d3ce7264ff8eb2c55a` (request docs
+`a067f4f881982a76f0e9851b8a529e495a0414e8`), product-engineering
+`133a110d97256a5e2ebfbedde653c1997c54fa4d`, integration
+`79b4cc0f843703625baf041d4576785b3799e7db`, previous `007d5f4`; DYNABI
+`luanc-dynamic-6`, runtime `e6489cbde9343099`, header `14a3c3488b6d6ac6`;
+pins `quality/pins/q13.pin` and `quality/pins/q13-security.pin`. Final Q13
+run `51672185994` (lab `164ede7`), final Security run `51671982172` (lab
+`a75b88f`). Owner CI at candidate docs head `a067f4f`: `matrix`
+`51660864155` success; `luanc` `51660864209` all Linux jobs incl. ASan+UBSan
+success but macOS cancelled (not fully green). Product `133a110` CI green
+(`G10 integration` `51659148941`, `matrix` `51659139693`).
+
+### Results and verdicts
+
+- **Q13 core (`q13-core`, success):** ABI/architecture 36 checks/34 pass/2
+  notes (DYNABI 6 + signatures + LNCJIT1 v3/72-byte descriptor, x64/AArch64
+  modules, W^X, clear_cache, budget, one `no_sanitize("function")` wrapper);
+  inventory 98/98; unit tests 98/98; differential gcc/clang 40/40 each;
+  dynamic 7/7; cache 19/19; project 2/2; dist 12/12; strict AOT audit pass;
+  JIT harness x64 4/4 and AArch64/QEMU 4/4 (23 programs/15 malformed/
+  multistate/lifecycle, emulation not physical ARM64/Android); independent
+  runtime matrix 18 checks/17 pass/0 fail/1 note (default/budget 0/tiny/mid,
+  fallback, cache refusal, corruption, lifecycle GC stress); L-026 12/12.
+- **Q13 long (`q13-long`, success):** `errors.lua` 6/6 assertions pass with
+  only implementation-dependent stack-depth line normalized (raw preserved;
+  PUC 999962 vs LuaNC 9314, 3 lines); official `calls/locals/gc` dynamic
+  3 files/3 pass/0 NEW/3 XPASS at 900 s with runtime env; L-038 constructs
+  11/11 pass under 900 s and default 16 MiB cache budget — 261.97 s cold /
+  211.02 s warm, peak RSS 268,436/102,284 KB, 2,041 LNCJIT1 blobs + 2,041
+  hash = 4,082 files, 16,773,120 allocated file bytes ≤ 16,777,216, cleanup
+  4,100 files/27,693,056 bytes; official `math.random(0,1)` sweep line
+  normalized only specifically with raw outputs preserved (both sampled 0).
+- **Q13 perf (`q13-perf`, success):** validity compile/execution/dynamic
+  true; candidate strict compile medians 1.66/0.09/0.08/0.08/0.07/0.11 s vs
+  prev 2.87/0.09/0.08/0.08/0.07/0.11; dynamic 12 chunks prev cold 18.67 s/
+  warm 0.00 s/cache 16,287 B vs cand cold 37.20 s/warm 0.00 s/cache 16,959 B
+  (Intel Xeon 6975P-C; exact final artifact numbers in report).
+- **Q13 findings (`q13-findings`, failure):** QA-003 clean 18 runs (not
+  closed); QA-035 coroutine strict/dynamic 15/15 each clean (not closed);
+  QA-036 `calls.lua` dynamic GC-stress **11/15 runs timeout rc=124** (open;
+  13/14 checks pass; a clean QA-003/035 does not close intermittent findings).
+- **Q13 product (`q13-product`, success):** product suite 771/771; dist
+  product 38 checks; reference apps 13 pass + LuaNC SKIP; budgets 45/45;
+  Studio E2E 19/19; Studio LOVE Native E2E 7/7; native distribution job
+  `q13-product-native` success (54-file artifact, upgrade/rollback,
+  relocation, six PTY apps, masked interpreters, uninstall empty). Independent
+  boundary audit 23/23 + 5 low findings (SEC-009–SEC-013); PTY clipboard/
+  cancellation audit 3/3; input fuzz 6/6; toolchain probe 7/7.
+- **Security (final Security run `51671982172`):** audit job **success**
+  (ABI 36/34+2 notes; JIT audit 29/24+5 notes; runtime 18/17+1; direct
+  33/33+1; fuzz 11/11; resources 12/10+2; product audit 15/15; product
+  boundary 23/23+5; native 17/17; ecosystem static pass=5 fail=0 info=13).
+  Sanitizer jobs **failure** under clang and gcc solely because of **SEC-008
+  still open** at `lnc_jit_closestate` (`luanc_rt.c:3779` read, freed
+  `:3773`): cache tests 18/1 fail, fuzz 10/1, JIT audit 22/2, runtime 16/1,
+  triage 14/1; raw ASan `heap-use-after-free` stack preserved. **SEC-007 is
+  FIXED/VERIFIED at `b9ef892`:** direct-JIT triage exact output/no sanitizer
+  under both compilers, sanitized dynamic 7/7, JIT harness 4/4; internal
+  fastlib strips `LUANC_CFLAGS` (documented caveat; host/helpers/JIT harness
+  sanitized). SEC-001 mitigated by 16 MiB default cache budget (no per-chunk
+  quota/closure RX bound remains); SEC-002 open low; SEC-003 partial low;
+  SEC-005 open low; SEC-004/006 documented.
+
+### Verdicts / blockers
+
+- Compiler core focused Linux x86-64: **PASS** for executed Q13 scope (not
+  full ecosystem acceptance). Strict AOT historical Q9/Q11 rejection not
+  overturned; strict audit/artifact checks pass. Native Dynamic security:
+  **BLOCKED by SEC-008** (Medium UAF) despite SEC-007 fixed; no sandbox/
+  authenticity claim. Product-engineering: focused functional **PASS** with
+  five low hardening findings SEC-009–SEC-013 (symlinked prefix directory in
+  Lua/C installers/uninstall, stage symlink, C trailing slash/NUL manifest
+  parsing; trusted-prefix boundary). Ecosystem/Interop not accepted; Q11
+  evidence untouched; SEC-005 CI permissions/action pinning open.
+- Evidence: `quality/reports/Q13_FOCUSED_VALIDATION.md`,
+  `quality/reports/SECURITY_ASSESSMENT_b9ef892.md`,
+  `quality/reports/SECURITY_FINDINGS.md`,
+  `quality/reports/SECURITY_REMEDIATION_REQUEST.md`, raw selected evidence
+  under `quality/reports/q13-evidence/` and `q13-security-evidence/`.
+
+### Next moves
+
+1. LuaNC owner: fix SEC-008 (`head` dereference after free loop) and add
+   sanitized regression (kind-5-only close + mixed 5/6/2); re-run clang+gcc
+   ASan/UBSan dynamic/cache/fuzz/JIT-harness/audit/triage. Then address
+   SEC-002 fastlib content hash and SEC-003 alignment/count caps; keep owner
+   CI fully green (macOS cancellation is not a green checkpoint).
+2. Product owner: harden SEC-009–SEC-013 with no-follow/symlink-safe prefix
+   handling, trailing-slash/NUL manifest rejection and tests.
+3. Ecosystem owner: add top-level `permissions: contents: read` and pin
+   actions to SHAs (SEC-005); no release/merge authorization given.
+4. QA-036 `calls.lua` dynamic GC-stress timeouts remain open; QA-003/035
+   need cause/zero-rate proof; official `calls/locals/gc` normal-dynamic
+   XPASS should be reviewed for promotion, not treated as closure of stress
+   findings. Any new round requires a new immutable pin and focused dispatch.
+
 ## Q12 focused round (2026-12-24, UTC)
 
 Mission: focused independent validation of the standalone LuaNC direct

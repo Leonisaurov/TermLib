@@ -1,0 +1,46 @@
+PASS luamake      startup_ms                          <= 50                  measured 3.3549250000248776 — LuaMake process startup
+PASS luamake      noop_median_s                       <= 0.1                 measured 0.015174615999995922 — 10-TU native no-op build
+PASS luamake      noop_cc_calls                       == 0                   measured 0 — compiler/linker invocations on a no-op build
+PASS luamake      noop_rewrites_cache                 == False               measured False — cache.lua rewritten on a no-op
+PASS luamake      noop_rewrites_toolchain             == False               measured False — toolchain.lua rewritten on a no-op
+PASS luamake      noop_rewrites_compile_commands      == False               measured False — compile_commands.json rewritten on a no-op
+PASS luamake      single_edit_cc_calls                <= 3                   measured 2 — compiler invocations for a one-file edit + link
+PASS luamake      single_edit_s                       <= 0.5                 measured 0.062220300999996425 — one-file incremental rebuild
+PASS luamake      header_edit_s                       <= 0.8                 measured 0.1258021989999918 — shared-header rebuild
+PASS luamake      clean_j4_s                          <= 1.0                 measured 0.13051249250000296 — clean -j4 build of the 10-TU fixture
+PASS termlib_micro_us render full paint 200x60            <= 2000                measured 662.645 — full-screen render
+PASS termlib_micro_us render diff 5 cells                 <= 1600                measured 565.63 — diff render
+PASS termlib_micro_us render regional diff                <= 100                 measured 8.465 — regional diff render
+PASS termlib_micro_us app headless frame                  <= 6000                measured 1760.0 — headless app frame
+PASS termlib_micro_us list draw 10k items                 <= 3500                measured 1300.505 — virtualized list draw
+PASS termlib_micro_us scroll view draw                    <= 500                 measured 144.19 — scroll view draw
+PASS termlib_micro_us box layout 50 children              <= 700                 measured 154.16000000000003 — layout pass
+PASS termlib_micro_us peak_mb                             <= 20                  measured 15.149999999999999 — micro-benchmark peak RSS
+PASS idle_loop    us_per_tick                         <= 1.2                 measured 0.34450000000000003 — idle app loop CPU/tick
+PASS idle_loop    size_calls                          <= 350                 measured 302.0 — terminal size polls per 3000 idle ticks
+PASS workloads    input plain 3KB chunk               <= 5000                measured 941.825 — unbracketed plain input burst
+PASS workloads    input mixed 5KB                     <= 3000                measured 754.9100000000001 — mixed key/mouse input burst
+PASS workloads    input bracketed paste 5KB           <= 50                  measured 1.885 — bracketed paste burst
+PASS workloads    screen fill+box 120x40              <= 1000                measured 186.185 — background fill + border
+PASS workloads    screen render ASCII 120x40          <= 1000                measured 295.405 — ASCII full frame render
+PASS workloads    screen render WIDE/UNICODE 80x24    <= 500                 measured 97.475 — Unicode full frame render
+PASS workloads    list draw 200k unicode rows         <= 3000                measured 666.0450000000001 — Unicode virtualized list draw
+PASS workloads    virtuallist 1M styled rows          <= 2000                measured 431.015 — 1M-row styled virtual list
+PASS workloads    table draw 100k rows                <= 1200                measured 254.385 — 100k-row table draw
+PASS workloads    editor draw 5k lines                <= 1500                measured 433.01 — editor drawport on a 5k-line document
+PASS workloads    editor scroll page 5k lines         <= 2000                measured 584.855 — editor page scroll
+PASS workloads    editor insert 100 chars             <= 50000               measured 11253.0 — 100 inserts + undo
+PASS workloads    unicode sanitize ASCII 1.3KB        <= 100                 measured 16.075 — ASCII sanitize fast path
+PASS workloads    unicode fit 1.3KB                   <= 100                 measured 18.495 — ASCII fit fast path
+PASS workloads    app realistic 120 frames            <= 600000              measured 105623.0 — realistic headless app workload
+PASS workloads    peak_mb                             <= 90                  measured 62.2 — workload peak RSS
+PASS studio       startup_s                           <= 0.2                 measured 0.03136789199999157 — Studio startup to first output
+PASS studio       idle_cpu_s_per_2s                   <= 0.15                measured 0.02 — Studio idle CPU per 2 s
+PASS studio       rss_kb                              <= 12288               measured 6490.0 — Studio RSS on a minimal project
+PASS distribution termlib archive size                <= 4194304             measured 2414980
+PASS distribution termlib archive members             <= 600                 measured 503
+PASS distribution termlib archive excludes build/cache == True                measured True
+PASS distribution luamake archive size                <= 307200              measured 182839
+PASS distribution luamake archive members             <= 160                 measured 129
+PASS distribution luamake archive excludes build/cache == True                measured True
+product budgets: 45 passed, 0 failed

@@ -1,0 +1,70 @@
+rc=134
+--stdout--
+load	true	true
+
+--stderr--
+=================================================================
+==7212==ERROR: AddressSanitizer: heap-use-after-free on address 0x7cb0231e0150 at pc 0x556b2dcb73dd bp 0x7ffe408cb410 sp 0x7ffe408cb400
+READ of size 4 at 0x7cb0231e0150 thread T0
+    #0 0x556b2dcb73dc in lnc_jit_closestate /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:3779
+    #1 0x556b2dc7f656 in lnc_closestate /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:669
+    #2 0x556b2dd32e45 in main /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150070-179910-8457/unit0.c:193
+    #3 0x7fc02422a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #4 0x7fc02422a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #5 0x556b2dc6d244 in _start (/home/runner/work/TermLib/TermLib/quality/.work/tmp/q13-sanitizer-triage-562eedaf6a70-1/build/triage_perm_host.O1.dynamic+0xe9244) (BuildId: 0bbaee64cdf7085a1e3257d3c9cfd7dcec6bbd2a)
+
+0x7cb0231e0150 is located 32 bytes inside of 176-byte region [0x7cb0231e0130,0x7cb0231e01e0)
+freed by thread T0 here:
+    #0 0x7fc024f28bcf in free ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:51
+    #1 0x556b2dcb72b4 in lnc_jit_closestate /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:3773
+    #2 0x556b2dc7f656 in lnc_closestate /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:669
+    #3 0x556b2dd32e45 in main /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150070-179910-8457/unit0.c:193
+    #4 0x7fc02422a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #5 0x7fc02422a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #6 0x556b2dc6d244 in _start (/home/runner/work/TermLib/TermLib/quality/.work/tmp/q13-sanitizer-triage-562eedaf6a70-1/build/triage_perm_host.O1.dynamic+0xe9244) (BuildId: 0bbaee64cdf7085a1e3257d3c9cfd7dcec6bbd2a)
+
+previously allocated by thread T0 here:
+    #0 0x7fc024f29bdf in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:74
+    #1 0x556b2dcabb3d in lnc_dump_node_add /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:3139
+    #2 0x556b2dcac00f in lnc_register_dump /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:3154
+    #3 0x556b2dd2dded in lnc_unit_0_init /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150070-179910-8457/unit0.c:32
+    #4 0x556b2dd32bb7 in main /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150070-179910-8457/unit0.c:184
+    #5 0x7fc02422a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #6 0x7fc02422a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #7 0x556b2dc6d244 in _start (/home/runner/work/TermLib/TermLib/quality/.work/tmp/q13-sanitizer-triage-562eedaf6a70-1/build/triage_perm_host.O1.dynamic+0xe9244) (BuildId: 0bbaee64cdf7085a1e3257d3c9cfd7dcec6bbd2a)
+
+SUMMARY: AddressSanitizer: heap-use-after-free /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:3779 in lnc_jit_closestate
+Shadow bytes around the buggy address:
+  0x7cb0231dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cb0231dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cb0231dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cb0231e0000: fa fa fa fa fa fa fa fa fd fd fd fd fd fd fd fd
+  0x7cb0231e0080: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fa fa
+=>0x7cb0231e0100: fa fa fa fa fa fa fd fd fd fd[fd]fd fd fd fd fd
+  0x7cb0231e0180: fd fd fd fd fd fd fd fd fd fd fd fd fa fa fa fa
+  0x7cb0231e0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7cb0231e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7cb0231e0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7cb0231e0380: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==7212==ABORTING
+Aborted (core dumped)
+

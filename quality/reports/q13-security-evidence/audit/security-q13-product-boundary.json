@@ -1,0 +1,154 @@
+{
+  "product_root": "/home/runner/work/TermLib/TermLib/quality/.work/product",
+  "lua": "lua5.4",
+  "summary": {
+    "total": 23,
+    "pass": 23,
+    "fail": 0,
+    "hardening_findings": 5
+  },
+  "checks": [
+    {
+      "id": "lua.uninstall.rejects-unsafe[0]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"../outside-victim.txt\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quality"
+    },
+    {
+      "id": "lua.uninstall.rejects-unsafe[1]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"/home/runner/work/TermLib/TermLib/quality/.work/tmp/termlib-product-audit-f2v38zzn/outside-victim"
+    },
+    {
+      "id": "lua.uninstall.rejects-unsafe[2]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"sub/../../outside-victim.txt\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/"
+    },
+    {
+      "id": "lua.uninstall.rejects-unsafe[3]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"./outside-victim.txt\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quality/"
+    },
+    {
+      "id": "lua.uninstall.rejects-unsafe[4]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"sub\\\\outside-victim.txt\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quali"
+    },
+    {
+      "id": "lua.uninstall.rejects-unsafe[5]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"sub//outside-victim.txt\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quali"
+    },
+    {
+      "id": "lua.uninstall.rejects-unsafe[6]",
+      "ok": true,
+      "detail": "rc=1 out=/usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"sub/\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quality/.work/product/to"
+    },
+    {
+      "id": "lua.verify.accepts-good-tree",
+      "ok": true,
+      "detail": "rc=0 ok: 1 files verified"
+    },
+    {
+      "id": "lua.verify.rejects-unsafe-path",
+      "ok": true,
+      "detail": "rc=1 /usr/bin/lua5.4: malformed or unsafe manifest entry: \"dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22  ../outside\"\nstack traceback:\n\t[C]: in fu"
+    },
+    {
+      "id": "lua.verify.rejects-duplicate",
+      "ok": true,
+      "detail": "rc=1 /usr/bin/lua5.4: duplicate manifest entry: ok.txt\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quality/.work/product/tools/dist.lua:411: i"
+    },
+    {
+      "id": "lua.install.rejects-unsafe-existing-manifest",
+      "ok": true,
+      "detail": "rc=1 /usr/bin/lua5.4: unsafe manifest entry in installed manifest: \"../outside-victim.txt\"\nstack traceback:\n\t[C]: in function 'error'\n\t...ork/TermLib/TermLib/quality/.work/product/tools/dist.lua:72: in upv"
+    },
+    {
+      "id": "native.compile",
+      "ok": true,
+      "detail": "rc=0 "
+    },
+    {
+      "id": "native.install.v1",
+      "ok": true,
+      "detail": "rc=0 installed 2 files under /home/runner/work/TermLib/TermLib/quality/.work/tmp/termlib-product-audit-f2v38zzn/native-prefix\n"
+    },
+    {
+      "id": "native.upgrade.adds-removes-replaces",
+      "ok": true,
+      "detail": "rc=0 installed 2 files under /home/runner/work/TermLib/TermLib/quality/.work/tmp/termlib-product-audit-f2v38zzn/native-prefix\n"
+    },
+    {
+      "id": "native.upgrade.rollback-restores-and-cleans",
+      "ok": true,
+      "detail": "rc=1 clean_tx=True out=luamake-native-install: cannot install /home/runner/work/TermLib/TermLib/quality/.work/tmp/termlib-product-audit-f2v38zzn/native-prefix/share/blocked: Is a directory\n"
+    },
+    {
+      "id": "native.uninstall.keeps-user-file",
+      "ok": true,
+      "detail": "rc=0 out=removed 2 files from /home/runner/work/TermLib/TermLib/quality/.work/tmp/termlib-product-audit-f2v38zzn/native-prefix\n"
+    },
+    {
+      "id": "native.uninstall.rejects-unsafe[0]",
+      "ok": true,
+      "detail": "rc=1 out=luamake-native-install: unsafe manifest entry: ../native-victim.txt\nluamake-native-install: unsafe or unreadable manifest under /home/runner/work/TermLib/TermLi"
+    },
+    {
+      "id": "native.uninstall.rejects-unsafe[1]",
+      "ok": true,
+      "detail": "rc=1 out=luamake-native-install: unsafe manifest entry: /home/runner/work/TermLib/TermLib/quality/.work/tmp/termlib-product-audit-f2v38zzn/native-victim.txt\nluamake-nati"
+    },
+    {
+      "id": "native.uninstall.rejects-unsafe[2]",
+      "ok": true,
+      "detail": "rc=1 out=luamake-native-install: unsafe manifest entry: bin/../../native-victim.txt\nluamake-native-install: unsafe or unreadable manifest under /home/runner/work/TermLib"
+    },
+    {
+      "id": "native.uninstall.rejects-unsafe[3]",
+      "ok": true,
+      "detail": "rc=1 out=luamake-native-install: unsafe manifest entry: ./native-victim.txt\nluamake-native-install: unsafe or unreadable manifest under /home/runner/work/TermLib/TermLib"
+    },
+    {
+      "id": "native.uninstall.rejects-unsafe[4]",
+      "ok": true,
+      "detail": "rc=1 out=luamake-native-install: unsafe manifest entry: bin\\native-victim.txt\nluamake-native-install: unsafe or unreadable manifest under /home/runner/work/TermLib/TermL"
+    },
+    {
+      "id": "native.uninstall.rejects-unsafe[5]",
+      "ok": true,
+      "detail": "rc=1 out=luamake-native-install: unsafe manifest entry: bin//native-victim.txt\nluamake-native-install: unsafe or unreadable manifest under /home/runner/work/TermLib/Term"
+    },
+    {
+      "id": "process.temp-and-output-bound",
+      "ok": true,
+      "detail": "rc=0 lines=5 out=PASS temp-dir-shared-0700 700\nPASS jobs-outputs-correct\nPASS temp-dir-removed-after-last-cleanup\nPASS status-parser\nPASS output-bound 120"
+    }
+  ],
+  "findings": [
+    {
+      "id": "native.manifest.trailing-slash-accepted",
+      "severity": "low-hardening",
+      "detail": "C valid_member accepts trailing-slash member (rc=0); file remains=True; manifest removed=True; no prefix escape"
+    },
+    {
+      "id": "native.manifest.embedded-nul-truncated",
+      "severity": "low-hardening",
+      "detail": "C valid_member sees C string prefix before NUL (rc=0); file removed=True; victim intact=True; malformed entry accepted"
+    },
+    {
+      "id": "lua.uninstall.symlink-directory-escape",
+      "severity": "low-hardening",
+      "detail": "uninstall followed a symlinked directory component inside the prefix and removed a file outside the prefix; prefix is trusted-state boundary, so hardening item"
+    },
+    {
+      "id": "native.install.stage-symlink-followed",
+      "severity": "low-hardening",
+      "detail": "install removed or wrote through pre-existing .luamake-native.stage symlink into an outside directory (rc=0, victim_exists=False, wrote_outside=False)"
+    },
+    {
+      "id": "native.uninstall.symlink-directory-escape",
+      "severity": "low-hardening",
+      "detail": "uninstall followed a symlinked directory component inside the prefix and removed a file outside the prefix; prefix is trusted-state boundary, so hardening item"
+    }
+  ]
+}

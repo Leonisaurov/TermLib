@@ -5,10 +5,12 @@ a stable `SEC-xxx` ID, affected component and exact revision where confirmed,
 severity, security impact, trust boundary, defensive reproduction, remediation,
 owner and verification status. **No exploit payloads are recorded.**
 
-Evidence revisions: standalone compiler `007d5f4` (DYNABI 6, runtime
-`a709aa68cb8224ec`, header `a92937fb809c3c75`); integration/Interop reference
-`79b4cc0`/`eb797c0` (Q11 evidence preserved). Historical Q9/Q11 verdicts are
-not modified by entries here.
+Evidence revisions: Q12 historical evidence at standalone compiler `007d5f4`
+(DYNABI 6, runtime `a709aa68cb8224ec`, header `a92937fb809c3c75`); Q13
+current evidence at compiler `b9ef892` (DYNABI 6, runtime
+`e6489cbde9343099`, header `14a3c3488b6d6ac6`), product-engineering
+`133a110`, integration reference `79b4cc0`/`eb797c0`. Historical Q9/Q11/Q12
+verdicts and Q12 evidence are not modified by entries here.
 
 Severity vocabulary:
 - **Critical/High**: blocks security acceptance for the stated execution model.
@@ -19,16 +21,54 @@ Status: **CONFIRMED** (reproduced by source/executed defensive test),
 **SUSPECTED/HARDENING** (source-review weakness, bounded impact), **DOCUMENTED**
 (architectural limitation), **FIXED/VERIFIED** after independent re-test.
 
+## Q13 status (compiler `b9ef892`, product `133a110`, Security run `51671982172`)
+
+- **SEC-007 FIXED/VERIFIED at `b9ef892`:** both clang and gcc ASan+UBSan
+  `-O0` direct-JIT triage print the exact `step1..step4` output with no
+  sanitizer diagnostic; sanitized dynamic tests 7/7 and x86-64 JIT harness
+  4/4 pass. The fix is the single `no_sanitize("function")` wrapper around
+  `lnc_call_lua`; host runtime/helpers and JIT harness stay sanitized. The
+  internal fastlib build still strips `LUANC_CFLAGS` (documented coverage
+  caveat), but sanitizer coverage found the remaining close-path defect.
+- **SEC-008 STILL OPEN at `b9ef892`:** both sanitizer compilers report
+  `AddressSanitizer: heap-use-after-free` at `lnc_jit_closestate`
+  (`luanc_rt.c:3779:21`, freed at `:3773:7`) on cache-refusal/close-with-
+  kind-5 hosts. It fails cache tests (18 pass/1 fail), fuzz (10 pass/1 fail
+  seed LNCBIN1), JIT audit (22 pass/2 fail cache refusal), runtime matrix
+  (16 pass/1 fail cache refusal), and triage (14 pass/1 fail cache refusal).
+  **Native Dynamic security acceptance remains BLOCKED by SEC-008.**
+- **SEC-001 MITIGATED (remaining limits):** default 16 MiB chunk-cache
+  admission and `LUANC_DYNCACHE_BUDGET=0` verified; L-038 constructs cold
+  226.13 s / warm 187.27 s, 2,041 LNCJIT1 blobs / 4,082 files / 16,773,120
+  allocated file bytes (16,777,216 budget); no per-chunk compile quota or
+  closure RX-map bound.
+- **SEC-002 STILL OPEN (low):** fastlib `dlopen` still lacks full-content
+  hash verification.
+- **SEC-003 PARTIAL:** LNCJIT1 v3 descriptor/table/source and fixup ranges
+  now use 64-bit bounds; alignment/overlap/count hardening remains.
+- **SEC-005 STILL OPEN (low):** `luanc.yml`/`matrix.yml` (compiler `a067f4f`)
+  and integration `luanc-interop.yml`/`luanc.yml`/`matrix.yml` still lack
+  top-level `permissions:`; 6 action@tag references remain.
+- **SEC-009–SEC-013 (new, low product hardening at `133a110`):** see rows and
+  sections below; all confirmed by independent `quality/product/audit.py` in
+  both Q13 product and security runs. They are defense-in-depth items under
+  the documented trusted-prefix boundary, not blocking Native Dynamic.
+
 | ID | Severity | Component | Revision | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
-| SEC-001 | Medium (High if untrusted scripts are accepted) | LuaNC Native Dynamic chunk cache / executable mappings `<br>`(Linux x86-64, `007d5f4`) | `007d5f4` | No automatic cache budget/eviction or per-chunk compile quota; unique runtime chunks grow cache files/storage linearly and live closures keep RX mappings alive. Bounded probe + official constructs workload quantify growth; manual cleanup works. | **CONFIRMED** — hardening/resource limitation; remediation requested |
-| SEC-002 | Low (hardening) | LuaNC fastlib executable cache `<br>`(`$XDG_CACHE_HOME/luanc/fastlib`) | `007d5f4` | Fastlib `.so` is loaded by `dlopen` after ABI/runtime signature checks from a private 0700/owner-checked directory, but there is no full-content hash verification of the file before load; chunk cache has a content-hash sidecar. Same-user cache is trusted executable state; corruption/tampering can fail or execute code. | **CONFIRMED** source-review hardening item; permissions/hash-corruption tests for chunk cache pass; requested content verification |
-| SEC-003 | Low (hardening) | LNCJIT1 native blob metadata parser `<br>`(`lnc_jit_install`, `luanc_rt.c`) | `007d5f4` | Header/metadata bounds checks include 32-bit arithmetic expressions before casting/comparison and do not validate alignment/overlaps of descriptor/function-table offsets; crafted cache blobs only reachable with same-user cache write/trusted emitter, but native-blob parser should be defensively hardened. | **CONFIRMED** source-review hardening item; no exploit test / not a blocking vulnerability |
-| SEC-004 | Informational | Entire ecosystem (LuaNC, LuaMake, Studio, TermLib, LÖVE) | `007d5f4` / `eb797c0` | No sandbox or execution isolation: valid Lua/native code has full process/user OS capabilities (`os`, `io`, native modules, project build commands). Compiler memory safety ≠ application permissions ≠ isolation. Must not execute untrusted Lua/native code without external isolation/limits. | **DOCUMENTED** architectural limitation; separate criteria for Strict AOT vs Native Dynamic |
-| SEC-005 | Low (hardening) | CI workflows (TermLib/integration) | `71bae5e` quality lab / `79b4cc0` integration | Static CI review found 4 workflow files without top-level `permissions:` (TermLib `.github/workflows/matrix.yml`; integration-tree `luanc-interop.yml`, `luanc.yml`, `matrix.yml`) and 6 distinct action references pinned by mutable tag rather than full commit SHA. No release/publish/merge-to-main workflow found; no secrets in audited workflows. | **CONFIRMED** static review; owner CI maintainers; remediation requested |
-| SEC-006 | Informational | Interop SDK / native modules / executable caches | `eb797c0`/`79b4cc0` + `007d5f4` | ABI and runtime signature checks reject accidental mixing, and cache content hashes detect corruption/incomplete publication, but neither authenticates a malicious module/cache entry; native `.so` and trusted project/tool configuration are code with process privileges. | **DOCUMENTED** trust assumption (`THREAT_MODEL.md`); Q11 ASan/UBSan/install/audit evidence cited |
-| SEC-007 | **High** (Native Dynamic security acceptance blocker) | LuaNC direct x86-64 JIT path (`lnc_call`, `luanc_rt.c:1499`) | `007d5f4` | Under clang ASan+UBSan `-O0`, direct JIT prints step1 then crashes with SEGV reading closure at `lnc_call:1499`; dynamic/cache/fuzz/JIT maps probes fail; candidate owner GCC ASan dynamic job fails (timeout). C fallback (`LUANC_JIT=0`) and unsanitized control complete the same minimal workload; JIT-path-specific. | **CONFIRMED open** — blocks Native Dynamic security acceptance; remediation requested |
-| SEC-008 | **Medium** (confirmed close-path UAF) | LuaNC runtime `lnc_jit_closestate` (`luanc_rt.c:3738`) | `007d5f4` | `lnc_jit_closestate` frees kind-2/4/5 nodes (including `head`) then dereferences `head->kind` after the loop; any dynamic host closing with kind-5 dump nodes and no kind-6 JIT-index sentinel triggers ASan heap-use-after-free at state close. Fallback and cache-refusal hosts reproduce; fix is local capture/unlink. | **CONFIRMED open** — memory-safety UAF; remediation requested |
+| SEC-001 | Medium (High if untrusted scripts are accepted) | LuaNC Native Dynamic chunk cache / executable mappings | `007d5f4` → `b9ef892` | Q12: no cache budget or per-chunk compile quota; 205,198 blobs/602 MB on constructs. Q13: 16 MiB default admission budget + `0` memory-only verified; constructs 2,041 blobs/4,082 files and 16,773,120 allocated file bytes; no per-chunk quota or closure RX-map bound remains. | **MITIGATED at `b9ef892`** — bounded default verified; resource limitations remain |
+| SEC-002 | Low (hardening) | LuaNC fastlib executable cache (`$XDG_CACHE_HOME/luanc/fastlib`) | `007d5f4` / `b9ef892` | Fastlib `.so` is `dlopen`ed after ABI/runtime signature and private-directory checks, but with no full-content hash verification before load; chunk cache has a content-hash sidecar. | **CONFIRMED open** — low hardening; source review at `b9ef892` |
+| SEC-003 | Low (hardening) | LNCJIT1 native blob metadata parser (`lnc_jit_install`) | `007d5f4` / `b9ef892` | Q12: 32-bit bounds arithmetic and no alignment/overlap validation. Q13: version-3 descriptor/table/source and fixup bounds use overflow-safe 64-bit checks; alignment/overlap/count caps remain. | **PARTIAL at `b9ef892`** — low hardening; no exploit claimed |
+| SEC-004 | Informational | Entire ecosystem (LuaNC, LuaMake, Studio, TermLib, LÖVE) | `b9ef892` / `133a110` | No sandbox or execution isolation: valid Lua/native code has full process/user OS capabilities. Compiler memory safety ≠ application permissions ≠ isolation. | **DOCUMENTED** architectural limitation unchanged |
+| SEC-005 | Low (hardening) | CI workflows (TermLib/compiler/integration) | `a067f4f` / `133a110` / `79b4cc0` | Compiler `luanc.yml`/`matrix.yml` and integration `luanc-interop.yml`/`luanc.yml`/`matrix.yml` still lack top-level `permissions:`; 6 distinct action references remain mutable tags; no release/publish workflow or secrets found. | **CONFIRMED open** — low CI hardening |
+| SEC-006 | Informational | Interop SDK / native modules / executable caches | `79b4cc0` + `b9ef892` | ABI/runtime signatures prevent accidental mixing; `.hash`/LNCJIT1 checks detect corruption/incomplete writes, but neither authenticates malicious modules/cache code. | **DOCUMENTED** trust assumption; no sandbox/authenticity claim |
+| SEC-007 | **High** (Native Dynamic blocker at `007d5f4`) | LuaNC direct x86-64 JIT path (`lnc_call`) | `007d5f4` → `b9ef892` | Q12 clang ASan/UBSan SEGV at `lnc_call:1499`. Q13 `no_sanitize("function")` wrapper around `lnc_call_lua`; both clang/gcc direct-JIT triage exact output/no sanitizer, dynamic 7/7, JIT harness 4/4. | **FIXED/VERIFIED at `b9ef892`** — evidence run `51671982172` (and Q13 run `51672185994`) |
+| SEC-008 | **Medium** (close-path UAF) | LuaNC runtime `lnc_jit_closestate` (`luanc_rt.c:3773/3779`) | `007d5f4` / `b9ef892` | Still frees `head` in the loop then evaluates `head->kind == 6`; ASan/UBSan heap-use-after-free reproduced under both compilers on cache-refusal/close-with-kind-5 hosts. | **CONFIRMED open at `b9ef892`** — **blocks Native Dynamic security acceptance** |
+| SEC-009 | Low (hardening) | Product Lua installer `tools/dist.lua` | `133a110` | Uninstall follows a symlinked directory component inside the prefix and removes a file outside the prefix; requires write access to the trusted prefix. | **CONFIRMED** — low hardening; product owner |
+| SEC-010 | Low (hardening) | Product native installer `tools/native_install.c` | `133a110` | Pre-existing `.luamake-native.stage` symlink to an outside directory is followed by `remove_tree`/install staging; outside file deleted/temporary staging through symlink. | **CONFIRMED** — low hardening; product owner |
+| SEC-011 | Low (hardening) | Product native installer `tools/native_install.c` | `133a110` | `uninstall` follows a symlinked directory component recorded inside the prefix and removes a file outside the prefix; trusted-prefix boundary requires defense-in-depth openat/no-follow. | **CONFIRMED** — low hardening; product owner |
+| SEC-012 | Low (hardening) | Product native installer manifest validator | `133a110` | `valid_member` accepts a trailing-slash entry (`bin/tool/`) despite documented empty-component rejection; manifest is removed/install returns success without removing the file (no prefix escape). | **CONFIRMED** — low hardening; product owner |
+| SEC-013 | Low (hardening) | Product native installer manifest parser | `133a110` | An embedded NUL truncates a manifest line in C (`fgets`/`strlen`), accepting a malformed entry and removing the truncated in-prefix file (victim outside intact). | **CONFIRMED** — low hardening; product owner |
 
 ## SEC-001 — Unbounded Native Dynamic cache and executable-mapping resources
 
@@ -202,9 +242,24 @@ Status: **CONFIRMED** (reproduced by source/executed defensive test),
   focused ASan/UBSan regression for JIT-created closure load/call; re-run gcc
   and clang sanitized dynamic/cache/fuzz/JIT suites and dynamic tests under
   both sanitizer compilers. Do not weaken or skip the sanitizer tests.
-- **Verification status:** CONFIRMED open at `007d5f4`; exact triage and
-  final Security Lab run evidence in
-  `../reports/SECURITY_ASSESSMENT_007d5f4.md`.
+- **Q13 re-verification at `b9ef892` (FIXED/VERIFIED; Security run
+  `51671982172`, Q13 run `51672185994`):** the candidate added a single
+  `#if defined(__clang__) __attribute__((no_sanitize("function")))` wrapper
+  `lnc_call_lua` around the indirect JIT entry (`luanc_rt.c:1337-1350`).
+  Clang and gcc ASan+UBSan `-O0` both execute `q13_sanitizer_triage.lua`
+  direct-JIT case with exact `step1..step4` stdout (`rc=0`, no sanitizer);
+  sanitized `run_dynamic_tests.lua` 7/7 and sanitized x86-64
+  `run_jit_backend_tests.lua` 4/4 pass. Remaining sanitizer failures are
+  solely the SEC-008 close-path UAF (cache refusal/fuzz-seed/JIT-audit/
+  runtime-matrix/triage), not `lnc_call`. The internal fastlib build still
+  strips `LUANC_CFLAGS`; scope note documented and sanitizer evidence still
+  detects SEC-008. Owner CI `luanc` at docs head `a067f4f` (run
+  `51660864209`) shows all Linux jobs incl. ASan+UBSan differential success;
+  only the macOS job is cancelled, so it is not a fully green checkpoint.
+- **Verification status (historical Q12):** CONFIRMED open at `007d5f4`; Q12
+  exact triage and final Security Lab evidence in
+  `../reports/SECURITY_ASSESSMENT_007d5f4.md`. **Q13 status: FIXED/VERIFIED
+  at `b9ef892`** (see Q13 report and `SECURITY_ASSESSMENT_b9ef892.md`).
 
 ## SEC-008 — `lnc_jit_closestate` heap-use-after-free on dynamic state close
 
@@ -237,12 +292,101 @@ Status: **CONFIRMED** (reproduced by source/executed defensive test),
   ASan/UBSan regression for a dynamic host that calls `lnc_closestate` with
   only kind-5 modules (and for mixed 5/6/2 lists). Also free kind-1 fastlib
   nodes on close if ownership permits (observation, not the UAF itself).
-- **Verification status:** CONFIRMED open at `007d5f4`; stack/raw log in
-  final Security Lab artifact and `SECURITY_ASSESSMENT_007d5f4.md`.
+- **Q13 independent reproduction at `b9ef892` (STILL OPEN; Security run
+  `51671982172`, Q13 run `51672185994`):** `lnc_jit_closestate` still has the
+  same loop freeing kind-2/4/5 nodes followed by
+  `if (head && head->kind == 6)` (`luanc_rt.c:3779:21`, freed at `:3773:7`).
+  Both clang and gcc ASan+UBSan `-O0` reproduce `heap-use-after-free` on:
+  sanitized cache tests (18 pass, 1 fail `insecure cache`), sanitized fuzz
+  (10 pass, 1 fail `seed.lncbin1` at host close), sanitized JIT/runtime audit
+  (22 pass, 2 fail `cache.world-writable-refused` /
+  `cache.symlink-not-laundered`), sanitized runtime matrix (16 pass, 1 fail
+  `cache-refusal.world-writable-refused`) and sanitized triage (14 pass,
+  1 fail `cache-refusal`). The cache-refusal host prints expected
+  `load true true` then aborts at state close; fallback host with kind-6
+  sentinel passes. Raw stdout/stderr preserved in the security artifacts.
+- **Recommended remediation:** unchanged from below; fix the `head->kind`
+  post-free read and add the ASan/UBSan regression (kind-5-only close and
+  mixed 5/6/2 lists).
+- **Verification status:** CONFIRMED open at `007d5f4`, **STILL CONFIRMED
+  OPEN at `b9ef892`** — blocks Native Dynamic security acceptance. Q12
+  evidence in `SECURITY_ASSESSMENT_007d5f4.md`; Q13 evidence in
+  `SECURITY_ASSESSMENT_b9ef892.md`.
+
+## SEC-009 — Lua installer uninstall follows symlinked directory in prefix
+
+- **Affected component:** `tools/dist.lua` `cmd_uninstall` at
+  product-engineering `133a110` (Q13).
+- **Defensive reproduction:** independent `quality/product/audit.py`
+  (`lua.uninstall.symlink-directory-escape`, final Q13 run evidence): with
+  `prefix/linkdir` a symlink to an outside directory containing
+  `victim.txt`, manifest entry `linkdir/victim.txt` made `dist.lua uninstall`
+  remove the outside file and exit 0. (Lua `cmd_install` was not separately
+  tested for the same symlink shape.)
+- **Security impact/trust boundary:** Low hardening; prefix is owned by the
+  installing user and path confinement is documented as a product boundary.
+  Requires write access to the trusted prefix or a shared prefix; no
+  cross-user/same-user privilege escalation claim.
+- **Remediation:** reject symlinked path components under prefix during
+  install/uninstall (openat with no-follow/realpath containment), or document
+  trusted-prefix requirement explicitly; add symlink regression to product
+  tests.
+- **Status:** CONFIRMED low hardening open at `133a110`.
+
+## SEC-010 — Native installer follows pre-existing stage symlink
+
+- **Affected component:** `tools/native_install.c` `remove_tree`/stage setup
+  at `133a110`.
+- **Defensive reproduction:** `native.install.stage-symlink-followed`: a
+  pre-existing `prefix/.luamake-native.stage` symlink to an outside directory
+  caused install's `remove_tree(stage)`/copy tree to traverse the symlink and
+  delete the outside victim file (rc 0). No prefix escape via manifest.
+- **Remediation:** use `lstat` on transaction directories and refuse
+  symlinks; unlink symlink itself rather than `opendir` following it; add
+  regression to `tests/dist_product.py`/C audit.
+- **Status:** CONFIRMED low hardening open at `133a110`.
+
+## SEC-011 — Native uninstall follows symlinked manifest directory
+
+- **Affected component:** `tools/native_install.c` `uninstall_prefix` at
+  `133a110`.
+- **Defensive reproduction:** `native.uninstall.symlink-directory-escape`:
+  manifest entry `linkdir/victim.txt` with `prefix/linkdir` symlinked outside
+  removed the outside file and returned 0.
+- **Remediation:** resolve/validate every path component with `lstat`/no
+  symlink traversal under prefix before unlink; reject unsafe prefixes.
+- **Status:** CONFIRMED low hardening open at `133a110`.
+
+## SEC-012 — Native manifest validator accepts trailing slash
+
+- **Affected component:** `tools/native_install.c` `valid_member` at
+  `133a110`.
+- **Defensive reproduction:** manifest `bin/tool/` is accepted (rc 0);
+  uninstall fails to unlink the tagged file (trailing slash) yet removes the
+  manifest, contrary to documented "no empty/./.. components" validation.
+  No path escape.
+- **Remediation:** reject trailing slash and empty components; align C
+  validator with Lua `safe_member`; add malformed-manifest tests.
+- **Status:** CONFIRMED low hardening open at `133a110`.
+
+## SEC-013 — Native manifest embedded NUL truncates entry
+
+- **Affected component:** `tools/native_install.c` `load_manifest` at
+  `133a110`.
+- **Defensive reproduction:** a manifest line `bin/tool\0../victim.txt\n`
+  is truncated at NUL by `fgets`/`strlen` to valid `bin/tool`; uninstall
+  removes prefix/bin/tool and manifest, victim outside untouched. Malformed
+  input accepted.
+- **Remediation:** reject embedded NUL/short reads (`memchr` before newline),
+  or parse with explicit byte length; align with Lua manifest parser; test.
+- **Status:** CONFIRMED low hardening open at `133a110`.
 
 ## Remediation request tracking
 
 Actionable requests were also placed in
-`../reports/SECURITY_REMEDIATION_REQUEST.md` for the compiler owner. Findings
-are closed only after source change and independent re-execution at a new
-pinned revision.
+`../reports/SECURITY_REMEDIATION_REQUEST.md` for the compiler/product owners.
+Findings are closed only after source change and independent re-execution at
+a new pinned revision. Q13 re-verification updated `SECURITY_FINDINGS.md` at
+`b9ef892`/`133a110` and added the product findings SEC-009–SEC-013; the
+remediation workflow is `../security/REMEDIATION_WORKFLOW.md` and blocking
+criteria `../security/RELEASE_BLOCKING_CRITERIA.md`.
