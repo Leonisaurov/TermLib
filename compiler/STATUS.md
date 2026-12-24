@@ -4,6 +4,24 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
 what is verified today, not a promise.
 
+**G12.6 checkpoint** (local validation at `02223a0` + the G12.6 changes;
+CI run recorded in the final handoff): error handlers at the error point
+(recursion, close unwinding, xpcall validation), uniform C frames and
+reference traceback names/tail calls, close naming/invalid-metamethod
+errors, wrap-close, GC step/close/weak-resurrection conformance, DCE
+preserving active local stores, C library argument-error naming like
+`luaL_argerror`, `DYNABI` 6 (runtime signature C helper, ~76-127 ms per
+unique dynamic chunk with native CLI + `LUANC_DYNLINK=ld`, warm cache
+~0.03-0.04 ms).
+Differential 40/40, unit 98/98, dynamic 5/5, dynamic-cache 17/17,
+targeted ASan/UBSan clean, official `locals` passes with the native CLI +
+`ld` in the long budget, `coroutine` passes in dynamic mode, `errors`
+reaches only the `string.dump` boundary,
+official `gc` passes in the 900 s long-budget run (646 s last, 651-734 s
+across host states), and
+`constructs` is cost-bound (L-038).  The G9/G10/G11 blocks below are
+historical snapshots.
+
 **G9 block verified** by CI run 50996388576 (14 jobs success + 1 skipped
 by design, HEAD 57b5bb5): the fixes listed in `docs/CONFORMANCE.md` under
 "G9 block" (utf8.char, load environments, gmatch init, tostring arity,
@@ -57,7 +75,8 @@ landed after that run: validated by the green run on `5dd8f4a`
   (clock/time/date with *t/getenv/exit/remove/rename/tmpname/difftime/
   execute/setlocale), io with file handles (open/close/read/write/lines/
   seek/flush/input/output/type/tmpfile/popen and the standard streams),
-  utf8, coroutine, debug.getinfo/traceback and warn.  Every library is an
+  utf8, coroutine, debug (getinfo/traceback/getregistry/hooks/upvalues/
+  userdata stubs) and warn.  Every library is an
   entry of package.loaded (require("math") works); package.path, cpath,
   searchpath and config exist.  package.loadlib (Interop) and a
   customizable package.searchers are the documented gaps (L-007, L-020).
@@ -92,10 +111,13 @@ landed after that run: validated by the green run on `5dd8f4a`
 
 ## Evidence (commands and results)
 
-- `lua5.4 compiler/tests/run_tests.lua` -> 93 passed, 0 failed.
+- `lua5.4 compiler/tests/run_tests.lua` -> 98 passed, 0 failed.
 - Same suite on LuaJIT -> verified in CI (host matrix 5.1-5.5 + LuaJIT).
 - `lua5.4 compiler/tests/run_differential.lua` (compiles each program and
-  compares stdout + exit code with lua5.4) -> 25 passed, 0 failed:
+  compares stdout + exit code with lua5.4) -> 40 passed, 0 failed
+  (including `40_error_handler`: xpcall handlers/tracebacks, error levels,
+  close unwind, tail-called C, setuservalue, constant-local debug values,
+  reader errors):
   values, arithmetic edges, control flow, functions (tail calls), tables,
   strings, metatables, errors, GC/cycles, multiple results (including
   thousands of results through calls, constructors, pcall and tail
@@ -162,7 +184,7 @@ landed after that run: validated by the green run on `5dd8f4a`
   file trees and the produced program all match the reference LuaMake on
   PUC Lua, with no Lua interpreter in PATH, and a second pass reuses the
   dynamic cache.
-- `lua5.4 compiler/tests/run_dynamic_cache_tests.lua` -> 16 passed, 0
+- `lua5.4 compiler/tests/run_dynamic_cache_tests.lua` -> 17 passed, 0
   failed: the dynamic cache identity changes when the compiler content
   changes at the same path (and the new identity is cached), a corrupted
   module and a module without checksum are rejected and rebuilt once, an

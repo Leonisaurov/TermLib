@@ -26,7 +26,7 @@ Owners:
   `lnc_register_module`.
 - Userdata: `lnc_file` (`FILE*`) is the only userdata type today, with a
   metatable for its methods and `__gc`/`__close`.
-- Native Dynamic ABI (`luanc-dynamic-5`): a shared module exports
+- Native Dynamic ABI (`luanc-dynamic-6`): a shared module exports
   `lnc_dynabi()`, `lnc_dynruntime()`, `lnc_dyninit()` and `lnc_dynopen()`;
   the host executable exports the runtime symbols. Modules are linked with
   `-Bsymbolic`.
@@ -70,6 +70,12 @@ Rules agreed for these:
   is refused instead of mixing layouts.
 - G11 changed the internal layout of `lnc_state` again (the shared depth
   counter of nested resumes) and `DYNABI` moved to `luanc-dynamic-5`.
+- G12.6 changed the layout again (error-handler state, tail-call frame
+  state, GC step/closing flags, frame `istailcall`, the `LNC_TLIGHT` tag
+  and the shorter `lnc_upval`) and `DYNABI` moved to
+  `luanc-dynamic-6` (D-016).  The runtime signature also changed because
+  its hash implementation is word-grouped and backed by an identical C
+  helper inside LuaNC executables.
 - Every runtime export a dynamic module can call is covered by the runtime
   signature hash, and the dynamic cache refuses a module built by another
   runtime or ABI (already tested in `run_dynamic_cache_tests.lua`).
@@ -77,7 +83,7 @@ Rules agreed for these:
   Lua module is the `lnc_dyn*` interface. Static libraries are the same
   objects linked into the executable (D-015).
 
-### Runtime compatibility and artifact invalidation (DYNABI 5)
+### Runtime compatibility and artifact invalidation (DYNABI 6)
 
 The runtime has exactly **one implementation**:
 `compiler/src/luanc/backend/c/runtime/*.c|h` in this branch. Every
@@ -90,7 +96,7 @@ Two strings identify a build:
 
 | String | Where | What it covers |
 | --- | --- | --- |
-| `DYNABI` (`luanc-dynamic-5`) | `emit.lua` and `luanc_rt.c` | the frozen ABI: `lnc_value` layout, tag values, `lnc_cfn` signature, `lnc_state`/`lnc_frame` layout |
+| `DYNABI` (`luanc-dynamic-6`) | `emit.lua` and `luanc_rt.c` | the frozen ABI: `lnc_value` layout, tag values, `lnc_cfn` signature, `lnc_state`/`lnc_frame` layout |
 | `LNC_RUNTIME_SIG` | generated from the runtime exports | every `lnc_*` symbol and prototype a module may call |
 
 A host and a module are compatible only when **both** match. The check is
@@ -98,6 +104,17 @@ made at load time, before any code runs: `lnc_dynabi()` and
 `lnc_dynruntime()` are compared with the host's values and a mismatch is
 refused with `incompatible native module ABI` or `the native module was
 built with a different LuaNC runtime than this host`.
+
+The runtime signature covers every runtime C source and the public and
+pattern headers in a fixed order.  The implementation is a portable
+word-grouped polynomial hash; when the compiler runs as a LuaNC
+executable it uses the identical C helper registered in its runtime
+(`__luanc_hash_parts`) and otherwise the portable Lua loop.  Both produce
+the same string (the host and a native compiler were checked against each
+other).  The full-signature check is why a module from a different
+runtime cannot touch the host state even when the ABI string matches; the
+ABI string additionally versions the SDK/install manifest and is checked
+first (D-016).
 
 Artifacts are invalidated by identity, never by timestamp:
 

@@ -89,3 +89,8 @@ local foo3 = function() return b end
 print(debug.upvalueid(foo1, 1) ~= debug.upvalueid(foo3, 1))
 debug.upvaluejoin(foo3, 1, foo1, 1)
 print(foo3(), b)
+-- upvalueid is a light userdata; setuservalue/getuservalue follow 5.4
+local id = debug.upvalueid(foo1, 1)
+print(type(id), (tostring(id):gsub("0x%x+", "ADDR")))
+print(pcall(function() return debug.setuservalue(id, {}) end))
+print(debug.getuservalue(id), debug.setuservalue(io.stdin, 10))

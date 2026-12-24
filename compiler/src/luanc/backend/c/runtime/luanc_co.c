@@ -180,6 +180,8 @@ void lnc_thread_save(lnc_state *S) {
   st->stacksize = S->stacksize;
   st->error_value = S->error_value;
   st->errjmp = S->errjmp;
+  st->errhandler = S->errhandler;
+  st->errhandling = S->errhandling;
   st->where = S->where;
   st->tbc = S->tbc;
   st->ntbc = S->ntbc;
@@ -212,6 +214,8 @@ void lnc_thread_load(lnc_state *S, lnc_thread *t) {
   S->stacksize = st->stacksize;
   S->error_value = st->error_value;
   S->errjmp = st->errjmp;
+  S->errhandler = st->errhandler;
+  S->errhandling = st->errhandling;
   S->where = st->where;
   S->tbc = st->tbc;
   S->ntbc = st->ntbc;
@@ -565,6 +569,11 @@ static void lnc_co_entry(void) {
      * coroutine.close re-enters it to unwind <close> values */
     S->inhook = 0;
     S->hooktail = 0;
+    S->errhandler = lnc_nilv();
+    S->errhandling = 0;
+    S->callname = NULL;
+    S->callwhat = NULL;
+    S->calltail = 0;
     lnc_xfer_set(co, &err, 1);
     co->failed = 1;
   }
@@ -578,6 +587,11 @@ static void lnc_co_entry(void) {
     if (co->closing) {
       lnc_value err = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
       co->closing = 0;
+      /* A message handler left active by a suspended xpcall applies only
+       * to its protected call; coroutine.close unwinds outside it, so
+       * closing errors are reported raw, like the reference. */
+      S->errhandler = lnc_nilv();
+      S->errhandling = 0;
       S->nny++;
       lnc_unwind_tbc(S, 0, &err);
       S->nny--;
@@ -585,6 +599,8 @@ static void lnc_co_entry(void) {
       S->stacktop = 0;
       S->ntbc = 0;
       S->errjmp = NULL;
+      S->errhandler = lnc_nilv();
+      S->errhandling = 0;
       co->status = LNC_CODEAD;
       co->resumer->status = LNC_CORUNNING;
       co->failed = !lnc_isnil(err);
@@ -597,7 +613,6 @@ static void lnc_co_entry(void) {
 
 int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   lnc_thread *cur = S->current;
-  lnc_frame rfr;  /* the C function resume on the resumer's stack */
   int i;
 
   if (co->status == LNC_CODEAD) {
@@ -621,9 +636,9 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
    * live on its stack and must cross into the thread's heap buffer before
    * any switch (and any allocation) can invalidate that reasoning. */
   if (co->started) lnc_xfer_set(co, args, nargs);
-  /* While `co` runs, the resumer is suspended inside the C function
-   * resume: the reference's debug.getinfo/getlocal number levels from it. */
-  lnc_pushframe(S, &rfr, S->stack, 0, NULL, 0);
+  /* While `co` runs, the resumer is suspended inside the C frame of
+   * resume/resume's caller (pushed by lnc_call): the reference's
+   * debug.getinfo/getlocal number levels from it. */
   lnc_thread_save(S);
   lnc_thread_load(S, co);
   co->resumer = cur;
@@ -645,7 +660,6 @@ int lnc_resume(lnc_state *S, lnc_thread *co, lnc_value *args, int nargs, lnc_val
   if (!co->started) lnc_boot = co;
   lnc_ctx_switch(cur, co);
   lnc_thread_load(S, cur);
-  S->frames = rfr.prev;  /* running again: drop the synthetic C frame */
   S->resume_depth--;
   if (co->failed) {
     if (outcap > 0) out[0] = co->nxfer > 0 ? co->xfer[0] : lnc_nilv();
@@ -665,29 +679,30 @@ int lnc_yield(lnc_state *S, lnc_value *vals, int n, lnc_value *out, int outcap) 
     lnc_error(S, lnc_newstr_c(S, "attempt to yield across a C-call boundary"));
   }
   lnc_xfer_set(co, vals, n);
-  {
-    /* In the reference the C function `yield` is on the stack while a
-     * thread is suspended here, so debug.getlocal/getinfo number levels
-     * from it.  A synthetic C frame represents it (no locals).  It lives
-     * on this C stack, which the suspension preserves. */
-    lnc_frame yfr;
-    lnc_pushframe(S, &yfr, S->stack, 0, NULL, 0);
-    lnc_thread_save(S);
-    co->status = LNC_COSUSPENDED;
-    co->resumer->status = LNC_CORUNNING;
-    lnc_ctx_switch(co, co->resumer);
-    S->frames = yfr.prev;  /* running again: drop the synthetic C frame */
-  }
+  /* The C frame of the yield function (pushed by lnc_call) is on this
+   * thread's stack while suspended: debug.getlocal/getinfo number levels
+   * from it (no locals), like the reference's CallInfo.  It lives on this
+   * C stack, which the suspension preserves. */
+  lnc_thread_save(S);
+  co->status = LNC_COSUSPENDED;
+  co->resumer->status = LNC_CORUNNING;
+  lnc_ctx_switch(co, co->resumer);
   if (co->closing) {
     /* coroutine.close: unwind this thread on its own stack, then leave for
      * good.  The Lua code that called yield is never resumed. */
     lnc_value err = lnc_nilv();
+    /* Closing runs outside any suspended xpcall: its message handler must
+     * not transform __close errors (reference coroutine.lua:496-512). */
+    S->errhandler = lnc_nilv();
+    S->errhandling = 0;
     S->nny++;
     lnc_unwind_tbc(S, 0, &err);
     S->nny--;
     S->frames = NULL;
     S->stacktop = 0;
     S->ntbc = 0;
+    S->errhandler = lnc_nilv();
+    S->errhandling = 0;
     co->status = LNC_CODEAD;
     co->resumer->status = LNC_CORUNNING;
     co->failed = !lnc_isnil(err);
@@ -709,7 +724,7 @@ static lnc_thread *co_check(lnc_state *S, lnc_value *args, int nargs, int idx, c
   if (idx > nargs || args[idx - 1].tag != LNC_TTHREAD) {
     lnc_value v = idx <= nargs ? args[idx - 1] : lnc_nilv();
     lnc_runtime_error(S, "bad argument #%d to '%s' (thread expected, got %s)",
-      idx, fn, idx <= nargs ? lnc_typename(v) : "no value");
+      idx, fn, idx <= nargs ? lnc_objtypename(S, v) : "no value");
   }
   return (lnc_thread *)args[idx - 1].u.gc;
 }
@@ -724,7 +739,7 @@ static int lib_co_create(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   if (nargs < 1 || args[0].tag != LNC_TFUNC) {
     lnc_value v = nargs >= 1 ? args[0] : lnc_nilv();
     lnc_runtime_error(S, "bad argument #1 to 'create' (function expected, got %s)",
-      nargs >= 1 ? lnc_typename(v) : "no value");
+      nargs >= 1 ? lnc_objtypename(S, v) : "no value");
   }
   co = lnc_newthread(S);
   co->entry = args[0];
@@ -752,6 +767,22 @@ static int lib_co_yield(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   return lnc_yield(S, args, nargs, out, outcap);
 }
 
+static void lnc_close_enter(lnc_state *S, lnc_thread *co, lnc_thread *cur);
+static int lnc_close_result(lnc_state *S, lnc_thread *co, lnc_value *out, int outcap);
+
+/* coroutine.wrap closes a dead coroutine before propagating its error: the
+ * pending <close> variables run on the coroutine's own stack and an error
+ * they raise replaces the original one (auxwrap calls lua_closethread). */
+static lnc_value wrap_close_error(lnc_state *S, lnc_thread *co, lnc_value err) {
+  if (co->status == LNC_CODEAD && co->st.ntbc > 0) {
+    lnc_value res[2];
+    lnc_close_enter(S, co, S->current);
+    (void)lnc_close_result(S, co, res, 2);
+    if (!lnc_truthy(res[0])) err = res[1];
+  }
+  return err;
+}
+
 static int lib_co_wrap_call(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs,
                             lnc_value *out, int outcap) {
   lnc_thread *co = (lnc_thread *)cl->upvals[0]->v.u.gc;
@@ -761,13 +792,17 @@ static int lib_co_wrap_call(lnc_state *S, lnc_closure *cl, lnc_value *args, int 
      * it - QA-003). */
     lnc_value err;
     int n = lnc_resume(S, co, args, nargs, &err, 1);
-    if (n < 0) lnc_error(S, err);
+    if (n < 0) {
+      err = wrap_close_error(S, co, err);
+      lnc_error(S, err);
+    }
     return 0;
   }
   {
     int n = lnc_resume(S, co, args, nargs, out, outcap);
     if (n < 0) {
-      lnc_error(S, out[0]);
+      lnc_value err = wrap_close_error(S, co, out[0]);
+      lnc_error(S, err);
     }
     return n;
   }
@@ -779,7 +814,7 @@ static int lib_co_wrap(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
   lnc_closure *cl;
   if (nargs < 1 || args[0].tag != LNC_TFUNC) {
     lnc_runtime_error(S, "bad argument #1 to 'wrap' (function expected, got %s)",
-      nargs >= 1 ? lnc_typename(args[0]) : "no value");
+      nargs >= 1 ? lnc_objtypename(S, args[0]) : "no value");
   }
   co = lnc_newthread(S);
   /* The new thread is not reachable yet: root it until the closure holds it. */
@@ -820,7 +855,7 @@ static int lib_co_isyieldable(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   int yieldable;
   if (v.tag == LNC_TNIL) v = lnc_threadv(S->current);
   else if (v.tag != LNC_TTHREAD)
-    lnc_runtime_error(S, "bad argument #1 to 'isyieldable' (thread expected, got %s)", lnc_typename(v));
+    lnc_runtime_error(S, "bad argument #1 to 'isyieldable' (thread expected, got %s)", lnc_objtypename(S, v));
   if (v.u.gc == (lnc_gcobj *)S->current) {
     yieldable = !S->current->ismain && S->nny == 0;
   } else {

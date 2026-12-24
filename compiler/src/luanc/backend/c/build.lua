@@ -78,8 +78,8 @@ end
 
 -- The runtime knows its own content signature (see signature.lua): it is
 -- compiled in, exported by dynamic modules and checked when one is loaded.
-local function runtime_sig_define(runtime)
-  return "-DLNC_RUNTIME_SIG=" .. shquote('"' .. runtime_signature(runtime) .. '"')
+local function runtime_sig_define(sig)
+  return "-DLNC_RUNTIME_SIG=" .. shquote('"' .. sig .. '"')
 end
 
 -- Builds several C translation units (one per module, see emit.units) into
@@ -102,8 +102,20 @@ function M.build_units(units, opts)
   -- The CLI enables the object cache for ordinary compiles (reusing the
   -- runtime objects across invocations) without the whole-artifact cache.
   local cache = (opts.cache or opts.cache_objects) and require("luanc.cache") or nil
-  local rtsig = runtime_signature(runtime)
-  local hdrsig = header_signature(runtime)
+  -- Both hashes read and hash the runtime text; only compute each when the
+  -- build actually consumes it.  A Native Dynamic module (shared) carries
+  -- no runtime objects and a load() chunk compiles without the object
+  -- cache, so neither is needed there (the module's runtime signature is
+  -- embedded by the emitter).
+  local rtsig, hdrsig
+  local function get_rtsig()
+    if not rtsig then rtsig = runtime_signature(runtime) end
+    return rtsig
+  end
+  local function get_hdrsig()
+    if not hdrsig then hdrsig = header_signature(runtime) end
+    return hdrsig
+  end
   local objects = {}
 
   local function compile_object(keyparts, src, tag, extra)
@@ -125,11 +137,12 @@ function M.build_units(units, opts)
   end
 
   if not opts.shared then
+    local sig = get_rtsig()
     for _, name in ipairs(RUNTIME_SOURCES) do
       objects[#objects + 1] = compile_object(
-        { "luanc-runtime-object", name, rtsig, cc, opt, cflags },
+        cache and { "luanc-runtime-object", name, sig, cc, opt, cflags } or nil,
         runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""),
-        runtime_sig_define(runtime))
+        runtime_sig_define(sig))
     end
   end
   -- Shared objects (Native Dynamic modules) are position independent and
@@ -139,7 +152,7 @@ function M.build_units(units, opts)
     local src = dir .. "/unit" .. (i - 1) .. ".c"
     write_file(src, u.code)
     objects[#objects + 1] = compile_object(
-      { "luanc-unit-object", u.code, hdrsig, cc, opt, cflags, extra },
+      cache and { "luanc-unit-object", u.code, get_hdrsig(), cc, opt, cflags, extra } or nil,
       src, "unit" .. (i - 1), extra)
   end
 
@@ -195,9 +208,10 @@ function M.build(code, opts)
   -- Native Dynamic host: loader compiled in, runtime symbols exported for
   -- loaded modules (see build_units).
   if opts.mode == "dynamic" then cflags = (cflags or "") .. " -DLNC_DYNAMIC=1" end
+  local rtsig = runtime_signature(runtime)
   local parts = { cc, opt }
   if cflags then parts[#parts + 1] = cflags end
-  parts[#parts + 1] = runtime_sig_define(runtime)
+  parts[#parts + 1] = runtime_sig_define(rtsig)
   parts[#parts + 1] = "-I" .. shquote(runtime)
   parts[#parts + 1] = "-o " .. shquote(output)
   parts[#parts + 1] = shquote(gen)

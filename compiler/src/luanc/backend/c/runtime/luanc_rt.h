@@ -61,7 +61,8 @@ enum {
   LNC_TTABLE,
   LNC_TFUNC,
   LNC_TFILE,
-  LNC_TTHREAD
+  LNC_TTHREAD,
+  LNC_TLIGHT
 };
 
 enum {
@@ -86,7 +87,6 @@ typedef int (*lnc_luafn)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nar
 struct lnc_upval {
   lnc_gcobj hdr;
   lnc_value v;
-  lnc_value id;   /* unique value for debug.upvalueid (created on demand) */
 };
 
 struct lnc_closure {
@@ -128,6 +128,7 @@ struct lnc_frame {
    * the call site's register and reported by debug.getinfo 'n'. */
   const char *name;
   const char *namewhat;
+  int istailcall;         /* frame was entered through a tail call */
   lnc_frame *prev;
 };
 
@@ -143,6 +144,11 @@ typedef struct lnc_threadstate {
   int stacksize;
   lnc_value error_value;
   jmp_buf *errjmp;
+  /* Active error message handler (xpcall's errfunc, like the reference):
+   * nil when none.  `errhandling` counts nested handler invocations so a
+   * handler that keeps failing terminates with "error in error handling". */
+  lnc_value errhandler;
+  int errhandling;
   const char *where;
   lnc_tbc *tbc;
   int ntbc;
@@ -255,12 +261,18 @@ struct lnc_state {
   int captemp;
   lnc_value error_value;
   jmp_buf *errjmp;
+  /* Active error message handler (xpcall's errfunc, like the reference):
+   * nil when none.  `errhandling` counts nested handler invocations so a
+   * handler that keeps failing terminates with "error in error handling". */
+  lnc_value errhandler;
+  int errhandling;
   const char *where;
   size_t bytes;
   size_t gc_threshold;
   int gc_enabled;
   int gc_mode;             /* 0 = incremental, 1 = generational (collectgarbage) */
   int gc_stepmul;          /* collectgarbage('setstepmul'): remembered value */
+  int gc_stepacc;          /* work accumulated toward the next completed step cycle */
   /* LUANC_GCSTRESS=N: run a full collection every N allocations, to
    * surface missing GC roots (N=1 is the harshest setting). */
   int gc_stress;
@@ -270,7 +282,7 @@ struct lnc_state {
   lnc_table *file_meta;
   /* Metatables set on values of a basic type with debug.setmetatable
    * (indexed by tag; strings and files keep their dedicated fields). */
-  lnc_table *type_meta[LNC_TTHREAD + 1];
+  lnc_table *type_meta[LNC_TLIGHT + 1];
   lnc_value io_input;
   lnc_value io_output;
   lnc_table *modules;
@@ -325,6 +337,13 @@ struct lnc_state {
   /* pending call-site name for the next frame (see lnc_pushframe) */
   const char *callname;
   const char *callwhat;
+  int calltail;           /* pending name belongs to a tail call: C uses it, Lua drops it */
+  const char *tailwhere;  /* position of the tail call (for a C callee's frame) */
+  /* Snapshot of a Lua frame that is returning through a tail call: when the
+   * callee is a C function the reference keeps the Lua frame visible below
+   * it (caller levels, tracebacks); lnc_call materializes it. */
+  lnc_frame tailframe;
+  int tailframe_valid;
   lnc_thread *current;     /* thread whose state is loaded above */
   lnc_thread *mainthread;
   /* Objects whose metatable has __gc and whose finalizer has not run
@@ -334,6 +353,7 @@ struct lnc_state {
   int nfin;
   int fincap;
   int gc_running;          /* a collection is in progress (no reentry) */
+  int gc_closing;          /* state close: new objects are not finalizable */
   /* LUANC_GCSTATS=1: cumulative allocation and collection counters,
    * printed to stderr when the state closes.  Profiling aid, no API. */
   size_t alloc_bytes;      /* bytes ever allocated by the runtime */
@@ -377,6 +397,8 @@ static inline lnc_value lnc_strv(lnc_str *s) { return lnc_gcv(LNC_TSTR, s); }
 static inline lnc_value lnc_tablev(lnc_table *t) { return lnc_gcv(LNC_TTABLE, t); }
 static inline lnc_value lnc_closurev(lnc_closure *c) { return lnc_gcv(LNC_TFUNC, c); }
 static inline lnc_value lnc_threadv(lnc_thread *t) { return lnc_gcv(LNC_TTHREAD, t); }
+/* Light userdata: a non-collectable pointer identity (debug.upvalueid). */
+static inline lnc_value lnc_lightv(void *p) { return lnc_gcv(LNC_TLIGHT, p); }
 
 /* Address of the real C stack pointer.  A local variable's address cannot
  * be used when AddressSanitizer is active: with its fake stack the variable
@@ -674,6 +696,7 @@ const char *lnc_varinfo2(lnc_state *S, lnc_value a, lnc_value b);
 /* Helpers shared with the standard library --------------------------- */
 
 const char *lnc_typename(lnc_value v);
+const char *lnc_objtypename(lnc_state *S, lnc_value v);
 lnc_value lnc_tostring(lnc_state *S, lnc_value v);
 int lnc_tonumber(lnc_value v, lnc_value *out); /* 1 on success */
 lnc_table *lnc_as_table(lnc_value v);

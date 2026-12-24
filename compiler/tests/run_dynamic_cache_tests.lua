@@ -163,7 +163,7 @@ local function run_host(tag, opts)
     T.shquote(bin), T.shquote(opts.runtime or runtime), T.shquote(opts.cache or (workdir .. "/cache")),
     T.shquote(counter))
   local code, out, err = T.capture(nolua .. env .. (opts.timeout and T.timeout_prefix(opts.timeout) or tmo)
-    .. T.shquote(ehost),
+    .. T.shquote(opts.exe or ehost),
     workdir .. "/" .. tag .. ".out", workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
   return code, out, err, count_marks(T.readfile(counter))
 end
@@ -339,13 +339,30 @@ if buildok then
     fail("runtime mismatch", string.format("exit %s invocations %d output %q", T.exit_label(c12), n12, o12 or ""))
   end
 
+  -- The reverse direction: a host compiled with runtime B must reject a
+  -- module built by a compiler using runtime A (the runtime signature is
+  -- checked against the host's own, not against the compiler's argv).
+  local ehostB = workdir .. "/host-runtime-b"
+  T.run(string.format("LUANC_RUNTIME_DIR=%s %s %s compile %s --aot=dynamic -O1 -o %s",
+    T.shquote(runtimeB), T.shquote(refexe), T.shquote(cli), T.shquote(host), T.shquote(ehostB)))
+  local c12b, o12b, _, n12b = run_host("runtime-mismatch-reverse", {
+    cache = workdir .. "/cache-runtime-mismatch-rev",
+    exe = ehostB,
+  })
+  if c12b == "0" and (o12b or ""):find("different LuaNC runtime", 1, true) and n12b == 2 then
+    ok("reverse runtime mismatch rejected with a clear error")
+  else
+    fail("reverse runtime mismatch", string.format("exit %s invocations %d output %q",
+      T.exit_label(c12b), n12b, o12b or ""))
+  end
+
   -- ABI mismatch: an interpreted CLI from a copied tree with a different
   -- ABI constant (no rebuild needed).  The ABI is checked before loading.
   local abiroot = workdir .. "/abi-tree"
   T.run("mkdir -p " .. T.shquote(abiroot))
   T.run("cp -a " .. T.shquote(here .. "/..") .. "/src " .. T.shquote(abiroot .. "/src"))
   T.run("mkdir -p " .. T.shquote(abiroot .. "/tools") .. " && cp " .. T.shquote(cli) .. " " .. T.shquote(abiroot .. "/tools/luanc.lua"))
-  T.run("sed -i 's/luanc-dynamic-5/luanc-dynamic-x/' " .. T.shquote(abiroot .. "/src/luanc/backend/c/emit.lua"))
+  T.run("sed -i 's/luanc-dynamic-6/luanc-dynamic-x/' " .. T.shquote(abiroot .. "/src/luanc/backend/c/emit.lua"))
   local c13, o13, _, n13 = run_host("abi-mismatch", {
     cache = workdir .. "/cache-abi-mismatch",
     inner = string.format("%s %s \"$@\"", T.shquote(refexe), T.shquote(abiroot .. "/tools/luanc.lua")),

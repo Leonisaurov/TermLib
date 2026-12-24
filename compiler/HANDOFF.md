@@ -33,16 +33,121 @@ Read this first if you continue the work in a new session.
 
 ## G12 continuation
 
-- ABI: `DYNABI` is `luanc-dynamic-5` (G11 changed `lnc_state`: the shared
-  depth counter of nested resumes).  `luanc version` prints it and
-  `docs/EXTENSIONS.md` has the compatibility and artifact-invalidation
-  contract: a host and a module must agree on `DYNABI` and on the runtime
-  signature, and the dynamic cache key covers both plus the compiler
-  binary's content.  Interop's branch was at `luanc-dynamic-4`: it must
-  rebase onto this runtime, never keep a private copy.  The repository has
-  exactly one runtime implementation
+- ABI: `DYNABI` is `luanc-dynamic-6` (D-016; the standalone branch moved
+  5 -> 6; the integrated product's earlier pin was at 4 and is a separate
+  state).  G11 changed `lnc_state` for the shared resume depth; G12.6
+  changed `lnc_state`/`lnc_threadstate`/`lnc_frame`/`lnc_upval` and the
+  tag set again (error-handler state, tail-call frame snapshot,
+  `istailcall`, GC step/closing flags, `LNC_TLIGHT`, `type_meta` size).
+  `luanc version` prints the ABI and `docs/EXTENSIONS.md` has the
+  compatibility and artifact-invalidation contract: a host and a module
+  must agree on `DYNABI` and on the runtime signature, and the dynamic
+  cache key covers both plus the compiler binary's content.  Interop's
+  branch must rebase onto this runtime and rebuild its modules; never keep
+  a private copy.  The repository has exactly one runtime implementation
   (`compiler/src/luanc/backend/c/runtime/`); other checkouts are branches
   of it, not forks.
+- G12.6 semantic changes (all in the differential corpus):
+  - `xpcall` handler runs at the error point before unwinding, with the
+    erroring frames alive; an error in the handler recurses to the limit
+    and ends in `error in error handling`; the handler is non-yieldable
+    and stays active through `__close` unwinding (`pcall` clears it for
+    its protected call).  `xpcall` validates the handler as a function
+    before running the body (no `__call` tables).
+  - Every C function has a frame; `debug.getinfo`, `debug.traceback`
+    (thread/message/level, global/module names, C frames, metamethod
+    names, tail-call markers, bottom `[C]: in ?`), hooks and close-frame
+    names (`close`/`metamethod`) follow the reference.  Tail calls to C
+    keep the call-site name and retain the popped Lua frame below it;
+    tail calls to Lua drop the name.  `debug.getregistry` and
+    `debug.setuservalue`/`getuservalue` are implemented (the latter only
+    for file-handle userdata/light userdata semantics; file handles carry
+    no user values).
+  - `__close`: non-closable declarations report the variable name;
+    removed/uncallable metamethods raise `metamethod 'close'`;
+    `coroutine.wrap` closes pending `<close>` variables on error even
+    though direct `coroutine.resume` leaves them for `coroutine.close`;
+    `coroutine.close` clears a message handler left active by a suspended
+    `xpcall` before unwinding, so `__close` errors are raw (official
+    `coroutine.lua:496-512`).
+  - GC: `collectgarbage("step", k)` accumulates work and completes a full
+    sweep (`dosteps(10) < dosteps(2)`, `dosteps(20000) == 1`); a reentrant
+    call from a finalizer validates its option/argument and returns one
+    nil; the default mode is `generational`, and a stopped collector
+    leaves explicit steps inert in generational mode while incremental
+    steps advance (an explicit `collect` runs in both); objects created
+    during state close are not queued as finalizers; weak tables are
+    cleared again after finalizer resurrection (weak `__gc` cleared before
+    lookup).  Official `gc.lua` passes in the 900 s long-budget
+    configuration.
+  - C library argument errors use the `luaL_argerror` naming rule
+    (call-site short name for direct field/method/global calls, qualified
+    `package.loaded` name through `pcall`/stored values, `?` when unnamed,
+    method `self` excluded); the common type/integer checks go through it
+    and a few explicit range messages keep their hardcoded short name.
+  - DCE preserves stores into active named locals so constant-folded
+    locals keep their `debug.getlocal` value; `load` reader errors report
+    the caller line.
+  - `debug.getlocal`/`setlocal` on C frames remain `nil`/`(C temporary)`
+    (PUC's raw C-stack temporaries are deliberately not emulated); extra
+    static temporary slots can show `(temporary)`; see L-011.
+- Reproduce/verify locally:
+  - `lua5.4 compiler/tests/run_tests.lua` -> 98 passed.
+  - `lua5.4 compiler/tests/run_differential.lua` -> 40 passed, including
+    `40_error_handler.lua`.
+  - `lua5.4 compiler/tests/run_dynamic_tests.lua` -> 5 passed;
+    `lua5.4 compiler/tests/run_dynamic_cache_tests.lua` -> 17 passed
+    (added the reverse runtime-mismatch direction and ABI check).
+  - `lua5.4 compiler/tests/run_luamake_contract_tests.lua` -> 14 passed:
+    the cancellation target now busy-waits in Lua instead of
+    `os.execute("sleep 30")` (glibc `system()` ignores SIGINT in the
+    caller while its child runs, so the old target printed "finished" and
+    exited 0 instead of being ended by the group signal).
+  - Local sanitizers: ASan+UBSan targeted `40_error_handler`, `15_close`,
+    `20_coroutines`, `37_coroutine_errors`, `38_debug_hooks`, `09_gc`,
+    `19_weak`, `21_finalizers` clean; `40_error_handler` and `09_gc` with
+    `LUANC_GCSTRESS=1` clean.
+  - Official `locals.lua`: PASS in non-probe dynamic mode with native
+    CLI + `LUANC_DYNLINK=ld` at timeout 900 (measured 108-136 s depending
+    on host load).  `--probe` on `locals` is not a valid conformance
+    verdict: the probe prelude wraps `pcall`, which changes
+    `debug.getinfo(2).name` seen by `__close` asserts.
+  - Official `errors.lua` probe: only reaches the documented binary-chunk
+    boundary (`unable to dump given function`, probe line 339); no
+    checkmessage mismatches remain (the two `PROBE assert failed` and
+    three `PROBE find failed` entries are expected negative assertions).
+  - Official `coroutine.lua`: PASS in level-1 dynamic mode with native
+    CLI + `ld` (timeout 120; the suspended-`xpcall` handler is cleared
+    for `coroutine.close` unwinding).
+  - Official `gc.lua`: PASS in the local long-budget dynamic run with
+    native CLI + `ld` (`--timeout=900`, 646 s wall in the last isolated
+    run, 651-734 s across host-load states, for 17,090 loads / 16,743
+    unique; full stdout matched).  Short-form check (5,000-load
+    loop skipped) also matches reference stdout.  `constructs.lua` has
+    206,780 loads (205,204 unique valid snippets): the per-chunk external
+    C compile makes it impossible within 900 s without abandoning the C
+    toolchain architecture (L-038).
+  - Native Dynamic cost (final code, native CLI, `LUANC_DYNLINK=ld`,
+    `DYNPROFILE_N=20`, fresh cache): mean 127 ms/miss in the final
+    isolated run (100-147 ms over 20), warm cache 0.04 ms; C compile
+    ~85 ms (59-97), ld link ~17.5 ms (11-20), compiler backend ~1.6 ms
+    (C signature helper 0.6 ms for the full runtime), frontend/lower/
+    optimize ~0.8 ms, startup ~2.7 ms, shell/process/I/O ~18 ms.  An
+    earlier pass on the same host with a higher CPU frequency measured
+    76 ms/miss (74-78 ms; cc ~51, ld ~10).  `LUANC_OPTIMIZE=0` was within
+    noise and not adopted.  The
+    earlier ~172-283 ms/miss was dominated by duplicate full-runtime
+    signature hashing (Lua loop); fixes: combined word-grouped portable
+    hash + identical C helper in LuaNC executables (`__luanc_hash_parts`,
+    reachable through `debug.getregistry`), no duplicate runtime/header
+    signature for shared modules, only necessary generated includes, and
+    the existing `LUANC_DYNLINK=ld`.  No interpreter/VM fallback is used.
+- Cache invalidation identity stays content-based: chunk bytes/name, ABI,
+  full runtime signature, compiler file content, `CC`, flags
+  (`LUANC_CFLAGS`, `LUANC_OPTIMIZE`, `LUANC_DYNLINK`), OS/architecture;
+  publication remains atomic and checksum-verified.  `L-038` records the
+  constructs cost boundary, the passing `gc` long run and measured
+  timings.
 - Multithread stability: the runtime had four process-wide mutable
   statics.  The PRNG state and the warn flag now live in each state's
   registry (like the reference's `global_State`), and the coroutine boot
@@ -63,9 +168,9 @@ Read this first if you continue the work in a new session.
 
 ## G11 continuation
 
-- Last fully green checkpoint (every job, macOS included): run 51310743211
-  at `ab920b2`.  Later macOS jobs are usually cancelled by the runner
-  infrastructure, not by the code (the job succeeds when it runs).
+- Last fully green checkpoint (every job, macOS included): run 51424255080
+  at `978df44`.  Earlier macOS jobs were often cancelled by the runner
+  infrastructure, not by the code.
 - Official suite (verified run 51347199140 at `23f949c`): 12 pass plus 2
   skipped because the reference fails them.  Passing: bitwise, bwcoercion,
   closure, coroutine, events, goto, literals, nextvar, pm, strings, utf8,
@@ -90,8 +195,10 @@ Read this first if you continue the work in a new session.
   `compiler/tools/dynprofile.lua` aggregates a log; the diagnostics job
   runs the synthetic and official profiles with `[dynprofile]`.
 - The `.so` cache is keyed by chunk content, so unique chunks never reuse
-  it; gc/locals/constructs stay cost-bound (constructs alone generates
-  thousands of distinct chunks). The `-Bsymbolic` link, per-load
+  it; at that checkpoint gc/locals/constructs stayed cost-bound (constructs
+  alone generates thousands of distinct chunks).  G12.6 later passes
+  `locals` and `gc` within the long budget while `constructs` remains
+  cost-bound L-038.  The `-Bsymbolic` link, per-load
   environments, closure independence, ABI/runtime checks and atomic
   publishing are invariants.
 

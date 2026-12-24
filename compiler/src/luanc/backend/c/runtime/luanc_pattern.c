@@ -80,7 +80,7 @@ static lnc_str *check_str(lnc_state *S, lnc_value *args, int nargs, int i) {
     args[i - 1] = v;
   }
   if (v.tag != LNC_TSTR) {
-    lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_typename(v));
+    lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_objtypename(S, v));
   }
   return (lnc_str *)v.u.gc;
 }
@@ -95,7 +95,7 @@ static int64_t opt_int(lnc_state *S, lnc_value *args, int nargs, int i, int64_t 
       return (int64_t)n.u.n;
     }
   }
-  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_typename(v));
+  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_objtypename(S, v));
   return 0;
 }
 
@@ -558,7 +558,7 @@ static int add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc_
       add_whole_or_error(b, base[0], s, e);
       return 1;
     } else if (lnc_truthy(base[0])) {
-      lnc_runtime_error(S, "invalid replacement value (a %s)", lnc_typename(base[0]));
+      lnc_runtime_error(S, "invalid replacement value (a %s)", lnc_objtypename(S, base[0]));
     } else {
       buf_add(b, s, (size_t)(e - s));  /* keep the original text */
       return 0;
@@ -573,7 +573,7 @@ static int add_value(LncMatch *ms, LncBuf *b, const char *s, const char *e, lnc_
       add_whole_or_error(b, v, s, e);
       return 1;
     } else if (lnc_truthy(v)) {
-      lnc_runtime_error(S, "invalid replacement value (a %s)", lnc_typename(v));
+      lnc_runtime_error(S, "invalid replacement value (a %s)", lnc_objtypename(S, v));
     } else {
       buf_add(b, s, (size_t)(e - s));  /* keep the original text */
       return 0;

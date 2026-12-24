@@ -27,7 +27,7 @@ report (`quality/`), never assumed from a branch name.
 | QA-003 `wrap` error object | OPEN, intermittent: 200-round stress regression added; not declared fixed without a zero rate |
 | QA-023 `closure.lua` | OPEN: exceeds 300 s natively (probe run 50972189513); a performance lead for G9.7 |
 | QA-026 Studio PTY start text | harness timing; the PTY job is green in 50996388576 |
-| `debug` library | getinfo (function argument, level 0, `u`/`t`/`n`), traceback, get/setmetatable (per type, numbers share), get/setupvalue, get/setlocal, upvalueid/upvaluejoin; no hooks, no varargs in getlocal, no `name`/`namewhat` |
+| `debug` library | getinfo (function/level, `u`/`t`/`n`/`l`/`S`), traceback (thread/message/level, global/module names, C frames, tail markers), get/setmetatable (per type, numbers share), get/setupvalue, get/setlocal, getregistry, upvalueid/upvaluejoin (light userdata), setuservalue/getuservalue (file-handle userdata has no user values), sethook/gethook; C-stack temporaries are documented unavailable |
 | `package.searchers` | configurable table walked by `require` (preload, Lua path in dynamic builds, C searchers report candidates); `package.loadlib` stays with Interop |
 | `goto`/labels | repeated labels across scopes, level drop when leaving a block, label before `until` |
 | `<const>`/`<close>` upvalues | assignment rejected through the upvalue chain |
@@ -83,6 +83,37 @@ remaining official files; its outputs are uploaded as an artifact.
 | Nested resumes | a shared depth limit fails an infinite recursion of coroutines with "C stack overflow" at 200, like the reference's `nCcalls` (it used to create 524k threads until `mmap` failed) |
 | math.random | xoshiro256** with the reference's seeding: a seeded sequence is bit-identical |
 | Compile cost | the +16-17% of the lab's A/B against G8 is debug instrumentation (IR +0.9%, generated C +47%, runtime sources +13%) and the runtime being rebuilt on every `luanc compile`; the CLI now reuses runtime objects through the object cache (measured on `01_values`: cold 1679 ms, warm 152 ms, `--no-cache` 1564 ms) |
+
+## G12 block (in progress; run 51424255080 at 978df44 is fully green)
+
+| Front | Result |
+| --- | --- |
+| Official suite (978df44) | **14 pass**, 2 skip, 5 failed: `bitwise`, `bwcoercion`, `closure`, `coroutine`, `events`, `goto`, `literals`, `nextvar`, `pm`, `strings`, `utf8`, `vararg` plus `math` and `sort` as PASS_NONDET_TEXT; 2 skip because the reference fails them; `errors` still fails (details at `:89` fixed, more checks pending); `calls` is the binary-chunk boundary (L-026) and `constructs`/`gc`/`locals` exceed 120 s (cost of one native compile per `load`) |
+| Nondeterministic text | `math` and `sort` are classified by running the reference twice: a differing line counts as nondeterministic only when the reference itself does not reproduce it. No hardcoded patterns. |
+| ABI | `DYNABI` 5 documented in `EXTENSIONS.md` with the compatibility rules and the cache invalidation policy; `luanc version` prints it |
+| Multithread | the runtime had four process-wide statics; the PRNG state and warn flag are per state now, the coroutine boot pointer and C-stack counter are thread local |
+| Dynamic cost | `LUANC_DYNLINK=ld` (opt-in) links a module without the cc driver: measured locally 42.6 -> 12.4 ms per link; cc stays the default |
+| Compile cost | `compiler/tools/bench_compile.py` measures cold/warm/incremental/no-cache with wall time, peak RSS and artifact size; the benchmarks job runs the corpus A/B on G8, G10 and G12 |
+
+## G12.6 closure (checkpoint `02223a0` + this working tree)
+
+| Front | Result |
+| --- | --- |
+| Error propagation | `xpcall` handler runs at the error point with the erroring frames alive, receives the error object, may itself fail (recursion bounded at 200 -> `error in error handling`), is non-yieldable, and remains active through `__close` unwinding so a failing close is processed before it replaces the error. `pcall` clears the handler for its protected call (an inner pcall is not handled by an outer xpcall). `xpcall` validates its handler before running (`function expected, got ...`) and rejects callable tables like the reference. |
+| Frames and traceback | Every C function has a real frame: levels, `getinfo`, call/return hooks and argument-error caller lines follow the reference. Tail calls to Lua drop the call-site name; tail calls to C keep it and keep the popped Lua frame visible below (unnamed locals there are not exposed). `debug.traceback` supports `[thread,] message [, level]`, message conversion/return rules, level<0, global/module names from `package.loaded`, `metamethod 'name'`, `main chunk`, `function <src:line>`, `(...tail calls...)` and the bottom `[C]: in ?`. `debug.getregistry` added. |
+| `<close>` / wrap | Normal close frames are named `close`/`metamethod`; removed/uncallable `__close` raises `attempt to call a ... value (metamethod 'close')`; non-closable declarations name the variable; `coroutine.wrap` closes pending `<close>` variables on error (its close error can replace the original); `coroutine.close` clears a message handler left active by a suspended `xpcall`, so closing errors are reported raw like the reference. `debug.getinfo(2).name == 'pcall'/'xpcall'` inside unwinding close handlers and handler stack levels match the reference. |
+| GC conformance | `collectgarbage("step", k)` accumulates work units and runs one full sweep when a cycle completes (`dosteps(10) < dosteps(2)`, `dosteps(20000) == 1`); reentrant calls from finalizers validate option/argument and return one nil; the default mode is `generational` like the reference, and a stopped collector leaves explicit steps inert in generational mode while incremental steps advance (an explicit `collect` runs in both). Objects created during state close are not queued as finalizers; weak tables are cleared again after finalizer resurrection (a weak `__gc` is cleared before lookup). Existing `09_gc`/`19_weak`/`21_finalizers` pass and the full official `gc.lua` passes in the long-budget run. |
+| Library argument errors | Base/string/table/math/utf8 type and integer checks format like `luaL_argerror`: call-site short name for direct field/method/global calls, qualified `package.loaded` name when called through a value (`pcall(f, ...)`), `?` when unnamed, and method `self` excluded from the argument number. A few explicit range errors still hardcode the short library name. |
+| Debug locals / optimizer | DCE preserves stores into active named locals (the constant-local `debug.getlocal` value now matches the reference); C-stack temporaries (`debug.getlocal(0,1)` etc.) and static temporary slots remain documented differences (L-011). |
+| Tests | `run_tests.lua` 98/98; differential corpus 40/40 (including `40_error_handler` with handler/traceback/error-level/close/tail-call/ABI/server regressions, and `09_gc` stopped/mode/reentrant step checks); `run_project_tests.lua` 2/2; `run_luamake_contract_tests.lua` 14/14; `run_dynamic_tests.lua` 5/5; `run_dynamic_cache_tests.lua` 17/17 including both runtime-mismatch directions and ABI mismatch. |
+| Official `locals.lua` | PASS in dynamic mode with native CLI + `LUANC_DYNLINK=ld` at timeout 900 (non-probe; the probe prelude wraps `pcall`, which changes the caller frame name seen by `debug.getinfo(2)` in the close tests, so probe mode is diagnostic only). Local runs measure ~108-136 s depending on host load. |
+| Official `errors.lua` | Probe reaches the documented binary-chunk boundary (`unable to dump given function`, probe line 339); no remaining checkmessage mismatches before it (the two `PROBE assert failed` and three `PROBE find failed` entries are expected negative assertions/assert-false chunks, not failures). |
+| Official `coroutine.lua` | PASS in level-1 dynamic mode (timeout 120): the suspended-`xpcall` handler is not applied by `coroutine.close` to `__close` errors (`coroutine.lua:496-512`). |
+| Official `gc.lua` | PASS in the local long-budget dynamic run (native CLI + `LUANC_DYNLINK=ld`, `--timeout=900`, 646 s wall in the last isolated run, 651-734 s across other host-load states, fresh cache; 17,090 loads / 16,743 unique, full stdout matches the reference with the GC fixes above). CI records the same run in `[long]`. |
+| Official `constructs.lua` | Cost boundary (L-038): 206,780 `load` calls / 205,204 unique valid snippets; the external C compiler alone (~40-50 ms for a tiny chunk) puts it far beyond 900 s; no semantic failure observed before the cost bound. |
+| ABI | `DYNABI` moved to `luanc-dynamic-6` (D-016) for the public `lnc_state`/`lnc_threadstate`/`lnc_frame`/`lnc_upval`/tag changes. Both mismatch directions are tested (`runtime mismatch` and `reverse runtime mismatch`), ABI mismatch is checked before loading, and the dynamic cache key hashes ABI, full runtime signature, compiler content and flags. Integrated product's earlier DYNABI 4 pin is separate from this branch's 5 -> 6 move. |
+| Dynamic compile cost | Final native CLI + `LUANC_DYNLINK=ld`, 20 unique + 20 cached chunks: mean ~127 ms per miss in the final isolated run (min 100, max 147; the host CPU was slower than in an earlier pass that measured ~76 ms, min 74, max 78), warm hit ~0.04 ms; final breakdown: C compile ~85 ms (min 59, max 97; conditional generated includes removed unused math.h/string.h/stdio.h), ld link ~17.5 ms (min 11, max 20), compiler backend ~1.6 ms (signature C helper ~0.6 ms for full runtime + headers), frontend/lower/optimize ~0.8 ms, startup ~2.7 ms, process/shell/I/O ~18 ms. Previously ~172-283 ms/miss (duplicate signature hashing dominated). `LUANC_OPTIMIZE=0` was within noise and not adopted; no interpreter/VM is used. |
+| Sanitizers | Local ASan+UBSan (current working tree): `40_error_handler`, `15_close`, `20_coroutines`, `37_coroutine_errors`, `38_debug_hooks`, `09_gc`, `19_weak`, `21_finalizers` pass; `40_error_handler` and `09_gc` with `LUANC_GCSTRESS=1` pass. CI runs the complete sanitized and GC-stressed corpus. |
 
 ## Last campaign (CI run 50936296155, pin b712999)
 
@@ -210,18 +241,27 @@ Tracked in the Quality Lab corpus at the last campaign:
   (strict AOT contract, documented in `docs/contracts.md`).
 - `23_stdlib_inventory`: `package.loadlib` and `package.searchers`.
 
-Official suite (dynamic mode, -O1): 16 of 21 files still fail.  The
-adapter's report lists each file with its exact line; the recurring
-causes are the partial `debug` library, `load`/`dofile` inside the suite,
-terminal/file specifics and the remaining differences above.  This run is
-diagnostic: it is not a pass/fail gate.
+Official suite (dynamic mode, -O1): `locals` passes with the native CLI and
+`LUANC_DYNLINK=ld` well inside the 900 s budget; `gc` passes in a local
+long-budget run (646 s in the last isolated run, 651-734 s across host states, for 17,090 loads); `coroutine` passes in level-1 dynamic mode; `calls` and `errors` reach the
+documented binary-chunk boundary (`string.dump` has no bytecode loader by
+design, L-026); `constructs` is bound by the per-chunk C-toolchain cost
+(L-038), not by a semantic failure in the portions that run.  The
+adapter's report lists each file with its exact line.
 
 Other documented differences:
 
-- Runtime error messages lack the reference's variable details (L-010).
-- The `debug` library has `getinfo`/`traceback` only (L-011).
+- Runtime error messages still have the documented variable-detail edges
+  of L-010 (the G12.6 error-handler/traceback messages and the parser
+  diagnostics match the reference).
+- The `debug` library covers the functions listed in L-011; C-stack
+  temporary visibility, `getinfo 'r'`, varargs in hooks and some `(temporary)`
+  slot cases are documented gaps.
 - Strict AOT creates no code at run time: `load`/`loadfile`/`dofile` of
   non-literal chunks return nil plus a message (strict contract).
+- Native Dynamic requires one C compilation per unique run-time chunk, so
+  suites that synthesize hundreds of thousands of chunks (`constructs`)
+  are cost-bound (L-038); `gc` passes near the 900 s budget.
 - Dynamic C loading is Linux-only; the platform matrix is in `STATUS.md`.
 - Values in dead register slots are cleared by the operations that consume
   them (SETLIST) and by the statement scrub; a multi-result call whose

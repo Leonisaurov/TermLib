@@ -146,6 +146,18 @@ local function probe_source(path, dir, name)
   if not f then return nil end
   local src = f:read("a")
   f:close()
+  -- checkmessage's assert only compares one message.  In the probe copy it
+  -- reports the mismatch and continues, so one run lists every remaining
+  -- mismatch instead of stopping at the first.  The suite itself is never
+  -- edited; an exact match is required so a suite change is noticed.
+  local check = "  assert(string.find(m, msg, 1, true))"
+  local at = src:find(check, 1, true)
+  if at then
+    local replacement = "  if not string.find(m, msg, 1, true) then " ..
+      "io.stderr:write(\"PROBE checkmessage mismatch: expected [\", tostring(msg), " ..
+      "\"] in [\", tostring(m), \"]\\n\") end"
+    src = src:sub(1, at - 1) .. replacement .. src:sub(at + #check)
+  end
   lab.mkdirp(dir)
   local out = dir .. "/" .. name .. ".lua"
   local w = io.open(out, "wb")

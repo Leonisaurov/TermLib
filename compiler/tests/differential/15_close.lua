@@ -105,7 +105,13 @@ local function boom()
   local x <close> = setmetatable({}, { __close = function(_, err) seen = debug.getinfo(2) end })
   error(43)
 end
-print(pcall(boom), type(seen), seen and seen.what)
+print(pcall(boom), type(seen), seen and seen.what, seen and seen.name, seen and seen.namewhat)
+local xseen
+local function xboom()
+  local x <close> = setmetatable({}, { __close = function() xseen = debug.getinfo(2) end })
+  error(44)
+end
+print(xpcall(xboom, tostring), xseen and xseen.what, xseen and xseen.name, xseen and xseen.namewhat)
 local wh
 print(xpcall(function() error("x") end, function(e) wh = debug.getinfo(2) return e end),
   type(wh), wh and wh.what)
