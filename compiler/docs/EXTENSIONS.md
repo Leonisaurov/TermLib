@@ -29,7 +29,10 @@ Owners:
 - Native Dynamic ABI (`luanc-dynamic-6`): a shared module exports
   `lnc_dynabi()`, `lnc_dynruntime()`, `lnc_dyninit()` and `lnc_dynopen()`;
   the host executable exports the runtime symbols. Modules are linked with
-  `-Bsymbolic`.
+  `-Bsymbolic`.  On Linux x86-64 dynamic chunks use the in-process fast
+  compiler and `LNCJIT1` native program blobs mapped by the host (G13);
+  `lnc_register_dump`/`lnc_dump_function` are additive runtime declarations
+  for `string.dump` metadata.
 - Errors: `lnc_error` raises an arbitrary value; `lnc_runtime_error` formats
   a message with the current source location; `lnc_pcall`/`lnc_xpcall` are
   the protected boundaries.
@@ -76,6 +79,11 @@ Rules agreed for these:
   `luanc-dynamic-6` (D-016).  The runtime signature also changed because
   its hash implementation is word-grouped and backed by an identical C
   helper inside LuaNC executables.
+- G13 added the in-process x86-64 JIT/fastlib path and two additive
+  declarations (`lnc_register_dump`, `lnc_dump_function`) without changing
+  `lnc_state`/`lnc_frame` layout, tags or `lnc_value`; `DYNABI` stays
+  `luanc-dynamic-6`, while the runtime signature changes, so existing
+  dynamic modules and fastlib cache entries must be rebuilt.
 - Every runtime export a dynamic module can call is covered by the runtime
   signature hash, and the dynamic cache refuses a module built by another
   runtime or ABI (already tested in `run_dynamic_cache_tests.lua`).
@@ -119,13 +127,21 @@ first (D-016).
 Artifacts are invalidated by identity, never by timestamp:
 
 - **Dynamic module cache** (`$XDG_CACHE_HOME/luanc/dynamic`): the key
-  hashes the chunk source and rendered chunk id, `DYNABI`, the runtime
+  hashes the chunk source and raw chunk name, `DYNABI`, the runtime
   signature, the compiler command *and the content of the compiler binary*,
-  the C compiler name, `LUANC_CFLAGS`/`LUANC_OPTIMIZE`, the platform and the
-  architecture. Each entry is published atomically (module first,
-  checksum after) and re-verified by its full content hash on use, so an
-  interrupted or concurrent publish is rejected as incomplete. A compiler
-  upgrade therefore cannot reuse modules it did not produce.
+  the C compiler name, `LUANC_CFLAGS`/`LUANC_OPTIMIZE`/`LUANC_DYNLINK`, the
+  platform and the architecture. On Linux x86-64 an entry is a `LNCJIT1`
+  blob (stored as `<key>.so`) describing code, data, fixups and function
+  metadata; the C-toolchain fallback stores an ELF shared module in the
+  same slot scheme. Each entry is published atomically and verified by
+  its full content hash on use, so an interrupted or concurrent publish is
+  rejected as incomplete (the loader rebuilds it in process).  A compiler
+  upgrade therefore cannot reuse modules it did not produce.  A compiler
+  supplied as an interpreted script identifies only the files named on its
+  command line; an installed native CLI embeds the compiler modules in its
+  content hash.  The fast compiler module itself lives in
+  `$XDG_CACHE_HOME/luanc/fastlib/fast-<key>.so`, keyed by `DYNABI`, runtime
+  signature, compiler command content and compiler source-tree content.
 - **Object cache** (runtime and generated units): objects are keyed by the
   content of the sources and flags that produced them; a runtime edit
   rebuilds them.

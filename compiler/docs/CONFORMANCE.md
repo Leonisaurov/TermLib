@@ -116,6 +116,20 @@ remaining official files; its outputs are uploaded as an artifact.
 | Sanitizers | Local ASan+UBSan (current working tree): `40_error_handler`, `15_close`, `20_coroutines`, `37_coroutine_errors`, `38_debug_hooks`, `09_gc`, `19_weak`, `21_finalizers` pass; `40_error_handler` and `09_gc` with `LUANC_GCSTRESS=1` pass. CI runs the complete sanitized and GC-stressed corpus. |
 | Final CI run | Run `51501693144` at `9ba5959`: all 16 jobs success (units 5.1-5.5/LuaJIT, gcc+clang differential, ASan+UBSan, distribution, QEMU aarch64, Android Bionic ARM64, macOS, TermLib PTY, benchmarks). Diagnostics: `official-long` gc PASS / locals PASS / constructs TIMEOUT (900 s, L-038); probe coroutine PASS, errors only at line 339 `string.dump`, math PASS_NONDET_TEXT; `dynprofile-synth-native` 50.8 ms/miss (cc 26.6, link 13.9, backend 0.69, warm 0.026), gc profile 66.8 ms/miss over 1785 loads; valgrind-calls 0 errors (coroutine log has custom-stack-switch uninitialised-value diagnostics). |
 
+## G13 Native Dynamic in-process JIT (working tree, pending CI)
+
+| Front | Result |
+| --- | --- |
+| Dynamic compiler | Linux x86-64 `load`/`loadfile`/`dofile` compile source chunks and PUC 5.4 binary chunks through an in-process fast compiler module (`x64/fastlib.lua`, built once via `LUANC_BIN` and cached under `$XDG_CACHE_HOME/luanc/fastlib`) and a direct x86-64 backend (`x64/emit.lua`, `x64/asm.lua`, `x64/undump.lua`). No interpreter or bytecode VM executes chunks; no C compiler is started per chunk. The C-toolchain module fallback remains for non-x86-64 or unavailable fastlib. |
+| Chunk representation | Cache entries are `LNCJIT1` blobs (code, data, fixups, function metadata) mapped executable by the runtime with a 64-entry helper table, and unmapped when the last closure of a program is swept. `string.dump` emits the standard 31-byte Lua 5.4 header plus `LNCBIN1` (source snapshot, strip flag, function id, source kind, original chunk name); `load` recompiles it. PUC Lua 5.4 binary chunks are translated to IR and compiled natively; PUC-loaded functions have no source snapshot to re-dump. |
+| Load semantics | Raw source is compiled as the main function itself with `_ENV` as its first upvalue (no factory wrapper): `debug.getinfo(f,"S"/"u")` reports line 0, one `_ENV` upvalue and vararg metadata like the reference. Reader functions, mode checks on the first non-empty piece, omitted vs explicit nil env, `loadfile`/`dofile` `@path` names and reference-formatted syntax errors are covered. `load`/`loadfile`/`dofile`/`string.dump` and binary chunks now make official `errors.lua` and `calls.lua` complete successfully (`calls.lua` is PASS; `errors.lua` exits 0 with every assertion passing but the oracle adapter records PASS_STDOUT_DIFF for the known L-033 stack-overflow call-count line: 4654 native vs 999962 PUC). |
+| Dynamic cache and ABI | `DYNABI` stays `luanc-dynamic-6`: public `lnc_value`/`lnc_state`/`lnc_frame` layouts and tags did not change; only additive declarations (`lnc_register_dump`, `lnc_dump_function`) appear in the header, while the runtime signature changed so old dynamic modules and fastlibs are refused and must be rebuilt. Chunk cache keys still hash chunk bytes, raw name, ABI, runtime signature, compiler command content, C compiler, flags, OS and architecture; entries are published atomically and trusted only when the full content hash matches. `run_dynamic_cache_tests.lua`: 17/17 pass (cold fastlib build, warm reuse, compiler-content invalidation, corrupt/missing-checksum in-process rebuild, interrupted/concurrent consistency, private/spaced paths, runtime/ABI mismatch rejection). |
+| Performance | Soft constructs profile (5198 misses, 5204 loads; see `limitations.md` L-038): fastcompile mean 2.37 ms/chunk (parse 0.32, lower 0.18, dce 0.29, types 0.15, verify 0.11, x64 1.03), publish 0.105 ms, warm cache 0.031 ms. Official `constructs.lua` (206,780 loads / 205,204 unique chunks) completed locally in 575 s with OK under the 900 s budget. |
+| Official matrix (dynamic, in-process JIT) | `errors` PASS_STDOUT_DIFF (only L-033 stack-overflow call count; exit 0, all assertions pass); `calls` PASS; `locals` PASS; `gc` PASS (oracle adapter, dynamic, timeout 900); `constructs` completed `OK` in the direct local run (575 s). |
+| Tests | `run_tests.lua` 98/98; `run_dynamic_tests.lua` 5/5 (also 5/5 under `LUANC_GCSTRESS=200`, with the compiler build un-stressed); `run_dynamic_cache_tests.lua` 17/17; `run_differential.lua` 40/40; `run_project_tests.lua` 2/2; `run_dist_tests.lua` 12/12; strict `aot_audit.lua` passed (no Lua library, VM symbols, opcode dispatch or source in strict artifact). |
+| Residual limits | L-011 (C-stack temporary visibility, `getinfo 'r'`, hook varargs, static `(temporary)` slots) and L-023 (stop-the-world collector with reference `collectgarbage` surface, no real incremental/generational mode) remain documented; L-026 strict AOT still has no runtime loader by design; per-chunk JIT compilation is still O(ms) CPU for unique chunks and non-x86-64 keeps the C-toolchain fallback. |
+
+
 ## Last campaign (CI run 50936296155, pin b712999)
 
 | Front | Result |
@@ -242,28 +256,30 @@ Tracked in the Quality Lab corpus at the last campaign:
   (strict AOT contract, documented in `docs/contracts.md`).
 - `23_stdlib_inventory`: `package.loadlib` and `package.searchers`.
 
-Official suite (dynamic mode, -O1): `locals` passes with the native CLI and
-`LUANC_DYNLINK=ld` well inside the 900 s budget; `gc` passes in a local
-long-budget run (646 s in the last isolated run, 651-734 s across host states, for 17,090 loads); `coroutine` passes in level-1 dynamic mode; `calls` and `errors` reach the
-documented binary-chunk boundary (`string.dump` has no bytecode loader by
-design, L-026); `constructs` is bound by the per-chunk C-toolchain cost
-(L-038), not by a semantic failure in the portions that run.  The
-adapter's report lists each file with its exact line.
+Official suite (dynamic mode, -O1, in-process x86-64 JIT): `calls`, `locals` and `gc` PASS; `errors` exits 0 with every assertion passing and differs from PUC stdout only in the known L-033 stack-overflow call-count line (`PASS_STDOUT_DIFF`); `constructs` completes `OK` in the direct local run (575 s under 900 s).  The adapter reports each file consistently without suite edits.
+The adapter's report lists each file with its exact line.
 
 Other documented differences:
 
-- Runtime error messages still have the documented variable-detail edges
-  of L-010 (the G12.6 error-handler/traceback messages and the parser
-  diagnostics match the reference).
+- Runtime error messages have the residual variable-detail risks of
+  L-010; the official `errors.lua` suite passes end to end in dynamic
+  mode, including its C-argument probes and binary chunks.
 - The `debug` library covers the functions listed in L-011; C-stack
-  temporary visibility, `getinfo 'r'`, varargs in hooks and some `(temporary)`
-  slot cases are documented gaps.
+  temporary visibility, `getinfo 'r'`, varargs in hooks and some
+  `(temporary)` slot cases are documented gaps; official `locals.lua`
+  passes in non-probe dynamic mode.
 - Strict AOT creates no code at run time: `load`/`loadfile`/`dofile` of
-  non-literal chunks return nil plus a message (strict contract).
-- Native Dynamic requires one C compilation per unique run-time chunk, so
-  suites that synthesize hundreds of thousands of chunks (`constructs`)
-  are cost-bound (L-038); `gc` passes near the 900 s budget.
-- Dynamic C loading is Linux-only; the platform matrix is in `STATUS.md`.
+  non-literal chunks return nil plus a message, and `string.dump` raises
+  "unable to dump given function" (strict contract, L-026).  Dynamic
+  builds implement `string.dump` and binary chunks.
+- Native Dynamic on Linux x86-64 still pays per-unique-chunk frontend/
+  emitter cost in process (L-038); no interpreter/VM or per-chunk C
+  compiler is involved.  Non-x86-64 keeps the C-toolchain fallback.
+- Dynamic loading is validated on Linux x86-64; the platform matrix is
+  in `STATUS.md`.
+- The GC is stop-the-world mark-and-sweep with no real incremental or
+  generational mode, though its observable surface (including official
+  `gc.lua`) matches the reference (L-023).
 - Values in dead register slots are cleared by the operations that consume
   them (SETLIST) and by the statement scrub; a multi-result call whose
   extras exceed the scrub range can stay reachable until the slots are

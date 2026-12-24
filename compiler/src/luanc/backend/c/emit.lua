@@ -7,6 +7,7 @@
 
 local ir = require("luanc.ir.ir")
 local types = require("luanc.analysis.types")
+local diagnostics = require("luanc.frontend.diagnostics")
 
 local M = {}
 -- Version of the Native Dynamic ABI (entry points, value layout and state
@@ -214,7 +215,7 @@ local function emit_function(fn, out, opts)
   local function setwhere(instr)
     if instr.line and instr.line ~= lastline then
       lastline = instr.line
-      w(string.format("  S->where = %s;", cstring(fn.source:gsub("^[@=]", "") .. ":" .. instr.line)))
+      w(string.format("  S->where = %s;", cstring(diagnostics.chunkid(fn.source or "?") .. ":" .. instr.line)))
       -- A name tracked for the previous instruction must not leak into an
       -- error raised by this one.
       w("  S->varinfo = NULL;")
@@ -740,6 +741,16 @@ local function emit_unit(lowered, fns, index, units, opts)
     end
   end
   w("")
+  -- Dynamic builds can dump a native closure back to a binary chunk: the
+  -- module source and the function's module-local id are embedded as data
+  -- (strict artifacts carry neither, preserving the strict-AOT contract).
+  local dumpable = opts and (opts.mode == "dynamic" or opts.dynamic)
+  local unit = units[index + 1]
+  local source_text = dumpable and unit and unit.source or nil
+  local src_name = "lnc_src_" .. index
+  if source_text then
+    w(string.format("static const char %s[] = %s;", src_name, cstring(source_text)))
+  end
   w(string.format("void %s(lnc_state *S) {", unit_init(index)))
   for _, fn in ipairs(fns) do
     if #fn.consts > 0 then
@@ -747,6 +758,14 @@ local function emit_unit(lowered, fns, index, units, opts)
       for i, c in ipairs(fn.consts) do
         w(string.format("  %s[%d] = %s;", kname(fn.id), i, constexpr(c, fn.id)))
       end
+    end
+  end
+  if source_text then
+    local fnid = unit.fnid or 0
+    for _, fn in ipairs(fns) do
+      w(string.format(
+        "  lnc_register_dump(S, (const void *)%s, %s, sizeof(%s) - 1, %s, %d, 0);",
+        fnname(fn.id), src_name, src_name, cstring(fn.source or "?"), fn.id - fnid))
     end
   end
   w("}")
@@ -782,7 +801,19 @@ local function emit_unit(lowered, fns, index, units, opts)
     w('const char *lnc_dynruntime(void) { return "' .. M.runtime_signature() .. '"; }')
     w("")
     w("void lnc_dyninit(lnc_state *S) {")
-    w("  " .. unit_init(0) .. "(S);")
+    for j = 1, #units do
+      w("  " .. unit_init(j - 1) .. "(S);")
+    end
+    -- Modules compiled into this shared object are registered in the host
+    -- preload table so the entry chunk's static requires resolve in the
+    -- host's own runtime (the fast compiler library is a multi-unit
+    -- dynamic module).
+    for j = 2, #units do
+      if units[j].name then
+        w(string.format("  { lnc_value m_ = %s(S); lnc_register_module(S, %s, m_); }",
+          unit_open(j - 1), cstring(units[j].name)))
+      end
+    end
     w("}")
     w("")
     w("int lnc_dynopen(lnc_state *S, lnc_value env, lnc_value *out) {")
@@ -824,7 +855,8 @@ end
 -- Returns { { name = <module name or nil>, code = <C text> }, ... }.
 function M.units(lowered, opts)
   local units = lowered.units
-  if (not units or #units <= 1) and not (opts and opts.dynamic) then
+  local want_units = opts and (opts.dynamic or opts.mode == "dynamic")
+  if (not units or #units <= 1) and not want_units then
     return { { name = nil, code = M.emit(lowered, opts) } }
   end
   units = units or { { name = nil, fnid = 0, count = #lowered.functions } }

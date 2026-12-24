@@ -1187,12 +1187,12 @@ static int lib_tbl_sort(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   int64_t n;
   (void)out; (void)outcap;
   if (t.tag != LNC_TTABLE)
-    lnc_runtime_error(S, "bad argument #1 to 'sort' (table expected, got %s)", lnc_objtypename(S, t));
+    lnc_argerror(S, 1, "table expected, got %s", lnc_objtypename(S, t));
   n = lnc_len_check(S, t, 1);
   if (cmpfun.tag != LNC_TNIL && cmpfun.tag != LNC_TFUNC)
-    lnc_runtime_error(S, "bad argument #2 to 'sort' (function expected, got %s)", lnc_objtypename(S, cmpfun));
+    lnc_argerror(S, 2, "function expected, got %s", lnc_objtypename(S, cmpfun));
   if (n > 1) {
-    if (!(n < INT_MAX)) lnc_runtime_error(S, "bad argument #1 to 'sort' (array too big)");
+    if (!(n < INT_MAX)) lnc_argerror(S, 1, "array too big");
     sort_aux(S, t, 1, n, cmpfun);
   }
   return 0;
@@ -2039,21 +2039,57 @@ static int lib_os_exit(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
  * reference, raises here too.  Statically resolvable loads are a future
  * compiler feature (compile the literal chunk ahead of time), documented
  * in docs/contracts.md. */
+/* Mode check on the first piece of a chunk: a binary chunk starts with ESC
+ * (the PUC signature byte), everything else is text.  Mirrors the
+ * reference messages for load/loadfile. */
+static lnc_value lnc_load_mode_error_bytes(lnc_state *S, lnc_value mode,
+                                           const char *data, size_t len) {
+  lnc_str *m;
+  int has_t = 0, has_b = 0, is_bin;
+  if (mode.tag != LNC_TSTR) return lnc_nilv();
+  m = (lnc_str *)mode.u.gc;
+  has_t = memchr(m->data, 't', m->len) != NULL;
+  has_b = memchr(m->data, 'b', m->len) != NULL;
+  is_bin = len > 0 && (unsigned char)data[0] == 0x1b;
+  if (is_bin && !has_b)
+    return lnc_newstr_c(S, "attempt to load a binary chunk (mode is 't')");
+  if (!is_bin && !has_t)
+    return lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
+  return lnc_nilv();
+}
+
 /* Collects a reader function's pieces into one source string (the
  * reference calls it until it returns nil).  A piece that is not a string
  * (or a number, which the reference accepts) yields nil plus a positioned
- * error message. */
-static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value *err) {
+ * error message.  The mode is checked on the first non-empty piece so a
+ * rejected reader is not drained (it may be infinite or error later). */
+static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value mode,
+                                lnc_value *err) {
   char *buf = NULL;
   size_t len = 0, cap = 0;
   lnc_value result;
+  int oldtop = S->stacktop;
+  lnc_value *win;
   lnc_pushroot(S, reader);
+  /* pcall's protected call needs a stack-resident function window so the
+   * reader's results are not discarded as an out-of-stack C array. */
+  win = lnc_stack_alloc(S, 1);
   for (;;) {
-    lnc_value base[1];
+    lnc_value outs[2];
     lnc_value piece;
-    base[0] = reader;
-    lnc_call(S, base, 0, 1);
-    piece = base[0];
+    int n;
+    win[0] = reader;
+    n = lnc_pcall(S, win, 1, outs, 2);
+    S->stacktop = oldtop + 1;
+    if (n < 1 || outs[0].tag != LNC_TBOOL || outs[0].u.b == 0) {
+      /* A reader that raises propagates as load's nil,error result. */
+      free(buf);
+      S->stacktop = oldtop;
+      lnc_poproot(S);
+      *err = (n >= 2) ? outs[1] : lnc_nilv();
+      return lnc_nilv();
+    }
+    piece = (n >= 2) ? outs[1] : lnc_nilv();
     if (piece.tag == LNC_TNIL) break;
     /* The reference's reader check is lua_isstring: numbers are accepted
      * and converted. */
@@ -2066,12 +2102,26 @@ static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value *err) 
       if (where) snprintf(msg, sizeof msg, "%s: reader function must return a string", where);
       else snprintf(msg, sizeof msg, "reader function must return a string");
       free(buf);
+      S->stacktop = oldtop;
       lnc_poproot(S);
       *err = lnc_newstr_c(S, msg);
       return lnc_nilv();
     }
     {
       lnc_str *s = (lnc_str *)piece.u.gc;
+      /* An empty string ends the reader, like the reference's
+       * generic_reader (calls.lua read1 returns "" past the end). */
+      if (s->len == 0) break;
+      if (len == 0) {
+        lnc_value merr = lnc_load_mode_error_bytes(S, mode, s->data, s->len);
+        if (merr.tag != LNC_TNIL) {
+          free(buf);
+          S->stacktop = oldtop;
+          lnc_poproot(S);
+          *err = merr;
+          return lnc_nilv();
+        }
+      }
       if (len + s->len + 1 > cap) {
         size_t ncap = (len + s->len + 1) * 2 + 64;
         char *nb = (char *)realloc(buf, ncap);
@@ -2083,10 +2133,19 @@ static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value *err) 
       len += s->len;
     }
   }
+  S->stacktop = oldtop;
   lnc_poproot(S);
   result = lnc_newstr(S, buf ? buf : "", len);
   free(buf);
   return result;
+}
+
+/* Mode check after a chunk string is collected. */
+static lnc_value lnc_load_mode_error(lnc_state *S, lnc_value mode, lnc_value chunk) {
+  lnc_str *c;
+  if (mode.tag != LNC_TSTR || chunk.tag != LNC_TSTR) return lnc_nilv();
+  c = (lnc_str *)chunk.u.gc;
+  return lnc_load_mode_error_bytes(S, mode, c->data, c->len);
 }
 
 static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
@@ -2096,19 +2155,12 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value mode = lnc_arg(args, nargs, 3);
   lnc_value env = lnc_arg(args, nargs, 4);
   lnc_value vals[2], err = lnc_nilv();
-  /* The mode check comes first, like the reference: a reader is text, so a
-   * 'b' mode must fail without consuming it (it may never return nil). */
-  if (mode.tag == LNC_TSTR) {
-    lnc_str *m = (lnc_str *)mode.u.gc;
-    if (!memchr(m->data, 't', m->len)) {
-      vals[0] = lnc_nilv();
-      vals[1] = lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
-      return lnc_return(out, outcap, vals, 2);
-    }
-  }
+  /* An omitted env argument uses the globals table; an explicit nil is
+   * kept as nil (the reference distinguishes the two). */
+  if (nargs < 4) env = lnc_tablev(S->globals);
   if (chunk.tag == LNC_TFUNC) {
     lnc_value rerr = lnc_nilv();
-    chunk = lnc_readchunks(S, chunk, &rerr);
+    chunk = lnc_readchunks(S, chunk, mode, &rerr);
     if (chunk.tag != LNC_TSTR) {
       vals[0] = lnc_nilv();
       vals[1] = rerr;
@@ -2121,7 +2173,23 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
     vals[1] = lnc_newstr_c(S, "bad argument #1 to 'load' (string expected)");
     return lnc_return(out, outcap, vals, 2);
   }
+  {
+    lnc_value merr = lnc_load_mode_error(S, mode, chunk);
+    if (merr.tag != LNC_TNIL) {
+      vals[0] = lnc_nilv();
+      vals[1] = merr;
+      return lnc_return(out, outcap, vals, 2);
+    }
+  }
+  /* Loading can compile and run the collector; the source, name and env
+   * are C locals here, so root them on the VM stack/roots for the call. */
+  lnc_pushroot(S, chunk);
+  lnc_pushroot(S, name);
+  lnc_pushroot(S, env);
   vals[0] = lnc_load_dynamic(S, chunk, name, env, &err);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
   if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);
   vals[1] = err;
   return lnc_return(out, outcap, vals, 2);
@@ -2184,18 +2252,11 @@ static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   lnc_value mode = lnc_arg(args, nargs, 2);
   lnc_value env = lnc_arg(args, nargs, 3);
   lnc_value vals[2], err = lnc_nilv();
+  if (nargs < 3) env = lnc_tablev(S->globals);
   if (path.tag != LNC_TSTR && path.tag != LNC_TNIL) {
     vals[0] = lnc_nilv();
     vals[1] = lnc_newstr_c(S, "loadfile: file name expected");
     return lnc_return(out, outcap, vals, 2);
-  }
-  if (mode.tag == LNC_TSTR) {
-    lnc_str *m = (lnc_str *)mode.u.gc;
-    if (!memchr(m->data, 't', m->len)) {
-      vals[0] = lnc_nilv();
-      vals[1] = lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
-      return lnc_return(out, outcap, vals, 2);
-    }
   }
   vals[0] = lnc_readsource(S, path);
   if (vals[0].tag != LNC_TSTR) {
@@ -2203,8 +2264,32 @@ static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     vals[1] = lnc_newstr_c(S, "cannot open file");
     return lnc_return(out, outcap, vals, 2);
   }
-  vals[0] = lnc_load_dynamic(S, lnc_strip_shebang(S, vals[0]),
-    lnc_arg(args, nargs, 1), env, &err);
+  vals[0] = lnc_strip_shebang(S, vals[0]);
+  {
+    lnc_value merr = lnc_load_mode_error(S, mode, vals[0]);
+    if (merr.tag != LNC_TNIL) {
+      vals[0] = lnc_nilv();
+      vals[1] = merr;
+      return lnc_return(out, outcap, vals, 2);
+    }
+  }
+  {
+    lnc_value p = lnc_arg(args, nargs, 1);
+    lnc_value lname;
+    char nb[1400];
+    if (p.tag == LNC_TSTR) {
+      const char *ps = ((lnc_str *)p.u.gc)->data;
+      snprintf(nb, sizeof nb, "@%s", ps);
+      lnc_pushroot(S, p);
+      lname = lnc_newstr_c(S, nb);
+      lnc_poproot(S);
+    } else {
+      lname = lnc_newstr_c(S, "=stdin");
+    }
+    lnc_pushroot(S, lname);
+    vals[0] = lnc_load_dynamic(S, vals[0], lname, env, &err);
+    lnc_poproot(S);
+  }
   if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);
   vals[1] = err;
   return lnc_return(out, outcap, vals, 2);
@@ -2215,7 +2300,9 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
   lnc_value path = lnc_arg(args, nargs, 1);
   lnc_value env = lnc_arg(args, nargs, 2);
   lnc_value err = lnc_nilv();
-  lnc_value src = lnc_readsource(S, path);
+  lnc_value src;
+  if (nargs < 2) env = lnc_tablev(S->globals);
+  src = lnc_readsource(S, path);
   lnc_value f;
   if (src.tag != LNC_TSTR) {
     /* The reference reports the open failure instead of loading nothing. */
@@ -2226,7 +2313,22 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
       snprintf(msg, sizeof msg, "cannot read stdin");
     lnc_error(S, lnc_newstr_c(S, msg));
   }
-  f = lnc_load_dynamic(S, lnc_strip_shebang(S, src), path, env, &err);
+  {
+    lnc_value lname;
+    if (path.tag == LNC_TSTR) {
+      const char *ps = ((lnc_str *)path.u.gc)->data;
+      char nb[1400];
+      snprintf(nb, sizeof nb, "@%s", ps);
+      lnc_pushroot(S, path);
+      lname = lnc_newstr_c(S, nb);
+      lnc_poproot(S);
+    } else {
+      lname = lnc_newstr_c(S, "=stdin");
+    }
+    lnc_pushroot(S, lname);
+    f = lnc_load_dynamic(S, lnc_strip_shebang(S, src), lname, env, &err);
+    lnc_poproot(S);
+  }
   lnc_value spare[1];
   lnc_value *base = outcap >= 1 ? out : spare;
   int n;
@@ -2239,11 +2341,14 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
 
 static int lib_str_dump(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
-  (void)args; (void)nargs; (void)out; (void)outcap;
-  /* Every function in a strict artifact is native code, so there is
-   * nothing portable to dump (the reference also refuses C functions). */
-  lnc_runtime_error(S, "unable to dump given function");
-  return 0;
+  lnc_value f = lnc_arg(args, nargs, 1);
+  lnc_value strip = lnc_arg(args, nargs, 2);
+  lnc_value res = lnc_nilv();
+  if (f.tag != LNC_TFUNC || ((lnc_closure *)f.u.gc)->is_c)
+    lnc_runtime_error(S, "unable to dump given function");
+  if (!lnc_dump_function(S, (lnc_closure *)f.u.gc, lnc_truthy(strip), &res))
+    lnc_runtime_error(S, "unable to dump given function");
+  return lnc_ret1(out, outcap, res);
 }
 
 static int os_date_table(lnc_state *S, struct tm *tmv, lnc_value *out, int outcap) {
@@ -2736,14 +2841,44 @@ static const char *frame_source(lnc_frame *fr) {
   return fr && fr->cl && fr->cl->source ? fr->cl->source : "=[C]";
 }
 
+/* luaO_chunkid: '=name' keeps name, '@file' keeps the tail of the path,
+ * anything else renders the first line as [string "..."] (idsize 60). */
 static void debug_short_src(const char *source, char *buf, size_t cap) {
-  const char *s = source;
-  size_t n;
-  if (s[0] == '@' || s[0] == '=') s++;
-  n = strlen(s);
-  if (n > cap - 1) n = cap - 1;
-  memcpy(buf, s, n);
-  buf[n] = '\0';
+  const char *s = source ? source : "?";
+  size_t idsize = cap < 60 ? cap : 60;
+  size_t n = 0;
+  if (idsize > 16 && s[0] == '=') {
+    s++;
+    n = strlen(s);
+    if (n > idsize - 1) n = idsize - 1;
+    memcpy(buf, s, n);
+  } else if (idsize > 16 && s[0] == '@') {
+    size_t len;
+    s++;
+    len = strlen(s);
+    if (len <= idsize - 1) {
+      n = len;
+      memcpy(buf, s, n);
+    } else {
+      size_t keep = idsize - 4;
+      memcpy(buf, "...", 3);
+      memcpy(buf + 3, s + len - keep, keep);
+      n = 3 + keep;
+    }
+  } else {
+    const char *nl = strchr(s, '\n');
+    size_t len = nl ? (size_t)(nl - s) : strlen(s);
+    size_t room = idsize > 15 ? idsize - 15 : 1;
+    int trunc = nl != NULL || len >= room;
+    if (len > room) len = room;
+    memcpy(buf, "[string \"", 9);
+    memcpy(buf + 9, s, len);
+    n = 9 + len;
+    if (trunc) { memcpy(buf + n, "...", 3); n += 3; }
+    memcpy(buf + n, "\"]", 2);
+    n += 2;
+  }
+  buf[n < cap ? n : cap - 1] = '\0';
 }
 
 /* debug.getinfo builds fields with fresh strings on both sides: the key can
@@ -3291,7 +3426,8 @@ static int lib_debug_setupvalue(lnc_state *S, lnc_value *args, int nargs, lnc_va
 static lnc_file *check_file(lnc_state *S, lnc_value *args, int nargs, int i) {
   lnc_value v = lnc_arg(args, nargs, i);
   if (v.tag != LNC_TFILE) {
-    lnc_runtime_error(S, "bad argument #%d (FILE* expected, got %s)", i, lnc_objtypename(S, v));
+    lnc_argerror(S, i, "FILE* expected, got %s",
+      i > nargs ? "no value" : lnc_objtypename(S, v));
   }
   return (lnc_file *)v.u.gc;
 }
@@ -3898,7 +4034,17 @@ static int searcher_lua(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
           lnc_value src, err = lnc_nilv(), f;
           fclose(probe);
           src = lnc_readsource(S, lnc_newstr_c(S, fname));
-          f = lnc_load_dynamic(S, src, name, lnc_nilv(), &err);
+          {
+            char nb[1400];
+            lnc_value lname;
+            snprintf(nb, sizeof nb, "@%s", fname);
+            lnc_pushroot(S, name);
+            lname = lnc_newstr_c(S, nb);
+            lnc_poproot(S);
+            lnc_pushroot(S, lname);
+            f = lnc_load_dynamic(S, src, lname, lnc_tablev(S->globals), &err);
+            lnc_poproot(S);
+          }
           if (f.tag != LNC_TFUNC) lnc_error(S, err);
           free(msgbuf);
           if (outcap >= 1) out[0] = f;
@@ -4401,6 +4547,17 @@ void lnc_openlibs(lnc_state *S) {
       lnc_value k = lnc_newstr_c(S, "__tostring");
       lnc_pushroot(S, k);
       lnc_value v = lnc_newcclosure(S, file_tostring, 0);
+      lnc_pushroot(S, v);
+      lnc_rawset(S, file_mt, k, v);
+      lnc_poproot(S);
+      lnc_poproot(S);
+    }
+    {
+      /* The reference exposes a __gc metamethod on file handles; calling it
+       * without a handle is an argument error named '__gc'. */
+      lnc_value k = lnc_newstr_c(S, "__gc");
+      lnc_pushroot(S, k);
+      lnc_value v = lnc_newcclosure(S, lib_file_close, 0);
       lnc_pushroot(S, v);
       lnc_rawset(S, file_mt, k, v);
       lnc_poproot(S);

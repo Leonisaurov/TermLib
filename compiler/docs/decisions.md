@@ -211,6 +211,29 @@ the module's own `lnc_unit_N_init` reference to the host executable's
 copy and the module's constant pools stay empty (found by running
 LuaMake natively).
 
+**G13 update (same DYNABI 6).** On Linux x86-64 the dynamic loader no
+longer starts a C compiler per chunk.  The host loads an in-process fast
+compiler module (`compiler/src/luanc/backend/x64/fastlib.lua`, itself a
+LuaNC dynamic module cached under `$XDG_CACHE_HOME/luanc/fastlib` and
+keyed by ABI, runtime signature, compiler command content and source-tree
+content).  Chunks and PUC 5.4 binary chunks are lowered to IR and emitted
+as position-independent x86-64 machine code in `LNCJIT1` blobs; the
+runtime maps a blob executable, applies pointer fixups to a 64-entry
+helper table, creates the entry closure and unmaps the blob when its last
+closure is swept.  The dynamic cache stores those blobs (with `.so`
+filenames for compatibility) plus full-content checksums; publication
+stays atomic.  A raw source chunk is now the main function itself with
+`_ENV` as its first upvalue (no factory wrapper), matching the reference's
+`debug.getinfo` and `debug.getupvalue`; `string.dump` emits an `LNCBIN1`
+source snapshot (source kind 2) and `load` recompiles it.  The external C
+toolchain path is retained as a fallback on non-x86-64 platforms or when
+no fast compiler module is available.  The public `lnc_state`/`lnc_frame`
+layout and tag values did not change, so `DYNABI` remains
+`luanc-dynamic-6`; the runtime signature changed, so every existing
+dynamic module and fastlib cache entry must be rebuilt.  Two additive
+public declarations (`lnc_register_dump`, `lnc_dump_function`) support
+`string.dump`; existing modules are unaffected by their presence.
+
 ## D-015 - Native library ABI: the same module interface
 
 The Native Dynamic module interface is also the library ABI (NC4/NC7):

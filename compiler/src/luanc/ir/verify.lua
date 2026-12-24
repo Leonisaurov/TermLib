@@ -13,20 +13,16 @@ local M = {}
 local SLOT_FIELDS = {
   "dst", "a", "b", "c", "src", "obj", "key", "table", "value", "cond", "cell", "slot",
 }
+local SLOT_SET = {}
+for _, f in ipairs(SLOT_FIELDS) do SLOT_SET[f] = true end
 
-local function check_block_ref(errors, fn, target, what, instr)
+local function check_block_ref(errors, fn, target, what, instr, blockset)
   if target == nil then
     errors[#errors + 1] = string.format("fn %d: %s has no target (line %s)", fn.id, what, tostring(instr.line))
   elseif type(target) ~= "table" or not target.id then
     errors[#errors + 1] = string.format("fn %d: %s target is not a block", fn.id, what)
-  else
-    local known = false
-    for _, b in ipairs(fn.blocks) do
-      if b == target then known = true; break end
-    end
-    if not known then
-      errors[#errors + 1] = string.format("fn %d: %s targets unknown block %s", fn.id, what, tostring(target.id))
-    end
+  elseif not blockset[target] then
+    errors[#errors + 1] = string.format("fn %d: %s targets unknown block %s", fn.id, what, tostring(target.id))
   end
 end
 
@@ -55,6 +51,8 @@ function M.check(fn)
   local function slot_ok(v)
     return type(v) == "number" and v >= 0 and v < fn.nslots
   end
+  local blockset = {}
+  for _, b in ipairs(fn.blocks) do blockset[b] = true end
 
   for _, block in ipairs(fn.blocks) do
     local ninstr = #block.instrs
@@ -63,9 +61,8 @@ function M.check(fn)
       if not ir.OPS[op] then
         errors[#errors + 1] = string.format("fn %d B%d: unknown opcode %s", fn.id, block.id, tostring(op))
       end
-      for _, field in ipairs(SLOT_FIELDS) do
-        local v = instr[field]
-        if v ~= nil and not slot_ok(v) then
+      for field, v in pairs(instr) do
+        if SLOT_SET[field] and v ~= nil and not slot_ok(v) then
           errors[#errors + 1] = string.format("fn %d B%d: %s.%s = %s out of range (nslots=%d)",
             fn.id, block.id, tostring(op), field, tostring(v), fn.nslots)
         end
@@ -114,7 +111,7 @@ function M.check(fn)
         end
       end
       if instr.target ~= nil or op == "JMP" or ir.is_branch(op) then
-        check_block_ref(errors, fn, instr.target, op .. " target", instr)
+        check_block_ref(errors, fn, instr.target, op .. " target", instr, blockset)
       end
       if idx == ninstr and ir.is_terminator(op) then
         if block.next then
@@ -134,7 +131,7 @@ function M.check(fn)
       end
     end
     if block.next then
-      check_block_ref(errors, fn, block.next, "fallthrough", block)
+      check_block_ref(errors, fn, block.next, "fallthrough", block, blockset)
       if block.next == block then
         errors[#errors + 1] = string.format("fn %d B%d: self fallthrough", fn.id, block.id)
       end
@@ -144,15 +141,17 @@ function M.check(fn)
   -- Reachability from the entry block.
   if #fn.blocks > 0 then
     local seen = {}
-    local stack = { fn.blocks[1] }
-    while #stack > 0 do
-      local b = table.remove(stack)
+    local stack, top = { fn.blocks[1] }, 1
+    while top > 0 do
+      local b = stack[top]
+      stack[top] = nil
+      top = top - 1
       if not seen[b] then
         seen[b] = true
         for _, instr in ipairs(b.instrs) do
-          if instr.target then stack[#stack + 1] = instr.target end
+          if instr.target then top = top + 1; stack[top] = instr.target end
         end
-        if b.next then stack[#stack + 1] = b.next end
+        if b.next then top = top + 1; stack[top] = b.next end
       end
     end
     for _, b in ipairs(fn.blocks) do
@@ -193,11 +192,13 @@ function M.verify_all(lowered)
     elseif #fn.upvalues > 0 and fn.id ~= 0 then
       all_errors[#all_errors + 1] = string.format("fn %d: upvalues without a parent", fn.id)
     end
-    ir.each_instruction(fn, function(instr)
-      if instr.op == "CLOSURE" and not byid[instr.fid] then
-        all_errors[#all_errors + 1] = string.format("fn %d: CLOSURE references unknown function %d", fn.id, instr.fid)
+    for _, block in ipairs(fn.blocks) do
+      for _, instr in ipairs(block.instrs) do
+        if instr.op == "CLOSURE" and not byid[instr.fid] then
+          all_errors[#all_errors + 1] = string.format("fn %d: CLOSURE references unknown function %d", fn.id, instr.fid)
+        end
       end
-    end)
+    end
   end
   if #all_errors > 0 then
     diagnostics.raise("internal", lowered.source, nil, nil,

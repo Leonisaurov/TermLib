@@ -77,7 +77,10 @@ H.test("dce: removes pure dead temporaries, keeps named locals", function()
   local ir = ir_of("local x = 1\nlocal y = x\nreturn 2")
   local d = driver.dump_ir(ir)
   H.eq(count(d, "LOADK"), 3, "both local stores and the returned constant remain")
-  H.ok((ir.removed_instructions or 0) > 0, "dead folded temporaries are removed")
+  -- A folded arithmetic expression leaves its old temporary dead; DCE
+  -- removes it while the named local stores remain observable.
+  local folded = ir_of("local x = 1\nlocal y = 1 + 2\nreturn x + y")
+  H.ok((folded.removed_instructions or 0) > 0, "dead folded temporaries are removed")
   -- a dead closure creation into a named local is observable too
   d = dump("do local f = function() return 1 end end\nreturn 2")
   H.eq(count(d, "CLOSURE"), 1, "named local closure store is kept")

@@ -113,9 +113,12 @@ The mode is selected with `--aot=`:
   the executable runs without a Lua interpreter, JIT, bytecode VM or Lua
   source. Unresolvable dynamic code is a compile-time diagnostic.
 - **D - Native Dynamic** (`--aot=dynamic`): strict plus a loader that
-  compiles new chunks to native shared modules at run time and executes
-  them in the same state (see `docs/contracts.md` and D-014). Needs LuaNC
-  and a C toolchain installed; produced executables are not self-contained.
+  compiles new chunks at run time and executes them natively in the same
+  state (see `docs/contracts.md` and D-014).  On Linux x86-64 the
+  in-process fast compiler emits x86-64 machine code in `LNCJIT1` blobs
+  mapped by the host; other targets use the C-toolchain module fallback.
+  Needs a LuaNC compiler and, for the fast compiler module or fallback,
+  a C toolchain; produced executables are not self-contained.
 
 Today `strict` and `dynamic` are implemented; `bundle` and `compat` are
 accepted by the option parser and documented as pending, never silently

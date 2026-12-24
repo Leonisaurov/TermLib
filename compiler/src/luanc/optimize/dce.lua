@@ -197,13 +197,15 @@ function M.run_function(lowered, fn, byid)
     liveness(blocks, info, succs)
 
     local removed = 0
+    local u, d = {}, {}
     for _, b in ipairs(blocks) do
       local live = {}
       for k in pairs(info[b].live_out) do live[k] = true end
       local keep = {}
       for i = #b.instrs, 1, -1 do
         local instr = b.instrs[i]
-        local u, d = {}, {}
+        for k in pairs(u) do u[k] = nil end
+        for k in pairs(d) do d[k] = nil end
         effects(fn, instr, byid, u, d)
         local dead = next(d) ~= nil
         for k in pairs(d) do if live[k] then dead = false end end

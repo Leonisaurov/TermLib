@@ -1,10 +1,13 @@
--- Dynamic module cache and ABI (G5.5).
+-- Dynamic module cache and ABI (G5.5/G13).
 --
 -- The cache identity must include the content of the compiler command (not
 -- its name), the runtime signature, the ABI and the codegen flags; a cached
--- module is only trusted after its full content hash matches; the cache
--- directory must be private; concurrent builds and interrupted ones must
--- never leave a module that is loaded without having been verified.
+-- entry (LNCJIT1 native program blob on Linux x86-64, or the C-toolchain
+-- fallback module) is only trusted after its full content hash matches; the
+-- cache directory must be private; concurrent builds and interrupted ones
+-- must never leave an entry that is loaded without having been verified.
+-- The in-process fast compiler is built once into an isolated XDG cache
+-- home; chunk rebuilds after corruption happen in process.
 --
 -- Linux only (the dynamic loader is Linux-validated).
 --
@@ -138,7 +141,9 @@ if not buildok then
   fail("build", tostring(builderr):gsub("\n.*$", ""))
 end
 
-local tmo = T.timeout_prefix(120)
+-- A cold or mismatched fast-compiler build compiles the compiler modules
+-- once (not per chunk); allow it more headroom than a single C chunk.
+local tmo = T.timeout_prefix(300)
 
 local function write_wrapper(variant, inner)
   local wrapper = workdir .. "/luanc-wrapper"
@@ -159,9 +164,9 @@ local function run_host(tag, opts)
   local counter = workdir .. "/counter-" .. tag
   T.run("rm -f " .. T.shquote(counter))
   local bin = opts.bin or write_wrapper(opts.variant or "base", opts.inner)
-  local env = string.format("LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s COUNTER=%s ",
+  local env = string.format("LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s XDG_CACHE_HOME=%s COUNTER=%s ",
     T.shquote(bin), T.shquote(opts.runtime or runtime), T.shquote(opts.cache or (workdir .. "/cache")),
-    T.shquote(counter))
+    T.shquote(opts.cachehome or (workdir .. "/cachehome")), T.shquote(counter))
   local code, out, err = T.capture(nolua .. env .. (opts.timeout and T.timeout_prefix(opts.timeout) or tmo)
     .. T.shquote(opts.exe or ehost),
     workdir .. "/" .. tag .. ".out", workdir .. "/" .. tag .. ".err", workdir .. "/" .. tag .. ".code")
@@ -189,13 +194,15 @@ if buildok then
   local expected = refout()
   local cache = workdir .. "/cache"
 
-  -- Baseline and warm reuse.
+  -- Baseline and warm reuse.  The external CLI builds the in-process fast
+  -- compiler once; both chunks are then compiled and published in process.
   local c1, o1, _, n1 = run_host("cold")
   local c2, o2, _, n2 = run_host("warm")
-  if c1 == "0" and o1 == expected and n1 == 2 then
-    ok("cold run compiles both chunks")
+  if c1 == "0" and o1 == expected and n1 == 1 and so_count(cache) == 2 then
+    ok("cold run builds the fast compiler once and caches both chunks")
   else
-    fail("cold run", string.format("exit %s output %q invocations %d", T.exit_label(c1), o1, n1))
+    fail("cold run", string.format("exit %s output %q invocations %d modules %d",
+      T.exit_label(c1), o1, n1, so_count(cache)))
   end
   if c2 == "0" and o2 == expected and n2 == 0 then
     ok("warm run reuses the cache")
@@ -226,55 +233,74 @@ if buildok then
   local ccache = workdir .. "/cache-corrupt"
   local first
   do
-    local _, _, _, ncold = run_host("corrupt-cold", { cache = ccache })
-    if ncold ~= 2 then fail("corrupt", "cold run expected 2 compilations, got " .. tostring(ncold)) end
+    run_host("corrupt-cold", { cache = ccache })
+    if so_count(ccache) ~= 2 then
+      fail("corrupt", "cold run expected 2 cached modules, got " .. so_count(ccache))
+    end
     for _, f in ipairs(files_under(ccache)) do
       if not first and f:match("%.so$") then first = ccache .. "/" .. f:gsub("^%./", "") end
     end
   end
   if first then
+    local hashpath = first:gsub("%.so$", ".hash")
+    local orig = assert(T.readfile(first))
+    local orig_hash = assert(T.readfile(hashpath))
     local f = assert(io.open(first, "r+b"))
     f:seek("set", 64)
     f:write("X")
     f:close()
-    local _, _, _, n5 = run_host("corrupt", { cache = ccache })
-    if n5 == 1 then ok("corrupted module rejected and rebuilt once")
-    else fail("corrupt", "expected 1 compilation, got " .. n5) end
-    T.run("rm -f " .. T.shquote(first:gsub("%.so$", ".hash")))
-    local _, _, _, n6 = run_host("no-hash", { cache = ccache })
-    if n6 == 1 then ok("module without checksum rejected and rebuilt")
-    else fail("no hash", "expected 1 compilation, got " .. n6) end
+    local c5, o5, _, n5 = run_host("corrupt", { cache = ccache })
+    if c5 == "0" and o5 == expected and T.readfile(first) == orig
+        and T.readfile(hashpath) == orig_hash and n5 == 0 then
+      ok("corrupted module rejected and rebuilt in process")
+    else
+      fail("corrupt", string.format("exit %s invocations %d repaired %s/%s",
+        T.exit_label(c5), n5, tostring(T.readfile(first) == orig),
+        tostring(T.readfile(hashpath) == orig_hash)))
+    end
+    T.run("rm -f " .. T.shquote(hashpath))
+    local c6, o6, _, n6 = run_host("no-hash", { cache = ccache })
+    if c6 == "0" and o6 == expected and T.readfile(first) == orig
+        and T.readfile(hashpath) == orig_hash and n6 == 0 then
+      ok("module without checksum rejected and rebuilt")
+    else
+      fail("no hash", string.format("exit %s invocations %d repaired %s/%s",
+        T.exit_label(c6), n6, tostring(T.readfile(first) == orig),
+        tostring(T.readfile(hashpath) == orig_hash)))
+    end
   else
     fail("corrupt", "no cached module found")
   end
 
-  -- Interrupted compilation: the host is killed while the compiler is
-  -- starting.  The orphaned compiler may still finish publishing (publish
-  -- is atomic); what must hold is that the cache never ends with a module
-  -- without its checksum, and that the next runs work.
-  -- Its own cache: the orphaned compiler may publish late, and it must not
-  -- disturb the counts of the other cases.
+  -- Interrupted compilation: the host is killed while the fast compiler
+  -- is being built.  The orphaned compiler may still finish publishing
+  -- (the build and publish are atomic); the cache must never end with a
+  -- module without its checksum, and the next runs must work.
   local icache = workdir .. "/cache-interrupted"
+  local icachehome = workdir .. "/cachehome-interrupted"
+  local marker = workdir .. "/interrupt-finished"
+  T.run("rm -f " .. T.shquote(marker))
+  local inner = "sleep 2; " .. T.shquote(ecli) .. " \"$@\"; st=$?; touch "
+    .. T.shquote(marker) .. "; exit $st"
   local c7 = run_host("interrupted", {
     cache = icache,
-    inner = "sleep 2; " .. T.shquote(ecli) .. " \"$@\"",
+    cachehome = icachehome,
+    inner = inner,
     timeout = 1,
   })
   if c7 == "124" or T.killed(c7) then ok("interrupted compilation is killed")
   else fail("interrupted", "expected the run to be killed, exit " .. T.exit_label(c7)) end
-  local prev = -1
-  for _ = 1, 20 do
-    local now = #files_under(icache)
-    if now == prev then break end
-    prev = now
-    os.execute("sleep 1")
-  end
-  local c8, o8 = run_host("after-interrupt", { cache = icache })
-  if c8 == "0" and o8 == expected then ok("... and the next run works")
-  else fail("after interrupt", string.format("exit %s", T.exit_label(c8))) end
-  local _, _, _, n8b = run_host("after-interrupt-warm", { cache = icache })
-  if n8b == 0 then ok("... and the cache is consistent afterwards")
-  else fail("after interrupt warm", "expected 0 compilations, got " .. n8b) end
+  -- Let the orphaned build finish before reusing the wrapper path; the
+  -- marker is written after the compiler process exits.
+  T.run("timeout 60 sh -c 'while [ ! -f " .. T.shquote(marker)
+    .. " ]; do sleep 0.5; done' || true")
+  local c8, o8 = run_host("after-interrupt", { cache = icache, cachehome = icachehome })
+  local validi, whyi = pairs_valid(icache)
+  if c8 == "0" and o8 == expected and validi then ok("... and the next run works")
+  else fail("after interrupt", string.format("exit %s modules %s", T.exit_label(c8), tostring(whyi))) end
+  local c8b, o8b, _, n8b = run_host("after-interrupt-warm", { cache = icache, cachehome = icachehome })
+  if c8b == "0" and o8b == expected and n8b == 0 then ok("... and the cache is consistent afterwards")
+  else fail("after interrupt warm", string.format("exit %s invocations %d", T.exit_label(c8b), n8b)) end
 
   -- Concurrent compilations of the same chunks into one cold cache.
   local concache = workdir .. "/cache-concurrent"
@@ -282,8 +308,9 @@ if buildok then
   local launches = {}
   for i = 1, 4 do
     launches[#launches + 1] = string.format(
-      "%s LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s %s > %s 2> %s; echo $? > %s",
-      nolua, T.shquote(wrapper), T.shquote(runtime), T.shquote(concache), T.shquote(ehost),
+      "%s LUANC_BIN=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s XDG_CACHE_HOME=%s %s > %s 2> %s; echo $? > %s",
+      nolua, T.shquote(wrapper), T.shquote(runtime), T.shquote(concache),
+      T.shquote(workdir .. "/cachehome"), T.shquote(ehost),
       T.shquote(workdir .. "/conc-" .. i .. ".out"), T.shquote(workdir .. "/conc-" .. i .. ".err"),
       T.shquote(workdir .. "/conc-" .. i .. ".code"))
   end
@@ -318,9 +345,9 @@ if buildok then
 
   -- A path with spaces and quotes in the cache location.
   local spaced = workdir .. "/cache with space's"
-  local c11, o11, _, n11 = run_host("spaced", { cache = spaced })
-  if c11 == "0" and o11 == expected and n11 == 2 then ok("cache path with spaces and quotes")
-  else fail("spaced cache", string.format("exit %s invocations %d", T.exit_label(c11), n11)) end
+  local c11, o11 = run_host("spaced", { cache = spaced })
+  if c11 == "0" and o11 == expected and so_count(spaced) == 2 then ok("cache path with spaces and quotes")
+  else fail("spaced cache", string.format("exit %s modules %d", T.exit_label(c11), so_count(spaced))) end
 
   -- Runtime mismatch: the host carries runtime A, the compiler builds
   -- with a modified runtime B (a cold cache forces the compilation).  The
@@ -333,7 +360,10 @@ if buildok then
     cache = workdir .. "/cache-runtime-mismatch",
     inner = string.format("LUANC_RUNTIME_DIR=%s %s \"$@\"", T.shquote(runtimeB), T.shquote(ecli)),
   })
-  if c12 == "0" and (o12 or ""):find("different LuaNC runtime", 1, true) and n12 == 2 then
+  -- One invocation builds the mismatched fast compiler, then each of the
+  -- two chunks falls back to one external C compile (2); no mismatched
+  -- module is ever executed.
+  if c12 == "0" and (o12 or ""):find("different LuaNC runtime", 1, true) and n12 == 3 then
     ok("runtime mismatch rejected with a clear error")
   else
     fail("runtime mismatch", string.format("exit %s invocations %d output %q", T.exit_label(c12), n12, o12 or ""))
@@ -349,7 +379,7 @@ if buildok then
     cache = workdir .. "/cache-runtime-mismatch-rev",
     exe = ehostB,
   })
-  if c12b == "0" and (o12b or ""):find("different LuaNC runtime", 1, true) and n12b == 2 then
+  if c12b == "0" and (o12b or ""):find("different LuaNC runtime", 1, true) and n12b == 3 then
     ok("reverse runtime mismatch rejected with a clear error")
   else
     fail("reverse runtime mismatch", string.format("exit %s invocations %d output %q",
@@ -367,7 +397,7 @@ if buildok then
     cache = workdir .. "/cache-abi-mismatch",
     inner = string.format("%s %s \"$@\"", T.shquote(refexe), T.shquote(abiroot .. "/tools/luanc.lua")),
   })
-  if c13 == "0" and (o13 or ""):find("incompatible native module ABI", 1, true) and n13 == 2 then
+  if c13 == "0" and (o13 or ""):find("incompatible native module ABI", 1, true) and n13 == 3 then
     ok("ABI mismatch rejected with a clear error")
   else
     fail("ABI mismatch", string.format("exit %s invocations %d output %q", T.exit_label(c13), n13, o13 or ""))

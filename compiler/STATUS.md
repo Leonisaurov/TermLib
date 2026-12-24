@@ -4,6 +4,21 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
 what is verified today, not a promise.
 
+**G13 Native Dynamic JIT checkpoint** (working tree on top of `0fec9bd`;
+pending CI): Linux x86-64 dynamic builds compile chunks in process through
+a cached fast compiler module and a direct x86-64 backend (`LNCJIT1`
+blobs mapped executable by the runtime; no interpreter/VM and no C
+compiler per chunk), with the C-toolchain fallback kept for other
+targets.  Raw source chunks are now main functions with an `_ENV` upvalue;
+`string.dump`/`load` and standard PUC Lua 5.4 binary chunks work in
+dynamic mode (`L-026`); official `calls.lua`, `locals.lua` and `gc.lua`
+PASS in the oracle adapter, `errors.lua` exits 0 with every assertion
+passing (oracle PASS_STDOUT_DIFF only for the known L-033 stack-overflow
+call-count line), and `constructs.lua` completes OK locally in 575 s
+(under the 900 s budget; soft profile 2.37 ms per unique chunk).  `DYNABI` remains `luanc-dynamic-6` (public layouts/tags
+unchanged; runtime signature changed, rebuild dynamic modules/fastlibs).
+unit 98/98, dynamic 5/5 (also 5/5 with `LUANC_GCSTRESS=200`), dynamic cache 17/17, differential 40/40, project 2/2, distribution 12/12, strict `aot_audit.lua` passes.  The G12.6/G9/G10/G11 blocks below are historical snapshots.
+
 **G12.6 checkpoint** (local validation at `02223a0` + the G12.6 changes;
 CI run `51501693144` at `9ba5959`: 16/16 jobs success, long gc/locals PASS
 and constructs TIMEOUT, probe coroutine PASS, dynprofile 50.8 ms/miss
@@ -94,10 +109,16 @@ landed after that run: validated by the green run on `5dd8f4a`
   ahead of time into native closures when the program never rebinds the
   global `load`, preserving `_ENV`, evaluation time, independent closures,
   varargs, multiple returns and syntax errors as nil-plus-message.
-- Native Dynamic (G4.3, mode `dynamic`, Linux): unresolvable `load`/
-  `loadfile` chunks are compiled at run time into native shared modules and
-  executed in the same state (one heap, GC, globals and closures), with a
-  content-hashed, atomically published module cache (D-014).
+- Native Dynamic (G4.3/G13, mode `dynamic`, Linux x86-64): unresolvable
+  `load`/`loadfile`/`dofile` chunks and PUC 5.4 binary chunks are compiled
+  in process by a cached fast compiler and emitted as x86-64 machine code
+  (`LNCJIT1` blobs mapped by the runtime, unmapped when unreachable),
+  executing in the same state (one heap, GC, globals and closures).
+  `string.dump` emits `LNCBIN1` snapshots that `load` recompiles natively;
+  raw source chunks are main functions with an `_ENV` upvalue like the
+  reference.  The content-hashed, atomically published cache stays private
+  and refuses mismatched ABI/runtime signatures; the C-toolchain shared
+  module path is a fallback on other platforms (D-014).
 - Coroutines on separate C stacks with per-thread execution state
   (D-013): create/resume/yield/wrap/running/status/isyieldable/close,
   differentially tested (nested yields, pcall/xpcall, errors, closing,
@@ -170,14 +191,18 @@ landed after that run: validated by the green run on `5dd8f4a`
   confirmation and a valid executable image). All produce byte-identical
   output to the interpreted versions.
 - `lua5.4 compiler/tests/run_dynamic_tests.lua` -> 5 passed, 0 failed:
-  a natively compiled program loads non-literal chunks at run time
-  (Native Dynamic), the output matches the interpreter (shared globals,
-  upvalue closures, coroutines, varargs, errors, syntax errors as nil plus
-  message, GC of loaded code, reader functions), a warm run compiles
-  nothing (cache), a corrupted cached module is rejected by its full content
-  hash and rebuilt once, and a loaded module costs about 41 KB of RSS
-  (measured; loaded code is never unloaded).  The compiler invoked at run time is the distribution CLI compiled
-  natively, with every Lua interpreter shadowed by a failing shim (G5.1).
+  a natively compiled program loads non-literal chunks at run time through
+  the in-process fast compiler (native x86-64 JIT), and its output matches
+  the interpreter (shared globals, upvalue closures, coroutines, varargs,
+  errors, syntax errors as nil plus message, GC of loaded code, reader
+  functions, raw-load `_ENV`/metadata, custom `string.dump` snapshots and
+  PUC 5.4 binary chunks).  The cold run builds the fast compiler once
+  through the compiler CLI wrapper (no per-chunk compiler invocation), the
+  warm run reuses both caches, a corrupted cached blob is rejected by its
+  full content hash and rebuilt in process, and a loaded JIT chunk adds
+  0.1 KB of Lua heap and 48.0 KB of RSS after the compiler is warmed (JIT
+  program mappings are unmapped when their last closure is swept).  Every
+  Lua interpreter is shadowed by a failing shim (G5.1).
 - `lua5.4 compiler/tests/run_luamake_tests.lua` -> 4 passed, 0 failed:
   LuaMake, compiled natively by LuaNC in dynamic mode, loads a pinned
   LuaMake revision (vendored, provenance recorded) and runs build,
@@ -187,14 +212,13 @@ landed after that run: validated by the green run on `5dd8f4a`
   PUC Lua, with no Lua interpreter in PATH, and a second pass reuses the
   dynamic cache.
 - `lua5.4 compiler/tests/run_dynamic_cache_tests.lua` -> 17 passed, 0
-  failed: the dynamic cache identity changes when the compiler content
-  changes at the same path (and the new identity is cached), a corrupted
-  module and a module without checksum are rejected and rebuilt once, an
-  interrupted compilation converges to a consistent cache, four
-  concurrent builds share one cold cache and it stays reusable, a
-  group/world-writable cache directory is refused, a cache path with
-  spaces and quotes works, and a module built by a different runtime or a
-  different ABI is refused with a clear error instead of being loaded.
+  failed: cold fastlib build and warm cache reuse, compiler-content
+  invalidation at the same path, corrupted/missing-checksum blob rejected
+  and rebuilt in process, interrupted build converging to a consistent
+  cache, four concurrent builds sharing one cold cache, a group/world-
+  writable cache directory refused, spaces/quotes cache path, and runtime
+  and ABI mismatches refused with a clear error instead of loading a
+  mismatched module.
 - `lua5.4 compiler/tests/run_luamake_contract_tests.lua` -> 14 passed, 0
   failed: the 22-check LuaMake functional contract of the main repository
   (vendored at G9-Final, only the CLI invocation adapted) passes both with

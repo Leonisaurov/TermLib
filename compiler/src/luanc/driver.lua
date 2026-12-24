@@ -252,6 +252,8 @@ function M.compile_project(entry_source, entry_name, opts)
       name = (m.name ~= ENTRY) and m.name or nil,
       fnid = m.offset,
       count = #m.resolved.functions,
+      source = m.source,
+      chunkname = m.chunkname,
     }
     if m.name ~= ENTRY then
       modinfo[#modinfo + 1] = { name = m.name, fnid = m.offset }

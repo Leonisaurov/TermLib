@@ -87,14 +87,24 @@ local function run_block(fn, block, stats)
     return "S" .. s
   end
 
-  local function invalidate(slot)
+  local function invalidate(slot, raw)
     copy[slot] = nil
     slotconst[slot] = nil
     for t, src in pairs(copy) do if src == slot then copy[t] = nil end end
     for i = #exprs, 1, -1 do
       local e = exprs[i]
       local hit = e.result == slot
-      for _, opnd in ipairs(e.operands) do if opnd == slot then hit = true end end
+      -- Only non-constant operand slots identify a value that can change;
+      -- a constant operand's canonical key (K<n>) stays valid after its
+      -- temporary slot is reused for another value.  A statement-boundary
+      -- SCRUB also retires expressions that read the scrubbed temporaries,
+      -- even constants, so reuse never crosses a statement.
+      if not hit then
+        for _, opnd in ipairs(e.vars) do if opnd == slot then hit = true break end end
+      end
+      if not hit and raw then
+        for _, opnd in ipairs(e.operands) do if opnd == slot then hit = true break end end
+      end
       if hit then
         bykey[e.key] = nil
         table.remove(exprs, i)
@@ -135,29 +145,51 @@ local function run_block(fn, block, stats)
     -- 2. the expression this instruction computes, before any rewrite
     local key = pure_key(instr, canon)
 
-    -- 3. definitions kill copies and expressions first, so an instruction
+    -- 3. Check reuse before definitions invalidate expressions: an
+    --    earlier result is still live when only an operand slot is being
+    --    overwritten by this computation (a lowered expression may reuse
+    --    an operand temporary as its destination).  Reuse is only safe if
+    --    this instruction does not overwrite the earlier result slot.
+    local reuse
+    if key and instr.dst ~= nil then
+      local e = bykey[key]
+      if e then
+        local kills_result = false
+        if defs ~= nil then
+          for _, s in ipairs(defs) do
+            if s == e.result then kills_result = true break end
+          end
+        end
+        if not kills_result then reuse = e end
+      end
+    end
+
+    -- 4. definitions kill copies and expressions first, so an instruction
     --    can never invalidate the very expression it is about to record
     if defs == nil then
       drop_all()
     else
-      for _, s in ipairs(defs) do invalidate(s) end
+      local raw = (op == "SCRUB")
+      for _, s in ipairs(defs) do invalidate(s, raw) end
     end
     if op == "SETUPVAL" or op == "CALL" or op == "TAILCALL" then drop_upvalues() end
 
-    -- 4. reuse an earlier identical pure computation
-    if key and instr.dst ~= nil then
-      local e = bykey[key]
-      if e then
-        instr.op = "MOVE"
-        instr.src = e.result
-        instr.a, instr.b = nil, nil
-        op = "MOVE"
-        stats.cse = stats.cse + 1
-      else
-        e = { key = key, operands = operand_list(instr), result = instr.dst }
-        exprs[#exprs + 1] = e
-        bykey[key] = e
+    -- 5. reuse an earlier identical pure computation, or record this one
+    if reuse then
+      instr.op = "MOVE"
+      instr.src = reuse.result
+      instr.a, instr.b = nil, nil
+      op = "MOVE"
+      stats.cse = stats.cse + 1
+    elseif key and instr.dst ~= nil then
+      local ops = operand_list(instr)
+      local vars = {}
+      for _, s in ipairs(ops) do
+        if slotconst[s] == nil then vars[#vars + 1] = s end
       end
+      local e = { key = key, operands = ops, vars = vars, result = instr.dst }
+      exprs[#exprs + 1] = e
+      bykey[key] = e
     end
 
     if op == "LOADK" then slotconst[instr.dst] = instr.k end

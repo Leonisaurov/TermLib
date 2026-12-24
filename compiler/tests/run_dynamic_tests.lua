@@ -1,19 +1,21 @@
--- Native Dynamic (G4.3): a natively compiled program loads new Lua code at
--- run time by compiling it into a shared module and linking it into the
--- same state (one heap, GC, globals and closure space).
+-- Native Dynamic (G4.3/G13): a natively compiled program loads new Lua
+-- code at run time through an in-process fast compiler and maps the
+-- emitted x86-64 machine-code blob into the same state (one heap, GC,
+-- globals and closure space).
 --
 -- The host program is compiled in "dynamic" mode and executed; its loads
 -- cannot be resolved statically (the chunk is a variable).  The compiler
--- it invokes is the distribution CLI compiled natively (G5.1, no Lua
--- interpreter) behind a wrapper that counts invocations, so the test also
--- proves the module cache is reused (a warm run compiles nothing) and that
--- a corrupted cached module is rejected and rebuilt.  Every Lua
+-- command is the distribution CLI compiled natively (G5.1, no Lua
+-- interpreter) behind a wrapper that counts invocations: with isolated
+-- fastlib and chunk caches the first run builds the fast compiler once,
+-- a warm run invokes no compiler and reuses the chunk cache, and a
+-- corrupted cached blob is rejected and rebuilt in process.  Every Lua
 -- interpreter is shadowed by a failing shim while the dynamic runs
 -- execute.
 --
--- Linux only for now: the loader uses dlopen and the host must export its
--- runtime symbols (-rdynamic).  A C toolchain is needed at run time, as
--- the design says; a Lua interpreter is not.
+-- Linux only: the C-toolchain module fallback uses dlopen; the x86-64
+-- JIT maps anonymous executable memory.  A C toolchain is needed to
+-- build the fast compiler module; a Lua interpreter is not.
 --
 -- usage: lua5.4 compiler/tests/run_dynamic_tests.lua [--keep]
 
@@ -68,7 +70,7 @@ end
 local counter = workdir .. "/counter"
 local wrapper = workdir .. "/luanc-wrapper"
 T.writefile(wrapper,
-  "#!/bin/sh\n\"$LUANC_REAL\" \"$@\"\nst=$?\n[ $st -eq 0 ] && echo x >> \"$COUNTER\"\nexit $st\n")
+  "#!/bin/sh\nLUANC_GCSTRESS= \"$LUANC_REAL\" \"$@\"\nst=$?\n[ $st -eq 0 ] && echo x >> \"$COUNTER\"\nexit $st\n")
 T.run("chmod +x " .. T.shquote(wrapper))
 local function invocations()
   local data = T.readfile(counter) or ""
@@ -115,8 +117,9 @@ else
       T.run("chmod +x " .. T.shquote(shimdir .. "/" .. n))
     end
     local nolua = "PATH=" .. T.shquote(shimdir) .. ":\"$PATH\" "
-    local envprefix = string.format("LUANC_BIN=%s LUANC_REAL=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s COUNTER=%s ",
-      T.shquote(wrapper), T.shquote(ecli), T.shquote(runtime), T.shquote(workdir .. "/cache"), T.shquote(counter))
+    local envprefix = string.format("LUANC_BIN=%s LUANC_REAL=%s LUANC_RUNTIME_DIR=%s LUANC_DYNCACHE=%s XDG_CACHE_HOME=%s COUNTER=%s ",
+      T.shquote(wrapper), T.shquote(ecli), T.shquote(runtime), T.shquote(workdir .. "/cache"),
+      T.shquote(workdir .. "/cachehome"), T.shquote(counter))
     local tmo = T.timeout_prefix(300)
     local function run(tag)
       return T.capture(nolua .. envprefix .. tmo .. T.shquote(ehost),
@@ -149,8 +152,10 @@ else
       ok("dynamic loads match the interpreter")
     end
     local n1 = invocations()
-    if n1 > 0 then ok("cold run compiled " .. n1 .. " chunks")
-    else fail("cold run", "no compilation happened - loads were not dynamic") end
+    -- With the in-process fast compiler, the external CLI is invoked once to
+    -- build the fast compiler module itself (when absent), never per chunk.
+    if n1 > 0 then ok("cold run built the fast compiler (" .. n1 .. " compiler invocation)")
+    else fail("cold run", "the fast compiler was not built - loads were not dynamic") end
 
     local c2, o2 = run("warm")
     if c2 == refc and o2 == refo and invocations() == n1 then
@@ -168,16 +173,20 @@ else
     if not first then
       fail("corrupt cache", "no cached module found")
     else
+      local orig = assert(T.readfile(first))
       local f = assert(io.open(first, "r+b"))
       f:seek("set", 100)
       f:write("X")
       f:close()
       local c3, o3 = run("corrupt")
-      if c3 == refc and o3 == refo and invocations() == n1 + 1 then
-        ok("corrupted module rejected and rebuilt once")
+      local repaired = T.readfile(first)
+      -- The in-process compiler rebuilds the rejected blob without starting
+      -- the external CLI again; the published bytes are restored exactly.
+      if c3 == refc and o3 == refo and repaired == orig and invocations() == n1 then
+        ok("corrupted module rejected and rebuilt in process")
       else
-        fail("corrupt cache", string.format("exit %s, invocations %d -> %d",
-          T.exit_label(c3), n1, invocations()))
+        fail("corrupt cache", string.format("exit %s, invocations %d -> %d, repaired %s",
+          T.exit_label(c3), n1, invocations(), tostring(repaired == orig)))
       end
     end
 
@@ -201,7 +210,7 @@ else
       local kb, rss = (me or ""):match("per%-module kb (%d+%.?%d*) rss (%d+%.?%d*)")
       kb, rss = tonumber(kb), tonumber(rss)
       if mc == "0" and kb and rss and kb < 64 and rss < 512 then
-        ok(string.format("a loaded module costs %.1f KB heap, %.1f KB RSS (never unloaded)", kb, rss))
+        ok(string.format("a loaded JIT chunk adds %.1f KB heap, %.1f KB RSS (compiler warmed)", kb, rss))
       else
         fail("module memory", string.format("exit %s measure %s/%s", T.exit_label(mc), tostring(kb), tostring(rss)))
       end

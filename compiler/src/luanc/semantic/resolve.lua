@@ -111,7 +111,8 @@ function Resolver:find_binding(fn, name)
     if same then return { kind = "upval", index = i, upvalue = uv } end
   end
   if #fn.upvalues >= MAX_UPVALUES then
-    self:error(fn.ast, "too many upvalues (limit is " .. MAX_UPVALUES .. ")")
+    self:error(fn.ast, "too many upvalues (limit is " .. MAX_UPVALUES ..
+      ") in function at line " .. tostring(fn.ast and fn.ast.line or "?"))
   end
   local uv = { name = name, from = src }
   fn.upvalues[#fn.upvalues + 1] = uv

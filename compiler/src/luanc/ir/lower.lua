@@ -181,6 +181,30 @@ end
 
 -- Expressions ---------------------------------------------------------
 
+function Lowering:emit_binop(node, a, b, dst)
+  if node.line then self.line = node.line end
+  if node.op == ".." then
+    self:emit("CONCAT", { dst = dst, a = a, b = b })
+  elseif ARITH[node.op] then
+    self:emit(ARITH[node.op], { dst = dst, a = a, b = b })
+  elseif node.op == "==" then
+    self:emit("EQ", { dst = dst, a = a, b = b })
+  elseif node.op == "~=" then
+    self:emit("EQ", { dst = dst, a = a, b = b })
+    self:emit("NOT", { dst = dst, a = dst })
+  elseif node.op == "<" then
+    self:emit("LT", { dst = dst, a = a, b = b })
+  elseif node.op == "<=" then
+    self:emit("LE", { dst = dst, a = a, b = b })
+  elseif node.op == ">" then
+    self:emit("LT", { dst = dst, a = b, b = a })
+  elseif node.op == ">=" then
+    self:emit("LE", { dst = dst, a = b, b = a })
+  else
+    self:error(node, "unsupported binary operator '" .. node.op .. "'")
+  end
+end
+
 -- Lower `node` so that its single value lands exactly in slot `dst`.
 function Lowering:lower_into(node, dst)
   if node.line then self.line = node.line end
@@ -221,42 +245,53 @@ function Lowering:lower_into(node, dst)
   elseif kind == "BinOp" then
     if node.op == "and" or node.op == "or" then
       self:lower_andor(node, dst)
+    elseif dst >= self.temp_base then
+      -- Temporary destinations are not observable by Lua code: lower the
+      -- left operand directly into dst and reuse it as the accumulator,
+      -- restoring operand temporaries after the operation.  This keeps a
+      -- long left-associative expression at O(1) temporaries instead of
+      -- O(length) (the reference's register reuse).
+      local save = self.temp_top
+      self:lower_into(node.lhs, dst)
+      local b = self:lower_expr(node.rhs)
+      self:emit_binop(node, dst, b, dst)
+      self.temp_top = save
     else
       local a = self:lower_expr(node.lhs)
       local b = self:lower_expr(node.rhs)
-      if node.op == ".." then
-        self:emit("CONCAT", { dst = dst, a = a, b = b })
-      elseif ARITH[node.op] then
-        self:emit(ARITH[node.op], { dst = dst, a = a, b = b })
-      elseif node.op == "==" then
-        self:emit("EQ", { dst = dst, a = a, b = b })
-      elseif node.op == "~=" then
-        self:emit("EQ", { dst = dst, a = a, b = b })
-        self:emit("NOT", { dst = dst, a = dst })
-      elseif node.op == "<" then
-        self:emit("LT", { dst = dst, a = a, b = b })
-      elseif node.op == "<=" then
-        self:emit("LE", { dst = dst, a = a, b = b })
-      elseif node.op == ">" then
-        self:emit("LT", { dst = dst, a = b, b = a })
-      elseif node.op == ">=" then
-        self:emit("LE", { dst = dst, a = b, b = a })
-      else
-        self:error(node, "unsupported binary operator '" .. node.op .. "'")
-      end
+      self:emit_binop(node, a, b, dst)
     end
   elseif kind == "UnOp" then
-    local a = self:lower_expr(node.expr)
-    if node.op == "-" then
-      self:emit("UNM", { dst = dst, a = a })
-    elseif node.op == "not" then
-      self:emit("NOT", { dst = dst, a = a })
-    elseif node.op == "#" then
-      self:emit("LEN", { dst = dst, a = a })
-    elseif node.op == "~" then
-      self:emit("BNOT", { dst = dst, a = a })
+    if dst >= self.temp_base then
+      local save = self.temp_top
+      self:lower_into(node.expr, dst)
+      if node.line then self.line = node.line end
+      if node.op == "-" then
+        self:emit("UNM", { dst = dst, a = dst })
+      elseif node.op == "not" then
+        self:emit("NOT", { dst = dst, a = dst })
+      elseif node.op == "#" then
+        self:emit("LEN", { dst = dst, a = dst })
+      elseif node.op == "~" then
+        self:emit("BNOT", { dst = dst, a = dst })
+      else
+        self:error(node, "unsupported unary operator '" .. node.op .. "'")
+      end
+      self.temp_top = save
     else
-      self:error(node, "unsupported unary operator '" .. node.op .. "'")
+      local a = self:lower_expr(node.expr)
+      if node.line then self.line = node.line end
+      if node.op == "-" then
+        self:emit("UNM", { dst = dst, a = a })
+      elseif node.op == "not" then
+        self:emit("NOT", { dst = dst, a = a })
+      elseif node.op == "#" then
+        self:emit("LEN", { dst = dst, a = a })
+      elseif node.op == "~" then
+        self:emit("BNOT", { dst = dst, a = a })
+      else
+        self:error(node, "unsupported unary operator '" .. node.op .. "'")
+      end
     end
   else
     self:error(node, "cannot lower expression kind '" .. tostring(kind) .. "'")
@@ -397,6 +432,9 @@ function Lowering:lower_call(node, base, nres, op)
   if (op == "CALL" or op == "TAILCALL") and cname then
     info.callname, info.callwhat = cname, cwhat
   end
+  -- The call instruction (and errors raised by calling a non-function)
+  -- carries the call expression's own line, not the last argument's.
+  if node.line then self.line = node.line end
   self:emit(op, info)
 end
 
@@ -466,16 +504,52 @@ end
 
 function Lowering:lower_local(stat)
   local n = #stat.names
-  local base = self:alloc(n)
-  self:ensure_slots(base, n)
-  self:lower_explist_fixed(stat.exprs, n, base)
+  local exprs = stat.exprs or {}
+  -- New locals are not visible in their own initializers, and resolver
+  -- slots never alias an active local.  When every name has its own
+  -- single-result initializer, evaluate straight into the local slots:
+  -- this avoids a 200-slot temporary window for large local lists (the
+  -- reference allocates no extra registers either).
+  local direct = (#exprs == n and n > 0)
+  if direct then
+    -- A direct store into a local slot is only safe for expressions whose
+    -- lowering never uses the destination as a call/base window or lowers
+    -- subexpressions directly into it (a call window would overwrite
+    -- neighbouring locals/temporaries; and/or lowers both sides into dst).
+    local function safe(e)
+      local k = e.kind
+      if k == "Call" then return false end
+      if k == "BinOp" and (e.op == "and" or e.op == "or") then return false end
+      if k == "Paren" then return safe(e.expr) end
+      return true
+    end
+    for i = 1, n do
+      if is_multi(exprs[i]) or not safe(exprs[i]) then direct = false; break end
+    end
+  end
+  if direct then
+    for i = 1, n do
+      self:lower_into(exprs[i], stat.names[i].decl.slot)
+    end
+  else
+    local base = self:alloc(n)
+    self:ensure_slots(base, n)
+    self:lower_explist_fixed(exprs, n, base)
+    for i = 1, n do
+      local spec = stat.names[i]
+      local decl = spec.decl
+      local val = base + i - 1
+      if decl.captured then
+        self:emit("NEWCELL", { dst = decl.slot, src = val })
+      else
+        self:emit("MOVE", { dst = decl.slot, src = val })
+      end
+    end
+  end
   for i, spec in ipairs(stat.names) do
     local decl = spec.decl
-    local val = base + i - 1
-    if decl.captured then
-      self:emit("NEWCELL", { dst = decl.slot, src = val })
-    else
-      self:emit("MOVE", { dst = decl.slot, src = val })
+    if direct and decl.captured then
+      self:emit("NEWCELL", { dst = decl.slot, src = decl.slot })
     end
     self:declare_local(spec)
     if spec.attrib == "close" then
@@ -701,6 +775,10 @@ function Lowering:lower_generic_for(stat)
   self.loops[#self.loops + 1] = { breakb = exitb, close_base = close_base }
   self:lower_block(stat.block)
   self.loops[#self.loops] = nil
+  -- The iterator call belongs to the first control expression's line (the
+  -- reference reports a multi-line `for ... in <expr>` at the expression),
+  -- not the last line of the loop body.
+  self.line = (stat.exprs and stat.exprs[1] and stat.exprs[1].line) or stat.line
   self:emit("JMP", { target = checkb })
   self:start(checkb)
   self:emit("MOVE", { dst = callbase, src = it })

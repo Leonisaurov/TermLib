@@ -1,8 +1,8 @@
--- How much memory one loaded native module costs.  Loaded code is never
--- unloaded (L-035), so this is the price of every distinct chunk a long
--- running program loads.  Reports the Lua heap growth (collectgarbage) and
--- the process RSS growth (the module's mapped code) per module after a full
--- GC.
+-- How much memory one loaded JIT chunk adds after the fast compiler is
+-- warm.  JIT program mappings are unmapped when their last closure is
+-- swept, but allocator/arenas can retain pages; this bounds the per-chunk
+-- heap and RSS growth a long-running program sees.  Reports Lua heap growth
+-- (collectgarbage) and process RSS growth per chunk after a full GC.
 local function rss_kb()
   local f = io.open("/proc/self/status", "r")
   if not f then return nil end
@@ -15,6 +15,11 @@ local function rss_kb()
   return kb
 end
 
+-- Prime the in-process fast compiler and its module mapping before the
+-- baseline so the measurement is one loaded chunk, not the compiler.
+local warm_src = "return 0"
+local warm = assert(load(warm_src))
+assert(warm() == 0)
 collectgarbage("collect")
 local heap0, rss0 = collectgarbage("count"), rss_kb()
 local n = 20

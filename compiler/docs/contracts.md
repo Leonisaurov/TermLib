@@ -89,7 +89,10 @@ and `debug.getinfo`/`debug.traceback`.  Every library is also an entry of
 `package.cpath`, `package.searchpath` and `package.config` exist.
 
 **Dynamic capabilities** (builds with the loader, `--aot=dynamic`): `load`,
-`loadfile` and `dofile` of arbitrary chunks; `require` of modules found
+`loadfile` and `dofile` of arbitrary source chunks and reader functions,
+including explicit environment/mode handling; `string.dump` and loading
+LuaNC binary snapshots; loading standard PUC Lua 5.4 binary chunks
+(translated to IR and compiled natively); `require` of modules found
 through `package.path`; Native Dynamic modules compiled at run time.
 
 **Native extensions** (the SDK/Interop surface, `docs/EXTENSIONS.md`):
@@ -149,7 +152,7 @@ The modes are separate and never downgrade silently:
 | Mode | Meaning |
 | --- | --- |
 | `strict` (default) | code resolved at build time; no compilation or interpretation of arbitrary chunks at run time. `load` of unresolvable chunks returns nil plus the strict error. |
-| `dynamic` | strict plus the Native Dynamic loader (D-014): an unresolvable `load`/`loadfile` compiles the chunk to a native module at run time and executes it natively in the same state. Needs LuaNC and a C toolchain installed. |
+| `dynamic` | strict plus the Native Dynamic loader (D-014): an unresolvable `load`/`loadfile` compiles the chunk at run time (on Linux x86-64 through an in-process fast compiler to x86-64 machine code; other platforms keep the C-toolchain module path) and executes it natively in the same state. Needs a LuaNC compiler and, for the fallback/fastlib build, a C toolchain. |
 | `compat` | AOT with declared interpreter fallbacks - designed, not implemented. |
 | `bundle` | interpreter plus program packaged together - explicitly not native compilation, not implemented. |
 
@@ -160,13 +163,23 @@ another mode.
 
 - **Loader.** In a `dynamic` build the runtime's `load(chunk, name,
   mode, env)` and `loadfile(path, mode, env)` fall back to the native
-  loader when static resolution does not apply. `LUANC_BIN` is the compiler
-  command (default `luanc`; it may be an executable or a command such as
-  `lua tools/luanc.lua` - every file it names is hashed), `CC` the C
-  compiler, `LUANC_RUNTIME_DIR` the runtime sources, `LUANC_DYNCACHE` the
-  module cache (default `$XDG_CACHE_HOME/luanc/dynamic` or
+  loader when static resolution does not apply. On Linux x86-64 the
+  loader loads an in-process fast compiler module (built once with
+  `LUANC_BIN` and cached under `$XDG_CACHE_HOME/luanc/fastlib`, or
+  supplied by `LUANC_FASTLIB`), which lowers source or PUC bytecode to
+  the x86-64 backend's `LNCJIT1` blob; the runtime maps it executable and
+  opens the returned closure (unmapping when the last closure is swept).
+  `LUANC_BIN` is the compiler command (default `luanc`; it may be an
+  executable or a command such as `lua tools/luanc.lua` - every file it
+  names is hashed), `CC` the C compiler (fallback platform path),
+  `LUANC_RUNTIME_DIR` the runtime sources, `LUANC_DYNCACHE` the module
+  cache (default `$XDG_CACHE_HOME/luanc/dynamic` or
   `~/.cache/luanc/dynamic`; it must be private to the user - owned by
   them and not group/world writable - and is created with mode 0700).
+  Binary chunks: `string.dump` emits a standard 31-byte Lua 5.4 header
+  plus `LNCBIN1` source snapshot; standard PUC 5.4 binary chunks are
+  translated to IR (little-endian 8-byte integer/number layout) and
+  compiled natively.
 - **ABI.** A module exports `lnc_dynabi()` (version string, currently
   `luanc-dynamic-6`), `lnc_dynruntime()` (content signature of the
   runtime it was built with), `lnc_dyninit(lnc_state*)` and
@@ -176,22 +189,24 @@ another mode.
   `docs/EXTENSIONS.md`); a
   mismatch is an error. The host exports its runtime symbols
   (`-rdynamic`); the module carries no runtime of its own.
-- **Cache identity.** Chunk bytes, chunk name, ABI string, runtime
+- **Cache identity.** Chunk bytes, raw chunk name, ABI string, runtime
   signature, the content of the compiler command's files (a rebuilt
   compiler at the same path is a different compiler), `CC`, codegen flags
   (`LUANC_CFLAGS`, `LUANC_OPTIMIZE`), the link mode (`LUANC_DYNLINK`), OS
-  and architecture. Publishing is
-  atomic (module then checksum, and only when the published module is the
-  one this process built); a cached module is used only when its full
-  content hash matches (a corrupted module is rejected and rebuilt).
+  and architecture. Publishing is atomic (blob then checksum); entries
+  are trusted only when their full content hash matches (a corrupted or
+  checksum-less entry is rejected and rebuilt in process).
 - **Trust.** Loading code is the program's decision, not an implicit
   capability: nothing is loaded until `load` is called, and the cache is
   under the user's own directory. Hashes protect integrity, not
   provenance: loading a native module trusts its code like any linked
   library.
-- **Not covered by the prototype:** loading modules
-  that `require` names absent from the host, unloading, Windows/macOS
-  validation (Linux is the validated platform).
+- **Not covered by the prototype:** loading modules that `require` names
+  absent from the host (sources are still needed to compile unknown
+  imports), unloading shared ELF modules (JIT program mappings are
+  reclaimed when unreachable), Windows/macOS validation (Linux x86-64 is
+  the validated fast-JIT platform; the C-toolchain fallback exists for
+  other targets).
 
 ## Manifest contract (NC4)
 

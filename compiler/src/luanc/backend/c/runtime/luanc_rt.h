@@ -432,6 +432,11 @@ void lnc_openlibs(lnc_state *S);
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
 void lnc_setargs(lnc_state *S, int argc, char **argv);
 void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);
+/* string.dump metadata for native functions in dynamic builds (strict
+ * builds register nothing and dump_function reports 0). */
+void lnc_register_dump(lnc_state *S, const void *fn, const char *src, size_t len,
+                       const char *chunkname, int local_id, int kind);
+int lnc_dump_function(lnc_state *S, lnc_closure *cl, int strip, lnc_value *out);
 void lnc_pushroot(lnc_state *S, lnc_value v);
 void lnc_poproot(lnc_state *S);
 

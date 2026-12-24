@@ -70,3 +70,32 @@ package.searchers = {}
 local ok_searcher, err_searcher = pcall(require, "definitely_missing_module")
 print(ok_searcher, (err_searcher or ""):match("not found") ~= nil)
 package.searchers = saved_searchers
+-- binary chunks: string.dump/load (LuaNC custom format) and a PUC 5.4
+-- binary chunk translated to IR and compiled natively.
+do
+  local f = assert(load("return function(a,b) return a*b end"))()
+  local d = assert(string.dump(f))
+  local g = assert(load(d))
+  print("dump/load", g(6, 7))
+  local stripped = assert(string.dump(f, true))
+  local sg = assert(load(stripped))
+  print("dump strip", sg(6, 7), debug.getinfo(sg, "S").source)
+end
+do
+  local hex = "1b4c7561540019930d0a1a0a04080878560000000000000000000000287740018d3d7075635f6669787475726580800001048a510000004f0000008000000001811380c4000202000101008181008045010201460100014601010180810100008180818301000283cf000000c6800200c68001008080818082820100028589000000a20000012e000106c8000200c700010080810100008085000000000080818278808581826e830100018081826e8083808a010201000001000000008082856d616b65828a84616464858a81855f454e56"
+  local bytes = hex:gsub("..", function(c) return string.char(tonumber(c, 16)) end)
+  local f, e = load(bytes, "=puc_fixture")
+  assert(f, e)
+  print("puc bytecode", f())
+end
+-- A dynamically loaded source chunk is the main function itself (no
+-- factory wrapper): its metadata and _ENV upvalue match the reference.
+do
+  local s = "return 1 + 2"
+  local f = assert(load(s))
+  local info = debug.getinfo(f, "S")
+  local u = debug.getinfo(f, "u")
+  local name, val = debug.getupvalue(f, 1)
+  print("raw load", f(), info.source, info.linedefined, u.nups, u.nparams,
+    u.isvararg, name, val == _G)
+end

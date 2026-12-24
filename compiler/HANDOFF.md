@@ -2,6 +2,57 @@
 
 Read this first if you continue the work in a new session.
 
+## G13 continuation - in-process JIT for Native Dynamic (working tree)
+
+- Native Dynamic on Linux x86-64 no longer starts `cc`/`ld` per chunk.
+  The host loads an in-process fast compiler module (compiled once by
+  `LUANC_BIN` into `$XDG_CACHE_HOME/luanc/fastlib/fast-<key>.so`, or
+  supplied with `LUANC_FASTLIB` for development; clear the chunk cache
+  when changing that override).  It lowers source or PUC 5.4 bytecode to
+  IR and emits `LNCJIT1` position-independent x86-64 blobs using the
+  same verified IR as the C backend.  The runtime maps blobs executable,
+  patches a 64-entry helper table, indexes programs/functions for O(1)
+  closure release (`lnc_jitfn` hash table behind a private kind-6
+  sentinel, so `lnc_state` layout is unchanged) and unmaps a program when
+  its last closure is swept.  The C-toolchain ELF path remains as a
+  fallback on other targets or when the fast compiler cannot be loaded.
+- Cache blobs keep the `<key>.so` + `<key>.hash` naming for compatibility
+  but contain `LNCJIT1` bytes; publication and full-content-hash
+  verification stay atomic.  The runtime signature changed (rebuild old
+  dynamic modules and fastlib caches); `DYNABI` remains
+  `luanc-dynamic-6` because public `lnc_value`/`lnc_state`/`lnc_frame`
+  layout and tags did not move.  The header only adds
+  `lnc_register_dump`/`lnc_dump_function` declarations for dynamic
+  `string.dump`.
+- `load` source chunks are compiled as the main function itself with
+  `_ENV` as upvalue 1 (no factory wrapper), restoring reference
+  `debug.getinfo` line 0 / `debug.getupvalue` metadata.  Reader functions,
+  first-piece mode checks, omitted vs explicit nil env and `loadfile`/
+  `dofile` `@path` names follow the reference.  `string.dump` emits the
+  standard 31-byte 5.4 header + `LNCBIN1` source snapshot (source kind 2
+  for raw chunks; historical kind 1 wrapper snapshots still load);
+  standard PUC 5.4 binary chunks are translated by `x64/undump.lua` to IR
+  and compiled natively (little-endian 8-byte integer/number layout;
+  PUC-loaded functions cannot be re-dumped because source text is absent).
+- Evidence in this working tree:
+  `run_tests.lua` 98/98; strict `tools/aot_audit.lua` passed; `run_project_tests.lua` 2/2; official
+  `errors`, `calls`, `locals`, `gc` dynamic results: `errors` exits 0 with
+  all assertions passing (oracle PASS_STDOUT_DIFF only on the known L-033
+  stack-overflow count line), `calls`/`locals`/`gc` PASS in the oracle
+  adapter under timeout 900; official `constructs` full wall 575 s under
+  the 900 s timeout (output `OK`, 206,780 loads / 205,204 unique); soft
+  construct profile fastcompile mean 2.37 ms/chunk (x64 1.03, parse 0.32,
+  dce 0.29, lower 0.18, types 0.15, verify 0.11), publish 0.105 ms, warm
+  lookup 0.031 ms, cache 1.6 GB / 205,198 entries.  Unit/dynamic/cache/
+  differential results: unit 98/98, dynamic 5/5 (also 5/5 with `LUANC_GCSTRESS=200`), dynamic cache 17/17, differential 40/40, project 2/2, distribution 12/12, strict `aot_audit.lua` passes.
+- Open/next: rerun the full matrix in CI (Lua 5.1-5.5/LuaJIT, differential
+  gcc+clang, ASan/UBSan + GC stress, distribution, selfhost, QEMU/Android/
+  macOS) with the `[long]`/`[dynprofile]` triggers; the QC docs
+  (`CONFORMANCE.md`, `limitations.md`, `EXTENSIONS.md`, `contracts.md`,
+  `decisions.md`, `ARCHITECTURE.md`) are updated in the same commit.
+  L-011 residual debug/C-frame visibility and L-023 non-incremental GC
+  remain documented; L-026 strict-AOT boundary remains by design.
+
 ## G9 continuation (last verified run 50996388576, green)
 
 - The G9 block is listed in `docs/CONFORMANCE.md`; the open items are

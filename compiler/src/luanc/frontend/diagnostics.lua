@@ -61,6 +61,8 @@ local mt = {
   end,
 }
 
+M.chunkid = chunkid
+
 function M.new(stage, file, line, col, message)
   return setmetatable({
     stage = stage, file = file, line = line, col = col, message = message,

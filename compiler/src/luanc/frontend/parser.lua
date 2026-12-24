@@ -81,6 +81,7 @@ end
 function M.new(tokens, chunkname)
   return setmetatable({
     tokens = tokens, i = 1, chunkname = chunkname or "=(source)", depth = 0,
+    func_lines = {},
   }, Parser)
 end
 
@@ -318,6 +319,11 @@ function Parser:localstat()
       self:expect(">")
     end
     names[#names + 1] = { name = nt.value, attrib = attrib, line = nt.line, col = nt.col }
+    if #names > 200 then
+      local frown = self.func_lines[#self.func_lines]
+      self:error_near(self:peek(), "too many local variables (limit is 200)" ..
+        (frown and (" in function at line " .. tostring(frown)) or ""))
+    end
   until not self:accept(",")
   local exprs = {}
   if self:accept("=") then
@@ -340,6 +346,12 @@ function Parser:exprstat()
     local targets = { self:checkvar(e) }
     while self:accept(",") do
       targets[#targets + 1] = self:checkvar(self:suffixedexp())
+      -- The reference's recursive assignment parser exhausts its C-call
+      -- budget near 200 targets; keep the same bounded-language contract
+      -- with an explicit diagnostic instead of a stack overflow.
+      if #targets > 197 then
+        self:error_near(self:peek(), "chunk has too many syntax levels")
+      end
     end
     self:expect("=")
     local exprs = self:explist()
@@ -436,7 +448,9 @@ function Parser:funcbody(start)
     until not self:accept(",")
   end
   self:expect_close(")", "(", open.line)
+  self.func_lines[#self.func_lines + 1] = start.line
   local body = self:block()
+  self.func_lines[#self.func_lines] = nil
   self:expect_close("end", "function", start.line)
   return node("Function", start, { params = params, is_vararg = is_vararg, body = body })
 end
