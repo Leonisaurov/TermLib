@@ -2,14 +2,15 @@
 # Q9 (2b18ee9) remains closed and unchanged; this pin is a separate historical
 # evaluation of a new integration checkpoint.
 #
-# Integrated product: integration/g10-luanc 88741fa (built on 066cb34/fd437e8,
-# with LuaNC G12.6 9ba5959/21b013f DYNABI 6 and the Interop I5 migration).
-# The compiler tree is the product's own integrated compiler subtree, so the
-# official/corpus runs exercise the exact ships-in-product runtime rather than
-# a separate standalone LuaNC checkout.
-PRODUCT_REF=88741fa091b848f97f0cb229eea1bf9219a40d88
-LUANC_REF=88741fa091b848f97f0cb229eea1bf9219a40d88
-INTEROP_REF=88741fa091b848f97f0cb229eea1bf9219a40d88
+# Integrated product: integration/g10-luanc b5d763c (88741fa plus the
+# Windows/MSYS2 io.popen fallback fix in luamake/util.lua), built on
+# 066cb34/fd437e8 with LuaNC G12.6 9ba5959/21b013f DYNABI 6 and the Interop
+# I5 migration. The compiler tree is the product's own integrated compiler
+# subtree, so the official/corpus runs exercise the exact ships-in-product
+# runtime rather than a separate standalone LuaNC checkout.
+PRODUCT_REF=b5d763cf2066dfbfabb09fb865dd2150a3a8907e
+LUANC_REF=b5d763cf2066dfbfabb09fb865dd2150a3a8907e
+INTEROP_REF=b5d763cf2066dfbfabb09fb865dd2150a3a8907e
 EXPECTED_DYNABI=luanc-dynamic-6
 EXPECTED_RUNTIME_SIG=e15efcb726b4e995
 EXPECTED_HEADER_SIG=ce4f032c1d64eb6c
