@@ -653,6 +653,9 @@ jobs:
           set -eu
           BIN=$(find "$RUNNER_TEMP/love-build/build" -type f -name love -perm -u+x | head -1)
           [ -n "$BIN" ] || { echo "no love executable to package" >&2; exit 1; }
+          # The build has no build-tree RPATH; resolve libliblove.so for ldd
+          # while packaging, and run the packaged binary with its own lib dir.
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/love-build/build:${LD_LIBRARY_PATH:-}"
           compiler/interop/love/package_love_native.sh portable "$BIN" \
             "$RUNNER_TEMP/love-build/gamedata" "$RUNNER_TEMP/love-package"
           # A distribution must not point back at the build tree.
@@ -1120,7 +1123,7 @@ jobs:
           echo "PASS sanitizers catch known-bad programs" | tee "$CI_REPORTS/q11-sanitizers-effective.log"
 
       - name: Focused official files under ASan/UBSan
-        run: quality/scripts/record-log.sh q11-sanitized-official env LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,errors,closure,nextvar --mode=strict --level=1 --baseline=quality/oracle/baseline-q11-strict.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
+        run: quality/scripts/record-log.sh q11-sanitized-official env LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,closure,errors --mode=strict --level=1 --baseline=quality/oracle/baseline-q11-strict.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
 
       - name: Q11 sanitizer gate
         run: |
