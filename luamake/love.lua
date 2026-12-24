@@ -270,21 +270,23 @@ end
 -- Returns the registry path.
 function M.registry(plan, opts)
   opts = opts or {}
-  local out = opts.registry or util.join(plan.build_dir, "love_aot.c")
+  -- Absolute paths: CMake resolves a relative source file against the engine
+  -- tree, and the tools may run with any cwd.
+  local out = util.absolute(opts.registry or util.join(plan.build_dir, "love_aot.c"))
   util.mkdir_p(util.dirname(out))
   -- Generate next to the target and replace it only when the bytes change:
   -- an unchanged registry must not trigger a recompile (incremental build).
   local tmp = out .. ".tmp"
   local cmd = {
-    M.lua_host(), sdk_tool(plan, "tools/love_aot.lua"),
-    "--love", plan.engine, "--out", tmp,
+    M.lua_host(), util.absolute(sdk_tool(plan, "tools/love_aot.lua")),
+    "--love", util.absolute(plan.engine), "--out", tmp,
   }
   if plan.manifest then
     cmd[#cmd + 1] = "--manifest"
-    cmd[#cmd + 1] = util.join(plan.game.dir, M.MANIFEST)
+    cmd[#cmd + 1] = util.absolute(util.join(plan.game.dir, M.MANIFEST))
   else
     cmd[#cmd + 1] = "--game"
-    cmd[#cmd + 1] = plan.game.dir
+    cmd[#cmd + 1] = util.absolute(plan.game.dir)
   end
   for i, part in ipairs(cmd) do cmd[i] = util.shell_quote(part) end
   -- An installed SDK keeps the runtime at <sdk>/runtime; the compiler
@@ -310,16 +312,18 @@ end
 -- { executable, registry, build_dir, log }.
 function M.build(plan, opts)
   opts = opts or {}
-  util.mkdir_p(plan.build_dir)
+  local build_dir = util.absolute(plan.build_dir)
+  util.mkdir_p(build_dir)
   local registry = M.registry(plan, {
-    registry = opts.registry and util.absolute(opts.registry) or nil,
+    registry = opts.registry and util.absolute(opts.registry)
+      or util.join(build_dir, "love_aot.c"),
   })
-  local script = sdk_tool(plan, "love/love_native_build.sh")
-  local log = util.join(plan.build_dir, "build.log")
+  local script = util.absolute(sdk_tool(plan, "love/love_native_build.sh"))
+  local log = util.join(build_dir, "build.log")
   local cmd = table.concat({
-    "bash", util.shell_quote(script), util.shell_quote(plan.engine),
-    util.shell_quote(plan.build_dir), util.shell_quote(registry),
-    util.shell_quote(plan.sdk), tostring(opts.jobs or 4),
+    "bash", util.shell_quote(script), util.shell_quote(util.absolute(plan.engine)),
+    util.shell_quote(build_dir), util.shell_quote(registry),
+    util.shell_quote(util.absolute(plan.sdk)), tostring(opts.jobs or 4),
   }, " ")
   -- Keep the exit status: the output is redirected to a log, not piped
   -- through a last command that would report its own status.
@@ -335,7 +339,7 @@ function M.build(plan, opts)
   end
   local exe = text:match("executable: ([^\n]+)%s*$")
   if not exe then fail("love: the build log has no executable line (%s)", log) end
-  return { executable = exe, registry = registry, build_dir = plan.build_dir, log = log }
+  return { executable = util.absolute(exe), registry = registry, build_dir = build_dir, log = log }
 end
 
 --- Directories holding the shared libraries of the build, for LD_LIBRARY_PATH
@@ -345,7 +349,7 @@ function M.library_path(build_dir)
   for _, file in ipairs(util.list_files(build_dir)) do
     -- The packaged copies come from a previous package run, not the build.
     if not file:match("/package/") and (file:match("%.so$") or file:match("%.so%.")) then
-      local dir = util.dirname(file)
+      local dir = util.absolute(util.dirname(file))
       if not seen[dir] then seen[dir] = true; dirs[#dirs + 1] = dir end
     end
   end
@@ -359,8 +363,8 @@ end
 -- and the number of files.
 function M.stage_assets(plan, opts)
   opts = opts or {}
-  local dest = opts.dest or util.join(plan.build_dir, "gamedata")
-  util.remove_all(dest, plan.build_dir)
+  local dest = util.absolute(opts.dest or util.join(plan.build_dir, "gamedata"))
+  util.remove_all(dest, util.absolute(plan.build_dir))
   util.mkdir_p(dest)
   local game = util.absolute(plan.game.dir)
   local prefix = game .. "/"
@@ -382,16 +386,16 @@ end
 -- Returns the package directory.
 function M.package(plan, artifact, opts)
   opts = opts or {}
-  local out = opts.out or util.join(plan.build_dir, "package")
+  local out = util.absolute(opts.out or util.join(plan.build_dir, "package"))
   local data = M.stage_assets(plan)
-  local script = sdk_tool(plan, "love/package_love_native.sh")
+  local script = util.absolute(sdk_tool(plan, "love/package_love_native.sh"))
   -- Licenses: the engine's own text and the SDK's notices, when present.
-  local licenses = util.join(plan.build_dir, "licenses")
-  util.remove_all(licenses, plan.build_dir)
+  local licenses = util.absolute(util.join(plan.build_dir, "licenses"))
+  util.remove_all(licenses, util.absolute(plan.build_dir))
   util.mkdir_p(licenses)
   for _, src in ipairs({ util.join(plan.engine, "license.txt"),
-                         util.join(plan.sdk, "doc/LICENSES.md"),
-                         util.join(plan.sdk, "VERSION") }) do
+                         util.join(util.absolute(plan.sdk), "doc/LICENSES.md"),
+                         util.join(util.absolute(plan.sdk), "VERSION") }) do
     if util.exists(src) then
       util.write_file(util.join(licenses, util.basename(src)), util.read_file(src) or "")
     end
@@ -400,7 +404,7 @@ function M.package(plan, artifact, opts)
   local cmd = table.concat({
     "LD_LIBRARY_PATH=" .. util.shell_quote(libpath),
     "bash", util.shell_quote(script), "portable",
-    util.shell_quote(artifact.executable), util.shell_quote(data),
+    util.shell_quote(util.absolute(artifact.executable)), util.shell_quote(data),
     util.shell_quote(out), util.shell_quote(licenses),
   }, " ")
   if not util.exec(cmd) then fail("love: packaging failed (%s)", out) end
@@ -414,7 +418,7 @@ function M.run(plan, artifact, opts)
   local libpath = M.library_path(plan.build_dir)
   local cmd = table.concat({
     "LD_LIBRARY_PATH=" .. util.shell_quote(libpath),
-    util.shell_quote(artifact.executable), util.shell_quote(data),
+    util.shell_quote(util.absolute(artifact.executable)), util.shell_quote(data),
   }, " ")
   local ok, code = util.exec(cmd)
   return ok, code

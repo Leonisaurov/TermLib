@@ -54,8 +54,9 @@ sed -i "s|engine = \"deps/love\"|engine = \"$ENGINE_ABS\"|" "$PROJ/xmake.lua"
 grep -q "$ENGINE_ABS" "$PROJ/xmake.lua" || fail "could not point xmake.lua at the engine"
 
 # 2. check.
-( cd "$PROJ" && "$LUA" "$REPO/bin/luamake" love check ) \
-  | tee "$WORK/check.log" | grep -q "love:" || fail "love check did not report the plan"
+( cd "$PROJ" && "$LUA" "$REPO/bin/luamake" love check ) > "$WORK/check.log" 2>&1 \
+  || { cat "$WORK/check.log"; fail "luamake love check failed"; }
+grep -q "love:" "$WORK/check.log" || fail "love check did not report the plan"
 grep -q "interop tools: 5/5 found" "$WORK/check.log" \
   || fail "love check did not find the five Interop tools: $(cat "$WORK/check.log")"
 echo "check: plan and 5/5 interop tools"
@@ -74,7 +75,9 @@ cp "$WORK/manifest.ok" "$PROJ/love.project.lua"
 echo "diagnostic: missing module refused with '$(grep -m1 'gone.lua' "$WORK/bad.log" | sed 's/^.*love: //')'"
 
 # 3. build through the LuaMake native AOT pipeline.
-( cd "$PROJ" && "$LUA" "$REPO/bin/luamake" love build ) | tee "$WORK/build.log" | tail -3
+( cd "$PROJ" && "$LUA" "$REPO/bin/luamake" love build ) > "$WORK/build.log" 2>&1 \
+  || { cat "$WORK/build.log"; fail "luamake love build failed"; }
+tail -3 "$WORK/build.log"
 grep -q "compiling the AOT registry" "$WORK/build.log" || fail "the build did not compile the registry"
 BIN=$(find "$PROJ/build/love" -type f -name love -perm -u+x -not -path "*/package/*" | head -1)
 [ -n "$BIN" ] || fail "luamake build produced no executable"
@@ -92,7 +95,9 @@ AFTER=$(stat -c %Y "$REG")
 echo "incremental: registry untouched by a second build"
 
 # 4. package: portable distribution assembled by the LuaMake lifecycle.
-( cd "$PROJ" && "$LUA" "$REPO/bin/luamake" love package ) | tee "$WORK/package.log" | tail -2
+( cd "$PROJ" && "$LUA" "$REPO/bin/luamake" love package ) > "$WORK/package.log" 2>&1 \
+  || { cat "$WORK/package.log"; fail "luamake love package failed"; }
+tail -2 "$WORK/package.log"
 PKG="$PROJ/build/love/package"
 [ -f "$PKG/run.sh" ] || fail "package has no run.sh"
 [ -x "$PKG/run.sh" ] || fail "package run.sh is not executable"
