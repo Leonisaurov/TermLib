@@ -17,13 +17,17 @@ def load(path):
 
 
 def fmt_delta(label, a, b, unit="", lower_is_better=None):
-    if a in (0, None) or b in (0, None):
+    try:
+        an, bn = float(a), float(b)
+    except (TypeError, ValueError):
         return "| %s | %s%s | %s%s | n/a |" % (label, a, unit, b, unit)
-    ratio = (b / a) if a else 0
+    if an == 0.0 or bn == 0.0:
+        return "| %s | %s%s | %s%s | n/a |" % (label, a, unit, b, unit)
+    ratio = bn / an
     if lower_is_better is True:
-        better = "native" if a < b else ("conventional" if b < a else "equal")
+        better = "native" if an < bn else ("conventional" if bn < an else "equal")
     elif lower_is_better is False:
-        better = "native" if a > b else ("conventional" if b > a else "equal")
+        better = "native" if an > bn else ("conventional" if bn > an else "equal")
     else:
         better = "n/a"
     return "| %s | %s%s | %s%s | %.2fx (%s) |" % (label, a, unit, b, unit, ratio, better)

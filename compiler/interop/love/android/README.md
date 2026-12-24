@@ -28,11 +28,19 @@ Patches (in `patches/`, applied only to the Android staging copy):
      (its embedded registry identity) and mounts APK `assets/` through the
      upstream AAsset PhysFS archiver — no `game.love`/`main.lua` source is
      needed;
-   - `src/modules/love/boot.lua`: load `conf` from the AOT preload registry
-     when `conf.lua` was compiled ahead of time.
+   - `src/love.cpp` (with the shared patch's `boot.lua` flag): on Android the
+     AOT boot function runs directly on the SDL thread's real stack
+     (`love._aot_no_coroutine`) instead of LuaNC's separate coroutine C
+     stack, so JNI calls from LÖVE engine callbacks stay inside the pthread
+     bounds ART requires (a foreign stack makes ART raise
+     `StackOverflowError`).
 2. `0002-love-android-project.patch` (love-android Gradle/NDK project):
    configurable ABI, min/target/compile SDK, build-tools, NDK path/version
-   and ndk-build job count; API 21 / arm64-v8a + x86_64 defaults.
+   and ndk-build job count; API 21 / arm64-v8a + x86_64 defaults; the
+   `GameActivity` manifest accepts all common configuration changes
+   (`uiMode`, `density`, `fontScale`, `locale`, `colorMode`, `mcc`/`mnc`, …)
+   so late-boot system configuration updates do not relaunch/recreate the
+   game Activity and lose its native thread.
 
 The app flavor is upstream `embedNoRecord`: `GameActivity` is the authentic
 LÖVE Android entry point (`getLibraries` = `c++_shared`, `mpg123`, `openal`,

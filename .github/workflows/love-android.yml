@@ -13,8 +13,6 @@ on:
       - "tests/android_multitouch.py"
       - "tests/android_compare_metrics.py"
       - "tests/png_stats.py"
-      - "docs/ANDROID_NATIVE.md"
-      - "docs/love-native.md"
       - ".github/workflows/love-android.yml"
   workflow_dispatch:
 

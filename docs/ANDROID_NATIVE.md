@@ -47,9 +47,17 @@ conf/main boot).  The Android-specific patch adds:
 - `src/common/android.cpp`: `checkFusedGame()` recognizes the embedded AOT
   registry identity and mounts the APK's `assets/` through the existing
   AAsset PhysFS archiver (no `game.love`/`main.lua` source is needed);
-- `src/modules/love/boot.lua`: `conf.lua` compiled as the `conf` module is
-  loaded from the AOT `package.preload` registry when no `conf.lua` file is
-  in the asset archive.
+- `src/love.cpp` (together with the shared patch's `boot.lua` flag): on
+  Android the AOT boot function runs directly on the SDL thread's real stack
+  (`love._aot_no_coroutine`) instead of LuaNC's separately allocated
+  coroutine C stack; ART rejects JNI transitions whose stack pointer is
+  outside the calling pthread's bounds with `StackOverflowError`.  The
+  shared patch also loads a compiled `conf.lua` from the AOT
+  `package.preload` registry when no `conf.lua` file exists in assets.
+- `0002-love-android-project.patch` keeps `GameActivity` across all common
+  configuration changes (`uiMode`, `density`, `locale`, `colorMode`,
+  `mcc`/`mnc`, …) so late-boot system configuration updates do not recreate
+  the Activity and destroy its SDL native thread.
 
 The same game source also runs under conventional LÖVE 11.5 (the comparison
 build) because the fixture uses only the public LÖVE API; the comparison APK

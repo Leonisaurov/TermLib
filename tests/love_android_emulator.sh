@@ -509,6 +509,11 @@ import json, sys
 out, label, apk, apk_bytes, start_ms, this_ms, start2_ms, frames, elapsed, gc_kb, pss_kb, cpu, max_t, score, music, installed_kb, data_kb = sys.argv[1:19]
 frames_f = float(frames or 0); elapsed_f = float(elapsed or 0)
 avg_ms = (elapsed_f * 1000.0 / frames_f) if frames_f > 0 else 0.0
+def numeric_or_text(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
 data = {
     "label": label,
     "apk": apk,
@@ -523,7 +528,7 @@ data = {
     "avg_frame_ms": round(avg_ms, 3),
     "game_gc_kb": int(float(gc_kb or 0)),
     "mem_total_pss_kb": int(pss_kb) if pss_kb.isdigit() else 0,
-    "cpu_percent": cpu,
+    "cpu_percent": numeric_or_text(cpu),
     "max_simultaneous_touches": int(max_t),
     "final_score": int(score),
     "music_tell_s": float(music or 0),
