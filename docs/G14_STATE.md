@@ -69,7 +69,7 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   module is invalidated by identity. Product `5dfe2e7` is the distinct
   DYNABI 6 integration checkpoint, not Q9-tested; its independent Quality
   Lab verdict is pending/unavailable. After the Interop I5 migration the
-  integrated candidate `6aac559` has runtime signature
+  integrated candidate `8cf8ae4` has runtime signature
   `e15efcb726b4e995` and header `ce4f032c1d64eb6c` (same DYNABI 6). Local evidence: suite 744/744, Studio
   E2E 19/19, `luanc_rt.c`/`luanc_lib.c`/`luanc_co.c` compile with
   `cc -fsyntax-only`. Integration CI at the merged head `5dfe2e7`:
@@ -103,8 +103,9 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   migration) and merged as `fd437e8`, followed by the absolute-path fix
   `066cb34`, the completion commit `88741fa`, the io.popen fallback
   `b5d763c`, the Windows host-probe + Android prototype commit `d5debb0`,
-  require-alias/platform fixes + Studio LOVE E2E `78933ed` and the merged
-  concurrent CI fixes `6aac559`:
+  require-alias/platform fixes + Studio LOVE E2E `78933ed`, the merged
+  concurrent CI fixes `82ce115`, the stable window/macOS dylib/toolchain
+  fixes + G14 docs `6aac559` and the Termux stub test fix `8cf8ae4`:
   - compiler runtime/SDK: `LNC_INTEROP` userdata/finalizer hooks, per-state
     AOT constant pools (D-017), multi-state `lnc_aot_pool`/`lnc_aot_run`,
     `fr->cl` roots (current and suspended frames), gcstop restoration across
@@ -193,7 +194,7 @@ instead of leaving it as a Studio defect. QA-021 stays a documented limitation
 until the lab re-executes it with the server actually exported; the product
 assertion is unchanged.
 
-Studio LOVE Native lifecycle (`88741fa`/`d5debb0`/`6aac559`): the palette adds `love-new`
+Studio LOVE Native lifecycle (`88741fa`/`d5debb0`/`8cf8ae4`): the palette adds `love-new`
 (create a template project with the framework and SDK configured),
 `love-configure` (engine source, SDK directory and build directory in
 `xmake.lua`), `love-check`, `love-build`, `love-run`, `love-package` and
@@ -238,22 +239,23 @@ Actions (`workflow_dispatch`, `manifest=corpus/g10_manifest.lua`).
 `docs/distribution.md` separates the six tracks and their guarantees:
 TermLib conventional, LuaMake conventional, TermLib Native, LuaNC, Interop
 SDK and LOVE Native. The conventional candidates were rebuilt from a clean
-`git archive` of the final code commit `6aac559` with `lua tools/dist.lua
+`git archive` of the final code commit `8cf8ae4` with `lua tools/dist.lua
 package`:
 
 | Archive | Files | SHA-256 |
 | --- | ---: | --- |
-| `termlib-0.5.0-dev.tar.gz` | 395 | `df844f26f7b939395b4134bcf7a11695e3029abe478ebc09127f65173b61dc9a` |
-| `luamake-0.5.0-dev.tar.gz` | 76 | `dc95692ed7ec729f6e8cf7f88e36b747f7960e48bcf91cacbaed26e10f6f4a45` |
+| `termlib-0.5.0-dev.tar.gz` | 395 | `93ab08af54cc99b33f479106add9394e1ef00ab11542ebdf129b6aa95998b346` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `163d2e51f4e9436c61179cfcff4228319b7a18c7a9e260fb0dbcd7b8c6efaa4e` |
 
 Two consecutive `lua tools/dist.lua package` runs at that extracted commit
 were byte-identical. `tools/dist.lua install` into a clean prefix, then
-`bin/luamake --version` printed `luamake 0.5.0-dev` (33 files); `uninstall`
-removed 33 files and left 0 entries. Earlier `88741fa` produced 393 files
-`a7d566de...` and 76 files `a19bf48a...`. The archive includes `docs/`, so
-any later docs commit changes the bytes: the hashes belong to the `6aac559`
-extraction and are not reused for a later tree; the release tag must
-regenerate them. Nothing is published. The native candidate is rebuilt in
+`bin/luamake --version` printed `luamake 0.5.0-dev`; `uninstall` left 0
+entries. Earlier `88741fa` produced 393 files
+`a7d566de...` and 76 files `a19bf48a...`; intermediate `6aac559` produced 395
+files `df844f26...` and 76 files `dc95692e...`. The archive includes `docs/`,
+so any later docs commit changes the bytes: the hashes belong to the
+`8cf8ae4` extraction and are not reused for a later tree; the release tag
+must regenerate them. Nothing is published. The native candidate is rebuilt in
 CI, and one component's approval is never the ecosystem's.
 
 ## G14.6 - Verification of the checkpoint
