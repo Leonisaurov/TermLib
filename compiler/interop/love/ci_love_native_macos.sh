@@ -14,6 +14,12 @@ LOVE_SRC=${1:?love source directory}
 BUILD=${2:?build directory}
 GAME=compiler/interop/examples/love_native
 BREW=$(brew --prefix)
+# Keg-only formulae (openal-soft among them) live outside the linked prefix.
+PREFIX_PATH="$BREW"
+for keg in openal-soft sdl2; do
+  p=$(brew --prefix "$keg" 2>/dev/null || true)
+  [ -n "$p" ] && PREFIX_PATH="$PREFIX_PATH;$p"
+done
 LUA=${LUA:-$(command -v lua5.4 || command -v lua)}
 mkdir -p "$BUILD"
 
@@ -30,7 +36,7 @@ cmake -S "$LOVE_SRC" -B "$BUILD" \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_SKIP_RPATH=ON \
   -DLOVE_JIT=OFF \
-  -DCMAKE_PREFIX_PATH="$BREW" \
+  -DCMAKE_PREFIX_PATH="$PREFIX_PATH" \
   -DLUANC_SDK_DIR="$PWD/compiler/interop" \
   -DLUANC_AOT_SOURCE="$BUILD/love_aot.c"
 cmake --build "$BUILD" --target love -j"$(sysctl -n hw.ncpu)"
