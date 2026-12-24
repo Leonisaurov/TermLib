@@ -2,8 +2,11 @@
 
 Candidate: `integration/g10-luanc`, validated checkpoint `465793b` (every
 workflow green; code identical to `d1a13e0` plus the `test_love` fixture),
-followed by documentation commits. Nothing is merged into
-`main`; no release or publication has been performed.
+followed by documentation commits and the DYNABI 6 compiler merge (`9ba5959`
+merged as `21b013f`; integration product `5dfe2e7`, CI green except a
+runner-cancelled macOS re-run). Nothing is merged into `main`; no release or
+publication has been performed. Q9 is closed and there is no active Q10
+campaign.
 
 The checklist is a gate, not a plan: an item is ticked only with evidence at
 the named commit.
@@ -13,38 +16,46 @@ the named commit.
 | Item | Evidence |
 | --- | --- |
 | TermLib conventional (library, six applications) | Quality Lab Q5 APROBAR (`53d9671`), Q9 APROBAR (`2c4f2f8`); TermLib suite 744/744 at the G14 head; suite job green at `465793b` |
-| LuaMake conventional (resolver, packages, lockfiles) | Q5/Q9 APROBAR; LuaMake audit green in Q9 |
-| Studio (conventional) | Q5/Q9 APROBAR CON CONDICIONES / CON UNA LIMITACIÓN DOCUMENTADA (QA-021, see limitations) |
-| Native distribution: install, upgrade, rollback, relocate, use masked, uninstall | Q4/Q7 APROBAR; G10 integration jobs at `d1a13e0` (51489335920) and `465793b` (51502163337) pass `tools/dist_native_check.sh` including the unchanged runtime file set across upgrade/rollback and the launcher with `LUA` unset and explicit override |
+| LuaMake conventional (resolver, packages, lockfiles) | Q5 (`53d9671`) / Q9 (`2c4f2f8`) APROBAR; LuaMake audit green in Q9 at `2c4f2f8` |
+| Studio (conventional) | Q5 (`53d9671`) / Q9 (`2c4f2f8`) APROBAR CON CONDICIONES / CON UNA LIMITACIÓN DOCUMENTADA (QA-021, see limitations) |
+| Native distribution: install, upgrade, rollback, relocate, use masked, uninstall | Q4/Q7/Q9 (`2c4f2f8`) APROBAR; G10 integration jobs at `d1a13e0` (51489335920) and `465793b` (51502163337) pass `tools/dist_native_check.sh` including the unchanged runtime file set across upgrade/rollback and the launcher with `LUA` unset and explicit override |
 | Four LuaMake contract modalities (conventional, native, native+LuaNC backend, masked interpreters) | G10 integration 51489335920: 22/22 each |
-| Interop SDK (its own declared scope) | Q4/Q6 APROBAR at `9e300d8`; not re-verified in Q9 |
+| Interop SDK (its own declared scope) | Q4/Q6 APROBAR at `9e300d8`; Q9 **NO VERIFICADO** (Q9 candidate `610c40a` had red CI) |
 | Conventional distribution candidate build | `lua tools/dist.lua package` reproducible (two consecutive builds byte-identical); install 33 files, `--version`, uninstall to empty |
+
+Q9 independently evaluated product `2c4f2f8` with integrated compiler subtree
+`d560842` (`ab920b2` + 3 integration patches), **DYNABI 4**. The later DYNABI
+5 (`978df44` merged `4805c45`) and DYNABI 6 (`9ba5959` merged `21b013f`,
+product `5dfe2e7`) checkpoints are distinct and are **not** covered by Q9.
+DYNABI 6 product `5dfe2e7` has independent verdict **pending/unavailable**;
+passing CI (including the integration CI's Quality lab workflow run
+51510400321) is not independent acceptance.
 
 ## 2. Completed, awaiting independent validation
 
 | Item | What was verified locally / in the integration CI | Needed |
 | --- | --- | --- |
-| QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0` and `465793b` | Quality Lab Q10 re-execution |
-| QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Quality Lab Q10 with the server exported on PATH |
-| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, `test_love` 11/11, E2E 19/19 (exit 0), suite 744/744, matrix job at `465793b` | Q10 "latest Studio changes" |
-| Integrated compiler: DYNABI 6 (`9ba5959` merged as `21b013f`; previously validated DYNABI 5 `978df44` merge `4805c45`) | compiler checkpoint green: `luanc` 51501693144 + `matrix` 51501693145 at `9ba5959`; merged cleanly (3 integration patches kept), suite 744/744, Studio E2E 19/19, runtime signature `b6fdf0f1a7763e4b`; integration CI at `5dfe2e7`: G10 integration 51510395940 success (22/22 ×4, probe + override, distribution), matrix 51510400289 + 51510395853 success, Quality lab 51510400321 success, luanc 51510400279 all success including six native apps PTY except a runner-cancelled macOS (re-run requested) | Q10 at the exact product commit after its CI is green |
+| QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0`, `465793b` and `5dfe2e7` | Independent Quality Lab re-execution in a triggered focused campaign (no active Q10) |
+| QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Focused independent validation with the server exported on PATH (no active Q10) |
+| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, `test_love` 11/11, E2E 19/19 (exit 0), suite 744/744, matrix job at `465793b` | Focused independent validation when a campaign trigger occurs (no active Q10) |
+| Integrated compiler: DYNABI 6 (`9ba5959` merged as `21b013f`; integration product `5dfe2e7`) | compiler checkpoint green (own CI): `luanc` 51501693144 + `matrix` 51501693145 at `9ba5959`; merged cleanly (3 integration patches kept), suite 744/744, Studio E2E 19/19, runtime signature `b6fdf0f1a7763e4b`; integration CI at `5dfe2e7`: G10 integration 51510395940 success (22/22 ×4, probe + override, distribution), matrix 51510400289 + 51510395853 success, Quality lab 51510400321 success (CI workflow), luanc 51510400279 all success including six native apps PTY except a runner-cancelled macOS (re-run requested). Q9 evaluated the earlier **DYNABI 4** product `2c4f2f8` (subtree `d560842` based on `ab920b2`), not `978df44`/DYNABI 5 or DYNABI 6 | Independent Quality Lab verdict pending/unavailable; `5dfe2e7` incorporates validated compiler checkpoint `9ba5959`, so a focused-validation trigger exists at that exact product commit (no active Q10 campaign) |
 | Corpus union 25/30 (`raylib-xmake-starter` equivalent after the xcbgen image fix) | selective run 51473377279 at `397bd48` | next full campaign when convenient (not a release gate) |
 
 ## 3. Experimental (not approved; outside any alpha claim)
 
 | Track | State |
 | --- | --- |
-| LuaNC compiler | Q9: AOT strict and Native Dynamic RECHAZAR; official suite 9/32 and 15/32; QA-003/023/025/026/031/032/033/035/036. The G12 checkpoint `978df44` is merged as an integration candidate, not an accepted compiler. |
-| Native launcher (`luamake`-generated target launcher) | QA-020 open at the lab until Q10 re-executes the fixed probe; `$LUA` precedence documented |
-| LÖVE Native | experimental and opt-in; runtime not imported; no independent lab execution |
-| Interop SDK | approved only in its own scope at `9e300d8` |
+| LuaNC compiler | Q9 at product `2c4f2f8` (compiler subtree `d560842` = `ab920b2` + 3 patches, **DYNABI 4**): AOT strict **RECHAZAR** (official suite 9/32 PASS, 5 NEW) and Native Dynamic **RECHAZAR** (15/32 PASS, 7 NEW); QA-003/023/025/026/031/032/033/035/036. Independent LuaNC `b29a86f`/`8c9ed1e` used **DYNABI 5** and was not accepted. The G12 checkpoint `978df44` (DYNABI 5, merged `4805c45`, own CI green) and the G12.6/DYNABI 6 checkpoint `9ba5959` (merged `21b013f`, product `5dfe2e7`, own CI green) are distinct integration candidates, not accepted compilers; independent verdict for `5dfe2e7` is pending/unavailable. |
+| Native launcher (`luamake`-generated target launcher) | QA-020 **RECHAZAR** at Q9 product `2c4f2f8`; open at the lab until independent re-execution of the fixed probe in a triggered focused campaign (no active Q10); `$LUA` precedence documented |
+| LÖVE Native | experimental and opt-in; Q9 **RECHAZAR como experimental** (last evidence L3 fails); runtime not imported; no independent lab execution |
+| Interop SDK | approved only in its own scope at `9e300d8` (Q4/Q6); Q9 **NO VERIFICADO** (candidate `610c40a` red CI) |
 
 ## 4. Blocked component integrations
 
 | Component | Blocked on |
 | --- | --- |
-| LuaNC G12.6 / DYNABI 6 (`9ba5959`) | validated and merged as `21b013f`; only its integration CI and Quality Lab validation remain. It is the single ABI migration target for Interop. |
-| Interop / LÖVE Native (`abb7337`) | no green mandatory CI checkpoint (matrix 51502732151 fails; `luanc-interop` queued); still DYNABI 4 -> rebase directly onto the accepted DYNABI 6 runtime (`9ba5959`) and rebuild modules; then the 7 integration requirements in `INTEGRATION_LEDGER.md` |
+| LuaNC G12.6 / DYNABI 6 (`9ba5959`) | validated compiler checkpoint and merged as `21b013f`; integration product `5dfe2e7` CI green except a runner-cancelled macOS re-run; independent Quality Lab verdict pending/unavailable (not inherited from Q9 at `2c4f2f8`). It is the single ABI migration target for Interop. |
+| Interop / LÖVE Native (`abb7337`) | no green mandatory CI checkpoint (observed `matrix` 51502732151 failed, `luanc-interop` queued; Q9 candidate `610c40a` red, last green `9e300d8`); still DYNABI 4 -> rebase directly onto the validated DYNABI 6 runtime (`9ba5959` merged `21b013f`, product `5dfe2e7`) and rebuild modules; then the 7 integration requirements in `INTEGRATION_LEDGER.md` |
 
 ## 5. Known limitations
 
@@ -94,10 +105,14 @@ published from that build. No stale hash is reused.
 
 ## 8. Gates before publication (owner authorization still required)
 
-1. Quality Lab Q10 concludes at the exact integration head with QA-020 and
-   QA-021 conditions addressed; unresolved findings are recorded, not
-   hidden.
-2. The candidate head's own CI is green at that exact commit.
+1. Independent Quality Lab validation concludes for the exact candidate commit
+   when a triggered focused round runs (Q9 is closed and there is no active
+   Q10 campaign; `5dfe2e7` satisfies trigger 4 because it incorporates the
+   validated compiler checkpoint `9ba5959`). QA-020 and QA-021 conditions
+   must be addressed; unresolved findings are recorded, not hidden.
+2. The candidate head's own CI is green at that exact commit (the current
+   `5dfe2e7` run has a runner-cancelled macOS job whose re-run is still
+   requested; do not count it complete until it succeeds).
 3. Distribution candidates rebuilt at the release tag with fresh hashes;
    install/upgrade/rollback/relocate/uninstall re-verified (`dist_native_check.sh`
    and the conventional install check).

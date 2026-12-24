@@ -1,8 +1,11 @@
 # HANDOFF G13 - the consolidated integration, final phase
 
 > **G14 continuation**: see `G14_STATE.md` for the four-front reconciliation
-> (LuaNC G12 `978df44`, Quality Lab Q9 `2b18ee9`, Interop red), the G14.1-G14.5
-> work and the current candidate head. This file records the G13-Final state.
+> (Quality Lab Q9 `2b18ee9` at product `2c4f2f8` with integrated LuaNC
+> `ab920b2`/subtree `d560842`, DYNABI 4; later `978df44`/DYNABI 5 and
+> `9ba5959`/DYNABI 6 at product `5dfe2e7` are distinct; Interop red), the
+> G14.1-G14.5 work and the current candidate head. This file records the
+> G13-Final state.
 
 Branch `integration/g10-luanc`, pull request #1. Nothing is merged into
 `main` and no release is published. This is the state after the G13-Final

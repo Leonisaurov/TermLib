@@ -1,16 +1,68 @@
 # Integration ledger (G14)
 
+## Q9 authoritative checkpoint (Quality Lab `2b18ee9`)
+
+Q9 is closed. The independently tested product was `2c4f2f8` (G14) on
+`integration/g10-luanc`; its integrated compiler subtree is the merge
+`d560842` = LuaNC `ab920b2` + the 3 integration patches, not a byte copy.
+That product and subtree are **DYNABI 4** (`emit.lua:14`,
+`luanc_rt.c:2549`). The independent LuaNC revisions `b29a86f` and `8c9ed1e`
+are **DYNABI 5**; they are separate from the Q9-tested product. Later
+integration checkpoints (`978df44`, DYNABI 5, merged as `4805c45`; and the
+G12.6 checkpoint `9ba5959`, DYNABI 6, merged as `21b013f` at product
+`5dfe2e7`) are distinct historical states and are **never retroactively
+attributed to Q9**. No independent Quality Lab verdict exists for the
+DYNABI 6 product `5dfe2e7`; its verdict is pending/unavailable.
+
+Official Q9 verdicts at product `2c4f2f8` are preserved unchanged:
+
+| Component | Q9 verdict |
+| --- | --- |
+| TermLib conventional | **APROBAR** |
+| LuaMake conventional | **APROBAR** |
+| Studio | **APROBAR CON CONDICIONES** — QA-021 |
+| Conventional G14 product | **ACCEPT / APROBAR** (TermLib APROBAR; LuaMake APROBAR; TermLib Native APROBAR; Studio APROBAR CON CONDICIONES — QA-021; conventional alpha APROBAR CON CONDICIONES; integrated ecosystem RECHAZAR) |
+| Native launcher | **RECHAZAR** — QA-020 |
+| TermLib Native distribution | **APROBAR** |
+| Strict LuaNC AOT | **RECHAZAR** (9/32 PASS) |
+| Native Dynamic | **RECHAZAR** (15/32 PASS) |
+| Interop SDK | **NO VERIFICADO** |
+| LÖVE Native | **RECHAZAR como experimental** |
+
+Quality Lab critical reviewer, mode B, round 4: **APPROVE**. CI success
+(including the integration CI's `Quality lab` workflow run) is a candidate
+signal, never independent Quality Lab acceptance.
+
+## Quality Lab campaign policy
+
+There is **no active Q10 campaign**. No repetitive validation campaigns or
+waiting processes are launched. A new round is requested only when a
+concrete trigger occurs:
+
+1. LuaNC G12 reaches a consolidated checkpoint with mandatory CI green.
+2. Interop reaches a consolidated checkpoint with functional tests green.
+3. A new integrated candidate fixes QA-020 or QA-021.
+4. A new integrated candidate incorporates a validated compiler checkpoint.
+
+A request names the exact candidate commit, states the precise changes and
+reproduction evidence, asks for focused independent validation, preserves
+existing pins and verdicts, and records any new campaign as a separate
+historical evaluation. `5dfe2e7` incorporates the validated G12.6 compiler
+checkpoint `9ba5959` (own CI green), so trigger 4 is met for focused
+validation at that exact product commit; this is not an active campaign or
+a new verdict.
+
 One row per front. "Verified checkpoint" means its own CI is green at that
 exact commit and, for the integrated tree, the four contract modalities and
 the native distribution also passed there. A branch tip whose CI is red is a
 candidate, never a checkpoint.
 
-| Front | Agent responsibility | Source branch | Exact source commit | Last independently verified checkpoint | Runtime signature / ABI | Outstanding dependencies | Integration readiness | Known limitations |
+| Front | Agent responsibility | Source branch | Exact source commit | Last fully green checkpoint / independent verdict | Runtime signature / ABI | Outstanding dependencies | Integration readiness | Known limitations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **TermLib / LuaMake / Studio (integration)** | product, LuaMake, Studio, distribution, integration contract | `integration/g10-luanc` (PR #1) | `21b013f` (merge of LuaNC `9ba5959`) + docs | **`465793b`** was the last fully green checkpoint before the compiler merge (`d1a13e0` before it, same code): G10 integration 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276 all success. The merged `21b013f` (head `5dfe2e7`) passed G10 integration 51510395940, matrix 51510400289 + 51510395853 and Quality lab 51510400321; luanc 51510400279 passed every job except a runner-cancelled macOS (re-run) | integrated compiler subtree = LuaNC **`9ba5959`** (merged as `21b013f`) + the same 3 integration patches (`emit.lua` runtime search, `luanc_rt.c` sibling compiler, `pty_apps.py` torn-path); **DYNABI 6** (`luanc-dynamic-6`); integrated runtime signature `b6fdf0f1a7763e4b`, header `b9d2b8cb53836bab` (standalone `9ba5959`: runtime `f68ff7301de03aae`, same header) | Quality Lab Q10 on the new head; an Interop green checkpoint rebased onto DYNABI 6 for G14.2; integration CI of `21b013f` | **validated base `465793b`; DYNABI 6 integration under CI** | QA-021 (environment: lua-language-server missing from PATH in the lab's g11 step; reproduced); QA-020 probe fixed, lab re-execution pending; native launcher, LuaNC and LÖVE Native outside the alpha claim |
-| **LuaNC compiler** | compiler, runtime, ABI, official suite | `feat/lua-native-compiler` (PR #3) | `9ba5959` (G12.6, `[probe] [bench] [long] [dynprofile]`) | **`9ba5959` is a fully green checkpoint**: luanc 51501693144 + matrix 51501693145 success; merged as `21b013f`. Earlier: `978df44` (51424255080/51424255103); `02223a0` failed 51476303995; `ccde4be` luanc cancelled | **DYNABI 6** (D-016: `lnc_state`/`lnc_threadstate`/`lnc_frame`/`lnc_upval` layout, tag set, `LNC_TLIGHT`, `type_meta`; word-grouped runtime signature with an in-executable C helper); standalone runtime signature `f68ff7301de03aae`, header `b9d2b8cb53836bab` | none for the checkpoint; future compiler work continues on its branch | **integrated** (`21b013f`); acceptance still belongs to Quality Lab | Q9 at `978df44`: AOT strict 9/32, Native Dynamic 15/32; QA-003/023/025/026/031/032/033/035/036 |
-| **Interop / LÖVE Native** | native SDK, authentic LÖVE engine, AOT registry, packaging | `feat/luanc-interop` (PR #4) | `abb7337` | `9e300d8` (last green; SDK approved in its own scope in Q4/Q6; Q9: not verified) | branch is still **DYNABI 4**; it must rebase onto the accepted baseline runtime in a **single migration** (DYNABI 5 today, or DYNABI 6 if that checkpoint is accepted) and rebuild its modules with that runtime signature | mandatory CI green (matrix 51502732151 failed at `abb7337`; `luanc-interop` 51502732241 in progress; earlier heads red); rebase to the accepted ABI and runtime signature | **not ready**; the LuaMake front-end (`luamake love check`) reports the five Interop tools (`5/5 found` against their tree) but tool discovery is not lifecycle proof | LÖVE Native experimental; L3/thread APIs not implemented; no independent lab execution yet |
-| **Quality Lab** | independent conformance verdicts, gate, pins | `feat/quality-lab` (PR #2) | `2b18ee9` (Q9) | Q9 report and verdicts consolidated | n/a | Q10 pinned to the integration head and to `978df44` (not to the moving compiler tip); QA-021 re-run with the server actually on PATH | independent gate available | Q9: conventional alpha APROBAR CON CONDICIONES (QA-021); native launcher, LuaNC AOT strict, Native Dynamic rejected; Interop not verified; LÖVE Native rejected as experimental |
+| **TermLib / LuaMake / Studio (integration)** | product, LuaMake, Studio, distribution, integration contract | `integration/g10-luanc` (PR #1) | `21b013f` (merge of LuaNC `9ba5959`) + docs; DYNABI 6 product `5dfe2e7` | **Own-CI fully green checkpoint: `465793b`** (before the compiler merge; `d1a13e0` before it, same code): G10 integration 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276 all success. **Quality Lab Q9 independently evaluated product `2c4f2f8`** (compiler subtree `d560842` based on `ab920b2`, DYNABI 4). DYNABI 6 product `5dfe2e7` passed G10 integration 51510395940, matrix 51510400289 + 51510395853 and Quality lab 51510400321; luanc 51510400279 passed every job except a runner-cancelled macOS (re-run requested) | integrated compiler subtree = LuaNC **`9ba5959`** (merged as `21b013f`) + the same 3 integration patches (`emit.lua` runtime search, `luanc_rt.c` sibling compiler, `pty_apps.py` torn-path); **DYNABI 6** (`luanc-dynamic-6`); integrated runtime signature `b6fdf0f1a7763e4b`, header `b9d2b8cb53836bab` (standalone `9ba5959`: runtime `f68ff7301de03aae`, same header). Q9 product `2c4f2f8` was **DYNABI 4** | No active Quality Lab Q10 campaign; focused validation trigger exists at exact product `5dfe2e7` (incorporates validated compiler checkpoint `9ba5959`); an Interop green checkpoint rebased onto DYNABI 6 for G14.2; macOS re-run of `luanc` 51510400279 | **validated base `465793b`; DYNABI 6 integration `5dfe2e7` CI green except runner-cancelled macOS re-run; independent verdict pending/unavailable** | QA-021 (Q9 at `2c4f2f8`; environment: lua-language-server missing from PATH in the lab's g11 step; reproduced); QA-020 (Q9 at `2c4f2f8`; probe fixed, lab re-execution pending); native launcher, LuaNC and LÖVE Native outside the alpha claim |
+| **LuaNC compiler** | compiler, runtime, ABI, official suite | `feat/lua-native-compiler` (PR #3) | `9ba5959` (G12.6, `[probe] [bench] [long] [dynprofile]`) | **`9ba5959` is a fully green checkpoint**: luanc 51501693144 + matrix 51501693145 success; merged as `21b013f`. Earlier: `978df44` (51424255080/51424255103, own CI green, **not independently evaluated**); `02223a0` failed 51476303995; `ccde4be` luanc cancelled. **Q9 independently evaluated product `2c4f2f8` / integrated LuaNC `ab920b2` (subtree `d560842`, DYNABI 4)**, not `978df44` | **DYNABI 6** (D-016: `lnc_state`/`lnc_threadstate`/`lnc_frame`/`lnc_upval` layout, tag set, `LNC_TLIGHT`, `type_meta`; word-grouped runtime signature with an in-executable C helper); standalone runtime signature `f68ff7301de03aae`, header `b9d2b8cb53836bab`. Intermediate `978df44` and independent `b29a86f`/`8c9ed1e` were **DYNABI 5**; Q9 integrated product `2c4f2f8` was **DYNABI 4** | none for the checkpoint; future compiler work continues on its branch; independent Quality Lab verdict for DYNABI 6 product `5dfe2e7` pending/unavailable | **integrated** (`21b013f`); acceptance still belongs to Quality Lab | Q9 at product `2c4f2f8` / `ab920b2` (DYNABI 4): AOT strict 9/32 and Native Dynamic 15/32, both **RECHAZAR**; QA-003/023/025/026/031/032/033/035/036. Independent `b29a86f`/`8c9ed1e` used **DYNABI 5** and did not change the Q9 verdict |
+| **Interop / LÖVE Native** | native SDK, authentic LÖVE engine, AOT registry, packaging | `feat/luanc-interop` (PR #4) | `abb7337` (observed head; mandatory CI red) | `9e300d8` (last green; SDK approved in its own scope in Q4/Q6; **Q9: NO VERIFICADO**, candidate `610c40a` red: `luanc-interop` 51435812952, `matrix` 51435813002) | branch is still **DYNABI 4**; it must rebase in a **single migration** onto the validated **DYNABI 6** checkpoint `9ba5959` (merged `21b013f`, product `5dfe2e7`; independent verdict pending/unavailable) and rebuild its modules with that runtime signature | mandatory CI green (matrix 51502732151 failed at `abb7337`; `luanc-interop` 51502732241 in progress; earlier heads red); rebase to the validated DYNABI 6 ABI and runtime signature | **not ready**; the LuaMake front-end (`luamake love check`) reports the five Interop tools (`5/5 found` against their tree) but tool discovery is not lifecycle proof | LÖVE Native experimental; L3/thread APIs not implemented; no independent lab execution yet |
+| **Quality Lab** | independent conformance verdicts, gate, pins | `feat/quality-lab` (PR #2) | `2b18ee9` (Q9) | Q9 report and verdicts consolidated at product `2c4f2f8` / compiler subtree `d560842` (`ab920b2` + 3 patches, DYNABI 4); independent LuaNC `b29a86f`/`8c9ed1e` DYNABI 5 | n/a | **Q9 closed; no active Q10 campaign**; focused validation trigger exists at exact product `5dfe2e7` (DYNABI 6, incorporates validated compiler checkpoint `9ba5959`); DYNABI 6 product independent verdict pending/unavailable | independent gate available | Q9: conventional alpha APROBAR CON CONDICIONES (QA-021); native launcher, LuaNC AOT strict, Native Dynamic RECHAZAR; Interop NO VERIFICADO; LÖVE Native RECHAZAR como experimental; conventional product APROBAR at `2c4f2f8` |
 
 ## Integration requirements for a compiler checkpoint
 
@@ -34,9 +86,15 @@ A LuaNC checkpoint is migrated into this branch only when all of these hold:
 
 ## ABI convergence strategy (G14 final gate)
 
-- **Baseline before this gate: DYNABI 5** (`978df44` merged as `4805c45`),
-  the last compiler baseline evaluated by Quality Lab (Q9). It is preserved
-  as the validated conventional product state.
+- **Last independently evaluated baseline: DYNABI 4** — Quality Lab Q9 tested
+  product `2c4f2f8` with compiler subtree `d560842` (`ab920b2` + 3 integration
+  patches) and recorded **DYNABI 4** (`emit.lua:14`, `luanc_rt.c:2549`). The
+  independent LuaNC branch (`b29a86f`, `8c9ed1e`) used **DYNABI 5** and was
+  not Q9's integrated product.
+- **Intermediate integration checkpoint: DYNABI 5** — `978df44` (own CI
+  green: `luanc` 51424255080, `matrix` 51424255103) was merged as `4805c45`.
+  It was **not** independently evaluated by Q9 or any later Quality Lab
+  round; it is not the Q9-tested compiler baseline.
 - **Candidate replacement: DYNABI 6** (standalone LuaNC G12.6, `9ba5959`,
   decision D-016). D-016 is coherent: G12.6 changes observable layout/tag
   state of the public header (`lnc_state` error-handler and tail-call state,
@@ -44,17 +102,24 @@ A LuaNC checkpoint is migrated into this branch only when all of these hold:
   `LNC_TLIGHT` tag; shorter `lnc_upval`) and also changes the runtime
   signature hash implementation, so keeping `luanc-dynamic-5` would conflate
   two incompatible layouts. Moving to `luanc-dynamic-6` is the right call.
-- **Accepted**: `9ba5959` completed both its `luanc` (51501693144) and its
-  `matrix` (51501693145) green at that exact commit. G12.6 / DYNABI 6 is the
-  validated compiler checkpoint and was merged into the integration branch as
-  `21b013f` (conflict-free; integration patches preserved; integration CI
-  pending at the time of writing).
+- **Validated compiler checkpoint (CI green, not independently accepted)**:
+  `9ba5959` completed both its `luanc` (51501693144) and its `matrix`
+  (51501693145) green at that exact commit. G12.6 / DYNABI 6 is the
+  validated compiler checkpoint and was merged into the integration branch
+  as `21b013f` (conflict-free; integration patches preserved). Product
+  `5dfe2e7` is the distinct DYNABI 6 integration checkpoint; its integration
+  CI passed G10 integration 51510395940, matrix 51510400289 + 51510395853
+  and Quality lab 51510400321, with `luanc` 51510400279 passing every job
+  except a runner-cancelled macOS (re-run requested). These are CI results,
+  not independent acceptance, and do not retroactively change Q9.
 - **Single migration target**: DYNABI 6 is the target for **both** the
   integrated product and Interop. Interop rebases directly from its current
   ABI 4 onto the `9ba5959` runtime sources and rebuilds its modules; there
-  is no intermediate ABI 4 -> 5 migration. `978df44` / DYNABI 5 remains the
-  last Quality-Lab-tested compiler baseline until Q10 evaluates the new
-  product commit.
+  is no intermediate ABI 4 -> 5 migration. The last Quality-Lab-tested
+  compiler baseline remains **DYNABI 4** (`ab920b2`/`d560842` at product
+  `2c4f2f8`). `978df44` / DYNABI 5 was an intermediate integration
+  checkpoint, and product `5dfe2e7` / DYNABI 6 has independent verdict
+  pending/unavailable.
 - **Signatures**: the integrated runtime signature was recomputed from the
   merged sources: **`b6fdf0f1a7763e4b`**, header `b9d2b8cb53836bab`
   (standalone `9ba5959`: runtime `f68ff7301de03aae`, same header; the
@@ -63,18 +128,21 @@ A LuaNC checkpoint is migrated into this branch only when all of these hold:
 - **Validation after the merge**: four contract modalities, launcher probe
   with `LUA` unset and override, native distribution (install/upgrade/
   rollback/relocate/use masked/uninstall), six native apps in PTY, Studio
-  E2E, the complete CI matrix, and Quality Lab focused validation on the
-  exact product commit.
+  E2E, the complete CI matrix, and focused independent Quality Lab
+  validation on the exact product commit only when a concrete campaign
+  trigger occurs (no active Q10 campaign).
 
 ## Integration requirements for Interop / LÖVE Native
 
 A checkpoint of `feat/luanc-interop` is integrated only with:
 
 1. **Compatible compiler baseline**: rebased onto a validated checkpoint of
-   `feat/lua-native-compiler` (not a red tip), with one runtime tree.
+   `feat/lua-native-compiler` (not a red tip; current validated checkpoint
+   `9ba5959`, DYNABI 6), with one runtime tree.
 2. **Matching dynamic ABI**: `lnc-dynabi` identical to the integrated
-   compiler's `DYNABI` (today `luanc-dynamic-5`; `luanc-dynamic-6` if that
-   compiler checkpoint is accepted after a coordinated migration).
+   compiler's `DYNABI` (**`luanc-dynamic-6`**, from `9ba5959` merged as
+   `21b013f`; independent acceptance pending/unavailable, not inherited
+   from Q9's DYNABI 4 product `2c4f2f8`).
 3. **Compatible runtime signature**: its modules and SDK built from the same
    `luanc_rt.*`/`luanc_lib.*`/`luanc_co.*`/`luanc_pattern.*` sources; host
    and module signatures must match (`lnc_dynruntime`).

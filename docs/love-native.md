@@ -86,23 +86,29 @@ presence; LuaMake never reimplements them.
 ## Coordination state (G14)
 
 The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
-registry and the LÖVE runtime. At the G14 reconciliation its tip (`4bcb547`,
-then `7fba220`/`534da26`/`4bcb547` family) has red mandatory CI (matrix
-fails on Bionic; `luanc-interop` red or in progress; recent LÖVE Windows
-jobs fail) and its compiler subtree is still **DYNABI 4** (`luanc-dynamic-4`
-in `emit.lua` and `luanc_rt.c`), while the integrated compiler is DYNABI 5.
-So nothing is merged: importing it would put a second, older runtime in the
-tree.
+registry and the LÖVE runtime. At Q9 the lab recorded Interop at its last
+green checkpoint `9e300d8`; the candidate `610c40a` had red mandatory CI
+(`luanc-interop` 51435812952, `matrix` 51435813002), so **Q9: NO
+VERIFICADO**. The integration branch observed tip `abb7337` with red
+mandatory CI (`matrix` 51502732151 failed; `luanc-interop` queued) and its
+compiler subtree is still **DYNABI 4** (`luanc-dynamic-4` in `emit.lua` and
+`luanc_rt.c`). The integrated compiler is now **DYNABI 6** (`9ba5959` merged
+as `21b013f`, integration product `5dfe2e7`; independent Quality Lab verdict
+pending/unavailable). Q9's independently tested product was `2c4f2f8`
+(compiler subtree `d560842` based on `ab920b2`, **DYNABI 4**), not the
+independent LuaNC branch `b29a86f`/`8c9ed1e` (**DYNABI 5**) and not the later
+DYNABI 6 checkpoint. So nothing is merged: importing Interop would put a
+second, older runtime in the tree.
 
 What is ready on this side: `luamake love check` validates the Interop
 branch's real manifests (`love_native`, `love_native2`, `love_native3`,
 extracted read-only with `git archive`) and reports `interop tools: 5/5
 found` against its SDK tree. The opt-in integration sequence stays: a
-consolidated, green Interop checkpoint rebased onto a DYNABI 5 runtime ->
-merge its `compiler/interop` tree -> make `build`/`run`/`package` invoke its
-tools (`tools/love_aot.lua`, `love/love_native_build.sh`,
-`love/package_love_native.sh`) -> verify with a real LÖVE game (init from the
-`love-native` template or an existing game, compile with LuaNC, link the
-authentic engine, run from its own distribution directory, package assets).
-Until then this branch imports none of the Interop runtime, and the
-conventional alpha does not depend on LÖVE at all.
+consolidated, green Interop checkpoint rebased onto the **DYNABI 6** runtime
+(`9ba5959`/`21b013f`) -> merge its `compiler/interop` tree -> make
+`build`/`run`/`package` invoke its tools (`tools/love_aot.lua`,
+`love/love_native_build.sh`, `love/package_love_native.sh`) -> verify with a
+real LÖVE game (init from the `love-native` template or an existing game,
+compile with LuaNC, link the authentic engine, run from its own distribution
+directory, package assets). Until then this branch imports none of the
+Interop runtime, and the conventional alpha does not depend on LÖVE at all.

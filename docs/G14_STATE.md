@@ -12,12 +12,34 @@ newest consolidated checkpoint is used, never an agent's moving tip.
 | --- | --- | --- | --- | --- | --- |
 | LuaNC | `feat/lua-native-compiler` | `270a4c0` (G12) | **`978df44`** - last fully green | `978df44`: luanc 51424255080 + matrix 51424255103 green; tip `270a4c0`: luanc 51445695528 red, matrix green | consolidated, merged (`4805c45`); the tip is not chased |
 | Interop | `feat/luanc-interop` | `e2a904b` | none green at observation | tip runs queued/in progress; earlier tips red | experimental candidate, not incorporated |
-| Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | **Q9** consolidated | independent gate; Q9 pinned G14 `2c4f2f8` (verified) and LuaNC `ab920b2`; Q10 would pin this round |
+| Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | **Q9** consolidated | independent gate; Q9 closed; Q9 tested product `2c4f2f8` and integrated LuaNC `ab920b2`/subtree `d560842` (**DYNABI 4**) | no active Q10 campaign |
 | TermLib | `integration/g10-luanc` | this branch | G13 as the integration base | CI per head | integration base |
 
-Validated checkpoints and candidates are different things: `978df44` (and Q9,
-`2b18ee9`) are validated, the Interop tip and the post-`978df44` LuaNC work are
-experimental candidates, and a tip whose own CI is red is not a checkpoint.
+Validated checkpoints and candidates are different things: `978df44` has
+green own CI and is merged (`4805c45`), but it was **not** independently
+evaluated. Q9 evaluated product `2c4f2f8` (compiler subtree `d560842` based
+on `ab920b2`, DYNABI 4); independent LuaNC `b29a86f`/`8c9ed1e` is DYNABI 5.
+The DYNABI 6 integration at product `5dfe2e7` (compiler checkpoint `9ba5959`
+merged as `21b013f`) is a later distinct checkpoint whose independent Quality
+Lab verdict is pending/unavailable. The Interop tip and post-`978df44` LuaNC
+work are experimental candidates, and a tip whose own CI is red is not a
+checkpoint.
+
+## Quality Lab status (Q9 authoritative)
+
+Q9 (`feat/quality-lab` `2b18ee9`) is closed; there is no active Q10
+campaign. Its official verdicts at product `2c4f2f8` are unchanged:
+conventional G14 product accepted (TermLib APROBAR, LuaMake APROBAR, Studio
+APROBAR CON CONDICIONES with QA-021, TermLib Native APROBAR); native launcher
+RECHAZAR (QA-020); Strict LuaNC AOT RECHAZAR; Native Dynamic RECHAZAR;
+Interop SDK NO VERIFICADO; LÖVE Native RECHAZAR como experimental;
+conventional alpha APROBAR CON CONDICIONES; integrated ecosystem RECHAZAR.
+Critical reviewer, mode B, round 4: APPROVE. Passing CI, including the
+integration CI's `Quality lab` workflow run, is not independent acceptance.
+A new Quality Lab round requires a concrete trigger (see
+`docs/INTEGRATION_LEDGER.md`); `5dfe2e7` incorporates the validated compiler
+checkpoint `9ba5959`, so a focused-validation trigger exists at that exact
+product commit, without launching a broad or repetitive campaign.
 
 ## G14.1 - Convergence with LuaNC G12
 
@@ -34,21 +56,26 @@ experimental candidates, and a tip whose own CI is red is not a checkpoint.
   rejects a module whose ABI string differs.
 - Q9 (Quality Lab `2b18ee9`) measured the G14 candidate at `2c4f2f8` with
   DYNABI 4 and the cache benefit (15.6x `hello`, 13.7x `studio` warm);
-  `4805c45` moved the integrated compiler to DYNABI 5.
+  `4805c45` moved the integrated compiler to DYNABI 5. Q9 did **not**
+  evaluate `978df44`/`4805c45`/DYNABI 5; its verdict identifies product
+  `2c4f2f8` (compiler subtree `d560842` based on `ab920b2`) only.
 - **DYNABI 6 merge (G14 final gate)**: `9ba5959` (G12.6, D-016) completed its
   own `luanc` 51501693144 and `matrix` 51501693145 green and was merged as
   `21b013f`, conflict-free, keeping the 3 integration patches. Integrated
   runtime signature `b6fdf0f1a7763e4b`, header `b9d2b8cb53836bab`
   (standalone `9ba5959` runtime `f68ff7301de03aae`); every DYNABI 5 cache and
-  module is invalidated by identity. Local evidence: suite 744/744, Studio
+  module is invalidated by identity. Product `5dfe2e7` is the distinct
+  DYNABI 6 integration checkpoint, not Q9-tested; its independent Quality
+  Lab verdict is pending/unavailable. Local evidence: suite 744/744, Studio
   E2E 19/19, `luanc_rt.c`/`luanc_lib.c`/`luanc_co.c` compile with
   `cc -fsyntax-only`. Integration CI at the merged head `5dfe2e7`:
   G10 integration 51510395940 **success** (four modalities 22/22, launcher
   probe `LUA` unset + override PASS, native distribution ok), matrix
-  51510400289 + 51510395853 **success**, Quality lab 51510400321 **success**,
-  luanc 51510400279 every job success (including `TermLib applications (PTY,
-  native vs reference)` and `distribution (clean prefix)`) except
-  `macOS (clang)` cancelled by the runner; the failed job was re-run.
+  51510400289 + 51510395853 **success**, Quality lab 51510400321 **success**
+  (CI workflow, not independent acceptance), luanc 51510400279 every job
+  success (including `TermLib applications (PTY, native vs reference)` and
+  `distribution (clean prefix)`) except `macOS (clang)` cancelled by the
+  runner; the failed job was re-run.
 - The runtime and every module are rebuilt from the merged sources by the
   native contract job (the ABI is compiled in, never mixed with an old
   module).
@@ -82,9 +109,12 @@ experimental candidates, and a tip whose own CI is red is not a checkpoint.
   tree (extracted read-only with `git archive`): `5/5 found`, valid for their
   `love_native`, `love_native2` and `love_native3` example manifests. No
   Interop runtime is imported and no compiler/engine tool is reimplemented.
-- The current Interop branch is still DYNABI 4 (`luanc-dynamic-4`), so its
-  rebase onto a DYNABI 5 runtime is a prerequisite as important as its green
-  CI (see `docs/INTEGRATION_LEDGER.md`).
+- The current Interop branch is still DYNABI 4 (`luanc-dynamic-4`), and Q9
+  recorded it as **NO VERIFICADO** (candidate `610c40a` red; last green
+  `9e300d8`). Its rebase onto the validated DYNABI 6 compiler checkpoint
+  `9ba5959` (merged as `21b013f`; independent verdict pending/unavailable) is
+  a prerequisite as important as its green CI (see
+  `docs/INTEGRATION_LEDGER.md`).
 
 ## G14.3 - Studio and the development experience
 

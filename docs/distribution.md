@@ -194,21 +194,27 @@ archive includes `docs/`, so a later documentation commit changes them.
 
 Both distributions are **internal candidates**: nothing is published.
 
-## Component status and guarantees (G14.5)
+## Component status and guarantees (G14.5; Q9 reconciled)
 
 One verdict never covers the whole ecosystem: each track has its own scope and
-its own acceptance. The independent Quality Lab decides per component (its
-latest consolidated verdicts at the G14 reconciliation: Q9, `2b18ee9`).
+its own acceptance. The independent Quality Lab decides per component. The
+latest consolidated round is Q9 (`feat/quality-lab` `2b18ee9`), which tested
+product `2c4f2f8` with integrated compiler subtree `d560842` based on LuaNC
+`ab920b2` (**DYNABI 4**); independent LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5.
+Q9 is closed and there is no active Q10 campaign. The later checkpoints
+`978df44` (DYNABI 5, merged `4805c45`) and `9ba5959` (DYNABI 6, merged
+`21b013f`; integration product `5dfe2e7`) are distinct and not covered by Q9;
+the DYNABI 6 product has independent verdict pending/unavailable.
 
 | Track | What ships / how it runs | Status |
 | --- | --- | --- |
-| **TermLib conventional** | `src/` + the six applications on a Lua interpreter | accepted (Q5 APROBAR, Q7 APROBAR) |
-| **LuaMake conventional** | `bin/luamake` + `luamake/` on a Lua interpreter | accepted (Q5/Q7 APROBAR) |
-| **Studio** | the IDE on TermLib + LuaMake | accepted with the documented QA-021 limitation |
-| **TermLib Native** | the native distribution above (LuaNC-compiled LuaMake and apps) | distribution accepted (Q4/Q7 APROBAR); the launcher keeps QA-020 open and is outside the alpha claim |
-| **LuaNC** | the compiler/runtime in `compiler/` | experimental, not accepted (QA-029, QA-031, QA-032, QA-033, QA-003, QA-023, QA-025, QA-026 per Q5/Q7) |
-| **Interop SDK** | `compiler/interop/` on its own front | accepted only in its own scope |
-| **LOVE Native** | opt-in LÖVE engine + AOT registry from the Interop front | experimental, not accepted (not executable in the lab yet) |
+| **TermLib conventional** | `src/` + the six applications on a Lua interpreter | accepted (Q5 `53d9671` APROBAR, Q7 `dede078` APROBAR, Q9 `2c4f2f8` APROBAR) |
+| **LuaMake conventional** | `bin/luamake` + `luamake/` on a Lua interpreter | accepted (Q5 `53d9671`, Q7 `dede078`, Q9 `2c4f2f8` APROBAR) |
+| **Studio** | the IDE on TermLib + LuaMake | accepted with the documented QA-021 limitation (Q5/Q7 APROBAR CON CONDICIONES; Q9 `2c4f2f8` APROBAR CON CONDICIONES) |
+| **TermLib Native** | the native distribution above (LuaNC-compiled LuaMake and apps) | distribution accepted (Q4/Q7 and Q9 `2c4f2f8` APROBAR); the launcher is RECHAZAR at Q9 (`2c4f2f8`) with QA-020 open and outside the alpha claim |
+| **LuaNC** | the compiler/runtime in `compiler/` | experimental, not accepted: Q9 at `2c4f2f8`/`ab920b2` (DYNABI 4) AOT strict RECHAZAR (9/32) and Native Dynamic RECHAZAR (15/32), QA-003/023/025/026/031/032/033/035/036; independent branch `b29a86f`/`8c9ed1e` DYNABI 5; later DYNABI 5/DYNABI 6 products not independently accepted (DYNABI 6 `5dfe2e7` verdict pending/unavailable) |
+| **Interop SDK** | `compiler/interop/` on its own front | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 **NO VERIFICADO** |
+| **LOVE Native** | opt-in LÖVE engine + AOT registry from the Interop front | experimental, Q9 **RECHAZAR como experimental** (not accepted; not executable in the lab yet) |
 
 The conventional alpha claim is TermLib + LuaMake + Studio. A native or
 experimental component is never presented as part of it, even when its own
