@@ -25,7 +25,7 @@ Status: **CONFIRMED** (reproduced by source/executed defensive test),
 | SEC-002 | Low (hardening) | LuaNC fastlib executable cache `<br>`(`$XDG_CACHE_HOME/luanc/fastlib`) | `007d5f4` | Fastlib `.so` is loaded by `dlopen` after ABI/runtime signature checks from a private 0700/owner-checked directory, but there is no full-content hash verification of the file before load; chunk cache has a content-hash sidecar. Same-user cache is trusted executable state; corruption/tampering can fail or execute code. | **CONFIRMED** source-review hardening item; permissions/hash-corruption tests for chunk cache pass; requested content verification |
 | SEC-003 | Low (hardening) | LNCJIT1 native blob metadata parser `<br>`(`lnc_jit_install`, `luanc_rt.c`) | `007d5f4` | Header/metadata bounds checks include 32-bit arithmetic expressions before casting/comparison and do not validate alignment/overlaps of descriptor/function-table offsets; crafted cache blobs only reachable with same-user cache write/trusted emitter, but native-blob parser should be defensively hardened. | **CONFIRMED** source-review hardening item; no exploit test / not a blocking vulnerability |
 | SEC-004 | Informational | Entire ecosystem (LuaNC, LuaMake, Studio, TermLib, LÖVE) | `007d5f4` / `eb797c0` | No sandbox or execution isolation: valid Lua/native code has full process/user OS capabilities (`os`, `io`, native modules, project build commands). Compiler memory safety ≠ application permissions ≠ isolation. Must not execute untrusted Lua/native code without external isolation/limits. | **DOCUMENTED** architectural limitation; separate criteria for Strict AOT vs Native Dynamic |
-| SEC-005 | Low (hardening) | CI workflows (TermLib/integration) | `8d8cd28` quality lab / `79b4cc0` integration | Static CI review found 3 workflows without top-level `permissions:` (matrix, luanc, luanc-interop) and 6 distinct action references pinned by mutable tag rather than full commit SHA. No release/publish/merge-to-main workflow found; no secrets in audited workflows. | **CONFIRMED** static review; owner CI maintainers; remediation requested |
+| SEC-005 | Low (hardening) | CI workflows (TermLib/integration) | `71bae5e` quality lab / `79b4cc0` integration | Static CI review found 4 workflow files without top-level `permissions:` (TermLib `.github/workflows/matrix.yml`; integration-tree `luanc-interop.yml`, `luanc.yml`, `matrix.yml`) and 6 distinct action references pinned by mutable tag rather than full commit SHA. No release/publish/merge-to-main workflow found; no secrets in audited workflows. | **CONFIRMED** static review; owner CI maintainers; remediation requested |
 | SEC-006 | Informational | Interop SDK / native modules / executable caches | `eb797c0`/`79b4cc0` + `007d5f4` | ABI and runtime signature checks reject accidental mixing, and cache content hashes detect corruption/incomplete publication, but neither authenticates a malicious module/cache entry; native `.so` and trusted project/tool configuration are code with process privileges. | **DOCUMENTED** trust assumption (`THREAT_MODEL.md`); Q11 ASan/UBSan/install/audit evidence cited |
 | SEC-007 | **High** (Native Dynamic security acceptance blocker) | LuaNC direct x86-64 JIT path (`lnc_call`, `luanc_rt.c:1499`) | `007d5f4` | Under clang ASan+UBSan `-O0`, direct JIT prints step1 then crashes with SEGV reading closure at `lnc_call:1499`; dynamic/cache/fuzz/JIT maps probes fail; candidate owner GCC ASan dynamic job fails (timeout). C fallback (`LUANC_JIT=0`) and unsanitized control complete the same minimal workload; JIT-path-specific. | **CONFIRMED open** — blocks Native Dynamic security acceptance; remediation requested |
 | SEC-008 | **Medium** (confirmed close-path UAF) | LuaNC runtime `lnc_jit_closestate` (`luanc_rt.c:3738`) | `007d5f4` | `lnc_jit_closestate` frees kind-2/4/5 nodes (including `head`) then dereferences `head->kind` after the loop; any dynamic host closing with kind-5 dump nodes and no kind-6 JIT-index sentinel triggers ASan heap-use-after-free at state close. Fallback and cache-refusal hosts reproduce; fix is local capture/unlink. | **CONFIRMED open** — memory-safety UAF; remediation requested |
@@ -117,14 +117,17 @@ Status: **CONFIRMED** (reproduced by source/executed defensive test),
 
 ## SEC-005 — CI workflow permissions and action pinning
 
-- **Affected component:** CI infrastructure (`matrix.yml`, `luanc.yml`,
-  `luanc-interop.yml` lack top-level `permissions:`; third-party actions use
-  tag refs). Audited quality/integration trees at `79b4cc0`/`8d8cd28`.
+- **Affected component:** CI infrastructure (4 files lack top-level
+  `permissions:`: TermLib `.github/workflows/matrix.yml` and
+  integration-tree `quality/.work/interop/.github/workflows/{luanc-interop,luanc,matrix}.yml`;
+  third-party actions use tag refs). Audited quality/integration trees at
+  `71bae5e`/`79b4cc0` (`security-ecosystem.log`).
 - **Impact:** supply-chain/least-privilege hardening; no release/publish/merge
   workflow or secret exposure observed in audited files. Mutable tags can be
   moved upstream; default token permissions depend on repository settings.
 - **Defensive evidence:** `quality/security/ecosystem_audit.sh` source log in
-  Security audit runs (`pass=5 fail=0 info=13` in initial static run).
+  final Security audit run (`quality/reports/security-evidence/audit/security-ecosystem.log`,
+  `pass=5 fail=0 info=13`).
 - **Recommended remediation (CI maintainers):** add
   `permissions: contents: read` top-level to all workflows; pin third-party
   actions to full commit SHA (with Dependabot/review policy); keep release

@@ -39,7 +39,11 @@ on the developer host. Candidate owner CI at `007d5f4` is **not fully green**
 
 The Q12 final pin is at lab commit `f5c2402`; changes between runs were
 lab-harness/report files only, never the candidate snapshot materialized
-from `007d5f4`.
+from `007d5f4`. Post-run remote note (after the final Q12 run): branch
+`feat/lua-native-compiler` advanced to `a067f4f` (adding a G14 focused Q12
+validation request for another implementation commit); that moving head was
+**not** evaluated under Q12. Q12 evidence is only for pinned `007d5f4`; a new
+pin and dispatch are required for any successor.
 
 ## Q12 core results (job `159665479584`, success)
 
@@ -146,12 +150,14 @@ resolution, so sub-10 ms medians read as 0.0 ms):
 | Derived cold ms/chunk (cold−warm)/12 | 100.00 | 1395.00 |
 | Native CLI build time for dynamic probe | 14.65 s | 13.96 s |
 
-The candidate dynamic cold run is dominated by building/loading the in-process
-fast compiler once (the CLI build itself ~14 s plus first-run compile), while
-the warm cache is faster and much smaller than the previous ELF-module cache;
-the derived cold ms/chunk figure is explicitly an end-to-end cold one-time
-cost, not an asymptotic compiler stage measurement. No arbitrary threshold
-verdict is applied; detailed medians/min/max and all workloads are in
+The candidate cold dynamic condition includes first-run build/load of the
+in-process fast compiler and chunk compilation inside the dynamic host; no
+separate fastlib-build decomposition is recorded. The harness separately
+measured the native CLI executable build (13.96 s) outside the cold timing.
+The warm cache is faster and much smaller than the previous ELF-module cache;
+the derived cold ms/chunk figure is an end-to-end one-time cost, not an
+asymptotic compiler stage measurement. No arbitrary threshold verdict is
+applied; detailed medians/min/max and all workloads are in
 `reports/q12-evidence/perf/q12-perf.json` and `.md`.
 
 ## Sanitizers and Security Lab (independent security acceptance is separate)

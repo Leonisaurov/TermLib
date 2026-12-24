@@ -69,6 +69,10 @@ and `reports/security-evidence/`.
    treat sanitizer skips as acceptance.
 4. Cross-platform/macOS/Windows/ARM64 remains owner CI evidence; no
    independent lab execution on this Linux host.
+5. Post-run remote state: `feat/lua-native-compiler` advanced to `a067f4f`
+   (request for another implementation commit) after the final Q12 run; it
+   was not evaluated here. Q12 remains pinned to `007d5f4`; a new explicit
+   pin/request is required before any successor evaluation.
 
 ## Q11 round (2026-12-24, UTC)
 
