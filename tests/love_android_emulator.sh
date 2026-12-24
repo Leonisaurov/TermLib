@@ -53,7 +53,13 @@ METRICS="$WORK/metrics.json"
 
 fail() {
   echo "ANDROID-TEST($LABEL) FAIL: $*" >&2
-  "${ADB[@]}" logcat -d -v time 2>/dev/null | grep -E 'TERMLIB_ANDROID|FATAL EXCEPTION|AndroidRuntime|SDL/APP|libc' | tail -160 >&2 || true
+  local tb
+  tb=$("${ADB[@]}" shell "ls -t /data/tombstones/tombstone_* 2>/dev/null | head -1" 2>/dev/null | tr -d '\r' || true)
+  if [ -n "$tb" ]; then
+    "${ADB[@]}" exec-out cat "$tb" > "$WORK/tombstone.txt" 2>/dev/null || true
+    echo "tombstone: $tb" >&2
+  fi
+  "${ADB[@]}" logcat -d -v time 2>/dev/null | grep -E 'TERMLIB_ANDROID|FATAL EXCEPTION|AndroidRuntime|SDL/APP|libc|DEBUG' | tail -160 >&2 || true
   exit 1
 }
 note() { echo "== [$LABEL] $*"; }

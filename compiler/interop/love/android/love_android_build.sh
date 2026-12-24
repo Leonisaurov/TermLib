@@ -507,6 +507,15 @@ else
 fi
 "$ANDROID_SDK/build-tools/$BUILD_TOOLS/apksigner" verify "$APK_OUT" \
   || die "apksigner verify failed for $APK_OUT"
+# Keep the unstripped NDK output of debug builds next to the APK for
+# crash symbolization (the APK itself is stripped by AGP).
+if [ "$MODE" = debug ]; then
+  UNSTRIPPED=$(find "$STAGE" -type f -name 'liblove.so' -printf '%s %p\n' 2>/dev/null \
+    | sort -rn | head -1 | cut -d' ' -f2- || true)
+  if [ -n "$UNSTRIPPED" ] && [ -f "$UNSTRIPPED" ]; then
+    cp "$UNSTRIPPED" "$OUT_DIR/liblove-unstripped.so"
+  fi
+fi
 
 # ------------------------------------------------------------------ audit --
 AUDIT_LOG="$OUT_DIR/audit.log"
