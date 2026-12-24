@@ -419,6 +419,18 @@ Two Windows-specific causes were found and fixed on the way:
   Windows, so the executable uses the one runtime in the DLL.  ELF hid
   this because interposition makes the copies one.
 
+### Next portability fronts (jobs added, pending CI)
+
+- `love-native-arm64` on `ubuntu-24.04-arm`: the same engine sources, patch
+  set and `ci_love_native.sh` as x86-64 (L1-L3, video, joystick, 20 stress
+  L3 runs) - an execution result on native ARM64, not a QEMU claim.
+- `love-native-macos` on `macos-latest`: the engine built from source against
+  the SDK with Homebrew dependencies, the AOT L1 game run with its frame
+  limit and its own log/screenshot checked, and the Mach-O strict-AOT audit
+  (`ci_love_native_macos.sh`).  Synthetic input has no Accessibility-free
+  counterpart there, so input is proven on Linux and Windows and the job
+  says so; a macOS package shape is the step after it builds.
+
 ### D-016 under repeated runs
 
 The L3 stress loop (`LOVE_NATIVE_STRESS`, 8 runs under `LUANC_GCSTRESS=50`

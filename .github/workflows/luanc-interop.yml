@@ -279,6 +279,82 @@ jobs:
             ${{ runner.temp }}/love-build/video/out
             ${{ runner.temp }}/love-build/video/err
 
+  love-native-macos:
+    name: LOVE Native (authentic engine + LuaNC, macOS)
+    # Apple Silicon runner: the authentic engine built from source against the
+    # SDK with Homebrew dependencies, the AOT game executed, its own log read.
+    # Input automation has no Accessibility-permitted counterpart here, which
+    # the job states: input is proven on Linux and Windows.
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install lua sdl2 openal-soft freetype \
+            libmodplug theora libvorbis libogg mpg123 pkg-config
+      - name: Pinned LOVE source and the LuaNC patch set
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
+      - name: Build the engine and run the AOT game
+        run: |
+          compiler/interop/love/ci_love_native_macos.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+      - name: Artifacts (log, capture)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-macos
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-build/game.out
+            ${{ runner.temp }}/love-build/game.err
+            ${{ runner.temp }}/love-build/home/**
+
+  love-native-arm64:
+    name: LOVE Native (authentic engine + LuaNC, Linux ARM64)
+    # A native ARM64 runner: the same engine sources, patch set and harness
+    # as the x86-64 job, so "ARM64 works" is an execution result, not a
+    # cross-compile claim (the interop library already covers QEMU aarch64).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LOVE 11.5's Linux build dependencies (system SDL2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev \
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox \
+            love
+      - name: Pinned LOVE source
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        run: |
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
+      - name: Build and run the AOT game under Xvfb
+        env:
+          LUA: lua5.4
+          # Repeated L3 runs under GC stress on the second architecture.
+          LOVE_NATIVE_STRESS: "20"
+        run: |
+          compiler/interop/love/ci_love_native.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+
   love-native-windows:
     name: LOVE Native (authentic engine + LuaNC, Windows x86-64)
     # The engine is built with MinGW-w64 under MSYS2 and the packaged game is
