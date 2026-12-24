@@ -92,3 +92,14 @@
  NDK_TOOLCHAIN_VERSION := clang
  
  # Fix for building on Windows
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -28,7 +28,7 @@
+     <activity
+         android:name="org.love2d.android.GameActivity"
+         android:exported="true"
+-        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
++        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|colorMode|mcc|mnc"
+         android:label="${NAME}"
+         android:launchMode="singleInstance"
+         android:screenOrientation="${ORIENTATION}"
