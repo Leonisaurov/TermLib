@@ -114,9 +114,29 @@ if [ "$HOST_OS" = "windows" ] && command -v cygpath >/dev/null 2>&1; then
 else
   HOME_RUN_WIN="$HOME_RUN"
 fi
+# Windows has no GPU on the runner: the game needs Mesa's software OpenGL
+# next to the executable (the driver is CI-only, never part of a package)
+# and one rasterizer thread; other hosts use their own GL.
+RUN_DRIVER_COPIED=""
+if [ "$HOST_OS" = "windows" ] && [ -n "${LOVE_DRIVER_DIR:-}" ] && [ -d "$LOVE_DRIVER_DIR" ]; then
+  EXE_DIR=$(dirname "$EXE")
+  for f in "$LOVE_DRIVER_DIR"/*.dll; do
+    [ -f "$f" ] || continue
+    b=$(basename "$f")
+    if [ ! -f "$EXE_DIR/$b" ]; then
+      cp "$f" "$EXE_DIR/$b"
+      RUN_DRIVER_COPIED="$RUN_DRIVER_COPIED $EXE_DIR/$b"
+    fi
+  done
+  RUN_EXTRA_ENV="GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=0 LIBGL_ALWAYS_SOFTWARE=1"
+else
+  RUN_EXTRA_ENV=""
+fi
 ( cd "$STARTER" && HOME="$HOME_RUN_WIN" APPDATA="$HOME_RUN_WIN" LOVE_NATIVE_AUTO_FRAMES=90 \
-  run_limited 180 $LUAMAKE run ) > "$WORK/run.out" 2> "$WORK/run.err" \
-  || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "luamake run failed"; }
+  ${RUN_EXTRA_ENV:+env $RUN_EXTRA_ENV} run_limited 180 $LUAMAKE run ) > "$WORK/run.out" 2> "$WORK/run.err"
+RUN_STATUS=$?
+for f in $RUN_DRIVER_COPIED; do rm -f "$f"; done
+[ "$RUN_STATUS" -eq 0 ] || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "luamake run failed"; }
 RUNLOG=$(find "$HOME_RUN" -name run.log | head -1)
 [ -n "$RUNLOG" ] || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "the game wrote no run.log"; }
 grep -q "reason=frames" "$RUNLOG" || fail "the game did not reach its frame limit: $(cat "$RUNLOG")"
