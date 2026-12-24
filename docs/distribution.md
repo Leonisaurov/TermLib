@@ -213,8 +213,8 @@ the DYNABI 6 product has independent verdict pending/unavailable.
 | **Studio** | the IDE on TermLib + LuaMake | accepted with the documented QA-021 limitation (Q5/Q7 APROBAR CON CONDICIONES; Q9 `2c4f2f8` APROBAR CON CONDICIONES) |
 | **TermLib Native** | the native distribution above (LuaNC-compiled LuaMake and apps) | distribution accepted (Q4/Q7 and Q9 `2c4f2f8` APROBAR); the launcher is RECHAZAR at Q9 (`2c4f2f8`) with QA-020 open and outside the alpha claim |
 | **LuaNC** | the compiler/runtime in `compiler/` | experimental, not accepted: Q9 at `2c4f2f8`/`ab920b2` (DYNABI 4) AOT strict RECHAZAR (9/32) and Native Dynamic RECHAZAR (15/32), QA-003/023/025/026/031/032/033/035/036; independent branch `b29a86f`/`8c9ed1e` DYNABI 5; later DYNABI 5/DYNABI 6 products not independently accepted (DYNABI 6 `5dfe2e7` verdict pending/unavailable) |
-| **Interop SDK** | `compiler/interop/` on its own front | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 **NO VERIFICADO** |
-| **LOVE Native** | opt-in LÖVE engine + AOT registry from the Interop front | experimental, Q9 **RECHAZAR como experimental** (not accepted; not executable in the lab yet) |
+| **Interop SDK** | `compiler/interop/` on its own front | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 at `2c4f2f8` **NO VERIFICADO**; current I5 checkpoint `9c682b9` (docs tip `aa0bc24`) has owner CI run 51511073378 green but is **not independently verified** (campaign trigger 2 exists, no active campaign) |
+| **LOVE Native** | opt-in LÖVE engine + AOT registry from the Interop front | experimental, Q9 **RECHAZAR como experimental** (not accepted; no independent lab acceptance yet; I5 owner CI green at `9c682b9` is not independent verification) |
 
 The conventional alpha claim is TermLib + LuaMake + Studio. A native or
 experimental component is never presented as part of it, even when its own

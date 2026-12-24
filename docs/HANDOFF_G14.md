@@ -58,7 +58,7 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 | --- | --- | --- | --- |
 | TermLib / LuaMake / Studio | `integration/g10-luanc` | `21b013f` (merge of `9ba5959`) + docs; DYNABI 6 product `5dfe2e7` | **last fully green checkpoint `465793b`** (G10 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276); Q9 independently evaluated product `2c4f2f8` (DYNABI 4); DYNABI 6 product `5dfe2e7` CI green except runner-cancelled macOS re-run, independent verdict pending/unavailable |
 | LuaNC compiler | `feat/lua-native-compiler` | `9ba5959` (G12.6, **DYNABI 6**, D-016) | **fully green checkpoint (own CI)**: luanc 51501693144 + matrix 51501693145; merged as `21b013f`; independent verdict pending/unavailable. Previous integration checkpoint `978df44` (DYNABI 5, merged `4805c45`) had own CI green, no independent verdict. Q9's integrated compiler was `ab920b2`/`d560842` at product `2c4f2f8`, **DYNABI 4**; independent LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5 |
-| Interop / LÖVE Native | `feat/luanc-interop` | observed head `abb7337` (matrix 51502732151 failed; `luanc-interop` queued/in progress) | last verified `9e300d8` (SDK approved in its own scope in Q4/Q6; **Q9: NO VERIFICADO**, candidate `610c40a` red CI); branch still DYNABI 4 -> single migration directly onto the validated DYNABI 6 runtime (`9ba5959`, merged `21b013f`, product `5dfe2e7`; independent verdict pending/unavailable); not merged |
+| Interop / LÖVE Native | `feat/luanc-interop` | I5 checkpoint `9c682b9` (docs tip `aa0bc24`); owner CI run 51511073378 green (11/11 jobs) | last independent own-scope approval `9e300d8` (Q4/Q6; **Q9 at `2c4f2f8`: NO VERIFICADO**, candidate `610c40a` red CI); I5 `9c682b9` is owner-CI green but not independently verified; branch still DYNABI 4 -> single migration directly onto the validated DYNABI 6 runtime (`9ba5959`, merged `21b013f`, product `5dfe2e7`; independent verdict pending/unavailable); not merged |
 | Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | Q9 closed; **no active Q10 campaign**; DYNABI 6 product `5dfe2e7` independent verdict pending/unavailable |
 
 Integration requirements for a compiler checkpoint and for Interop are
@@ -118,18 +118,21 @@ verdict pending/unavailable.
   checkpoint whose own `luanc` is green. On merge, re-run contract, native
   distribution and the six apps; never chase a red tip and never override
   compiler semantics with integration patches.
-- **Interop / LÖVE Native**: needs a green mandatory CI checkpoint rebased
-  onto **DYNABI 6** (`9ba5959` merged `21b013f`; Q9 recorded Interop as NO
-  VERIFICADO, last green `9e300d8`); then merge `compiler/interop`, wire
-  `build`/`run`/`package` to its tools (`tools/love_aot.lua`,
+- **Interop / LÖVE Native**: I5 checkpoint `9c682b9` (docs tip `aa0bc24`)
+  has owner CI run 51511073378 green (11/11 jobs, including functional
+  L1-L3; not independently verified), meeting campaign trigger 2; it is
+  still **DYNABI 4**, so it must be rebased onto **DYNABI 6** (`9ba5959`
+  merged `21b013f`) before G14.2 integration. Then merge `compiler/interop`,
+  wire `build`/`run`/`package` to its tools (`tools/love_aot.lua`,
   `love/love_native_build.sh`, `love/package_love_native.sh`) and run the
   target walkthrough. Stays experimental and opt-in.
 - **Quality Lab**: Q9 is closed; **no active Q10 campaign**. Product
-  `5dfe2e7` incorporates the validated compiler checkpoint `9ba5959`, so a
-  focused-validation trigger exists at that exact product commit under the
-  campaign policy in `INTEGRATION_LEDGER.md`. Do not request a broad or
-  repetitive campaign. If a focused round runs, QA-021 still needs the
-  luals PATH fix on the lab side.
+  `5dfe2e7` incorporates the validated compiler checkpoint `9ba5959`
+  (trigger 4), and Interop `9c682b9` has owner CI green (trigger 2), so
+  focused validation is justified at those exact commits under the campaign
+  policy in `INTEGRATION_LEDGER.md`. Do not request a broad or repetitive
+  campaign. If a focused round runs, QA-021 still needs the luals PATH fix
+  on the lab side.
 
 ## Reproduction commands
 
@@ -157,6 +160,7 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
 | `465793b` G10 integration / matrix / Quality lab / luanc | 51502163337 / 51502163309, 51502169327 / 51502169272 / 51502169276 | **all success** (fully green checkpoint) |
 | `9ba5959` compiler checkpoint (DYNABI 6) | luanc 51501693144, matrix 51501693145 | **all success**; merged as `21b013f` |
 | Q9 independent at product `2c4f2f8` / `ab920b2` (DYNABI 4) | g11 51442144114; deep 51447124846; buildbench 51448539744 | independent verdicts in `../TermLib-quality/quality/ACCEPTANCE.md`; not Q9 at `978df44` |
+| Interop I5 owner CI at `9c682b9` (DYNABI 4, not independently verified) | luanc-interop 51511073378 | **success**, 11/11 jobs per `compiler/interop/HANDOFF.md` / campaign request; campaign trigger 2 exists, still needs DYNABI 6 rebase and independent validation |
 | `5dfe2e7` DYNABI 6 integrated expectation | G10 integration 51510395940: contract 22/22 ×4, probe + override PASS, distribution ok; matrix 51510400289 + 51510395853 success; Quality lab 51510400321 success (CI workflow, not independent acceptance); luanc 51510400279 every job success except `macOS (clang)` cancelled by the runner (re-run requested) |
 | `d1a13e0` G10 integration / matrix / Quality lab / luanc | 51489335920 / 51489342078, 51489335919 / 51489342081 / 51489342074 | **all success** (fully green checkpoint) |
 | `51bf851` G10 integration / matrix / Quality lab | 51488217245 / 51488217236, 51488224124 / 51488224054 | success (its `luanc` 51488224034 cancelled by the next push) |
@@ -175,10 +179,12 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
   integrated LuaNC `ab920b2`, subtree `d560842`, **DYNABI 4**: AOT strict
   9/32, Native Dynamic 15/32, both RECHAZAR; QA-003/023/025/026/031/032/033/
   035/036), LÖVE Native (Q9 RECHAZAR como experimental), Interop SDK (Q9 NO
-  VERIFICADO; approved only in its own scope at `9e300d8` in Q4/Q6).
-  Independent LuaNC `b29a86f`/`8c9ed1e` used DYNABI 5; the intermediate
-  `978df44` (DYNABI 5) and DYNABI 6 product `5dfe2e7` have no independent
-  verdict (pending/unavailable for `5dfe2e7`).
+  VERIFICADO; approved only in its own scope at `9e300d8` in Q4/Q6; current
+  I5 checkpoint `9c682b9` has owner CI run 51511073378 green but is not
+  independently verified and is still DYNABI 4). Independent LuaNC
+  `b29a86f`/`8c9ed1e` used DYNABI 5; the intermediate `978df44` (DYNABI 5)
+  and DYNABI 6 product `5dfe2e7` have no independent verdict
+  (pending/unavailable for `5dfe2e7`).
 - LOCAL heavy builds are not allowed: the native contract/distribution
   builds run in GitHub Actions (the local memory guard kills them).
 - The queue on GitHub Actions was slow in this round; a queued run is not a
@@ -193,14 +199,17 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
    checkpoint; merge only that checkpoint and re-run the integration CI.
    Never chase a red tip; request focused lab validation only when a
    concrete campaign trigger applies.
-3. Watch `feat/luanc-interop` for a green checkpoint rebased onto **DYNABI
-   6**; then start G14.2 integration.
+3. Interop I5 checkpoint `9c682b9` has owner CI green (run 51511073378)
+   but is still **DYNABI 4**; rebase onto **DYNABI 6** (`9ba5959`/`21b013f`)
+   before G14.2 integration. Campaign trigger 2 exists at `9c682b9` for
+   focused independent validation (no active campaign).
 4. **Quality Lab**: Q9 closed; no active Q10 campaign. A new round only on a
    concrete trigger; product `5dfe2e7` satisfies trigger 4 (validated
-   compiler checkpoint `9ba5959` incorporated), so focused independent
-   validation is justified at that exact product commit. Record any later
-   conclusions in `G14_STATE.md` as a separate historical evaluation without
-   editing Quality Lab pins or verdicts; never launch a broad repetitive
-   campaign.
+   compiler checkpoint `9ba5959` incorporated) and Interop `9c682b9`
+   satisfies trigger 2 (owner CI functional matrix green), so focused
+   independent validation is justified at those exact commits. Record any
+   later conclusions in `G14_STATE.md` as a separate historical evaluation
+   without editing Quality Lab pins or verdicts; never launch a broad
+   repetitive campaign.
 5. No merge into `main`, no release, no publish without explicit owner
    authorization.

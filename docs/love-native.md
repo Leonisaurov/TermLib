@@ -87,18 +87,21 @@ presence; LuaMake never reimplements them.
 
 The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
 registry and the LÖVE runtime. At Q9 the lab recorded Interop at its last
-green checkpoint `9e300d8`; the candidate `610c40a` had red mandatory CI
-(`luanc-interop` 51435812952, `matrix` 51435813002), so **Q9: NO
-VERIFICADO**. The integration branch observed tip `abb7337` with red
-mandatory CI (`matrix` 51502732151 failed; `luanc-interop` queued) and its
-compiler subtree is still **DYNABI 4** (`luanc-dynamic-4` in `emit.lua` and
-`luanc_rt.c`). The integrated compiler is now **DYNABI 6** (`9ba5959` merged
-as `21b013f`, integration product `5dfe2e7`; independent Quality Lab verdict
+independently approved own-scope checkpoint `9e300d8`; the candidate `610c40a`
+had red mandatory CI (`luanc-interop` 51435812952, `matrix` 51435813002), so
+Q9 marked it **NO VERIFICADO**. The current branch reports I5 checkpoint
+`9c682b9` (docs tip `aa0bc24`) with owner CI run 51511073378 green (11/11
+jobs, including functional L1-L3); this is owner CI, **not** independent
+acceptance, and the compiler subtree is still **DYNABI 4** (`luanc-dynamic-4`
+in `emit.lua` and `luanc_rt.c`). Interop `9c682b9` therefore meets campaign
+trigger 2 for focused independent validation (Q9 is closed; no active Q10
+campaign). The integrated compiler is now **DYNABI 6** (`9ba5959` merged as
+`21b013f`, integration product `5dfe2e7`; independent Quality Lab verdict
 pending/unavailable). Q9's independently tested product was `2c4f2f8`
 (compiler subtree `d560842` based on `ab920b2`, **DYNABI 4**), not the
 independent LuaNC branch `b29a86f`/`8c9ed1e` (**DYNABI 5**) and not the later
-DYNABI 6 checkpoint. So nothing is merged: importing Interop would put a
-second, older runtime in the tree.
+DYNABI 6 checkpoint. So nothing is merged here: importing Interop as-is would
+put a second, older runtime in the tree.
 
 What is ready on this side: `luamake love check` validates the Interop
 branch's real manifests (`love_native`, `love_native2`, `love_native3`,

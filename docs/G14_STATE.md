@@ -38,8 +38,10 @@ Critical reviewer, mode B, round 4: APPROVE. Passing CI, including the
 integration CI's `Quality lab` workflow run, is not independent acceptance.
 A new Quality Lab round requires a concrete trigger (see
 `docs/INTEGRATION_LEDGER.md`); `5dfe2e7` incorporates the validated compiler
-checkpoint `9ba5959`, so a focused-validation trigger exists at that exact
-product commit, without launching a broad or repetitive campaign.
+checkpoint `9ba5959` (trigger 4), and Interop's I5 checkpoint `9c682b9`
+(owner CI run 51511073378 green, not independently verified) meets trigger 2.
+These justify focused validation requests at those exact commits, without
+launching a broad or repetitive campaign or treating CI as acceptance.
 
 ## G14.1 - Convergence with LuaNC G12
 
@@ -110,10 +112,13 @@ product commit, without launching a broad or repetitive campaign.
   `love_native`, `love_native2` and `love_native3` example manifests. No
   Interop runtime is imported and no compiler/engine tool is reimplemented.
 - The current Interop branch is still DYNABI 4 (`luanc-dynamic-4`), and Q9
-  recorded it as **NO VERIFICADO** (candidate `610c40a` red; last green
-  `9e300d8`). Its rebase onto the validated DYNABI 6 compiler checkpoint
-  `9ba5959` (merged as `21b013f`; independent verdict pending/unavailable) is
-  a prerequisite as important as its green CI (see
+  recorded it at product `2c4f2f8` as **NO VERIFICADO** (candidate `610c40a`
+  red; last independent own-scope approval `9e300d8`). The current I5
+  checkpoint `9c682b9` (branch docs tip `aa0bc24`) has owner CI run
+  51511073378 green (11/11 jobs, including L1-L3 functional runs), but is not
+  independently verified. Its rebase onto the validated DYNABI 6 compiler
+  checkpoint `9ba5959` (merged as `21b013f`; independent verdict
+  pending/unavailable) is a prerequisite as important as its green CI (see
   `docs/INTEGRATION_LEDGER.md`).
 
 ## G14.3 - Studio and the development experience

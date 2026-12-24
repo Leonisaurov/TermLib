@@ -47,15 +47,15 @@ passing CI (including the integration CI's Quality lab workflow run
 | --- | --- |
 | LuaNC compiler | Q9 at product `2c4f2f8` (compiler subtree `d560842` = `ab920b2` + 3 patches, **DYNABI 4**): AOT strict **RECHAZAR** (official suite 9/32 PASS, 5 NEW) and Native Dynamic **RECHAZAR** (15/32 PASS, 7 NEW); QA-003/023/025/026/031/032/033/035/036. Independent LuaNC `b29a86f`/`8c9ed1e` used **DYNABI 5** and was not accepted. The G12 checkpoint `978df44` (DYNABI 5, merged `4805c45`, own CI green) and the G12.6/DYNABI 6 checkpoint `9ba5959` (merged `21b013f`, product `5dfe2e7`, own CI green) are distinct integration candidates, not accepted compilers; independent verdict for `5dfe2e7` is pending/unavailable. |
 | Native launcher (`luamake`-generated target launcher) | QA-020 **RECHAZAR** at Q9 product `2c4f2f8`; open at the lab until independent re-execution of the fixed probe in a triggered focused campaign (no active Q10); `$LUA` precedence documented |
-| LÖVE Native | experimental and opt-in; Q9 **RECHAZAR como experimental** (last evidence L3 fails); runtime not imported; no independent lab execution |
-| Interop SDK | approved only in its own scope at `9e300d8` (Q4/Q6); Q9 **NO VERIFICADO** (candidate `610c40a` red CI) |
+| LÖVE Native | experimental and opt-in; Q9 **RECHAZAR como experimental** (last independent evidence L3 fails); runtime not imported; no independent lab acceptance. Interop's I5 checkpoint `9c682b9` has owner CI green (run 51511073378, includes L1-L3) but is not independently verified |
+| Interop SDK | approved only in its own scope at `9e300d8` (Q4/Q6); Q9 at `2c4f2f8` **NO VERIFICADO** (candidate `610c40a` red CI). Current I5 checkpoint `9c682b9` (docs tip `aa0bc24`) has owner CI run 51511073378 green but is **not independently verified**; campaign trigger 2 exists at `9c682b9` (no active campaign) |
 
 ## 4. Blocked component integrations
 
 | Component | Blocked on |
 | --- | --- |
 | LuaNC G12.6 / DYNABI 6 (`9ba5959`) | validated compiler checkpoint and merged as `21b013f`; integration product `5dfe2e7` CI green except a runner-cancelled macOS re-run; independent Quality Lab verdict pending/unavailable (not inherited from Q9 at `2c4f2f8`). It is the single ABI migration target for Interop. |
-| Interop / LÖVE Native (`abb7337`) | no green mandatory CI checkpoint (observed `matrix` 51502732151 failed, `luanc-interop` queued; Q9 candidate `610c40a` red, last green `9e300d8`); still DYNABI 4 -> rebase directly onto the validated DYNABI 6 runtime (`9ba5959` merged `21b013f`, product `5dfe2e7`) and rebuild modules; then the 7 integration requirements in `INTEGRATION_LEDGER.md` |
+| Interop / LÖVE Native (`9c682b9`, docs tip `aa0bc24`) | owner CI matrix green in run 51511073378 (11/11 jobs, not independently verified) and still DYNABI 4; rebase directly onto the validated DYNABI 6 runtime (`9ba5959` merged `21b013f`, product `5dfe2e7`) and rebuild modules; independent Quality Lab campaign trigger 2 exists at `9c682b9` but no active campaign; then the 7 integration requirements in `INTEGRATION_LEDGER.md` |
 
 ## 5. Known limitations
 
@@ -108,8 +108,10 @@ published from that build. No stale hash is reused.
 1. Independent Quality Lab validation concludes for the exact candidate commit
    when a triggered focused round runs (Q9 is closed and there is no active
    Q10 campaign; `5dfe2e7` satisfies trigger 4 because it incorporates the
-   validated compiler checkpoint `9ba5959`). QA-020 and QA-021 conditions
-   must be addressed; unresolved findings are recorded, not hidden.
+   validated compiler checkpoint `9ba5959`, and Interop's I5 checkpoint
+   `9c682b9` satisfies trigger 2 with owner CI run 51511073378 green but no
+   independent verdict). QA-020 and QA-021 conditions must be addressed;
+   unresolved findings are recorded, not hidden.
 2. The candidate head's own CI is green at that exact commit (the current
    `5dfe2e7` run has a runner-cancelled macOS job whose re-run is still
    requested; do not count it complete until it succeeds).
