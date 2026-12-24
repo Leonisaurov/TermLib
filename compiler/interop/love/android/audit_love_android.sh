@@ -94,8 +94,7 @@ else
 fi
 
 # Extract the native libraries and actual AndroidManifest for inspection.
-mkdir -p "$TMP/lib"
-unzip -qq "$APK" "lib/$ABI/*" -d "$TMP/lib"
+unzip -qq "$APK" "lib/$ABI/*" -d "$TMP"
 mapfile -t SOS < <(find "$TMP/lib/$ABI" -type f -name '*.so' | sort)
 [ "${#SOS[@]}" -gt 0 ] || { echo "audit: no native libraries extracted" >&2; exit 2; }
 

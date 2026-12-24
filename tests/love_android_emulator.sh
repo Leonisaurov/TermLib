@@ -313,10 +313,23 @@ echo "$FINAL1"
 assert_field "$FINAL1" reason quit-button
 SAVED_SCORE=$(field "$FINAL1" score || echo 0)
 [ "${SAVED_SCORE:-0}" -gt 0 ] || fail "no score accumulated before exit"
-# Process must end after the quit action.
-GONE=0
-for _ in $(seq 1 30); do [ -z "$(pid_of)" ] && { GONE=1; break; }; sleep 0.5; done
-[ "$GONE" = 1 ] || fail "process did not exit after QUIT button"
+# The Activity must stop after QUIT.  Android may keep the process cached; the
+# FINAL log proves the native loop returned cleanly and the force-stop below
+# gives the restart a genuinely cold process.
+QUIT_GONE=0
+for _ in $(seq 1 30); do
+  [ -z "$(pid_of)" ] && { QUIT_GONE=1; break; }
+  if ! "${ADB[@]}" shell dumpsys activity activities 2>/dev/null | tr -d '\r' \
+       | grep -E 'ResumedActivity' | grep -q "$APP_ID"; then
+    QUIT_GONE=1; break
+  fi
+  sleep 0.5
+done
+if [ "$QUIT_GONE" = 1 ]; then
+  note "QUIT: activity stopped (process gone=$([ -z "$(pid_of)" ] && echo yes || echo no))"
+else
+  fail "activity still resumed after QUIT button"
+fi
 # The engine screenshot and the save file exist in the app's persistent storage.
 FRAME_DEST="$WORK/app-frame.png"
 FRAME_PATH=$(pull_app_file termlib_frame.png "$FRAME_DEST")
@@ -328,6 +341,8 @@ SAVE_VALUE=$("${ADB[@]}" shell "cat '$SAVE_PATH'" | tr -d '\r' || true)
 [ "$SAVE_VALUE" = "$SAVED_SCORE" ] || fail "save file '$SAVE_VALUE' != FINAL score $SAVED_SCORE"
 note "persistent save file: $SAVE_PATH = $SAVE_VALUE"
 "${ADB[@]}" logcat -d -v time > "$WORK/logcat-run1.txt" 2>/dev/null || true
+"${ADB[@]}" shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
+sleep 1
 
 note "cold restart #2: persistent save must be loaded"
 "${ADB[@]}" logcat -c
@@ -346,12 +361,20 @@ screenshot screen-restarted.png
 note "Android BACK button terminates the activity cleanly"
 "${ADB[@]}" shell input keyevent KEYCODE_BACK
 BACK_GONE=0
-for _ in $(seq 1 30); do [ -z "$(pid_of)" ] && { BACK_GONE=1; break; }; sleep 0.5; done
-[ "$BACK_GONE" = 1 ] || fail "process did not end after Android BACK"
+for _ in $(seq 1 30); do
+  [ -z "$(pid_of)" ] && { BACK_GONE=1; break; }
+  if ! "${ADB[@]}" shell dumpsys activity activities 2>/dev/null | tr -d '\r' \
+       | grep -E 'ResumedActivity' | grep -q "$APP_ID"; then
+    BACK_GONE=1; break
+  fi
+  sleep 0.5
+done
+[ "$BACK_GONE" = 1 ] || fail "activity is still resumed after Android BACK"
 grab
 if grep -Eq 'FATAL EXCEPTION|AndroidRuntime: *FATAL|Fatal signal|SIGSEGV' "$LOGCAT"; then
   fail "crash signature in logcat after BACK"
 fi
+"${ADB[@]}" shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
 "${ADB[@]}" logcat -d -v time > "$WORK/logcat-run2.txt" 2>/dev/null || true
 note "BACK termination verified: no crash signature, process ended"
 

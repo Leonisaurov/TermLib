@@ -133,13 +133,16 @@ LÖVE substitution is ever used.
   `@rpath`), assets, licenses, `run.sh` and the dependency manifest. A
   conventional `.app` wrapper is not produced yet; the portable directory is
   the supported macOS package shape.
-- **Android**: not packaged as a LÖVE Native distribution and not claimed as
-  supported.  The NDK compile-only job is compile-only evidence; separately,
-  the minimal NativeActivity prototype in `compiler/interop/android/` is a
-  real signed APK that embeds the LuaNC runtime/SDK and runs an AOT-compiled
-  Lua program, verified locally in an Android 14 x86_64 emulator (both
-  x86_64 and arm64-v8a built; see `docs/ANDROID_PROTOTYPE.md`).  This is an
-  Android application prototype for LuaNC, not a LÖVE Native Android app.
+- **Android (experimental, opt-in)**: `love_android_build.sh` and the
+  LuaMake `--platform android` lifecycle build the authentic upstream
+  `love-android` 11.5 project (Gradle/GameActivity/SDL2/OpenAL/Oboe/GLES)
+  against the LuaNC runtime/SDK and a per-ABI AOT registry, producing signed
+  `arm64-v8a` and `x86_64` APKs with no LuaJIT/interpreter/source in the
+  package.  The earlier minimal NativeActivity prototype
+  (`compiler/interop/android/`, `docs/ANDROID_PROTOTYPE.md`) remains
+  historical evidence only.  See `docs/ANDROID_NATIVE.md` for architecture,
+  audit, emulator harness, distribution provenance and physical-device
+  procedure; this track is experimental and is not independently accepted.
 
 The package manifest has the form:
 
@@ -188,7 +191,7 @@ an external corpus project through the engine scripts.
 | Linux ARM64 | CI | CI | CI (native runner; LuaMake lifecycle + L1-L3) | CI (portable dir) | Interop I5 + integration CI (owner CI green at `ad5f204`); not independently lab-executed (lab is x86-64) |
 | Windows x86-64 | CI (MinGW) | CI | CI (package run with Mesa driver, posted input) | CI (PE directory) | Interop I5 + integration CI (owner CI green at `ad5f204`); independent lab is Linux x86-64 |
 | macOS ARM64 | CI | CI | CI (engine build, AOT L1 run + packaged LuaMake run) | CI (portable directory) | Interop I5 + integration CI (owner CI green at `ad5f204`); input automation unavailable; not independently lab-executed |
-| Android | NDK compile-only (LuaNC/SDK/LÖVE jobs) | not claimed | LuaNC NativeActivity prototype executed on local x86_64 AVD; LÖVE not ported | prototype only (debug-signed APK, local) | local emulator log; physical device not available |
+| Android (experimental) | CI (NDK 25.2.9519653 + Gradle, arm64-v8a + x86_64) | CI (liblove.so links LuaNC runtime/SDK, no LuaJIT) | CI API 34 x86_64 emulator functional harness (`docs/ANDROID_NATIVE.md`) | CI debug-signed APK per ABI (`love-android.json`) | native APK audit + emulator evidence; physical Android device and independent lab not yet run |
 
 Compile-only is never reported as execution. macOS has no Accessibility-free
 synthetic input path on the runner, so its input coverage belongs to Linux
