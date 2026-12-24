@@ -45,13 +45,13 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 - **Interop / LÖVE Native integrated**: I5 checkpoint `9c682b9` (docs tip
   `aa0bc24`, owner CI 51515845512 green 11/11) was migrated in one step
   onto DYNABI 6 and merged (`fd437e8`), fixed for absolute tool paths
-  (`066cb34`), completed (`88741fa`), io.popen fallback (`b5d763c`) and Windows host probes + Android prototype (`d5debb0`), require-alias/platform fixes + Studio LOVE E2E (`78933ed`) and concurrent CI fixes merged (`82ce115`), stable window/macOS dylib/toolchain fixes (`6aac559`), Termux stub executable fixes (`8cf8ae4`, `3a282ac`, `ba21510`), reproducible tar modes/cache exclusion (`db1cecd`), macOS ad-hoc codesign + `.luamake` asset exclusion (`fcd15c3`), macOS package diagnostics (`4e1d129` / `804efa6`): LuaMake validation/lifecycle
+  (`066cb34`), completed (`88741fa`), io.popen fallback (`b5d763c`) and Windows host probes + Android prototype (`d5debb0`), require-alias/platform fixes + Studio LOVE E2E (`78933ed`) and concurrent CI fixes merged (`82ce115`), stable window/macOS dylib/toolchain fixes (`6aac559`), Termux stub executable fixes (`8cf8ae4`, `3a282ac`, `ba21510`), reproducible tar modes/cache exclusion (`db1cecd`), macOS ad-hoc codesign + `.luamake` asset exclusion (`fcd15c3`), macOS package diagnostics (`4e1d129` / `804efa6`), sdl2-compat libSDL3 bundling (`a55476f`): LuaMake validation/lifecycle
   (init/check/build/run/package, platform packages, dependency manifests,
   incremental registry), Studio CREATE/configure/check/build/run/package
   palette actions, and Linux/macOS/Windows/ARM64 lifecycle jobs. Integrated
   runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`
   (standalone `9ba5959`: `f68ff7301de03aae` / `b9d2b8cb53836bab`). Local
-  evidence at `804efa6`: suite 752/752, compiler tests 100/100, multistate
+  evidence at `a55476f`: suite 752/752, compiler tests 100/100, multistate
   2/2, Interop suite 25/25; CI runs are recorded in `G14_STATE.md`.
   Independent validation is requested in `docs/Q11_INTEROP_REQUEST.md` and
   is pending; Q9 verdicts are unchanged.
@@ -65,10 +65,10 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 
 | Component | Source branch | Exact commit | Status |
 | --- | --- | --- | --- |
-| TermLib / LuaMake / Studio | `integration/g10-luanc` | `804efa6` (integrated DYNABI 6 + Interop I5 tree) + docs | **last fully green own-CI checkpoint `465793b`** (G10 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276); Q9 independently evaluated product `2c4f2f8` (DYNABI 4); DYNABI 6 + Interop candidate `804efa6` CI runs recorded in `G14_STATE.md`; independent verdict requested (Q11) and pending |
-| LuaNC compiler | `feat/lua-native-compiler` | `9ba5959` (G12.6, **DYNABI 6**, D-016; branch docs tip `0fec9bd`) | **fully green checkpoint (own CI)**: luanc 51501693144 + matrix 51501693145; merged as `21b013f`, integrated with Interop hooks at `804efa6`; independent verdict pending. Previous integration checkpoint `978df44` (DYNABI 5, merged `4805c45`) own CI green, no independent verdict. Q9's integrated compiler was `ab920b2`/`d560842` at product `2c4f2f8`, **DYNABI 4**; independent LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5 |
-| Interop / LÖVE Native | `feat/luanc-interop` | `9c682b9` (I5 checkpoint; docs tip `aa0bc24`); owner CI 51515845512 green 11/11 | integrated on **DYNABI 6** into `integration/g10-luanc` by `fd437e8` (path fix `066cb34`, completion `88741fa`, `b5d763c`, `d5debb0`, `78933ed`, `804efa6`); last independent own-scope approval `9e300d8` (Q4/Q6); Q9 at `2c4f2f8` NO VERIFICADO; integrated runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`; Q11 focused validation requested, pending; Android NativeActivity AOT prototype executed in a local emulator (`docs/ANDROID_PROTOTYPE.md`); LÖVE Android/physical devices next |
-| Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | Q9 closed; Q9 verdicts unchanged; **Q11 focused request** for `804efa6` recorded in `docs/Q11_INTEROP_REQUEST.md`, no verdict yet |
+| TermLib / LuaMake / Studio | `integration/g10-luanc` | `a55476f` (integrated DYNABI 6 + Interop I5 tree) + docs | **last fully green own-CI checkpoint `465793b`** (G10 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276); Q9 independently evaluated product `2c4f2f8` (DYNABI 4); DYNABI 6 + Interop candidate `a55476f` CI runs recorded in `G14_STATE.md`; independent verdict requested (Q11) and pending |
+| LuaNC compiler | `feat/lua-native-compiler` | `9ba5959` (G12.6, **DYNABI 6**, D-016; branch docs tip `0fec9bd`) | **fully green checkpoint (own CI)**: luanc 51501693144 + matrix 51501693145; merged as `21b013f`, integrated with Interop hooks at `a55476f`; independent verdict pending. Previous integration checkpoint `978df44` (DYNABI 5, merged `4805c45`) own CI green, no independent verdict. Q9's integrated compiler was `ab920b2`/`d560842` at product `2c4f2f8`, **DYNABI 4**; independent LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5 |
+| Interop / LÖVE Native | `feat/luanc-interop` | `9c682b9` (I5 checkpoint; docs tip `aa0bc24`); owner CI 51515845512 green 11/11 | integrated on **DYNABI 6** into `integration/g10-luanc` by `fd437e8` (path fix `066cb34`, completion `88741fa`, `b5d763c`, `d5debb0`, `78933ed`, `a55476f`); last independent own-scope approval `9e300d8` (Q4/Q6); Q9 at `2c4f2f8` NO VERIFICADO; integrated runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`; Q11 focused validation requested, pending; Android NativeActivity AOT prototype executed in a local emulator (`docs/ANDROID_PROTOTYPE.md`); LÖVE Android/physical devices next |
+| Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | Q9 closed; Q9 verdicts unchanged; **Q11 focused request** for `a55476f` recorded in `docs/Q11_INTEROP_REQUEST.md`, no verdict yet |
 
 Integration requirements for a compiler checkpoint and for Interop are
 written in `docs/INTEGRATION_LEDGER.md` (ABI, runtime signature, CI, native
@@ -78,15 +78,15 @@ Integrated compiler subtree = LuaNC `9ba5959` (merged as `21b013f`) + the
 same 3 integration patches (`emit.lua` runtime search, `luanc_rt.c`
 sibling-compiler lookup, `pty_apps.py` torn-path normalization) + the
 guarded `LNC_INTEROP` runtime hooks and per-state AOT pools (D-017) from the
-Interop migration (`804efa6`). **DYNABI 6** (`luanc-dynamic-6`); integrated
+Interop migration (`a55476f`). **DYNABI 6** (`luanc-dynamic-6`); integrated
 runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c` (standalone
 `9ba5959` runtime `f68ff7301de03aae`, header `b9d2b8cb53836bab`; modules are
 never shared across trees). Q9's independently tested product was `2c4f2f8`,
 whose compiler subtree was `d560842` based on `ab920b2` and **DYNABI 4**,
-not `978df44`/DYNABI 5 or `804efa6`/DYNABI 6. Independent LuaNC
+not `978df44`/DYNABI 5 or `a55476f`/DYNABI 6. Independent LuaNC
 `b29a86f`/`8c9ed1e` used DYNABI 5. The intermediate DYNABI 5 checkpoint
 `978df44` (merged `4805c45`), the earlier DYNABI 6 product `5dfe2e7` and the
-integrated interop candidate `804efa6` remain distinct historical
+integrated interop candidate `a55476f` remain distinct historical
 checkpoints; the latter's independent verdict is requested (Q11) and pending.
 
 ## Completed work (this round)
@@ -112,7 +112,7 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
   workspace state saved every 5 s, complete key list in help and docs.
 - **LÖVE Native integration**: Interop I5 migrated onto DYNABI 6 and merged
   (`fd437e8`), absolute paths fixed (`066cb34`), completed (`88741fa`) and
-  hardened (`b5d763c`, `d5debb0`, `78933ed`, `804efa6`):
+  hardened (`b5d763c`, `d5debb0`, `78933ed`, `a55476f`):
   LuaMake `init --template love-native`, full `check` diagnostics and ABI
   identity, `build/run/package` orchestration, platform packages
   (Linux portable, Windows PE, macOS dylib bundle) with `love-native.json`
@@ -131,7 +131,7 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
 
 ## Pending integrations
 
-- **Quality Lab Q11** focused validation of `804efa6` (request in
+- **Quality Lab Q11** focused validation of `a55476f` (request in
   `docs/Q11_INTEROP_REQUEST.md`, also posted on PR #2): DYNABI 6 + Interop
   GC/concurrency, LuaMake/LÖVE lifecycle, platform distribution, Studio.
   Q9 verdicts and pins are unchanged; QA-021 still needs the luals PATH fix
@@ -142,7 +142,7 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
   (`docs/ANDROID_PROTOTYPE.md`, combined APK sha256 `3eedbc0d...`); NDK
   compile-only is not execution, emulator evidence is not physical-device
   coverage, and LÖVE Android plus a CI emulator job remain next steps.
-- **CI at `804efa6`**: complete and record the luanc-interop (including
+- **CI at `a55476f`**: complete and record the luanc-interop (including
   `love-native-luamake`, platform lifecycle jobs, sanitizers and 100 L3
   stress runs), matrix, G10 integration, luanc and quality workflow runs.
 - No merge into `main`, no release tag, no publication without explicit
@@ -199,11 +199,11 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
   035/036), LÖVE Native (Q9 RECHAZAR como experimental), Interop SDK (Q9 NO
   VERIFICADO; approved only in its own scope at `9e300d8` in Q4/Q6). The
   source I5 branch checkpoint `9c682b9` was DYNABI 4; it was migrated onto
-  DYNABI 6 and integrated at `804efa6` (runtime `e15efcb726b4e995`, header
+  DYNABI 6 and integrated at `a55476f` (runtime `e15efcb726b4e995`, header
   `ce4f032c1d64eb6c`), with Q11 independent validation requested and
   pending. Independent LuaNC `b29a86f`/`8c9ed1e` used DYNABI 5; the
   intermediate `978df44` (DYNABI 5), DYNABI 6 product `5dfe2e7` and the
-  integrated candidate `804efa6` have no independent verdict.
+  integrated candidate `a55476f` have no independent verdict.
 - **LuaNC documented limitations** (`compiler/docs/limitations.md`):
   L-026 (strict AOT has no bytecode loader for `load(string.dump(f))`),
   L-038 (high-volume `constructs` exceeds the 900 s official timeout because
