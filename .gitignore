@@ -18,3 +18,7 @@ compile_commands.json
 .tmp-app-*.luanc.lua
 __pycache__/
 *.pyc
+*.pyc
+
+# SDK benchmark binary (compiler/interop/benchmarks)
+/bench

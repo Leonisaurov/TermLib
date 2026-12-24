@@ -50,11 +50,14 @@ validates it.
 6. **Plan** - the target graph, in dependency order: `love_engine` ->
    `love_aot` -> `love_game` -> `love_assets` -> `love_package`.
 
-`check` only validates. `build`, `run` and `package` validate first and then
-report that they need the Interop tree's native engine and AOT registry,
-which are experimental and not integrated here: they never pretend to have
-built something. The plan names the AOT tool (`<sdk>/tools/love_aot.lua`) so
-the integration point is explicit.
+`check` only validates.  `build` compiles the AOT registry with
+`<sdk>/tools/love_aot.lua` and links the authentic engine through
+`<sdk>/love/love_native_build.sh`; `run` executes the game from an
+asset-only directory (no Lua source); `package` assembles the portable
+distribution (executable, engine library, assets, licenses).  The same
+subcommands are reached by `luamake build|run|package` in a project whose
+`xmake.lua` calls `set_framework("love")`.  `luamake init --template
+love-native [dir]` writes a starter project.
 
 ## Contract boundaries
 
@@ -73,45 +76,40 @@ statically visible part (an unresolved or uncompiled require).
 
 `tests/test_love.lua` covers the diagnostics, the engine pin, the module
 graph (engine modules, uncompiled and missing requires, `love.filesystem.load`
-edges), the plan, the Interop toolchain report and the
-`set_framework`/`love_project` DSL. Nothing there builds an engine or opens a
-window.
+edges), the plan and the `set_framework`/`love_project` DSL. Nothing there
+builds an engine or opens a window.
+
+## Coordination state (G13)
+
+The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
+registry and the LÖVE runtime; this branch now carries its front-end and
+the native tools it calls.  The opt-in integration was: a consolidated,
+green Interop checkpoint -> merge its `compiler/interop` tree -> make
+`build`/`run`/`package` invoke the AOT tool -> verify against a real LÖVE
+game.  That is done here (verified from an installed, relocated SDK with a
+game project outside the repository), and the conventional alpha still does
+not depend on LÖVE at all.
+
+## Integration state (G14)
 
 `luamake love check` also reports which Interop tools it finds under the SDK
 (`tools/love_aot.lua`, `tools/love_native_cli.lua`, `tools/install_sdk.sh`,
 `love/love_native_build.sh`, `love/package_love_native.sh`); the list is
-`luamake/love.lua`'s `M.TOOLS`. The tools are only named and checked for
-presence; LuaMake never reimplements them.
+`luamake/love.lua`'s `M.TOOLS` and `love.plan().tools`.
 
-## Coordination state (G14)
+## Integration state (G14)
 
-The Interop front (`feat/luanc-interop`) owns the engine patch, the AOT
-registry and the LÖVE runtime. At Q9 the lab recorded Interop at its last
-independently approved own-scope checkpoint `9e300d8`; the candidate `610c40a`
-had red mandatory CI (`luanc-interop` 51435812952, `matrix` 51435813002), so
-Q9 marked it **NO VERIFICADO**. The current branch reports I5 checkpoint
-`9c682b9` (docs tip `aa0bc24`) with owner CI run 51511073378 green (11/11
-jobs, including functional L1-L3); this is owner CI, **not** independent
-acceptance, and the compiler subtree is still **DYNABI 4** (`luanc-dynamic-4`
-in `emit.lua` and `luanc_rt.c`). Interop `9c682b9` therefore meets campaign
-trigger 2 for focused independent validation (Q9 is closed; no active Q10
-campaign). The integrated compiler is now **DYNABI 6** (`9ba5959` merged as
-`21b013f`, integration product `5dfe2e7`; independent Quality Lab verdict
-pending/unavailable). Q9's independently tested product was `2c4f2f8`
-(compiler subtree `d560842` based on `ab920b2`, **DYNABI 4**), not the
-independent LuaNC branch `b29a86f`/`8c9ed1e` (**DYNABI 5**) and not the later
-DYNABI 6 checkpoint. So nothing is merged here: importing Interop as-is would
-put a second, older runtime in the tree.
+The Interop tree (`compiler/interop`) is integrated into this branch on the
+accepted **DYNABI 6** runtime (`9ba5959`, merged `21b013f`), ported as one
+migration: the compiler back-end hooks, the per-state AOT pools (D-016) and
+the SDK live next to the current runtime, and the `luanc-interop` workflow
+runs the native suite and the authentic LÖVE engine jobs (Linux x86-64 and
+ARM64, Windows x86-64, macOS arm64, plus the LuaMake lifecycle job).
+LuaMake runs the whole lifecycle: `init --template love-native`,
+`love check|build|run|package` (also `build|run|package` with
+`set_framework("love")`).
 
-What is ready on this side: `luamake love check` validates the Interop
-branch's real manifests (`love_native`, `love_native2`, `love_native3`,
-extracted read-only with `git archive`) and reports `interop tools: 5/5
-found` against its SDK tree. The opt-in integration sequence stays: a
-consolidated, green Interop checkpoint rebased onto the **DYNABI 6** runtime
-(`9ba5959`/`21b013f`) -> merge its `compiler/interop` tree -> make
-`build`/`run`/`package` invoke its tools (`tools/love_aot.lua`,
-`love/love_native_build.sh`, `love/package_love_native.sh`) -> verify with a
-real LÖVE game (init from the `love-native` template or an existing game,
-compile with LuaNC, link the authentic engine, run from its own distribution
-directory, package assets). Until then this branch imports none of the
-Interop runtime, and the conventional alpha does not depend on LÖVE at all.
+Independent validation status: the previous interop branch state (DYNABI 4)
+is recorded in the integration ledger; this integrated tree awaits an
+independent Quality Lab campaign.  The conventional alpha does not depend on
+LÖVE at all.

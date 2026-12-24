@@ -74,6 +74,21 @@ enum {
   LNC_GCTHREAD
 };
 
+/* Interop extension (compiler/interop, the LuaNC Native SDK).
+ *
+ * Full userdata and light userdata are real runtime values so C modules get
+ * the identity, metatable and finalizer semantics the Lua C API promises.
+ * Everything here is inert unless LNC_INTEROP is defined; the default
+ * compiler build and the AOT audit are unchanged.  This block is the
+ * runtime side of the integration contract in compiler/interop/INTEGRATION.md. */
+#ifdef LNC_INTEROP
+/* The reference's light userdata is the runtime's LNC_TLIGHT (D-016 era
+ * value type): one tag, not two. */
+#define LNC_TLIGHTUD LNC_TLIGHT
+#define LNC_TUSERDATA 10
+#define LNC_GCUSERDATA 7
+#endif
+
 struct lnc_gcobj {
   lnc_gcobj *next;
   unsigned char type;
@@ -231,6 +246,20 @@ struct lnc_str {
   char data[1];
 };
 
+#ifdef LNC_INTEROP
+/* Full userdata: a GC object with a metatable, `nuvalue` user values and a
+ * raw payload that follows `uv` (aligned for any C type).  `total` is the
+ * allocation size, so the sweep frees exactly what was allocated. */
+typedef struct lnc_udata {
+  lnc_gcobj hdr;
+  lnc_table *metatable;
+  size_t len;
+  int nuvalue;
+  size_t total;
+  lnc_value uv[1];
+} lnc_udata;
+#endif
+
 /* File handle (io.open, io.stdin...).  type() is "userdata" and methods
  * come from the shared file metatable. */
 struct lnc_file {
@@ -366,6 +395,8 @@ struct lnc_state {
   double gc_pause_max;     /* longest single collection */
   int gc_stats;            /* counters enabled (LUANC_GCSTATS) */
   int gc_pause;            /* heap target as % of live bytes (LUANC_GCPAUSE) */
+  int gcstop;              /* > 0: the collector must not run (short C
+                            * sections that hold fresh values in C locals) */
   /* Loaded Native Dynamic modules (G4.3), a list owned by this state.
    * void* so the layout is identical whether or not the loader is
    * compiled in (a loaded module shares this header). */
@@ -374,6 +405,11 @@ struct lnc_state {
    * nCcalls limit makes an infinite recursion of coroutines raise "C
    * stack overflow" (each thread has its own C stack here). */
   int resume_depth;
+  /* AOT constant pools of this state (lnc_aot_pool): the machine code is
+   * shared between states, the constants are not, because a string belongs
+   * to one state's heap.  Owned and freed by the runtime at close. */
+  lnc_value **aot_pools;
+  int aot_npools;
 };
 
 /* Values ------------------------------------------------------------- */
@@ -430,6 +466,10 @@ lnc_state *lnc_newstate(void);
 void lnc_closestate(lnc_state *S);
 void lnc_openlibs(lnc_state *S);
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
+/* The AOT constant pool `id` of this state, allocated and rooted on first
+ * use (there are `npool` pools and this one holds `nconst` values).  One
+ * executable then runs the same generated code on many independent states. */
+lnc_value *lnc_aot_pool(lnc_state *S, int id, int npool, int nconst);
 void lnc_setargs(lnc_state *S, int argc, char **argv);
 void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);
 void lnc_pushroot(lnc_state *S, lnc_value v);
@@ -446,6 +486,20 @@ lnc_upval *lnc_newupval(lnc_state *S, lnc_value v);
 lnc_value lnc_newfile(lnc_state *S, FILE *fp, int is_std);
 lnc_value lnc_newpipe(lnc_state *S, FILE *fp);void lnc_checkgc(lnc_state *S);
 void lnc_fullgc(lnc_state *S);
+
+#ifdef LNC_INTEROP
+/* Interop extension: see the tag block above. */
+/* Called by the collector just before a thread object is freed, so the SDK can
+ * release the API state it keeps for that thread (lnc_api.c). */
+void lnc_interop_thread_freed(lnc_state *S, lnc_thread *t);
+/* Unlinks and frees one root block registered with lnc_addroot. */
+void lnc_removeroot(lnc_state *S, lnc_rootblock *rb);
+lnc_value lnc_newuserdata(lnc_state *S, size_t size, int nuvalue);
+lnc_value lnc_newlightud(void *p);
+void *lnc_touserdata(lnc_value v);
+int lnc_isuserdata(lnc_value v);
+int lnc_islightud(lnc_value v);
+#endif
 
 /* Frames and calls --------------------------------------------------- */
 

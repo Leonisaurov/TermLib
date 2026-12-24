@@ -1,0 +1,339 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index dfb44de..e27d905 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -27,6 +27,13 @@ cmake_minimum_required(VERSION 3.1)
+ 
+ project(love)
+ 
++# LuaNC Native: build the SDK and link the engine against it instead of
++# LuaJIT/Lua 5.1.
++if(LUANC_SDK_DIR)
++	add_subdirectory(${LUANC_SDK_DIR} ${CMAKE_BINARY_DIR}/luanc)
++	add_compile_definitions(LOVE_LUANC=1)
++endif()
++
+ set(LOVE_EXE_NAME love)
+ set(LOVE_LIB_NAME liblove)
+ 
+@@ -234,7 +241,11 @@ Please see https://github.com/love2d/megasource
+ 		)
+ 	endif()
+ 
+-	if(LOVE_JIT)
++	if(LUANC_SDK_DIR)
++		# LuaNC Native: the SDK target provides the Lua C API.
++		set(LOVE_LUA_LIBRARY luanc)
++		set(LOVE_LUA_INCLUDE_DIR ${LUANC_SDK_DIR}/include)
++	elseif(LOVE_JIT)
+ 		find_package(LuaJIT REQUIRED)
+ 		set(LOVE_LUA_LIBRARY ${LUAJIT_LIBRARY})
+ 		set(LOVE_LUA_INCLUDE_DIR ${LUAJIT_INCLUDE_DIR})
+@@ -1802,6 +1813,34 @@ endif()
+ # love (executable)
+ #
+ add_executable(${LOVE_EXE_NAME} WIN32 src/love.cpp ${LOVE_RC})
++if(LUANC_AOT_SOURCE)
++	# The registry calls the SDK from the engine's Lua wrapper
++	# (luax_runwrapper).  On Windows liblove is a DLL and an executable
++	# cannot export symbols back to it without an extra import library; on
++	# macOS a dylib may not leave symbols undefined either.  So on those
++	# platforms the registry is compiled into the engine library; on the
++	# others it stays in the executable.
++	set(LUANC_AOT_TARGET ${LOVE_EXE_NAME})
++	if(WIN32 OR APPLE)
++		set(LUANC_AOT_TARGET ${LOVE_LIB_NAME})
++	endif()
++	target_sources(${LUANC_AOT_TARGET} PRIVATE ${LUANC_AOT_SOURCE})
++	# The generated registry includes the runtime's internal header: a
++	# source tree keeps it next to the SDK, an installed prefix at
++	# <sdk>/runtime.
++	set(LUANC_RUNTIME_INCLUDE ${LUANC_SDK_DIR}/../src/luanc/backend/c/runtime)
++	if(EXISTS ${LUANC_SDK_DIR}/runtime/luanc_rt.h)
++		set(LUANC_RUNTIME_INCLUDE ${LUANC_SDK_DIR}/runtime)
++	endif()
++	target_include_directories(${LUANC_AOT_TARGET} PRIVATE ${LUANC_RUNTIME_INCLUDE})
++endif()
++if(WIN32)
++	# PE does not interpose symbols like ELF: without this export the
++	# executable links its own copy of the SDK (love.cpp uses
++	# luaL_newstate) and the runtime's globals exist twice (the fiber
++	# entry saw a different lnc_boot and crashed).
++	set_property(TARGET ${LOVE_LIB_NAME} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--export-all-symbols")
++endif()
+ target_link_libraries(${LOVE_EXE_NAME} ${LOVE_LIB_NAME})
+ set_target_properties(${LOVE_EXE_NAME} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+ 
+diff --git a/src/common/runtime.cpp b/src/common/runtime.cpp
+index 0915f7b..4297ace 100644
+--- a/src/common/runtime.cpp
++++ b/src/common/runtime.cpp
+@@ -36,6 +36,12 @@
+ #include <cmath>
+ #include <sstream>
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: resolves an embedded Lua snippet precompiled into the
++// executable; returns 0 when the name is not in the AOT registry.
++extern "C" int lnc_aot_push_named(lua_State *L, const char *name);
++#endif
++
+ // VS2013 doesn't support alignof
+ #if defined(_MSC_VER) && _MSC_VER <= 1800
+ #define LOVE_ALIGNOF(x) __alignof(x)
+@@ -585,6 +591,13 @@ int luax_table_insert(lua_State *L, int tindex, int vindex, int pos)
+ 
+ int luax_register_searcher(lua_State *L, lua_CFunction f, int pos)
+ {
++#ifdef LOVE_LUANC
++	// Strict AOT: engine and game modules come from the AOT registry via
++	// package.preload, and the LuaNC runtime's require does not expose a
++	// package.searchers table.  There is no source searcher to register.
++	(void) L; (void) f; (void) pos;
++	return 0;
++#else
+ 	// Add the package loader to the package.loaders table.
+ 	lua_getglobal(L, "package");
+ 
+@@ -607,6 +620,7 @@ int luax_register_searcher(lua_State *L, lua_CFunction f, int pos)
+ 	luax_table_insert(L, -2, -1, pos);
+ 	lua_pop(L, 3);
+ 	return 0;
++#endif
+ }
+ 
+ void luax_rawnewtype(lua_State *L, love::Type &type, love::Object *object)
+@@ -996,6 +1010,9 @@ void luax_runwrapper(lua_State *L, const char *filedata, size_t datalen, const c
+ 	{
+ 		std::string chunkname = std::string("=[love \"") + std::string(filename) + std::string("\"]");
+ 
++#ifdef LOVE_LUANC
++		if (!lnc_aot_push_named(L, filename))
++#endif
+ 		luaL_loadbuffer(L, filedata, datalen, chunkname.c_str());
+ 		lua_pushvalue(L, -2);
+ 		if (ffifuncs != nullptr)
+diff --git a/src/love.cpp b/src/love.cpp
+index 97673a3..e8b7a8c 100644
+--- a/src/love.cpp
++++ b/src/love.cpp
+@@ -32,6 +32,11 @@ extern "C" {
+ 	#include <lauxlib.h>
+ }
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: registers the AOT-compiled engine snippets and game modules.
++extern "C" void lnc_aot_setup(lua_State *L);
++#endif
++
+ #ifdef LOVE_WINDOWS
+ #include <windows.h>
+ #endif // LOVE_WINDOWS
+@@ -163,6 +168,12 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	lua_State *L = luaL_newstate();
+ 	luaL_openlibs(L);
+ 
++#ifdef LOVE_LUANC
++	// Install the AOT registry before anything requires an embedded Lua
++	// snippet: love itself loads Data.lua while "love" is required.
++	lnc_aot_setup(L);
++#endif
++
+ 	// LuaJIT-specific setup needs to be done as early as possible - before
+ 	// get_app_arguments because that loads external library code. This is also
+ 	// loaded inside love's Lua threads. Note that it doesn't use the love table.
+@@ -209,6 +220,11 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	lua_pushstring(L, "love");
+ 	lua_call(L, 1, 1); // leave the returned table on the stack.
+ 
++#ifdef LOVE_LUANC
++	lua_pushboolean(L, 1);
++	lua_setfield(L, -2, "_aot_game");
++#endif
++
+ 	// Add love._exe = true.
+ 	// This indicates that we're running the standalone version of love, and not
+ 	// the library version.
+@@ -226,16 +242,21 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	lua_call(L, 1, 1);
+ 
+ 	// Turn the returned boot function into a coroutine and call it until done.
++	// The boot function must run *inside* the coroutine: it yields after every
++	// iteration of its root loop.  (LuaNC: lua_newthread, then move the
++	// function to the thread with lua_xmove, then resume the thread.)
+ 	lua_newthread(L);
+ 	lua_pushvalue(L, -2);
+-	int stackpos = lua_gettop(L);
+-	int nres;
+-	while (love::luax_resume(L, 0, &nres) == LUA_YIELD)
+-#if LUA_VERSION_NUM >= 504
+-		lua_pop(L, nres);
+-#else
+-		lua_pop(L, lua_gettop(L) - stackpos);
+-#endif
++	lua_State *bootthread = lua_tothread(L, -2);
++	lua_xmove(L, bootthread, 1);
++	int stackpos = lua_gettop(L) + 1;
++	int nres = 0;
++	int bootstatus;
++	while ((bootstatus = love::luax_resume(bootthread, 0, &nres)) == LUA_YIELD)
++		lua_pop(bootthread, nres);
++	if (bootstatus != LUA_OK)
++		nres = 1; // the error object is on the thread
++	lua_xmove(bootthread, L, nres);
+ 
+ 	retval = 0;
+ 	DoneAction done = DONE_QUIT;
+diff --git a/src/modules/filesystem/wrap_Filesystem.cpp b/src/modules/filesystem/wrap_Filesystem.cpp
+index 6a448f4..f20f81e 100644
+--- a/src/modules/filesystem/wrap_Filesystem.cpp
++++ b/src/modules/filesystem/wrap_Filesystem.cpp
+@@ -611,10 +611,21 @@ int w_lines(lua_State *L)
+ 	return 1;
+ }
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: resolves a game module precompiled into the executable.
++extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
++#endif
++
+ int w_load(lua_State *L)
+ {
+ 	std::string filename = std::string(luaL_checkstring(L, 1));
+ 
++#ifdef LOVE_LUANC
++	// Strict AOT: a compiled module loads without its source on disk.
++	if (lnc_aot_push_game(L, filename.c_str()))
++		return 1;
++#endif
++
+ 	Data *data = nullptr;
+ 	try
+ 	{
+diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
+index 038cab6..946403f 100644
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -113,7 +113,9 @@ function love.boot()
+ 	-- before the save directory (the identity should be appended.)
+ 	pcall(love.filesystem.setIdentity, identity, true)
+ 
+-	if can_has_game and not (love.filesystem.getInfo("main.lua") or love.filesystem.getInfo("conf.lua")) then
++	-- LuaNC Native: when the game was compiled ahead of time there is no
++	-- main.lua on disk; the AOT registry provides it.
++	if can_has_game and not (love._aot_game or love.filesystem.getInfo("main.lua") or love.filesystem.getInfo("conf.lua")) then
+ 		no_game_code = true
+ 	end
+ 
+@@ -319,7 +321,7 @@ function love.init()
+ 	if love.filesystem then
+ 		love.filesystem._setAndroidSaveExternal(c.externalstorage)
+ 		love.filesystem.setIdentity(c.identity or love.filesystem.getIdentity(), c.appendidentity)
+-		if love.filesystem.getInfo("main.lua") then
++		if love._aot_game or love.filesystem.getInfo("main.lua") then
+ 			require("main")
+ 		end
+ 	end
+diff --git a/src/modules/thread/LuaThread.cpp b/src/modules/thread/LuaThread.cpp
+index 79bc4d0..9465fe0 100644
+--- a/src/modules/thread/LuaThread.cpp
++++ b/src/modules/thread/LuaThread.cpp
+@@ -27,6 +27,20 @@ extern "C" int luaopen_love(lua_State * L);
+ extern "C" int luaopen_love_jitsetup(lua_State * L);
+ #endif // LOVE_BUILD_STANDALONE
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: a thread state is an independent runtime state that shares
++// the compiled machine code.  The AOT registry installs itself in every
++// state (its constant pools are per state), the engine modules a thread
++// requires are preloaded explicitly (there is no C searcher to find their
++// symbols), and the thread body must be a module compiled ahead of time -
++// no source is parsed at run time.
++extern "C" void lnc_aot_setup(lua_State *L);
++extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
++extern "C" int luaopen_love_thread(lua_State *L);
++extern "C" int luaopen_love_filesystem(lua_State *L);
++#endif
++
++
+ namespace love
+ {
+ namespace thread
+@@ -54,6 +68,12 @@ void LuaThread::threadFunction()
+ 	lua_State *L = luaL_newstate();
+ 	luaL_openlibs(L);
+ 
++#ifdef LOVE_LUANC
++	lnc_aot_setup(L);
++	luax_preload(L, luaopen_love_thread, "love.thread");
++	luax_preload(L, luaopen_love_filesystem, "love.filesystem");
++#endif
++
+ #ifdef LOVE_BUILD_STANDALONE
+ 	// Call LuaJIT-specific setup again. While it's quite late to call it at
+ 	// this point, it still needed to turn off JIT compilation (if necessary)
+@@ -79,12 +99,24 @@ void LuaThread::threadFunction()
+ 	lua_pushcfunction(L, luax_traceback);
+ 	int tracebackidx = lua_gettop(L);
+ 
++#ifdef LOVE_LUANC
++	/* LÖVE names the body "@file.lua"; the AOT registry keys it by path. */
++	const char *key = name.c_str();
++	if (key[0] == '@') key++;
++	if (!lnc_aot_push_game(L, key))
++	{
++		error = "thread code '" + name + "' is not compiled into this executable (strict AOT)";
++		haserror = true;
++	}
++	else
++#else
+ 	if (luaL_loadbuffer(L, (const char *) code->getData(), code->getSize(), name.c_str()) != 0)
+ 	{
+ 		error = luax_tostring(L, -1);
+ 		haserror = true;
+ 	}
+ 	else
++#endif
+ 	{
+ 		int pushedargs = (int) args.size();
+ 
+diff --git a/src/modules/thread/wrap_ThreadModule.cpp b/src/modules/thread/wrap_ThreadModule.cpp
+index 6994b0d..bbdb985 100644
+--- a/src/modules/thread/wrap_ThreadModule.cpp
++++ b/src/modules/thread/wrap_ThreadModule.cpp
+@@ -37,6 +37,12 @@ namespace thread
+ 
+ #define instance() (Module::getInstance<ThreadModule>(Module::M_THREAD))
+ 
++#ifdef LOVE_LUANC
++// LuaNC Native: a thread body compiled ahead of time is known by name even
++// when the game ships no Lua source.
++extern "C" int lnc_aot_push_game(lua_State *L, const char *name);
++#endif
++
+ int w_newThread(lua_State *L)
+ {
+ 	std::string name = "Thread code";
+@@ -48,6 +54,22 @@ int w_newThread(lua_State *L)
+ 		const char *str = lua_tolstring(L, 1, &slen);
+ 
+ 		// Treat the string as Lua code if it's long or has a newline.
++#ifdef LOVE_LUANC
++		// A short string without a newline is a filename.  In strict AOT mode
++		// the body is a module compiled into the executable, so the source
++		// file need not exist on disk: replace the name with an empty
++		// FileData of the same name, which is the registry key.
++		if (slen < 1024 && !memchr(str, '\n', slen) && str[0] != '\0'
++		    && lnc_aot_push_game(L, str))
++		{
++			love::filesystem::FileData *fd = new love::filesystem::FileData(0, std::string(str));
++			lua_pop(L, 1); // the pushed function
++			luax_pushtype(L, fd);
++			fd->release();
++			lua_replace(L, 1);
++		}
++		else
++#endif
+ 		if (slen >= 1024 || memchr(str, '\n', slen))
+ 		{
+ 			// Construct a FileData from the string.

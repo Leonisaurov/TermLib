@@ -44,6 +44,21 @@ end
 
 local OPT_FLAGS = { [0] = "-O0", [1] = "-O1", [2] = "-O2", [3] = "-O3" }
 
+-- Host system name, once.  Only used to pick link flags that differ between
+-- ELF and Mach-O; the compiler itself is a host tool, so `uname` is available
+-- wherever it runs.
+local host_system
+local function host_os()
+  if host_system then return host_system end
+  host_system = ""
+  local p = io.popen("uname -s 2>/dev/null")
+  if p then
+    host_system = (p:read("*l") or ""):gsub("%s+$", "")
+    p:close()
+  end
+  return host_system
+end
+
 local RUNTIME_SOURCES = require("luanc.backend.c.signature").SOURCES
 
 local function readfile(path)
@@ -99,6 +114,20 @@ function M.build_units(units, opts)
   -- A Native Dynamic host carries the loader and resolves loaded modules'
   -- symbols from itself, so it exports its runtime symbols.
   if opts.mode == "dynamic" then cflags = cflags .. " -DLNC_DYNAMIC=1" end
+  -- Native modules (compiler/interop): the runtime is built with its
+  -- guarded interop extension and the SDK headers are on the include path.
+  local interop = opts.interop
+  local interop_dir
+  if interop then
+    -- An installation sets LUANC_INTEROP_DIR; in a checkout the SDK sits
+    -- next to the compiler (compiler/interop).
+    interop_dir = os.getenv("LUANC_INTEROP_DIR")
+      or runtime:gsub("/src/luanc/backend/c/runtime$", "/interop")
+    cflags = cflags .. " -DLNC_INTEROP=1 -I" .. shquote(interop_dir .. "/include")
+    for _, inc in ipairs(interop.include or {}) do
+      cflags = cflags .. " -I" .. shquote(inc)
+    end
+  end
   -- The CLI enables the object cache for ordinary compiles (reusing the
   -- runtime objects across invocations) without the whole-artifact cache.
   local cache = (opts.cache or opts.cache_objects) and require("luanc.cache") or nil
@@ -117,6 +146,7 @@ function M.build_units(units, opts)
     return hdrsig
   end
   local objects = {}
+  local linkflags = {}
 
   local function compile_object(keyparts, src, tag, extra)
     local obj = dir .. "/" .. tag .. ".o"
@@ -145,6 +175,64 @@ function M.build_units(units, opts)
         runtime_sig_define(sig))
     end
   end
+  -- Native modules: the SDK implementation, the per-executable preload glue
+  -- and every C source of every declared module.
+  if interop then
+    local sdk_sig = {}
+    for _, f in ipairs({ "lnc_api.c", "lnc_aux.c" }) do
+      local src = interop_dir .. "/src/" .. f
+      local data = readfile(src)
+      sdk_sig[#sdk_sig + 1] = f
+      sdk_sig[#sdk_sig + 1] = data or ""
+    end
+    for _, h in ipairs({ "lnc.h", "lnc_aux.h", "lnc_host.h" }) do
+      local data = readfile(interop_dir .. "/include/luanc/" .. h)
+      sdk_sig[#sdk_sig + 1] = h
+      sdk_sig[#sdk_sig + 1] = data or ""
+    end
+    for _, f in ipairs({ "lnc_api.c", "lnc_aux.c" }) do
+      objects[#objects + 1] = compile_object(
+        { "luanc-interop-object", f, table.concat(sdk_sig, "\0"), cc, opt, cflags },
+        interop_dir .. "/src/" .. f, "iop_" .. f:gsub("%.c$", ""), "")
+    end
+    do
+      local glue = {}
+      glue[#glue + 1] = '#include "luanc_rt.h"'
+      glue[#glue + 1] = '#include "luanc/lnc_host.h"'
+      for _, m in ipairs(interop.modules or {}) do
+        local open = m.open or ("luaopen_" .. tostring(m.name):gsub("[%.%-]", "_"))
+        glue[#glue + 1] = string.format("extern int %s(lua_State *L);", open)
+      end
+      glue[#glue + 1] = "void lnc_interop_open(lnc_state *S) {"
+      for _, m in ipairs(interop.modules or {}) do
+        local open = m.open or ("luaopen_" .. tostring(m.name):gsub("[%.%-]", "_"))
+        local name = tostring(m.name):gsub("\\", "\\\\"):gsub('"', '\\"')
+        glue[#glue + 1] = string.format("  lnc_interop_register(S, \"%s\", %s);",
+          name, open)
+      end
+      glue[#glue + 1] = "}"
+      local text = table.concat(glue, "\n") .. "\n"
+      write_file(dir .. "/interop_glue.c", text)
+      objects[#objects + 1] = compile_object(
+        cache and { "luanc-interop-glue", text, get_hdrsig(), cc, opt, cflags } or nil,
+        dir .. "/interop_glue.c", "iop_glue", "")
+    end
+    for _, m in ipairs(interop.modules or {}) do
+      local extra = {}
+      for _, inc in ipairs(m.include or {}) do extra[#extra + 1] = "-I" .. shquote(inc) end
+      for _, def in ipairs(m.defines or {}) do extra[#extra + 1] = "-D" .. def end
+      local extrastr = table.concat(extra, " ")
+      for _, src in ipairs(m.sources or {}) do
+        local data = readfile(src)
+        objects[#objects + 1] = compile_object(
+          { "luanc-interop-module", m.name, src, data or "", extrastr, cc, opt, cflags },
+          src, "mod_" .. tostring(m.name):gsub("[^%w]", "_") .. "_" .. #objects,
+          extrastr)
+      end
+      for _, l in ipairs(m.ldflags or {}) do linkflags[#linkflags + 1] = l end
+    end
+    for _, l in ipairs(interop.ldflags or {}) do linkflags[#linkflags + 1] = l end
+  end
   -- Shared objects (Native Dynamic modules) are position independent and
   -- carry no runtime: the host already has the only copy.
   local extra = opts.shared and "-fPIC" or ""
@@ -158,25 +246,36 @@ function M.build_units(units, opts)
 
   local quoted = {}
   for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
+  local extraflags = table.concat(linkflags, " ")
+  if extraflags ~= "" then extraflags = " " .. extraflags end
   local link
   -- LUANC_DYNLINK=ld: link a dynamic module with the system linker
   -- directly, skipping the compiler driver and its startup files (a
   -- measured 25 ms per load on Linux).  cc remains the default and the
   -- portable path.
   local dynlinker = os.getenv("LUANC_DYNLINK")
-  if opts.shared and dynlinker == "ld" and package.config:sub(1, 1) == "/" then
-    link = string.format("ld -shared -Bsymbolic -z noexecstack -o %s %s -lm",
-      shquote(output), table.concat(quoted, " "))
+  if opts.shared and dynlinker == "ld" and package.config:sub(1, 1) == "/"
+     and host_os() ~= "Darwin" then
+    link = string.format("ld -shared -Bsymbolic -z noexecstack -o %s %s%s -lm",
+      shquote(output), table.concat(quoted, " "), extraflags)
   elseif opts.shared then
-    -- -Bsymbolic: the module's own references bind to its own definitions.
-    -- Without it, ELF interposition resolves e.g. lnc_unit_0_init to the
-    -- host executable's copy and the module's constant pools stay empty.
-    link = string.format("%s %s %s -shared -Wl,-Bsymbolic -o %s %s -lm", cc, opt, cflags,
-      shquote(output), table.concat(quoted, " "))
+    if host_os() == "Darwin" then
+      -- Mach-O has no -Bsymbolic and no shared-object interposition: a
+      -- bundle resolves the host's runtime symbols at load time instead.
+      link = string.format(
+        "%s %s %s -bundle -undefined dynamic_lookup -o %s %s%s -lm", cc, opt,
+        cflags, shquote(output), table.concat(quoted, " "), extraflags)
+    else
+      -- -Bsymbolic: the module's own references bind to its own definitions.
+      -- Without it, ELF interposition resolves e.g. lnc_unit_0_init to the
+      -- host executable's copy and the module's constant pools stay empty.
+      link = string.format("%s %s %s -shared -Wl,-Bsymbolic -o %s %s%s -lm", cc, opt, cflags,
+        shquote(output), table.concat(quoted, " "), extraflags)
+    end
   else
     local export = opts.mode == "dynamic" and " -rdynamic" or ""
-    link = string.format("%s %s %s%s -o %s %s -lm", cc, opt, cflags, export,
-      shquote(output), table.concat(quoted, " "))
+    link = string.format("%s %s %s%s -o %s %s%s -lm", cc, opt, cflags, export,
+      shquote(output), table.concat(quoted, " "), extraflags)
   end
   -- Kept in the build directory (removed on success) so a failing link can
   -- be inspected exactly as it was executed.

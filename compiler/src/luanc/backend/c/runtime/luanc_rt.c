@@ -71,6 +71,9 @@ static void lnc_markobj(lnc_state *S, lnc_gcobj *o);
 static void lnc_markvalue(lnc_state *S, lnc_value v) {
   switch (v.tag) {
     case LNC_TSTR: case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA:
+#endif
       lnc_markobj(S, v.u.gc);
       break;
     default: break;
@@ -144,6 +147,9 @@ static int lnc_cleared(lnc_state *S, lnc_value v) {
       ((lnc_gcobj *)v.u.gc)->marked = 1;
       return 0;
     case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD:
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA:
+#endif
       return !v.u.gc->marked;
     default:
       return 0;
@@ -189,10 +195,10 @@ static void lnc_markthread(lnc_state *S, lnc_thread *t) {
   }
   for (i = 0; i < stacktop; i++) lnc_markvalue(S, stack[i]);
   for (; fr; fr = fr->prev) {
-    for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
-    /* the running function's closure: after a tail call it may exist only
-     * here (AddressSanitizer caught debug.getinfo reading it) */
+    /* Same as the current thread's frames: the running closure is a C
+     * pointer in the frame, not a stack slot. */
     if (fr->cl) lnc_markobj(S, &fr->cl->hdr);
+    for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
     if (fr->cells) {
       for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
     }
@@ -243,6 +249,15 @@ static void lnc_propagate(lnc_state *S) {
       case LNC_GCTHREAD:
         lnc_markthread(S, (lnc_thread *)o);
         break;
+#ifdef LNC_INTEROP
+      case LNC_GCUSERDATA: {
+        lnc_udata *u = (lnc_udata *)o;
+        int k;
+        lnc_markobj(S, (lnc_gcobj *)u->metatable);
+        for (k = 0; k < u->nuvalue; k++) lnc_markvalue(S, u->uv[k]);
+        break;
+      }
+#endif
       default:
         break;
     }
@@ -272,7 +287,11 @@ static void lnc_converge_ephemerons(lnc_state *S) {
           if (n->value.tag == LNC_TSTR) {
             lnc_markobj(S, n->value.u.gc);
           } else if ((n->value.tag == LNC_TTABLE || n->value.tag == LNC_TFUNC ||
-                      n->value.tag == LNC_TFILE) && !n->value.u.gc->marked) {
+                      n->value.tag == LNC_TFILE
+#ifdef LNC_INTEROP
+                      || n->value.tag == LNC_TUSERDATA
+#endif
+                      ) && !n->value.u.gc->marked) {
             lnc_markobj(S, n->value.u.gc);
             changed = 1;
           }
@@ -354,8 +373,16 @@ static void lnc_finobj_remove(lnc_state *S, lnc_gcobj *o) {
 static void lnc_call_finalizer(lnc_state *S, lnc_gcobj *o) {
   lnc_value v, mm;
   lnc_value base[3];
-  if (o->type != LNC_GCTABLE) return;
-  v = lnc_tablev((lnc_table *)o);
+#ifdef LNC_INTEROP
+  if (o->type == LNC_GCUSERDATA) {
+    v = lnc_gcv(LNC_TUSERDATA, o);
+  } else
+#endif
+  if (o->type == LNC_GCTABLE) {
+    v = lnc_tablev((lnc_table *)o);
+  } else {
+    return;
+  }
   mm = lnc_metamethod(S, v, "__gc");
   if (mm.tag == LNC_TNIL) return;
   base[0] = mm;
@@ -401,8 +428,12 @@ void lnc_fullgc(lnc_state *S) {
   lnc_markobj(S, (lnc_gcobj *)S->loaded);
   lnc_markobj(S, (lnc_gcobj *)S->loading);
   for (fr = S->frames; fr; fr = fr->prev) {
-    for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
+    /* The running closure is a C pointer in the frame, not a stack slot:
+     * without this a collection during the call could free the function
+     * that is executing (reached by lazy pool initialization under GC
+     * stress). */
     if (fr->cl) lnc_markobj(S, &fr->cl->hdr);
+    for (i = 0; i < fr->n; i++) lnc_markvalue(S, fr->r[i]);
     if (fr->cells) {
       for (i = 0; i < fr->ncells; i++) if (fr->cells[i]) lnc_markobj(S, &fr->cells[i]->hdr);
     }
@@ -509,10 +540,20 @@ void lnc_fullgc(lnc_state *S) {
           }
           case LNC_GCTHREAD: {
             lnc_thread *t = (lnc_thread *)o;
+#ifdef LNC_INTEROP
+            lnc_interop_thread_freed(S, t);
+#endif
             lnc_thread_free_contents(S, t);
             lnc_memfree(S, o, sizeof(lnc_thread));
             break;
           }
+#ifdef LNC_INTEROP
+          case LNC_GCUSERDATA: {
+            lnc_udata *u = (lnc_udata *)o;
+            lnc_memfree(S, o, u->total);
+            break;
+          }
+#endif
           default: lnc_memfree(S, o, 0); break;
         }
       }
@@ -540,7 +581,7 @@ void lnc_fullgc(lnc_state *S) {
 }
 
 void lnc_checkgc(lnc_state *S) {
-  if (!S->gc_enabled) return;
+  if (!S->gc_enabled || S->gcstop) return;
   if (S->gc_running) return;
   if (S->gc_stress > 0) {
     S->gc_stress_count++;
@@ -616,6 +657,11 @@ lnc_state *lnc_newstate(void) {
   return S;
 }
 
+#ifdef LNC_DYNAMIC
+/* Defined with lnc_load_dynamic below; the shutdown path frees its nodes. */
+static void lnc_dynmods_free(void *head);
+#endif
+
 void lnc_closestate(lnc_state *S) {
   lnc_gcobj *o;
   /* Closing the state runs every pending finalizer, reachable or not, in
@@ -638,9 +684,19 @@ void lnc_closestate(lnc_state *S) {
       case LNC_GCCLOSURE: lnc_freeclosure(S, (lnc_closure *)o); break;
       case LNC_GCUPVAL: free(o); break;
       case LNC_GCTHREAD:
+#ifdef LNC_INTEROP
+        lnc_interop_thread_freed(S, (lnc_thread *)o);
+#endif
         lnc_thread_free_contents(S, (lnc_thread *)o);
         free(o);
         break;
+#ifdef LNC_INTEROP
+      case LNC_GCUSERDATA: {
+        lnc_udata *u = (lnc_udata *)o;
+        free(u);
+        break;
+      }
+#endif
       default: free(o); break;
     }
     o = next;
@@ -650,6 +706,13 @@ void lnc_closestate(lnc_state *S) {
     S->rootblocks = n->next;
     free(n);
   }
+  if (S->aot_pools) {
+    int i;
+    for (i = 0; i < S->aot_npools; i++) free(S->aot_pools[i]);
+    free(S->aot_pools);
+    S->aot_pools = NULL;
+    S->aot_npools = 0;
+  }
   free(S->markstack);
   free(S->weaklist);
   free(S->tailbuf);
@@ -658,6 +721,13 @@ void lnc_closestate(lnc_state *S) {
   free(S->stack);
   free(S->finobj);
   free(S->strt);
+#ifdef LNC_DYNAMIC
+  /* The dlopen handles stay loaded (their code may be referenced by closures
+   * until the process ends), but the per-state bookkeeping is this state's
+   * memory and goes with it. */
+  lnc_dynmods_free(S->dynmods);
+  S->dynmods = NULL;
+#endif
   if (S->gc_stats) {
     static const char *tnames[] = { "?", "str", "table", "closure", "upval", "file", "thread" };
     int ti;
@@ -674,6 +744,29 @@ void lnc_closestate(lnc_state *S) {
     }
   }
   free(S);
+}
+
+#ifdef LNC_INTEROP
+void lnc_removeroot(lnc_state *S, lnc_rootblock *rb) {
+  lnc_rootblock **p = &S->rootblocks;
+  while (*p && *p != rb) p = &(*p)->next;
+  if (*p) { *p = rb->next; free(rb); }
+}
+#endif
+
+lnc_value *lnc_aot_pool(lnc_state *S, int id, int npool, int nconst) {
+  if (!S->aot_pools) {
+    if (id >= npool) lnc_runtime_error(S, "AOT pool id out of range");
+    S->aot_pools = (lnc_value **)calloc((size_t)npool, sizeof(lnc_value *));
+    if (!S->aot_pools) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    S->aot_npools = npool;
+  }
+  if (!S->aot_pools[id]) {
+    S->aot_pools[id] = (lnc_value *)calloc((size_t)nconst, sizeof(lnc_value));
+    if (!S->aot_pools[id]) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+    lnc_addroot(S, S->aot_pools[id], nconst);
+  }
+  return S->aot_pools[id];
 }
 
 void lnc_addroot(lnc_state *S, lnc_value *values, int n) {
@@ -995,7 +1088,7 @@ lnc_value lnc_rawget(lnc_state *S, lnc_value tv, lnc_value kv) {
   return lnc_table_rawget(t, kv);
 }
 
-void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
+static void lnc_rawset_body(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
   lnc_table *t = lnc_as_table(tv);
   lnc_value k = lnc_normkey(kv);
   if (!t) lnc_runtime_error(S, "bad argument (table expected, got %s)", lnc_objtypename(S, tv));
@@ -1020,6 +1113,18 @@ void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
     return;
   }
   lnc_table_hashset(S, t, k, vv);
+}
+
+void lnc_rawset(lnc_state *S, lnc_value tv, lnc_value kv, lnc_value vv) {
+  /* The key and the value may be fresh objects held only in C locals, and
+   * growing the table allocates: a collection must not run and free them
+   * mid-operation.  Nothing here calls back into Lua, so a short pause of
+   * the collector is enough (and is restored even when the operation
+   * raises, by the protected-call error path). */
+  int stop = S->gcstop;
+  S->gcstop = stop + 1;
+  lnc_rawset_body(S, tv, kv, vv);
+  S->gcstop = stop;
 }
 
 int64_t lnc_rawlen(lnc_state *S, lnc_value tv) {
@@ -1118,6 +1223,52 @@ lnc_value lnc_newpipe(lnc_state *S, FILE *fp) {
   ((lnc_file *)v.u.gc)->is_pipe = 1;
   return v;
 }
+
+#ifdef LNC_INTEROP
+/* Full userdata (interop extension): metatable, `nuvalue` user values and
+ * `size` bytes of payload, all in one GC allocation.  The payload is aligned
+ * for any C type and its address is stable for the object's lifetime. */
+lnc_value lnc_newuserdata(lnc_state *S, size_t size, int nuvalue) {
+  size_t off, total, align = _Alignof(max_align_t);
+  lnc_udata *u;
+  int i;
+  if (nuvalue < 0) nuvalue = 0;
+  off = offsetof(lnc_udata, uv) + (size_t)nuvalue * sizeof(lnc_value);
+  off = (off + align - 1) & ~(align - 1);
+  total = off + size;
+  lnc_checkgc(S);
+  u = (lnc_udata *)lnc_gcnew(S, LNC_GCUSERDATA, total);
+  u->metatable = NULL;
+  u->len = size;
+  u->nuvalue = nuvalue;
+  u->total = total;
+  for (i = 0; i < nuvalue; i++) u->uv[i] = lnc_nilv();
+  memset((char *)u + off, 0, size);
+  return lnc_gcv(LNC_TUSERDATA, u);
+}
+
+lnc_value lnc_newlightud(void *p) {
+  lnc_value v;
+  v.tag = LNC_TLIGHTUD;
+  v.u.gc = (lnc_gcobj *)p;
+  return v;
+}
+
+void *lnc_touserdata(lnc_value v) {
+  if (v.tag == LNC_TLIGHTUD) return (void *)v.u.gc;
+  if (v.tag == LNC_TUSERDATA) {
+    lnc_udata *u = (lnc_udata *)v.u.gc;
+    size_t off = offsetof(lnc_udata, uv) + (size_t)u->nuvalue * sizeof(lnc_value);
+    size_t align = _Alignof(max_align_t);
+    off = (off + align - 1) & ~(align - 1);
+    return (char *)u + off;
+  }
+  return NULL;
+}
+
+int lnc_isuserdata(lnc_value v) { return v.tag == LNC_TUSERDATA; }
+int lnc_islightud(lnc_value v) { return v.tag == LNC_TLIGHTUD; }
+#endif
 
 lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   lnc_closure *c;
@@ -1323,6 +1474,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   int have_tailframe = 0;
   lnc_frame tailfr;
   const char *tailwhere_kept = NULL;
+  int rooted = 0;
   {
     /* Lua calls are C calls: detect C stack exhaustion before it crashes.
      * While a message handler runs after an overflow, the reference still
@@ -1335,16 +1487,19 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (S->errhandling > 0) limit_ += ((size_t)768 << 10);
     if ((size_t)used_ > limit_) lnc_runtime_error(S, "stack overflow");
   }
-  {
+  if (!lnc_in_stack(S, base)) {
     /* base may live in a plain C array (the generated main does this), which
-     * the GC does not scan.  Root the function and its arguments across the
-     * collection below: no frame exists yet to keep them alive. */
+     * the GC does not scan.  Root the function and its arguments for the
+     * whole call, not just the collection below: the running frame keeps the
+     * closure in C memory, so a collection during the call could free it
+     * (heap-use-after-free in debug.getinfo under GC stress).  On error the
+     * roots are dropped by the protected call that catches it (ntemp). */
     int i;
     for (i = 0; i <= nargs; i++) lnc_pushroot(S, base[i]);
-    lnc_checkgc(S);
-    for (i = 0; i <= nargs; i++) lnc_poproot(S);
+    rooted = nargs + 1;
   }
   outowner = lnc_owner_frame(S, outbase);
+  lnc_checkgc(S);
   if (nres >= 0) {
     outcap = nres;
   } else if (lnc_in_stack(S, outbase)) {
@@ -1500,6 +1655,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     if (nres >= 0) {
       int i;
       for (i = n; i < outcap; i++) outbase[i] = lnc_nilv();
+      if (rooted) S->ntemp -= rooted;
       return nres;
     }
     /* Publish the results just written: the caller frame must keep them
@@ -1512,6 +1668,7 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
         outowner->n = end - outowner->base;
       if (end > S->stacktop) S->stacktop = end;
     }
+    if (rooted) S->ntemp -= rooted;
     return n;
   }
 }
@@ -1641,6 +1798,9 @@ const char *lnc_typename(lnc_value v) {
     case LNC_TTABLE: return "table";
     case LNC_TFUNC: return "function";
     case LNC_TFILE: case LNC_TLIGHT: return "userdata";
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA: return "userdata";
+#endif
     case LNC_TTHREAD: return "thread";
     default: return "?";
   }
@@ -1854,6 +2014,9 @@ lnc_table *lnc_getmetatable(lnc_state *S, lnc_value v) {
   if (v.tag == LNC_TTABLE) return ((lnc_table *)v.u.gc)->metatable;
   if (v.tag == LNC_TSTR) return S->string_meta;
   if (v.tag == LNC_TFILE) return S->file_meta;
+#ifdef LNC_INTEROP
+  if (v.tag == LNC_TUSERDATA) return ((lnc_udata *)v.u.gc)->metatable;
+#endif
   if (v.tag >= 0 && v.tag <= LNC_TLIGHT) return S->type_meta[lnc_meta_tag(v.tag)];
   return NULL;
 }
@@ -1865,6 +2028,9 @@ void lnc_setmetatable(lnc_state *S, lnc_value v, lnc_table *mt) {
   if (v.tag == LNC_TTABLE) ((lnc_table *)v.u.gc)->metatable = mt;
   else if (v.tag == LNC_TSTR) S->string_meta = mt;
   else if (v.tag == LNC_TFILE) S->file_meta = mt;
+#ifdef LNC_INTEROP
+  else if (v.tag == LNC_TUSERDATA) ((lnc_udata *)v.u.gc)->metatable = mt;
+#endif
   else if (v.tag >= 0 && v.tag <= LNC_TLIGHT) S->type_meta[lnc_meta_tag(v.tag)] = mt;
 }
 
@@ -2301,6 +2467,18 @@ int lnc_equal_slow(lnc_state *S, lnc_value a, lnc_value b) {
       if (m1.tag == LNC_TNIL) return 0;
       return lnc_truthy(lnc_callmeta(S, m1, a, b, "__eq"));
     }
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA: {
+      if (a.u.gc == b.u.gc) return 1;
+      {
+        lnc_value m1 = lnc_metamethod(S, a, "__eq");
+        lnc_value m2 = lnc_metamethod(S, b, "__eq");
+        if (m1.tag == LNC_TNIL || m2.tag == LNC_TNIL) return 0;
+        if (!lnc_keyequal(m1, m2)) return 0;
+        return lnc_truthy(lnc_call2(S, m1, a, b));
+      }
+    }
+#endif
     default: return a.u.gc == b.u.gc;
   }
 }
@@ -2381,7 +2559,11 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
       return lnc_newstr(S, buf, len);
     }
     case LNC_TSTR: return v;
-    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD: case LNC_TLIGHT: {
+    case LNC_TTABLE: case LNC_TFUNC: case LNC_TFILE: case LNC_TTHREAD: case LNC_TLIGHT:
+#ifdef LNC_INTEROP
+    case LNC_TUSERDATA:
+#endif
+    {
       lnc_value mm = lnc_metamethod(S, v, "__tostring");
       if (mm.tag != LNC_TNIL) {
         lnc_value r = lnc_call2(S, mm, v, v);
@@ -2400,6 +2582,15 @@ lnc_value lnc_tostring(lnc_state *S, lnc_value v) {
             if (nm.tag == LNC_TSTR) name = ((lnc_str *)nm.u.gc)->data;
           }
         }
+#ifdef LNC_INTEROP
+        else if (v.tag == LNC_TUSERDATA) {
+          lnc_udata *u = (lnc_udata *)v.u.gc;
+          if (u->metatable) {
+            lnc_value nm = lnc_table_getcstr(u->metatable, "__name");
+            if (nm.tag == LNC_TSTR) name = ((lnc_str *)nm.u.gc)->data;
+          }
+        }
+#endif
         {
           int n = snprintf(buf, sizeof(buf), "%s: %p", name, (void *)v.u.gc);
           return lnc_newstr(S, buf, (size_t)n);
@@ -2931,12 +3122,22 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 
 /* One loaded shared module per cache key; the handle stays open for the
  * life of the process (its code may be referenced by live closures). */
-typedef struct lnc_dynmod {
+struct lnc_dynmod {
   struct lnc_dynmod *next;
   uint64_t key;
   void *handle;
   int inited;
-} lnc_dynmod;
+};
+typedef struct lnc_dynmod lnc_dynmod;
+
+static void lnc_dynmods_free(void *head) {
+  lnc_dynmod *mod = (lnc_dynmod *)head;
+  while (mod) {
+    lnc_dynmod *next = mod->next;
+    free(mod);
+    mod = next;
+  }
+}
 
 static uint64_t lnc_hash64(const void *data, size_t len, uint64_t h) {
   const unsigned char *p = (const unsigned char *)data;

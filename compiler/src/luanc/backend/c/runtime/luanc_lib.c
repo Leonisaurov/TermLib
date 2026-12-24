@@ -28,6 +28,14 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #endif
+/* Windows' pclose returns the exit code itself; the wait macros exist only
+ * with a POSIX wait status.  (system() on Windows does the same, but that
+ * path is only used on POSIX.) */
+#if !defined(WIFEXITED)
+#define WIFEXITED(st) 1
+#define WEXITSTATUS(st) (st)
+#define WTERMSIG(st) (st)
+#endif
 
 static int lnc_ret1(lnc_value *out, int outcap, lnc_value v) {
   if (outcap < 1) return 0;
@@ -2736,13 +2744,39 @@ static const char *frame_source(lnc_frame *fr) {
   return fr && fr->cl && fr->cl->source ? fr->cl->source : "=[C]";
 }
 
+/* What luaO_chunkid does: a file name too long for the buffer keeps its
+ * tail (the part that names the file), a literal is truncated plainly and
+ * a string chunk is shown as [string "..."] up to its first newline. */
 static void debug_short_src(const char *source, char *buf, size_t cap) {
-  const char *s = source;
   size_t n;
-  if (s[0] == '@' || s[0] == '=') s++;
-  n = strlen(s);
-  if (n > cap - 1) n = cap - 1;
-  memcpy(buf, s, n);
+  if (source[0] == '@') {
+    const char *s = source + 1;
+    n = strlen(s);
+    if (n <= cap - 1) {
+      memcpy(buf, s, n);
+    } else if (cap > 4) {
+      memcpy(buf, "...", 3);
+      memcpy(buf + 3, s + (n - (cap - 4)), cap - 4);
+      n = cap - 1;
+    } else n = 0;
+  } else if (source[0] == '=') {
+    const char *s = source + 1;
+    n = strlen(s);
+    if (n > cap - 1) n = cap - 1;
+    memcpy(buf, s, n);
+  } else {
+    const char *nl = strchr(source, '\n');
+    const char *s = source;
+    size_t room = cap > 12 ? cap - 12 : 0;
+    n = strlen(s);
+    if (n > room) n = room;
+    if (nl && (size_t)(nl - s) < n) n = (size_t)(nl - s);
+    memcpy(buf, "[string \"", 9);
+    memcpy(buf + 9, s, n);
+    buf[9 + n] = '"';
+    buf[10 + n] = ']';
+    n = 11 + n;
+  }
   buf[n] = '\0';
 }
 

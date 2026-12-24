@@ -115,10 +115,25 @@ function M.compile_project(entry_source, entry_name, opts)
     string = true, math = true, utf8 = true, package = true, debug = true,
   }
 
+  local bychunk = {}
   local function add(name, source, chunkname)
     if seen[name] then return end
+    -- One file, two names ("a.b" and "a/b"): both names must resolve to the
+    -- same module, so it is compiled once and the second name aliases it.
+    -- The same chunk name with different content is ambiguous, not an alias.
+    local prev = chunkname and bychunk[chunkname]
+    if prev then
+      if prev.source ~= source then
+        error(string.format(
+          "modules %q and %q share the chunk name %q but have different source",
+          prev.name, name, chunkname))
+      end
+      seen[name] = prev
+      return
+    end
     local m = { name = name, source = source, chunkname = chunkname }
     seen[name] = m
+    if chunkname then bychunk[chunkname] = m end
     modules[#modules + 1] = m
     queue[#queue + 1] = m
   end
@@ -156,12 +171,16 @@ function M.compile_project(entry_source, entry_name, opts)
               if read_module then source, chunkname = read_module(first.value) end
               if source then
                 add(first.value, source, chunkname or ("@" .. first.value))
-              elseif mode ~= "dynamic" and not preloaded[first.value] then
+              elseif mode ~= "dynamic" and not preloaded[first.value]
+                     and not (opts.runtime_modules and opts.runtime_modules[first.value]) then
+                -- A native module preloaded by the executable resolves at
+                -- run time through package.preload; the graph does not
+                -- need a Lua source for it.  In dynamic mode an unresolved
+                -- module stays a runtime require: the native runtime
+                -- searches package.path.
                 diagnostics.raise("semantic", m.chunkname, first.line, first.col,
                   "module '" .. first.value .. "' not found")
               end
-              -- In dynamic mode an unresolved module stays a runtime
-              -- require: the native runtime searches package.path.
             end
           elseif first and mode == "strict" and not opts.manifest then
             diagnostics.raise("semantic", m.chunkname, first.line, first.col,
@@ -222,6 +241,35 @@ function M.compile_project(entry_source, entry_name, opts)
     for _, m in ipairs(modules) do
       parts[#parts + 1] = m.name
       parts[#parts + 1] = m.source
+    end
+    -- Native module configuration is part of the artifact identity: the
+    -- same Lua sources with a different C module set must not share an
+    -- executable cache entry.
+    if opts.interop then
+      parts[#parts + 1] = "interop"
+      for _, m in ipairs(opts.interop.modules or {}) do
+        parts[#parts + 1] = tostring(m.name) .. ":" .. tostring(m.open)
+        for _, inc in ipairs(m.include or {}) do parts[#parts + 1] = inc end
+        for _, def in ipairs(m.defines or {}) do parts[#parts + 1] = def end
+        for _, l in ipairs(m.ldflags or {}) do parts[#parts + 1] = l end
+        for _, src in ipairs(m.sources or {}) do
+          parts[#parts + 1] = src
+          local f = io.open(src, "rb")
+          if f then parts[#parts + 1] = f:read("*a"); f:close() end
+        end
+      end
+      for _, inc in ipairs(opts.interop.include or {}) do parts[#parts + 1] = inc end
+      for _, l in ipairs(opts.interop.ldflags or {}) do parts[#parts + 1] = l end
+      -- The SDK implementation itself is part of the artifact.
+      if emitmod then
+        local idir = emitmod.runtime_dir:gsub("/src/luanc/backend/c/runtime$", "/interop")
+        for _, rel in ipairs({ "src/lnc_api.c", "src/lnc_aux.c",
+                               "include/luanc/lnc.h", "include/luanc/lnc_aux.h",
+                               "include/luanc/lnc_host.h" }) do
+          local f = io.open(idir .. "/" .. rel, "rb")
+          if f then parts[#parts + 1] = rel; parts[#parts + 1] = f:read("*a"); f:close() end
+        end
+      end
     end
     cachekey = cache.key(parts)
     if opts.output and (opts.emit or "exe") == "exe" then
@@ -331,6 +379,31 @@ function M.compile_manifest(path, opts)
     error("cannot read main '" .. tbl.dir .. "/" .. tbl.main .. "'", 0)
   end
   local extras = manifest.asset_modules(tbl, read_file)
+  -- Native modules (compiler/interop): resolve every path against the
+  -- manifest directory so the build does not depend on the caller's cwd.
+  local interop = tbl.interop
+  if interop then
+    local function resolve(p)
+      local s = tostring(p)
+      if s:match("^[/\\]") or s:match("^%a:[/\\]") then return s end
+      return tbl.dir .. "/" .. s
+    end
+    local r = { modules = {}, include = {}, ldflags = interop.ldflags }
+    for _, m in ipairs(interop.modules or {}) do
+      local mr = { name = m.name, open = m.open, defines = m.defines,
+                   ldflags = m.ldflags, sources = {}, include = {} }
+      for _, s in ipairs(m.sources or {}) do mr.sources[#mr.sources + 1] = resolve(s) end
+      for _, s in ipairs(m.include or {}) do mr.include[#mr.include + 1] = resolve(s) end
+      r.modules[#r.modules + 1] = mr
+    end
+    for _, s in ipairs(interop.include or {}) do r.include[#r.include + 1] = resolve(s) end
+    interop = r
+  end
+  local runtime_modules
+  if interop then
+    runtime_modules = {}
+    for _, m in ipairs(interop.modules or {}) do runtime_modules[m.name] = true end
+  end
   local o = {
     emit = opts.emit or "exe",
     output = tbl.output,
@@ -341,6 +414,8 @@ function M.compile_manifest(path, opts)
     manifest = true,
     read_module = read_module,
     extra_modules = extras,
+    runtime_modules = runtime_modules,
+    interop = interop,
     cc = opts.cc,
     cflags = opts.cflags,
   }

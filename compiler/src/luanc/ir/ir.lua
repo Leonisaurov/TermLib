@@ -19,7 +19,7 @@
 
 local M = {}
 
-M.MAX_SLOTS = 250 -- Lua's MAXREGS equivalent
+M.MAX_SLOTS = 1000 -- the registers live on the shared value stack, so the reference limit is not a hard one
 
 -- fail: may raise a Lua error; gc: may allocate / trigger the GC;
 -- term: ends a basic block; branch: has a jump target but falls through.

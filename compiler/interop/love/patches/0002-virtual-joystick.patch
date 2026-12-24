@@ -1,0 +1,38 @@
+diff --git a/src/modules/joystick/sdl/JoystickModule.cpp b/src/modules/joystick/sdl/JoystickModule.cpp
+index de45fe0..ec85430 100644
+--- a/src/modules/joystick/sdl/JoystickModule.cpp
++++ b/src/modules/joystick/sdl/JoystickModule.cpp
+@@ -31,6 +31,7 @@
+ 
+ // C
+ #include <cstdlib>
++#include <cstdio>
+ 
+ namespace love
+ {
+@@ -44,6 +45,25 @@ JoystickModule::JoystickModule()
+ 	if (SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) < 0)
+ 		throw love::Exception("Could not initialize SDL joystick subsystem (%s)", SDL_GetError());
+ 
++#ifdef LOVE_LUANC
++	// Test hook: a CI machine has no gamepad, so an explicitly requested
++	// virtual one is attached.  It is SDL's virtual device, never a physical
++	// joystick: the test that uses it says so.  Values are "axes,buttons,hats"
++	// (default 4,12,1).
++	if (const char *v = std::getenv("LOVE_NATIVE_VIRTUAL_JOYSTICK"))
++	{
++#if SDL_VERSION_ATLEAST(2, 0, 14)
++		int axes = 4, buttons = 12, hats = 1;
++		std::sscanf(v, "%d,%d,%d", &axes, &buttons, &hats);
++		if (SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, axes, buttons, hats) < 0)
++			std::fprintf(stderr, "virtual joystick: %s\n", SDL_GetError());
++#else
++		std::fprintf(stderr, "virtual joystick: SDL %d.%d is too old\n",
++			SDL_MAJOR_VERSION, SDL_MINOR_VERSION);
++#endif
++	}
++#endif
++
+ 	// Initialize any joysticks which are already connected.
+ 	for (int i = 0; i < SDL_NumJoysticks(); i++)
+ 		addJoystick(i);

@@ -61,6 +61,9 @@ t.describe("love native contract", function()
   end)
 
   t.it("checks a pinned engine commit in a git checkout", function()
+    if not util.exec("command -v git >/dev/null 2>&1") then
+      t.skip("git is not installed")
+    end
     local dir = project_dir("engine-pin", { ["main.lua"] = "print(1)\n" })
     local src = engine(dir)
     t.ok(util.exec("git init -q " .. util.shell_quote(src)), "engine repo")
@@ -142,8 +145,6 @@ t.describe("love native contract", function()
     t.eq(plan.targets[5], "love_package")
     t.eq(plan.aot, util.join(sdk_dir, "tools/love_aot.lua"))
     t.eq(plan.manifest.name, "g")
-    -- The Interop toolchain is reported, never reimplemented: the fixture
-    -- SDK has only the AOT tool.
     t.eq(#plan.tools, #love.TOOLS)
     local by_name = {}
     for _, tool in ipairs(plan.tools) do by_name[tool.name] = tool end
@@ -163,25 +164,123 @@ t.describe("love native contract", function()
     util.write_file(util.join(dir, "xmake.lua"), 'set_framework("other")\n')
     t.error_matches(function() Project.new(dir, "xmake.lua"):load() end, "unknown framework: other")
   end)
+end)
 
-  t.it("check validates and build/package refuse without the Interop tree", function()
-    local dir = project_dir("task", {
-      ["xmake.lua"] = table.concat({
-        'set_framework("love")',
-        'love_project { game = "game", engine = "deps/love", sdk = "sdk" }',
-      }, "\n") .. "\n",
-      ["game/main.lua"] = "print(1)\n",
+t.describe("love native backend", function()
+  local function fixture(name)
+    return util.join(ROOT, "build/tests/love/backend-" .. RUN_ID, name)
+  end
+
+  local function project_dir(name, files)
+    local dir = fixture(name)
+    util.remove_all(dir, ROOT)
+    for rel, content in pairs(files or {}) do
+      util.write_file(util.join(dir, rel), content)
+    end
+    return dir
+  end
+
+  -- A stub SDK: the real engine build is CI's job (GitHub Actions), the
+  -- orchestration is what runs here.
+  local function stub_sdk(dir)
+    util.write_file(util.join(dir, "tools/love_aot.lua"), [[
+local out
+for i = 1, #arg do if arg[i] == "--out" then out = arg[i + 1] end end
+assert(out, "stub: --out")
+local f = assert(io.open(out, "wb"))
+f:write("/* stub registry */\n")
+f:close()
+]])
+    -- The stub executable is the host's `true`: an ELF binary, so the run
+    -- test does not depend on a shell at a fixed path (Android has no
+    -- /bin/sh; its libc uses /system/bin/sh).
+    util.write_file(util.join(dir, "love/love_native_build.sh"), [[
+#!/usr/bin/env bash
+set -euo pipefail
+build=$2
+mkdir -p "$build/bin"
+ln -sf "$(type -P true)" "$build/bin/love"
+echo "executable: $build/bin/love"
+]])
+    util.write_file(util.join(dir, "love/package_love_native.sh"), [[
+#!/usr/bin/env bash
+set -euo pipefail
+out=$4
+mkdir -p "$out"
+echo packaged > "$out/README"
+]])
+    return dir
+  end
+
+  t.it("init writes a project that check accepts", function()
+    local dir = fixture("starter")
+    util.remove_all(dir, ROOT)
+    local files = love.init_project(dir, { name = "demo" })
+    t.contains(table.concat(files, " "), "xmake.lua")
+    t.contains(table.concat(files, " "), "love.project.lua")
+    t.error_matches(function()
+      love.init_project(dir, { name = "again" })
+    end, "is not empty")
+    t.error_matches(function()
+      love.init_project(fixture("bad-name"), { name = "no spaces" })
+    end, "invalid project name")
+    t.contains(util.read_file(util.join(dir, "main.lua")), "demo")
+  end)
+
+  t.it("stages assets without Lua sources or excluded roots", function()
+    local dir = project_dir("assets", {
+      ["game/main.lua"] = "return 1\n",
+      ["game/conf.lua"] = "return 2\n",
+      ["game/assets/logo.png"] = "png\n",
+      ["game/data.txt"] = "data\n",
+      ["engine/src/love.cpp"] = "-- engine\n",
+      ["engine/src/x.lua"] = "return 3\n",
     })
-    util.write_file(util.join(dir, "deps/love/src/love.cpp"), "-- engine\n")
-    util.write_file(util.join(dir, "sdk/tools/love_aot.lua"), "-- aot\n")
-    local project = Project.new(dir, "xmake.lua"):load()
-    local task = require("luamake.love_task")
-    task(project, { "check" })
-    t.error_matches(function() task(project, { "build" }) end,
-      "only 'check' runs on this branch")
-    t.error_matches(function() task(project, { "package" }) end,
-      "only 'check' runs on this branch")
-    t.error_matches(function() task(project, { "nonsense" }) end,
-      "unknown love subcommand")
+    local plan = {
+      game = { dir = util.join(dir, "game") },
+      engine = util.join(dir, "engine"),
+      build_dir = util.join(dir, "build"),
+    }
+    local dest, n = love.stage_assets(plan)
+    t.eq(n, 2)
+    t.ok(util.exists(util.join(dest, "assets/logo.png")), "nested asset copied")
+    t.ok(util.exists(util.join(dest, "data.txt")), "top-level data copied")
+    t.not_ok(util.exists(util.join(dest, "main.lua")), "Lua source is not packaged")
+    t.not_ok(util.exists(util.join(dest, "assets/x.lua")), "engine tree excluded")
+  end)
+
+  t.it("module graph skips the engine and build directories", function()
+    local dir = project_dir("graph-exclude", {
+      ["main.lua"] = "return 1\n",
+      ["engine/src/snippet.lua"] = "return 2\n",
+      ["build/love/generated.lua"] = "return 3\n",
+    })
+    local graph = love.module_graph(dir, nil, {
+      util.join(dir, "engine"), util.join(dir, "build"),
+    })
+    t.eq(#graph.modules, 1)
+    t.eq(graph.modules[1], "main.lua")
+  end)
+
+  t.it("build, package and run orchestrate the SDK tools", function()
+    local dir = project_dir("orchestrate", {
+      ["game/main.lua"] = "return 1\n",
+      ["game/conf.lua"] = "return 2\n",
+      ["engine/src/love.cpp"] = "-- engine\n",
+    })
+    local sdk = stub_sdk(util.join(dir, "sdk"))
+    local plan = love.plan({
+      game = util.join(dir, "game"),
+      engine = util.join(dir, "engine"),
+      sdk = sdk,
+      build_dir = util.join(dir, "build"),
+    })
+    local artifact = love.build(plan, { jobs = 1 })
+    t.ok(util.exists(artifact.registry), "registry generated")
+    t.ok(util.exists(artifact.executable), "executable built")
+    local out = love.package(plan, artifact)
+    t.ok(util.exists(util.join(out, "README")), "package assembled")
+    local ok = love.run(plan, artifact)
+    t.eq(ok, true)
   end)
 end)
