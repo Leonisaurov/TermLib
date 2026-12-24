@@ -87,7 +87,7 @@ equivalent), with the class that matters for the next run:
 
 | Project | Class | Cause / next step |
 | --- | --- | --- |
-| raylib-xmake-starter | **infrastructure** | the libxcb source build needs `python3-xcbgen`; it was missing from the corpus image. Added to `.github/workflows/corpus.yml`; a selective run verifies it |
+| raylib-xmake-starter | **infrastructure** | the libxcb source build needs `python3-xcbgen`; it was missing from the corpus image. Added to `.github/workflows/corpus.yml`; selective run 51473377279 at `397bd48` reports `raylib-xmake-starter xmake=0 luamake=0 equivalent-build` (1/1 equivalent), so the union is 25 of 30 |
 | benchbox | Xmake internals | the Boost recipe imports xmake-repo's own `cmake/install.lua`; not a public Xmake gap |
 | xmake-template | Xmake internals | the project itself imports Xmake's internal modules (`core.project.config`) |
 | AmelieHeinrich_Termina | infrastructure / both-fail | GLFW C sources do not compile in the runner; Xmake fails identically, so this is not a LuaMake incompatibility |
