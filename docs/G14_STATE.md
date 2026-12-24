@@ -116,3 +116,17 @@ empty. The archive includes `docs/`, so the hashes change with any later docs
 commit and the published `SHA256SUMS` is regenerated at the release commit;
 nothing is published. The native candidate is rebuilt in CI, and one
 component's approval is never the ecosystem's.
+
+## G14.6 - Verification of the checkpoint
+
+Head `397bd48` (code identical to `1de14e8`; later commits are docs only):
+
+| Check | Run | Result |
+| --- | --- | --- |
+| G10 integration: four contract modalities, launcher probe (LUA unset) and override, native distribution | 51473370627 | **success**: 22/22 ×4, probe + override PASS |
+| matrix ×2 (six Lua families, real terminals, ARM64 glibc/Bionic, Studio E2E) | 51473370657, 51473377066 | **success** |
+| Quality lab workflow (suite, corpus quick, inherited findings quick) | 51473377040 | **success** |
+| luanc (compiler at the merged G12 checkpoint: units, differential gcc/clang, ASan+UBSan, cross aarch64, Bionic NDK, distribution, PTY apps) | 51473376993 | all jobs success except `macOS (clang)` **cancelled by the runner** (infrastructure; the same job was green at the owner's checkpoint 978df44) |
+| Corpus selective (raylib-xmake-starter) | 51473377279 | **success**, equivalent-build |
+
+Local: TermLib suite 733/733; `test_studio` 27/27.
