@@ -14,35 +14,84 @@ local function capture(cmd)
   return out
 end
 
+-- One `uname -sm` probe fills both host fields instead of spawning two
+-- shells per build; systems without the combined form fall back to the two
+-- single probes.
+local function detect_host()
+  if cache.os and cache.arch then return end
+  local sys, machine
+  local combined = capture("uname -sm 2>/dev/null")
+  if combined then
+    sys, machine = combined:match("^(%S+)%s+(%S+)")
+  end
+  if not sys then sys = capture("uname -s") or "" end
+  if not machine then machine = capture("uname -m") or "" end
+  local name
+  if sys == "Linux" then name = "linux"
+  elseif sys == "Darwin" then name = "macosx"
+  elseif sys:match("MINGW") or sys:match("MSYS") or sys:match("CYGWIN") then name = "windows"
+  elseif sys == "FreeBSD" then name = "freebsd"
+  elseif sys:match("BSD") then name = "bsd"
+  elseif package.config:sub(1, 1) == "\\" then name = "windows"
+  else name = sys:lower() ~= "" and sys:lower() or "unknown" end
+  if machine == "x64" or machine == "AMD64" then machine = "x86_64" end
+  if machine == "arm64" then machine = "aarch64" end
+  if machine == "" then machine = "unknown" end
+  cache.os, cache.arch = name, machine
+end
+
 --- Host operating system: "linux", "macosx", "windows", ...
 function M.os()
-  if cache.os then return cache.os end
-  local uname = capture("uname -s") or ""
-  local name
-  if uname == "Linux" then name = "linux"
-  elseif uname == "Darwin" then name = "macosx"
-  elseif uname:match("MINGW") or uname:match("MSYS") or uname:match("CYGWIN") then name = "windows"
-  elseif uname == "FreeBSD" then name = "freebsd"
-  elseif uname:match("BSD") then name = "bsd"
-  elseif package.config:sub(1, 1) == "\\" then name = "windows"
-  else name = uname:lower() ~= "" and uname:lower() or "unknown" end
-  cache.os = name
-  return name
+  detect_host()
+  return cache.os
 end
 
 --- Host architecture: "x86_64", "aarch64", ...
 function M.arch()
-  if cache.arch then return cache.arch end
-  local arch = capture("uname -m") or "unknown"
-  if arch == "x64" or arch == "AMD64" then arch = "x86_64" end
-  if arch == "arm64" then arch = "aarch64" end
-  cache.arch = arch
-  return arch
+  detect_host()
+  return cache.arch
 end
 
+-- Resolve an executable on PATH without spawning a shell. Opening
+-- "<candidate>/." discriminates a directory from a regular file on POSIX
+-- (fopen succeeds on directories). A non-executable regular file in PATH is
+-- returned like `command -v` would (both then fail at exec time); the common
+-- case avoids one shell process per toolchain lookup.
+local which_cache = {}
+
 function M.which(program)
-  local out = capture("command -v " .. util.shell_quote(program))
-  return out
+  if which_cache[program] ~= nil then
+    local cached = which_cache[program]
+    if cached == false then return nil end
+    return cached
+  end
+  local found
+  if program:find("[/\\]") then
+    local f = io.open(program, "rb")
+    if f then f:close(); found = program end
+  else
+    for dir in (os.getenv("PATH") or ""):gmatch("[^:]+") do
+      local candidate = dir .. "/" .. program
+      local f = io.open(candidate, "rb")
+      if f then
+        local as_dir = io.open(candidate .. "/.", "r")
+        if as_dir then
+          as_dir:close()
+          f:close()
+        else
+          f:close()
+          found = candidate
+          break
+        end
+      end
+    end
+  end
+  if not found then
+    -- Unusual environments (no PATH, MSYS path syntax): keep the shell probe.
+    found = capture("command -v " .. util.shell_quote(program))
+  end
+  which_cache[program] = found or false
+  return found
 end
 
 local TOOLCHAINS = {
@@ -107,8 +156,13 @@ function M.resolve(project, target)
   end
   spec.shared = "-shared"
   spec.pic = "-fPIC"
-  spec.os = M.os()
-  spec.arch = M.arch()
+  -- Host probes are lazy: a conventional C build never asks for os/arch and
+  -- should not spawn `uname` on every no-op build.
+  setmetatable(spec, { __index = function(_, key)
+    if key == "os" then return M.os() end
+    if key == "arch" then return M.arch() end
+    return nil
+  end })
   return spec
 end
 

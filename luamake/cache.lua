@@ -38,23 +38,66 @@ local LANES = {
 }
 
 --- 128-bit (4 x 32-bit lanes) rolling digest, 32 hex characters.
+-- The four lanes are independent: one pass over the bytes computes all of
+-- them (same values as four separate passes, fewer string:byte calls).
 function M.digest128(s)
   s = tostring(s)
-  local out = {}
-  for lane_index, lane in ipairs(LANES) do
-    local h = lane.offset
-    if math.type then
-      for i = 1, #s do
-        h = (h * lane.prime + s:byte(i)) % 4294967296
-      end
-    else
-      for i = 1, #s do
-        h = (mul32(h, lane.prime) + s:byte(i)) % 4294967296
-      end
+  local h1, h2, h3, h4 = LANES[1].offset, LANES[2].offset,
+    LANES[3].offset, LANES[4].offset
+  local p1, p2, p3, p4 = LANES[1].prime, LANES[2].prime,
+    LANES[3].prime, LANES[4].prime
+  if math.type then
+    for i = 1, #s do
+      local b = s:byte(i)
+      h1 = (h1 * p1 + b) % 4294967296
+      h2 = (h2 * p2 + b) % 4294967296
+      h3 = (h3 * p3 + b) % 4294967296
+      h4 = (h4 * p4 + b) % 4294967296
     end
-    out[lane_index] = string.format("%08x", h)
+  else
+    for i = 1, #s do
+      local b = s:byte(i)
+      h1 = (mul32(h1, p1) + b) % 4294967296
+      h2 = (mul32(h2, p2) + b) % 4294967296
+      h3 = (mul32(h3, p3) + b) % 4294967296
+      h4 = (mul32(h4, p4) + b) % 4294967296
+    end
   end
-  return table.concat(out)
+  return string.format("%08x%08x%08x%08x", h1, h2, h3, h4)
+end
+
+--- Compute the 32-bit content hash and the 128-bit digest in one pass.
+-- Keeping both in one read/pass removes the duplicate source hashing done by
+-- content signatures and the object-cache identity.
+function M.hashes(s)
+  s = tostring(s)
+  local h0 = 2166136261
+  local h1, h2, h3, h4 = LANES[1].offset, LANES[2].offset,
+    LANES[3].offset, LANES[4].offset
+  local p0 = 16777619
+  local p1, p2, p3, p4 = LANES[1].prime, LANES[2].prime,
+    LANES[3].prime, LANES[4].prime
+  if math.type then
+    for i = 1, #s do
+      local b = s:byte(i)
+      h0 = (h0 * p0 + b) % 4294967296
+      h1 = (h1 * p1 + b) % 4294967296
+      h2 = (h2 * p2 + b) % 4294967296
+      h3 = (h3 * p3 + b) % 4294967296
+      h4 = (h4 * p4 + b) % 4294967296
+    end
+  else
+    for i = 1, #s do
+      local b = s:byte(i)
+      h0 = (mul32(h0, p0) + b) % 4294967296
+      h1 = (mul32(h1, p1) + b) % 4294967296
+      h2 = (mul32(h2, p2) + b) % 4294967296
+      h3 = (mul32(h3, p3) + b) % 4294967296
+      h4 = (mul32(h4, p4) + b) % 4294967296
+    end
+  end
+  return string.format("%08x", h0),
+    string.format("%08x%08x%08x%08x", h1, h2, h3, h4)
 end
 
 local Cache = {}

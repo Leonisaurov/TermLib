@@ -156,6 +156,34 @@ t.describe("luamake cache hash", function()
       t.ok(cache.hash(sample):match("^%x%x%x%x%x%x%x%x$"), "length " .. #sample)
     end
   end)
+
+  local lanes = {
+    { prime = 16777619, offset = 2166136261 },
+    { prime = 2246822519, offset = 3735928559 },
+    { prime = 3266489917, offset = 305419896 },
+    { prime = 668265263, offset = 2712847316 },
+  }
+  local function reference_digest(s)
+    local out = {}
+    for index, lane in ipairs(lanes) do
+      local h = lane.offset
+      for i = 1, #s do
+        h = (mul32(h, lane.prime) + s:byte(i)) % 4294967296
+      end
+      out[index] = string.format("%08x", h)
+    end
+    return table.concat(out)
+  end
+
+  t.it("computes the 128-bit digest and combined hashes identically", function()
+    for _, sample in ipairs(samples) do
+      local h, d = cache.hashes(sample)
+      t.eq(h, cache.hash(sample), "hash length " .. #sample)
+      t.eq(d, reference_digest(sample), "digest length " .. #sample)
+      t.eq(cache.digest128(sample), reference_digest(sample), "single digest length " .. #sample)
+    end
+    t.eq(cache.digest128("abc"), "13a1f4292cea9d8bfdacdcfe18d572ce")
+  end)
 end)
 
 t.describe("luamake glob", function()

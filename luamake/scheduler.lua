@@ -184,6 +184,8 @@ function Scheduler:run(tasks)
     end
   end
 
+  local idle_polls = 0
+  local max_sleep = math.max(self.poll_interval, 0.05)
   while remaining > 0 do
     if os.getenv("LUAMAKE_DEBUG") then
       print(string.format("loop remaining=%d ready=%d pending=%d running=%d",
@@ -208,7 +210,16 @@ function Scheduler:run(tasks)
           finished = true
         end
       end
-      if not finished then process.sleep(self.poll_interval) end
+      if finished then
+        idle_polls = 0
+      else
+        -- Back off the sleep between polls: short jobs are noticed in a few
+        -- milliseconds, long compiles do not spawn a `sleep` shell 50 times a
+        -- second.
+        local delay = math.min(max_sleep, 0.005 * (2 ^ math.min(idle_polls, 4)))
+        idle_polls = idle_polls + 1
+        process.sleep(delay)
+      end
       stats.polls = stats.polls + 1
       if os.getenv("LUAMAKE_DEBUG") then
         for job, idx in pairs(running) do

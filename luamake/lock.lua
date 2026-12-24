@@ -45,6 +45,17 @@ local function holder(path)
 end
 
 local function self_pid()
+  -- Linux /proc avoids spawning a shell just to read our parent pid.
+  local stat = util.read_file("/proc/self/stat")
+  if stat then
+    local rest = stat:match("%)%s+(.*)$")
+    if rest then
+      local fields = {}
+      for word in rest:gmatch("%S+") do fields[#fields + 1] = word end
+      -- rest starts at field 3 (state); ppid is field 4.
+      if fields[2] then return fields[2] end
+    end
+  end
   return (util.exec_capture("echo $PPID") or ""):gsub("%s", "")
 end
 

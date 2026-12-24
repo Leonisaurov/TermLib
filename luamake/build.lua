@@ -323,7 +323,12 @@ end
 
 local FPMODEL_FLAGS = { fast = "-ffast-math", strict = "-fno-fast-math" }
 
-local function compile_flags(project, target, lang)
+local function compile_flags(ctx, target, lang)
+  local project = ctx.project
+  ctx._compile_flags = ctx._compile_flags or {}
+  local cache_key = tostring(target.name) .. "\0" .. tostring(lang)
+  local cached = ctx._compile_flags[cache_key]
+  if cached then return cached end
   local flags = {}
   for _, f in ipairs(mode_flags(project)) do flags[#flags + 1] = f end
   local optimize = target.optimize or project.optimize
@@ -365,6 +370,7 @@ local function compile_flags(project, target, lang)
     for _, d in ipairs(dep.public_defines or {}) do flags[#flags + 1] = quote("-D" .. d) end
     for _, dir in ipairs(dep.public_includedirs or {}) do flags[#flags + 1] = quote("-I" .. dir) end
   end
+  ctx._compile_flags[cache_key] = flags
   return flags
 end
 
@@ -410,7 +416,7 @@ local function object_argv(ctx, target, source, obj, lang, module_files)
       parts[#parts + 1] = quote("-fmodule-file=" .. item.name .. "=" .. item.path)
     end
   end
-  for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
+  for _, flag in ipairs(compile_flags(ctx, target, lang)) do
     parts[#parts + 1] = flag
   end
   -- Portable identity: strip the checkout path from DWARF comp_dir and
@@ -531,30 +537,46 @@ end
 -- is undone (`\ ` -> space, `\#` -> #, `$$` -> $): a header path with a space
 -- must hash as one path, not as two fragments.
 function M.parse_depfile(text)
-  text = text:gsub("\\\r?\n", " ")
+  text = tostring(text or ""):gsub("\\\r?\n", " ")
   local _, deps = text:match("^([^:]+):(.*)$")
   local out = {}
   if not deps then return out end
   local current = {}
   local index = 1
-  while index <= #deps do
-    local char = deps:sub(index, index)
-    local next_char = deps:sub(index + 1, index + 1)
-    if char == "\\" and index < #deps then
-      current[#current + 1] = next_char
-      index = index + 2
-    elseif char == "$" and next_char == "$" then
-      current[#current + 1] = "$"
-      index = index + 2
-    elseif char == " " or char == "\t" or char == "\r" or char == "\n" then
+  local length = #deps
+  -- Jump between special bytes (escape, `$`, whitespace) instead of calling
+  -- string.sub once per character: a depfile with thousands of headers parsed
+  -- in one find per token instead of quadratic byte-by-byte slicing.
+  while index <= length do
+    local special = deps:find("[\\%s$]", index)
+    if not special then
+      current[#current + 1] = deps:sub(index)
+      break
+    end
+    if special > index then current[#current + 1] = deps:sub(index, special - 1) end
+    local char = deps:sub(special, special)
+    if char == "\\" then
+      if special < length then
+        current[#current + 1] = deps:sub(special + 1, special + 1)
+        index = special + 2
+      else
+        current[#current + 1] = "\\"
+        index = special + 1
+      end
+    elseif char == "$" then
+      if deps:sub(special + 1, special + 1) == "$" then
+        current[#current + 1] = "$"
+        index = special + 2
+      else
+        current[#current + 1] = "$"
+        index = special + 1
+      end
+    else
       if #current > 0 then
         out[#out + 1] = table.concat(current)
         current = {}
       end
-      index = index + 1
-    else
-      current[#current + 1] = char
-      index = index + 1
+      index = special + 1
     end
   end
   if #current > 0 then out[#out + 1] = table.concat(current) end
@@ -760,7 +782,11 @@ function supports_prefix_map(ctx, command)
   return cached
 end
 
-local function source_flags(ctx, target, lang)
+local function source_flags_text(ctx, target, lang)
+  ctx._source_flags = ctx._source_flags or {}
+  local key = tostring(target.name) .. "\0" .. tostring(lang)
+  local cached = ctx._source_flags[key]
+  if cached then return cached end
   local tc = resolve_toolchain(ctx, target)
   local command = lang == "cxx" and tc.cxx or tc.cc
   local portable = ctx.portable_key
@@ -779,7 +805,7 @@ local function source_flags(ctx, target, lang)
   end
   parts[#parts + 1] = "ccver=" .. compiler_version(ctx, command)
   local debug = false
-  for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do
+  for _, flag in ipairs(compile_flags(ctx, target, lang)) do
     parts[#parts + 1] = "flag=" .. (portable and portable_text(ctx, flag) or flag)
     if tostring(flag):match("^%-g") then debug = true end
   end
@@ -808,16 +834,41 @@ local function source_flags(ctx, target, lang)
       parts[#parts + 1] = "module=" .. hash
     end
   end
-  return parts
+  local text = table.concat(parts, "\n")
+  ctx._source_flags[key] = text
+  return text
+end
+
+-- Per-file content hashes and digests, computed from one read and one pass.
+-- A source's 32-bit signature hash and 128-bit object-cache digest used to be
+-- computed by separate reads/passes (five lanes per file); now a file shared
+-- by many translation units is read and hashed once per build.
+local function file_material(ctx, path)
+  ctx._file_material = ctx._file_material or {}
+  local cached = ctx._file_material[path]
+  if cached then return cached end
+  local data = util.read_file(ctx.project:path(path))
+  local entry
+  if not data then
+    entry = { hash = cache.hash(""), digest = "<missing>" }
+  else
+    local h, d = cache.hashes(data)
+    entry = { hash = h, digest = d }
+    if ctx.objcache and ctx.objcache.verify == "sha256" then
+      entry.sha256 = require("luamake.sha256").sha256(data)
+    end
+  end
+  ctx._file_material[path] = entry
+  return entry
 end
 
 -- Stable signature: source content + flags, no header information. Used for
 -- link decisions and dependent-target invalidation.
 local function source_content_signature(ctx, target, source, lang)
-  local parts = source_flags(ctx, target, lang)
-  parts[#parts + 1] = "source=" .. source
-  parts[#parts + 1] = "content=" .. cache.hash(util.read_file(ctx.project:path(source)) or "")
-  return cache.hash(table.concat(parts, "\n"))
+  local base = source_flags_text(ctx, target, lang)
+  local material = base .. "\nsource=" .. source
+    .. "\ncontent=" .. file_material(ctx, source).hash
+  return cache.hash(material)
 end
 
 -- Content digest of one input for the object-cache identity. The default
@@ -826,19 +877,9 @@ end
 -- memoized per build so a header shared by many translation units is read
 -- and hashed once.
 local function content_digest(ctx, path)
-  ctx.digest_cache = ctx.digest_cache or {}
-  local cached = ctx.digest_cache[path]
-  if cached then return cached end
-  local data = util.read_file(ctx.project:path(path))
-  if not data then
-    cached = "<missing>"
-  elseif ctx.objcache and ctx.objcache.verify == "sha256" then
-    cached = require("luamake.sha256").sha256(data)
-  else
-    cached = cache.digest128(data)
-  end
-  ctx.digest_cache[path] = cached
-  return cached
+  local entry = file_material(ctx, path)
+  if entry.sha256 then return entry.sha256 end
+  return entry.digest
 end
 
 -- Header closure of a compile: the dependency list of the previous depfile.
@@ -851,7 +892,7 @@ end
 -- Full compile identity material: flags, compiler identity, source content
 -- and the header closure. Also the input of the incremental signature.
 local function source_material(ctx, target, source, lang, deps)
-  local parts = source_flags(ctx, target, lang)
+  local parts = { source_flags_text(ctx, target, lang) }
   parts[#parts + 1] = "source=" .. (ctx.portable_key and portable_path(ctx, source) or source)
   parts[#parts + 1] = "content=" .. content_digest(ctx, source)
   deps = deps or {}
@@ -866,7 +907,7 @@ end
 -- Material that is available without any previous depfile: it only selects
 -- object-cache candidates, never authorizes a reuse by itself.
 local function source_approx_material(ctx, target, source, lang)
-  local parts = source_flags(ctx, target, lang)
+  local parts = { source_flags_text(ctx, target, lang) }
   parts[#parts + 1] = "source=" .. (ctx.portable_key and portable_path(ctx, source) or source)
   parts[#parts + 1] = "content=" .. content_digest(ctx, source)
   return parts
@@ -885,7 +926,7 @@ end
 local function scan_deps(ctx, target, source, lang)
   local tc = resolve_toolchain(ctx, target)
   local parts = { lang == "cxx" and tc.cxx or tc.cc, "-M" }
-  for _, flag in ipairs(compile_flags(ctx.project, target, lang)) do parts[#parts + 1] = flag end
+  for _, flag in ipairs(compile_flags(ctx, target, lang)) do parts[#parts + 1] = flag end
   parts[#parts + 1] = quote(source)
   local command = "cd " .. quote(ctx.project.rootdir) .. " && " .. table.concat(parts, " ")
   local out = util.exec_capture(command .. " 2>/dev/null")
@@ -1364,7 +1405,7 @@ local function precompile_argv(ctx, target, source, pcm, module_files)
   parts[#parts + 1] = "-MMD"
   parts[#parts + 1] = "-MF"
   parts[#parts + 1] = quote(pcm .. ".d")
-  for _, flag in ipairs(compile_flags(ctx.project, target, "cxx")) do parts[#parts + 1] = flag end
+  for _, flag in ipairs(compile_flags(ctx, target, "cxx")) do parts[#parts + 1] = flag end
   for _, item in ipairs(module_files or {}) do
     parts[#parts + 1] = quote("-fmodule-file=" .. item.name .. "=" .. item.path)
   end
@@ -1375,7 +1416,7 @@ end
 local function pcm_object_argv(ctx, target, pcm, obj, module_files)
   local tc = resolve_toolchain(ctx, target)
   local parts = { tc.cxx, "-c", quote(pcm), "-o", quote(obj) }
-  for _, flag in ipairs(compile_flags(ctx.project, target, "cxx")) do parts[#parts + 1] = flag end
+  for _, flag in ipairs(compile_flags(ctx, target, "cxx")) do parts[#parts + 1] = flag end
   for _, item in ipairs(module_files or {}) do
     parts[#parts + 1] = quote("-fmodule-file=" .. item.name .. "=" .. item.path)
   end
@@ -1676,7 +1717,12 @@ local function plan_native(ctx, target, dep_ids)
     if lang and not interfaces[source] then
       local obj = object_path(target, source)
       if not ctx.opts.dry_run then
-        util.mkdir_p(project:path(util.dirname(obj)))
+        ctx._dirs = ctx._dirs or {}
+        local objdir = util.dirname(obj)
+        if not ctx._dirs[objdir] then
+          ctx._dirs[objdir] = true
+          util.mkdir_p(project:path(objdir))
+        end
       end
       local sig = source_signature(ctx, target, source, lang, obj)
       local content_sig = source_content_signature(ctx, target, source, lang)
