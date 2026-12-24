@@ -39,6 +39,7 @@ local function stats(v)
   return { n = #v, median = median(v), min = v[1], max = v[#v] }
 end
 local function read(p) local f = io.open(p, "rb"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
+local function cmd_output(cmd) local _, out = lab.exec(cmd); return out or "" end
 
 -- Timed command helper: returns rc, stdout, stderr, seconds, maxrss_kb.
 local function timed(cmd, tag, opts2)
@@ -166,7 +167,8 @@ for _, w in ipairs(workloads) do
     local outfile = string.format("%s/%s/%s", work .. "/build", tree, w.name)
     lab.mkdirp(work .. "/build/" .. tree)
     local rc, err, el, rss = compile_tree(tree, root, w, outfile)
-    local size = tonumber((lab.exec("stat -c %s " .. q(outfile)) or ""):match("%d+") or "0") or 0
+    local _, size_out = lab.exec("stat -c %s " .. q(outfile))
+    local size = tonumber((size_out or ""):match("%d+") or "0") or 0
     results.compile[#results.compile + 1] = {
       tree = tree, workload = w.name, rc = rc, seconds = el, rss_kb = rss,
       exe_bytes = size, detail = rc ~= 0 and (err or ""):sub(1, 160) or "",
@@ -289,11 +291,11 @@ for _, tree in ipairs({ "prev", "cand" }) do
       }, " ")
       local cold_cmd = "env " .. env .. " " .. q(ex)
       local crc, cout, _, cel, crss = timed(cold_cmd, "dyn-cold-" .. tree, { timeout = 180 })
-      local files_cold = tonumber((lab.exec("find " .. q(cache) .. " -type f | wc -l") or ""):match("%d+") or "0") or 0
-      local bytes_cold = tonumber((lab.exec("du -sb " .. q(cache) .. " 2>/dev/null") or ""):match("^(%d+)") or "0") or 0
+      local files_cold = tonumber(cmd_output("find " .. q(cache) .. " -type f | wc -l"):match("%d+") or "0") or 0
+      local bytes_cold = tonumber(cmd_output("du -sb " .. q(cache) .. " 2>/dev/null"):match("^(%d+)") or "0") or 0
       local wrc, wout, _, wel, wrss = timed(cold_cmd, "dyn-warm-" .. tree, { timeout = 120 })
-      local files_warm = tonumber((lab.exec("find " .. q(cache) .. " -type f | wc -l") or ""):match("%d+") or "0") or 0
-      local bytes_warm = tonumber((lab.exec("du -sb " .. q(cache) .. " 2>/dev/null") or ""):match("^(%d+)") or "0") or 0
+      local files_warm = tonumber(cmd_output("find " .. q(cache) .. " -type f | wc -l"):match("%d+") or "0") or 0
+      local bytes_warm = tonumber(cmd_output("du -sb " .. q(cache) .. " 2>/dev/null"):match("^(%d+)") or "0") or 0
       results.dynamic[#results.dynamic + 1] = {
         tree = tree, chunks = N, native_cli_build_s = cli_el,
         cold = { rc = crc, valid = crc == dyn_ref_rc and cout == dyn_ref_out,
