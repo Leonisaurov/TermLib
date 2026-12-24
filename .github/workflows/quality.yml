@@ -647,12 +647,28 @@ jobs:
         working-directory: quality/.work/interop
         run: compiler/interop/love/ci_love_native.sh "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
 
+      - name: Restore the L1 AOT executable for the package run
+        working-directory: quality/.work/interop
+        run: |
+          set -eu
+          # ci_love_native.sh ends with the joystick fixture, which rebuilds
+          # build/love with the joystick AOT registry. Rebuild the target with
+          # the L1 manifest so the package carries the L1 game it is tested
+          # with (same engine build path as the L1 run, incremental rebuild).
+          lua5.4 compiler/interop/tools/love_aot.lua \
+            --love "$RUNNER_TEMP/love" \
+            --manifest compiler/interop/examples/love_native/love.project.lua \
+            --out "$RUNNER_TEMP/l1-package-aot.c"
+          compiler/interop/love/love_native_build.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build/build" \
+            "$RUNNER_TEMP/l1-package-aot.c" "$PWD/compiler/interop"
+
       - name: Portable package and its own-directory run
         working-directory: quality/.work/interop
         run: |
           set -eu
-          BIN=$(find "$RUNNER_TEMP/love-build/build" -type f -name love -perm -u+x | head -1)
-          [ -n "$BIN" ] || { echo "no love executable to package" >&2; exit 1; }
+          BIN="$RUNNER_TEMP/love-build/build/love"
+          [ -x "$BIN" ] || { echo "no love executable to package" >&2; exit 1; }
           # The build has no build-tree RPATH; resolve libliblove.so for ldd
           # while packaging, and run the packaged binary with its own lib dir.
           export LD_LIBRARY_PATH="$RUNNER_TEMP/love-build/build:${LD_LIBRARY_PATH:-}"
@@ -685,9 +701,18 @@ jobs:
             sleep 1
           done
           [ -n "$WID" ] || { echo "the packaged game never opened a window" >&2; cat "$RUNNER_TEMP/package.out" >&2; exit 1; }
-          xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus --sync "$WID"
+          focus=0
+          for _ in $(seq 1 30); do
+            if xdotool windowactivate --sync "$WID" 2>/dev/null \
+               || xdotool windowfocus --sync "$WID" 2>/dev/null; then
+              focus=1
+              break
+            fi
+            sleep 0.5
+          done
+          [ "$focus" -eq 1 ] || { echo "the packaged game window could not be focused" >&2; exit 1; }
           sleep 2
-          xdotool key Escape
+          xdotool key --clearmodifiers Escape
           set +e
           wait "$GAME"
           rc=$?
@@ -1036,7 +1061,9 @@ jobs:
     name: Q11 sanitizers and memory management
     if: github.event.inputs.profile == 'q11'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # -O0 + sanitizers still needs several minutes per interop run; keep room
+    # for the two suites plus the focused official files.
+    timeout-minutes: 300
     env:
       LUA: lua5.4
       HOST_LUA: lua5.4
@@ -1086,7 +1113,7 @@ jobs:
         run: |
           quality/scripts/record-log.sh q11-interop-sanitize-clang env \
             CC=clang \
-            LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" \
+            LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0" \
             ASAN_OPTIONS="detect_leaks=1" \
             UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
             LUANC_TIMEOUT=300 LUANC_INTEROP_TMP="$QUALITY_TMP" TMPDIR="$QUALITY_TMP" \
@@ -1096,7 +1123,7 @@ jobs:
         run: |
           quality/scripts/record-log.sh q11-interop-sanitize-clang-gcstress env \
             CC=clang \
-            LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" \
+            LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0" \
             ASAN_OPTIONS="detect_leaks=1" \
             UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
             LUANC_GCSTRESS=50 LUANC_TIMEOUT=600 \
@@ -1123,7 +1150,7 @@ jobs:
           echo "PASS sanitizers catch known-bad programs" | tee "$CI_REPORTS/q11-sanitizers-effective.log"
 
       - name: Focused official files under ASan/UBSan
-        run: quality/scripts/record-log.sh q11-sanitized-official env LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,closure,errors --mode=strict --level=1 --baseline=quality/oracle/baseline-q11-strict.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
+        run: quality/scripts/record-log.sh q11-sanitized-official env CC=clang LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,closure,errors --mode=strict --level=1 --baseline=quality/oracle/baseline-q11-strict.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
 
       - name: Q11 sanitizer gate
         run: |
