@@ -71,6 +71,15 @@ t.describe("luamake util", function()
     t.ok(seen, "an unreadable directory still exists")
   end)
 
+  t.it("captures command output when io.popen is unavailable", function()
+    local saved = io.popen
+    io.popen = function() error("'popen' not supported") end
+    local ok, out = pcall(util.exec_capture, "printf luamake-popen-fallback")
+    io.popen = saved
+    t.ok(ok, tostring(out))
+    t.eq(out, "luamake-popen-fallback")
+  end)
+
   t.it("resolves an interpreter even without argv[-1]", function()
     -- `lua -e` (and embedded Lua) has no interpreter in argv; the result
     -- must still be an executable command (Termux has no "lua" alias).
