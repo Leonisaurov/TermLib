@@ -7,10 +7,60 @@ candidate, never a checkpoint.
 
 | Front | Agent responsibility | Source branch | Exact source commit | Last independently verified checkpoint | Runtime signature / ABI | Outstanding dependencies | Integration readiness | Known limitations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **TermLib / LuaMake / Studio (integration)** | product, LuaMake, Studio, distribution, integration contract | `integration/g10-luanc` (PR #1) | `ab7bb60` (then the G14 Studio round) | `ab7bb60`: G10 integration 51478937079, matrix 51478937037/51478943539, Quality lab workflow 51478943446, luanc 51478943475 all success | integrated compiler subtree = LuaNC `978df44` + 3 integration patches (`emit.lua` runtime search, `luanc_rt.c` sibling compiler, `pty_apps.py` torn-path); **DYNABI 5** (`luanc-dynamic-5`); runtime signature `a2196fc9fa193f59`, header `e053f7989797ee44` | Quality Lab Q10 on the new head; an Interop green checkpoint for G14.2 | **validated** (conventional alpha approved by Q5/Q9; native distribution accepted) | QA-021 (environment: lua-language-server missing from PATH in the lab's g11 step; reproduced); QA-020 probe fixed, lab re-execution pending; native launcher, LuaNC and LÖVE Native outside the alpha claim |
-| **LuaNC compiler** | compiler, runtime, ABI, official suite | `feat/lua-native-compiler` (PR #3) | `02223a0` (G12.6 candidate) | `978df44`: luanc 51424255080 + matrix 51424255103 green | **DYNABI 5**; upstream runtime signature `8afbff04b0be6792` (differs from the integrated one by the two integration patches; modules are never shared across trees) | `02223a0`'s `luanc` run 51476303995 fails native differential (gcc) and ASan+UBSan; next green checkpoint required before any further merge | **none pending** (no new green checkpoint since `978df44`, which is merged) | Q9: AOT strict 9/32, Native Dynamic 15/32; QA-003/023/025/026/031/032/033/035/036 per Q9 |
-| **Interop / LÖVE Native** | native SDK, authentic LÖVE engine, AOT registry, packaging | `feat/luanc-interop` (PR #4) | `4bcb547` | `9e300d8` (last green; SDK approved in its own scope in Q4/Q6; Q9: not verified) | branch is still **DYNABI 4**; must rebase onto a `978df44`-family runtime (DYNABI 5) before integration | mandatory CI green (matrix 51483378488 fails Bionic; `luanc-interop` 51483378532 in progress; recent LOVE Windows jobs red); rebase to DYNABI 5 | **not ready**; the LuaMake front-end (`luamake love check`) already validates their example manifests and the contract is documented (`docs/love-native.md`) | LÖVE Native experimental; L3/thread APIs not implemented; no independent lab execution yet |
-| **Quality Lab** | independent conformance verdicts, gate, pins | `feat/quality-lab` (PR #2) | `2b18ee9` (Q9) | Q9 report and verdicts consolidated | n/a | Q10 pinned to the new integration head and to `978df44` (not to the moving compiler tip); QA-021 re-run with the server actually on PATH | independent gate available | Q9: conventional alpha APROBAR CON CONDICIONES (QA-021); native launcher, LuaNC AOT strict, Native Dynamic rejected; Interop not verified; LÖVE Native rejected as experimental |
+| **TermLib / LuaMake / Studio (integration)** | product, LuaMake, Studio, distribution, integration contract | `integration/g10-luanc` (PR #1) | `7168958` (docs over `d1a13e0`) | **`d1a13e0`**: G10 integration 51489335920, matrix 51489342078 + 51489335919, Quality lab 51489342081, luanc 51489342074 - every workflow success | integrated compiler subtree = LuaNC `978df44` (merged as `4805c45`) + 3 integration patches (`emit.lua` runtime search, `luanc_rt.c` sibling compiler, `pty_apps.py` torn-path); **DYNABI 5** (`luanc-dynamic-5`); runtime signature `a2196fc9fa193f59`, header `e053f7989797ee44` | Quality Lab Q10 on the new head; an Interop green checkpoint for G14.2; a newer compiler green checkpoint | **validated** (conventional alpha approved by Q5/Q9; native distribution accepted) | QA-021 (environment: lua-language-server missing from PATH in the lab's g11 step; reproduced); QA-020 probe fixed, lab re-execution pending; native launcher, LuaNC and LÖVE Native outside the alpha claim |
+| **LuaNC compiler** | compiler, runtime, ABI, official suite | `feat/lua-native-compiler` (PR #3) | `ccde4be` (G12.6 closure, `[probe] [bench] [long] [dynprofile]`) | `978df44`: luanc 51424255080 + matrix 51424255103 green; the candidate `02223a0` failed its `luanc` 51476303995 (native differential gcc, ASan+UBSan) and was not merged | head is **DYNABI 6** (D-016: `lnc_state`/`lnc_threadstate`/`lnc_frame`/`lnc_upval` layout, tag set, `LNC_TLIGHT`, `type_meta`; word-grouped runtime signature with an in-executable C helper). The integrated baseline stays DYNABI 5 with runtime signature `a2196fc9fa193f59` | `ccde4be`'s `luanc` run 51498835007 was in progress (matrix 51498835136 green; some jobs cancelled in the run); a green checkpoint plus review of D-016 and the signature change are required | **blocked on its own CI**: do not integrate `02223a0` or the DYNABI 6 tip until a fully green checkpoint exists and the migration is coordinated | Q9 at `978df44`: AOT strict 9/32, Native Dynamic 15/32; QA-003/023/025/026/031/032/033/035/036 |
+| **Interop / LÖVE Native** | native SDK, authentic LÖVE engine, AOT registry, packaging | `feat/luanc-interop` (PR #4) | `4b4db11` | `9e300d8` (last green; SDK approved in its own scope in Q4/Q6; Q9: not verified) | branch is still **DYNABI 4**; it must rebase onto the validated baseline runtime (DYNABI 5 today, or DYNABI 6 if that checkpoint is merged) and rebuild its modules with that runtime signature | mandatory CI green (matrix 51498681703 fails only Bionic; `luanc-interop` 51498681792 in progress; earlier heads red); rebase to the baseline ABI and runtime signature | **not ready**; the LuaMake front-end (`luamake love check`) reports the five Interop tools (`5/5 found` against their tree) but tool discovery is not lifecycle proof | LÖVE Native experimental; L3/thread APIs not implemented; no independent lab execution yet |
+| **Quality Lab** | independent conformance verdicts, gate, pins | `feat/quality-lab` (PR #2) | `2b18ee9` (Q9) | Q9 report and verdicts consolidated | n/a | Q10 pinned to the integration head and to `978df44` (not to the moving compiler tip); QA-021 re-run with the server actually on PATH | independent gate available | Q9: conventional alpha APROBAR CON CONDICIONES (QA-021); native launcher, LuaNC AOT strict, Native Dynamic rejected; Interop not verified; LÖVE Native rejected as experimental |
+
+## Integration requirements for a compiler checkpoint
+
+A LuaNC checkpoint is migrated into this branch only when all of these hold:
+
+1. Its own `luanc` and `matrix` workflows are fully green at that exact
+   commit (a cancelled job is a superseded run only if a later run of the
+   same head completed; otherwise it is re-run, not assumed).
+2. Its ABI decision is explicit: `DYNABI` in `emit.lua` and `luanc_rt.c`
+   agree, `docs/EXTENSIONS.md` states the change, and the dynamic
+   cache/ABI test (`run_dynamic_cache_tests.lua`) passes.
+3. The integration branch is rebuilt from the merged sources (never a mixed
+   cache or an older module): four contract modalities 22/22, launcher probe
+   with `LUA` unset and override, native distribution (install, upgrade,
+   rollback, relocate, use masked, uninstall), six native apps in PTY and
+   the Studio E2E.
+4. Integration patches stay minimal: emit/runtime search next to the
+   executable, sibling-compiler discovery, no runtime semantics overridden.
+5. Quality Lab re-executes its official suite, repro cases and dynamic
+   cache/ABI tests at the resulting product commit.
+
+## Integration requirements for Interop / LÖVE Native
+
+A checkpoint of `feat/luanc-interop` is integrated only with:
+
+1. **Compatible compiler baseline**: rebased onto a validated checkpoint of
+   `feat/lua-native-compiler` (not a red tip), with one runtime tree.
+2. **Matching dynamic ABI**: `lnc-dynabi` identical to the integrated
+   compiler's `DYNABI` (today `luanc-dynamic-5`; `luanc-dynamic-6` if that
+   compiler checkpoint is accepted after a coordinated migration).
+3. **Compatible runtime signature**: its modules and SDK built from the same
+   `luanc_rt.*`/`luanc_lib.*`/`luanc_co.*`/`luanc_pattern.*` sources; host
+   and module signatures must match (`lnc_dynruntime`).
+4. **Passing mandatory CI**: `luanc-interop` and `matrix` green at the exact
+   commit (including Bionic), plus its own LOVE Windows/macOS/Linux jobs.
+5. **Passing native compilation and sanitizer tests**: LuaNC native
+   differential (gcc/clang), ASan+UBSan, the Interop SDK suite, the host
+   embedding/multistate test.
+6. **Reproducible LÖVE Native walkthrough**: `init` from the `love-native`
+   template, `check`, `build` (AOT registry + authentic engine), `run` from
+   its own distribution directory, asset archive and package; the packaged
+   game runs without a Lua interpreter and no bytecode/source ships.
+7. **Clear distribution guarantees**: which libraries are static (liblove,
+   SDK), which stay dynamic (SDL2/OpenAL on Linux), the platform bundles
+   (macOS frameworks, Windows DLLs), and the `LICENSES/` notices.
+
+This branch does not rewrite the Interop runtime, SDK or LÖVE implementation;
+it only orchestrates their published tools (`tools/love_aot.lua`,
+`tools/love_native_cli.lua`, `tools/install_sdk.sh`,
+`love/love_native_build.sh`, `love/package_love_native.sh`).
 
 ## Rules kept
 
