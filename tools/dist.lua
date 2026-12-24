@@ -47,20 +47,78 @@ local function exists(rel)
   return util.exists(util.join(root, rel))
 end
 
+--- Validate a manifest/archive-relative member path. Every path read from a
+-- manifest must stay inside the prefix/tree it belongs to: no absolute paths,
+-- no `..`/`.` components, no backslashes and no non-normalized spelling. A
+-- tampered manifest can therefore never make install/uninstall touch files
+-- outside the prefix or make verify read outside the tree.
+local function safe_member(rel)
+  if type(rel) ~= "string" or rel == "" then return false end
+  if rel:find("%z", 1, true) or rel:find("\\", 1, true) then return false end
+  if rel:sub(1, 1) == "/" or rel:match("^%a:") then return false end
+  for part in rel:gmatch("[^/]+") do
+    if part == ".." or part == "." then return false end
+  end
+  if rel:match("^/") or rel:match("/$") or rel:find("//", 1, true) then return false end
+  return util.normalize(rel) == rel
+end
+
+local function read_manifest(path, label)
+  local text = util.read_file(path)
+  if not text then return nil end
+  local entries = {}
+  for line in text:gmatch("[^\n]+") do
+    if not safe_member(line) then
+      error("unsafe manifest entry in " .. label .. ": " .. string.format("%q", line), 0)
+    end
+    entries[#entries + 1] = line
+  end
+  return entries
+end
+
+local function prune_empty_dirs(dirs)
+  local sorted = {}
+  for dir in pairs(dirs) do sorted[#sorted + 1] = dir end
+  table.sort(sorted, function(a, b) return #a > #b end)
+  for _, dir in ipairs(sorted) do
+    util.exec("rmdir " .. util.shell_quote(dir) .. " 2>/dev/null")
+  end
+end
+
+local function collect_dirs(prefix, path, dirs)
+  local dir = util.dirname(path)
+  while dir ~= "." and dir ~= prefix do
+    dirs[dir] = true
+    dir = util.dirname(dir)
+  end
+end
+
 --- Copy every file of `rel` (a file or a directory) into `stage`, keeping the
 -- relative layout. Returns the copied relative paths.
+local function has_component(path, name)
+  if path == name then return true end
+  if path:sub(1, #name + 1) == name .. "/" then return true end
+  return path:find("/" .. name .. "/", 1, true) ~= nil
+end
+
+--- Local build outputs, caches and bytecode created by app/test runs must
+-- never ship in a source archive (Lua patterns have no `(^|/)` alternation;
+-- check whole path components explicitly).
+local function excluded_member(member)
+  if has_component(member, "__pycache__") or has_component(member, "build")
+    or has_component(member, ".luamake") or has_component(member, ".xmake") then
+    return true
+  end
+  return member:match("%.py[co]$") ~= nil
+end
+
 local function copy_member(stage, rel)
   local source = util.join(root, rel)
   local copied = {}
   if util.is_dir(source) then
     for _, file in ipairs(util.list_files(source)) do
       local member = util.relative(root, file)
-      -- Never ship local build outputs, caches or bytecode created by test
-      -- runs; the archive must describe the source tree, not the working
-      -- directory's history (including apps/*/build and .luamake caches).
-      if not member:match("(^|/)__pycache__/") and not member:match("%.py[co]$")
-        and not member:match("(^|/)build/") and not member:match("(^|/)%.luamake/")
-        and not member:match("(^|/)%.xmake/") then
+      if not excluded_member(member) then
         local target = util.join(stage, member)
         util.copy_file(file, target)
         copied[#copied + 1] = member
@@ -134,29 +192,54 @@ end
 
 local MANIFEST_REL = "share/luamake/installed.manifest"
 
-local function installed_files(prefix)
-  return {
-    "bin/luamake",
-  }
-end
-
 local function cmd_install(prefix)
   prefix = util.normalize(prefix or "")
   if not prefix or prefix == "" then error("install needs a prefix", 0) end
-  util.mkdir_p(util.join(prefix, "bin"))
-  util.copy_file(util.join(root, "bin/luamake"), util.join(prefix, "bin/luamake"))
-  util.chmod_x(util.join(prefix, "bin/luamake"))
+  local manifest_path = util.join(prefix, MANIFEST_REL)
+  -- Validate an existing manifest before touching the prefix: it records the
+  -- previous installation used to remove orphans on upgrade.
+  local old = read_manifest(manifest_path, "installed manifest") or {}
+  local old_set = {}
+  for _, rel in ipairs(old) do old_set[rel] = true end
+
   local manifest = {}
+  local function install_one(source, rel)
+    if not safe_member(rel) then error("unsafe install path: " .. tostring(rel), 0) end
+    util.copy_file(source, util.join(prefix, rel))
+    manifest[#manifest + 1] = rel
+  end
+  util.mkdir_p(util.join(prefix, "bin"))
+  install_one(util.join(root, "bin/luamake"), "bin/luamake")
+  util.chmod_x(util.join(prefix, "bin/luamake"))
   for _, tree in ipairs({ "luamake", "shared" }) do
-    for _, rel in ipairs(util.list_files(util.join(root, tree))) do
-      local member = util.relative(root, rel)
-      util.copy_file(rel, util.join(prefix, member))
-      manifest[#manifest + 1] = member
+    local base = util.join(root, tree)
+    if util.is_dir(base) then
+      for _, rel in ipairs(util.list_files(base)) do
+        install_one(rel, util.relative(root, rel))
+      end
     end
   end
-  for _, rel in ipairs(installed_files(prefix)) do manifest[#manifest + 1] = rel end
   table.sort(manifest)
-  util.write_file(util.join(prefix, MANIFEST_REL), table.concat(manifest, "\n") .. "\n")
+  local new_set = {}
+  for _, rel in ipairs(manifest) do new_set[rel] = true end
+  -- Upgrade: remove files the previous installation shipped that this one no
+  -- longer ships. User files in the prefix are not in the manifest and are
+  -- never touched.
+  local dirs = {}
+  for _, rel in ipairs(old) do
+    if not new_set[rel] then
+      local path = util.join(prefix, rel)
+      if util.exists(path) then os.remove(path) end
+      collect_dirs(prefix, path, dirs)
+    end
+  end
+  local manifest_dir = util.dirname(manifest_path)
+  while manifest_dir ~= "." and manifest_dir ~= prefix do
+    dirs[manifest_dir] = true
+    manifest_dir = util.dirname(manifest_dir)
+  end
+  util.write_file_if_changed(manifest_path, table.concat(manifest, "\n") .. "\n")
+  prune_empty_dirs(dirs)
   print(string.format("installed luamake %s under %s (%d files)",
     luamake_version(), prefix, #manifest))
 end
@@ -164,31 +247,27 @@ end
 local function cmd_uninstall(prefix)
   prefix = util.normalize(prefix or "")
   if not prefix or prefix == "" then error("uninstall needs a prefix", 0) end
-  local text = util.read_file(util.join(prefix, MANIFEST_REL))
-  if not text then error("no luamake installation under " .. prefix, 0) end
+  local manifest_path = util.join(prefix, MANIFEST_REL)
+  -- Read and validate the complete manifest first: an unsafe entry aborts
+  -- before any file is removed.
+  local entries = read_manifest(manifest_path, "installed manifest")
+  if not entries then error("no luamake installation under " .. prefix, 0) end
   local removed, dirs = 0, {}
-  for rel in text:gmatch("[^\n]+") do
+  for _, rel in ipairs(entries) do
     local path = util.join(prefix, rel)
     if util.exists(path) then
       os.remove(path)
       removed = removed + 1
     end
-    local dir = util.dirname(path)
-    while dir ~= "." and dir ~= prefix do
-      dirs[dir] = true
-      dir = util.dirname(dir)
-    end
+    collect_dirs(prefix, path, dirs)
   end
-  os.remove(util.join(prefix, MANIFEST_REL))
-  local manifest_dir = util.dirname(util.join(prefix, MANIFEST_REL))
+  os.remove(manifest_path)
+  local manifest_dir = util.dirname(manifest_path)
   while manifest_dir ~= "." and manifest_dir ~= prefix do
     dirs[manifest_dir] = true
     manifest_dir = util.dirname(manifest_dir)
   end
-  local sorted = {}
-  for dir in pairs(dirs) do sorted[#sorted + 1] = dir end
-  table.sort(sorted, function(a, b) return #a > #b end)
-  for _, dir in ipairs(sorted) do util.exec("rmdir " .. util.shell_quote(dir) .. " 2>/dev/null") end
+  prune_empty_dirs(dirs)
   print(string.format("removed %d files from %s", removed, prefix))
 end
 
@@ -261,10 +340,13 @@ local function cmd_native_install(prefix, tree)
     error("native-install needs PREFIX and an unpacked native tree", 0)
   end
   if not util.is_dir(tree) then error("not a directory: " .. tostring(tree), 0) end
+  local manifest_path = util.join(prefix, NATIVE_MANIFEST_REL)
+  local old = read_manifest(manifest_path, "native installed manifest") or {}
   local manifest = {}
   for _, file in ipairs(util.list_files(tree)) do
     local rel = util.relative(tree, file)
     if rel ~= "MANIFEST.sha256" then
+      if not safe_member(rel) then error("unsafe tree path: " .. tostring(rel), 0) end
       local dest = util.join(prefix, rel)
       util.copy_file(file, dest)
       if rel:match("^bin/") or rel:match("^apps/") then util.chmod_x(dest) end
@@ -272,53 +354,65 @@ local function cmd_native_install(prefix, tree)
     end
   end
   table.sort(manifest)
-  util.write_file(util.join(prefix, NATIVE_MANIFEST_REL),
-    table.concat(manifest, "\n") .. "\n")
+  local new_set = {}
+  for _, rel in ipairs(manifest) do new_set[rel] = true end
+  local dirs = {}
+  for _, rel in ipairs(old) do
+    if not new_set[rel] then
+      local path = util.join(prefix, rel)
+      if util.exists(path) then os.remove(path) end
+      collect_dirs(prefix, path, dirs)
+    end
+  end
+  local manifest_dir = util.dirname(manifest_path)
+  while manifest_dir ~= "." and manifest_dir ~= prefix do
+    dirs[manifest_dir] = true
+    manifest_dir = util.dirname(manifest_dir)
+  end
+  util.write_file_if_changed(manifest_path, table.concat(manifest, "\n") .. "\n")
+  prune_empty_dirs(dirs)
   print(string.format("installed %d files under %s", #manifest, prefix))
 end
 
 local function cmd_native_uninstall(prefix)
   prefix = util.normalize(prefix or "")
   if prefix == "" then error("native-uninstall needs a prefix", 0) end
-  local text = util.read_file(util.join(prefix, NATIVE_MANIFEST_REL))
-  if not text then error("no native luamake installation under " .. prefix, 0) end
+  local manifest_path = util.join(prefix, NATIVE_MANIFEST_REL)
+  local entries = read_manifest(manifest_path, "native installed manifest")
+  if not entries then error("no native luamake installation under " .. prefix, 0) end
   local removed, dirs = 0, {}
-  for rel in text:gmatch("[^\n]+") do
+  for _, rel in ipairs(entries) do
     local path = util.join(prefix, rel)
     if util.exists(path) then
       os.remove(path)
       removed = removed + 1
     end
-    local dir = util.dirname(path)
-    while dir ~= "." and dir ~= prefix do
-      dirs[dir] = true
-      dir = util.dirname(dir)
-    end
+    collect_dirs(prefix, path, dirs)
   end
-  os.remove(util.join(prefix, NATIVE_MANIFEST_REL))
-  local manifest_dir = util.dirname(util.join(prefix, NATIVE_MANIFEST_REL))
+  os.remove(manifest_path)
+  local manifest_dir = util.dirname(manifest_path)
   while manifest_dir ~= "." and manifest_dir ~= prefix do
     dirs[manifest_dir] = true
     manifest_dir = util.dirname(manifest_dir)
   end
-  local sorted = {}
-  for dir in pairs(dirs) do sorted[#sorted + 1] = dir end
-  table.sort(sorted, function(a, b) return #a > #b end)
-  for _, dir in ipairs(sorted) do util.exec("rmdir " .. util.shell_quote(dir) .. " 2>/dev/null") end
+  prune_empty_dirs(dirs)
   print(string.format("removed %d files from %s", removed, prefix))
 end
 
 local function cmd_verify(dir)
   local text = util.read_file(util.join(dir, "MANIFEST.sha256"))
   if not text then error("no MANIFEST.sha256 in " .. dir, 0) end
-  local checked, bad = 0, {}
+  local checked, bad, seen = 0, {}, {}
   for line in text:gmatch("[^\n]+") do
     local want, rel = line:match("^(%x+)  (.+)$")
-    if want then
-      local got = file_sha(util.join(dir, rel))
-      checked = checked + 1
-      if got ~= want then bad[#bad + 1] = rel end
+    if not want or not safe_member(rel) then
+      error("malformed or unsafe manifest entry: " .. string.format("%q", line), 0)
     end
+    if seen[rel] then error("duplicate manifest entry: " .. rel, 0) end
+    seen[rel] = true
+    local got = file_sha(util.join(dir, rel))
+    checked = checked + 1
+    if got ~= want then bad[#bad + 1] = rel end
   end
   if #bad > 0 then
     for _, rel in ipairs(bad) do io.stderr:write("MISMATCH " .. rel .. "\n") end

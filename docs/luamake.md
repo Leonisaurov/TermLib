@@ -214,6 +214,17 @@ target("app")
   `build/`, `.luamake/`, `.xmake/`, `.git/`, `checkpoints/`, `corpus/` and
   caches) with sorted members, fixed mtime/owner and normalized modes; two
   packages of the same tree are byte-identical and relocatable.
+- Toolchain lookup scans `PATH` in Lua (`command -v` fallback only when not
+  found); host `uname` is lazy and combined. Depfiles are tokenized by
+  jumping between special bytes; source hashes/digests are computed once per
+  file in one pass. Process jobs share one private temp directory per process
+  and the scheduler backs off polling for long compiles.
+- `tools/dist.lua install PREFIX` upgrades in place: files added/changed by
+  the new tree are copied, files orphaned by it are removed only when the
+  previous valid manifest recorded them, and user files are never touched.
+  Manifest entries are validated as relative paths confined to the prefix on
+  install, uninstall and verify; see
+  [`SECURITY_BOUNDARIES.md`](SECURITY_BOUNDARIES.md).
 - File lists are sorted and flags are emitted in a stable order, so builds are
   reproducible for the same inputs.
 - `--force` ignores the cache.

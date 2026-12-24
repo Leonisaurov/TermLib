@@ -16,3 +16,15 @@ The package archive contains `xmake.lua`, `main.lua`, `src/`, `tests/`,
 `lua <repo>/bin/luamake build && lua <repo>/bin/luamake run` to verify
 relocation. Change `greeter.conf` or `src/greeter/format.lua` and rebuild to
 exercise incremental invalidation.
+
+## Optional LuaNC backend
+
+LuaNC stays opt-in and reuses LuaMake's existing structured manifest flow:
+
+```sh
+lua bin/luamake -P examples/reference/greeter --lua-backend=luanc --luanc=/path/to/luanc run
+```
+
+With a native TermLib distribution prefix, `LUA=/prefix/bin/luanc-run` runs
+the same project through the native LuaNC runtime (exercised by
+`tools/dist_native_check.sh` in CI).

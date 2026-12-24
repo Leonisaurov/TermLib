@@ -75,8 +75,12 @@ name.
 ## 5. Where to go next
 
 - Reference projects: [`examples/reference/`](../examples/reference/README.md)
-  (multi-module [`greeter/`](../examples/reference/greeter/), TermLib apps in
-  `apps/`, Native LÖVE desktop example in `compiler/interop/examples/love_native2/`).
+  (multi-module [`greeter/`](../examples/reference/greeter/), TermLib TUI/CLI
+  [`tasks/`](../examples/reference/tasks/), TermLib apps in `apps/`, Native
+  LÖVE desktop example in `compiler/interop/examples/love_native2/`).
+- Product budgets and security boundaries:
+  [PRODUCT_BUDGETS](PRODUCT_BUDGETS.md) (`python3 tools/check_product_budgets.py`)
+  and [SECURITY_BOUNDARIES](SECURITY_BOUNDARIES.md).
 - Packages and local repositories: [`examples/repository/`](../examples/repository/README.md).
 - Native LuaNC backend: [luanc.md](luanc.md); native LÖVE lifecycle and
   experimental status: [love-native.md](love-native.md).

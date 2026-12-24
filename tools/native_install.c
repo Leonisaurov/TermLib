@@ -206,6 +206,27 @@ static int remove_tree(const char *path) {
   return failed ? -1 : 0;
 }
 
+/* A manifest member must be a normalized relative path inside the prefix:
+ * no absolute path, no backslash, no empty/./.. components. This prevents a
+ * tampered installed.manifest from moving or unlinking files outside it. */
+static int valid_member(const char *rel) {
+  size_t len = strlen(rel);
+  if (len == 0 || len >= MAX_PATH || rel[0] == '/') return 0;
+  for (size_t i = 0; i < len; i++) {
+    if (rel[i] == '\\' || rel[i] == '\n' || rel[i] == '\r') return 0;
+  }
+  const char *p = rel;
+  while (*p) {
+    const char *slash = strchr(p, '/');
+    size_t n = slash ? (size_t)(slash - p) : strlen(p);
+    if (n == 0 || (n == 1 && p[0] == '.')
+        || (n == 2 && p[0] == '.' && p[1] == '.')) return 0;
+    if (!slash) break;
+    p = slash + 1;
+  }
+  return 1;
+}
+
 static int load_manifest(const char *prefix) {
   char path[MAX_PATH];
   join_path(path, sizeof path, prefix, MANIFEST);
@@ -216,6 +237,11 @@ static int load_manifest(const char *prefix) {
     size_t len = strlen(line);
     while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
     if (len == 0) continue;
+    if (!valid_member(line)) {
+      fprintf(stderr, "luamake-native-install: unsafe manifest entry: %s\n", line);
+      fclose(file);
+      return -1;
+    }
     add_member(old_members, &nold, line);
   }
   fclose(file);
@@ -402,16 +428,18 @@ static int uninstall_prefix(const char *prefix) {
     fprintf(stderr, "luamake-native-install: no installation under %s\n", prefix);
     return 1;
   }
+  fclose(file);
+  nold = 0;
+  if (load_manifest(prefix) != 0) {
+    fprintf(stderr, "luamake-native-install: unsafe or unreadable manifest under %s\n", prefix);
+    return 1;
+  }
   int removed = 0;
   char **dirs = NULL;
   int ndirs = 0, capacity = 0;
-  char line[MAX_PATH];
-  while (fgets(line, sizeof line, file)) {
-    size_t len = strlen(line);
-    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
-    if (len == 0) continue;
+  for (int index = 0; index < nold; index++) {
     char target[MAX_PATH];
-    join_path(target, sizeof target, prefix, line);
+    join_path(target, sizeof target, prefix, old_members[index]);
     if (unlink(target) == 0) removed++;
     char dir[MAX_PATH];
     snprintf(dir, sizeof dir, "%s", target);
@@ -422,7 +450,7 @@ static int uninstall_prefix(const char *prefix) {
       slash = strrchr(dir, '/');
     }
   }
-  fclose(file);
+  free_members(old_members, &nold);
   /* Deepest directories first: insertion by decreasing length. */
   for (int a = 1; a < ndirs; a++) {
     char *current = dirs[a];
@@ -453,7 +481,6 @@ static int uninstall_prefix(const char *prefix) {
   printf("removed %d files from %s\n", removed, prefix);
   return 0;
 }
-
 int main(int argc, char **argv) {
   if (argc == 4 && strcmp(argv[1], "install") == 0) {
     return install_tree(argv[2], argv[3]);

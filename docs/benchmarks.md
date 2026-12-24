@@ -408,3 +408,30 @@ variability. Summary (medians, Lua 5.4, Linux x86-64, shared host):
 - Studio PTY: startup 74 -> 66 ms, idle CPU 130 -> 80 ms per 2 s, RSS
   8168 -> 7040 KB.
 - Reproduce with `python3 benchmarks/product_bench.py --repeat 3 --json`.
+
+
+## Product engineering round 2 (2026-12, branch `feat/product-engineering`)
+
+Full tables, representative workloads, budgets and methodology are in
+[PRODUCT_BUDGETS.md](PRODUCT_BUDGETS.md). Summary vs `2557f95`:
+
+- LuaMake 10-TU no-op median 34.1 -> 26.5 ms; external execs per no-op
+  16 -> 10 (5 shell probes); depfile parse 3000 paths 32.3 -> 7.8 ms;
+  one-file edit 145 -> 131 ms; header edit 273 -> 256 ms; clean -j4
+  282 -> 267 ms. No-op compiler calls remain 0 and cache/toolchain/
+  compile_commands rewrites remain 0. Process jobs share one temp directory
+  per process with shell-free cleanup and adaptive scheduler polling.
+- TermLib representative workloads: fill+box 2367 -> 345 us; 200k Unicode
+  list 3430 -> 1312 us; 1M styled VirtualList 1441 -> 752 us; 100k Table
+  1136 -> 416 us; plain 3 KB input 5663 -> 1709 us; mixed 5 KB input
+  2854 -> 1326 us; realistic headless app 251 -> 210 ms; ASCII sanitize
+  64 -> 23 us; ASCII fit 58 -> 27 us. Micro full/diff render and editor
+  insert stay within noise of the previous round.
+- Studio: startup ~55 ms, idle CPU 70 -> 50-60 ms per 2 s, RSS 7520 ->
+  6992 KB; quit kills/cleans active jobs; OSC 52 clipboard copy is opt-in.
+- Distribution: TermLib source archive now actually excludes nested
+  `build/`/cache artifacts: 8.73 MB / 511 members -> 2.40 MB / 501 members;
+  LuaMake 182 KB / 129 members; archives byte-identical across umasks.
+- Enforced by `python3 tools/check_product_budgets.py --repeat 2` (45 budgets
+  in the local run) and `tests/dist_product.py` (deterministic archives,
+  upgrade/repair, manifest confinement).

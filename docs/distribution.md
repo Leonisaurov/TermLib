@@ -90,16 +90,35 @@ cleanly (only LuaRocks' own manifest remains). The rockspec lists 61 modules;
 modified or published. LuaRocks covers TermLib only; luamake is distributed
 through `install`/the archive instead.
 
-## Onboarding smoke test
+## Onboarding smoke test (mandatory integration CI)
 
-`python3 tests/dist_product.py` exercises the whole install-to-application
-workflow from the standalone `luamake` archive in a temporary directory:
-packages twice and checks `SHA256SUMS` is unchanged, verifies and installs into
-a prefix containing spaces, creates a project with the installed `luamake`,
-builds/runs/tests/packages/relocates it, checks `inspect --json`, installs
-again, uninstalls to zero files, reinstalls and verifies `MANIFEST.sha256`.
-Archives exclude `build/`, `.luamake/`, `.xmake/`, `__pycache__` and `*.pyc`,
-so packaging after a local build does not ship generated artifacts.
+`python3 tests/dist_product.py` (run by the `g10.yml` distribution job)
+exercises the whole archive-to-application workflow in an isolated temporary
+directory:
+
+- packages both source candidates under caller umasks `0022` and `0002` and
+  checks the archives and `SHA256SUMS` are byte-identical;
+- validates sorted tar members, zero owner/mtime, umask-independent normalized
+  modes, no absolute/`..` members, deterministic `SHA256SUMS`, manifest
+  verification and archive size/member budgets;
+- verifies both `MANIFEST.sha256` files and loads TermLib from the unpacked
+  TermLib archive; `verify` rejects unsafe manifest paths;
+- installs into a prefix whose path contains spaces, exercises `init`,
+  `build`, `run`, `test`, `package`, relocation, `inspect --json`;
+- upgrades to a v2 tree (changed/new/removed files), checks user files survive
+  and orphaned files are removed, then reinstalls the original tree to repair
+  the previous version;
+- rejects a tampered install manifest before deleting or moving anything
+  (outside files and installed files stay untouched), uninstalls to only user
+  files, then to an empty prefix, and reinstalls.
+
+Archives exclude **nested** `build/`, `.luamake/`, `.xmake/`, `__pycache__`
+and `*.pyc`/`*.pyo` path components (including `apps/*/build`), so packaging
+after a local build does not ship generated artifacts. `tools/dist.lua
+install` and `uninstall` validate manifest paths and install/upgrade only
+touch files within the prefix; see [SECURITY_BOUNDARIES.md](SECURITY_BOUNDARIES.md).
+The Lua source installer copies files in place (a failed copy is repaired by
+re-running install); the native C installer is transactional with rollback.
 
 ## Distribution candidates (`tools/dist.lua`)
 

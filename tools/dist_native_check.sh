@@ -93,6 +93,9 @@ grep -q "^v2$" "$prefix/README.md" || { echo "failed upgrade did not restore REA
   || { echo "a failed upgrade left its transaction directories" >&2; exit 1; }
 rm -f "$prefix/user.conf"
 rm -rf "$prefix/share/luamake-native/blocked"
+# Reference projects copied from the checkout before it is masked below.
+cp -R "$ROOT/examples/reference/greeter" "$WORK/greeter"
+cp -R "$ROOT/examples/reference/tasks" "$WORK/tasks"
 # From here on the unpacked tree is gone.
 rm -rf "$dir"
 # Relocation: the whole prefix moves and must keep working.
@@ -157,6 +160,20 @@ fi
 case "$out" in
   *"a Lua interpreter was invoked"*) ;;
   *) echo "LUA override did not name the interpreter: $out" >&2; exit 1 ;;
+esac
+
+echo "== reference projects through the LuaNC runtime"
+LUA="$prefix/bin/luanc-run" "$prefix/bin/luamake" -P "$WORK/greeter" build
+out=$(LUA="$prefix/bin/luanc-run" "$prefix/bin/luamake" -P "$WORK/greeter" run)
+case "$out" in
+  *"Hello, TermLib!"*) ;;
+  *) echo "greeter through LuaNC printed '$out'" >&2; exit 1 ;;
+esac
+"$prefix/bin/luanc-run" "$WORK/tasks/main.lua" --file "$WORK/tasks.txt" --add "native task"
+out=$("$prefix/bin/luanc-run" "$WORK/tasks/main.lua" --file "$WORK/tasks.txt" --list)
+case "$out" in
+  *"native task"*) ;;
+  *) echo "tasks CLI through LuaNC printed '$out'" >&2; exit 1 ;;
 esac
 
 echo "== package management"

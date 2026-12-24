@@ -15,9 +15,11 @@ fix framework-level problems.
 - **Resizable panels**: drag the dividers (or focus one and use the arrows).
 - **Menus** in the top bar (mouse or hotkeys).
 - **Search** in the current file (F5), selecting the first match.
-- **Global command palette** (Ctrl-P): save, build, run, test, stop, search,
-  diagnostics, theme, project, new-project, help, quit, and the LuaNC backend
-  toggle. `new-project` creates a conventional Lua project with
+- **Global command palette** (Ctrl-P): save, copy, build, run, test, stop,
+  search, diagnostics, theme, project, new-project, help, quit, and the
+  LuaNC backend toggle. `copy` (also Alt-C) copies the current selection or
+  line through TermLib's opt-in OSC 52 clipboard (`TERMLIB_OSC52=allow`;
+  denied by default); paste uses the terminal's bracketed paste. `new-project` creates a conventional Lua project with
   `luamake init`'s template and opens its `main.lua`; `test` runs the project
   tests asynchronously. **Run (F4)** asks LuaMake's `inspect.default_run`
   which binary target to run (never a hard-coded target name).
@@ -64,8 +66,9 @@ fix framework-level problems.
 | --- | --- |
 | F1 | help |
 | F2 / Ctrl-S | save the current file |
+| Alt-C | copy the selection or current line with OSC 52 (policy: opt-in) |
 | F3 | `luamake build` (or `luamake love build` in a LOVE project), asynchronous |
-| F4 | `luamake run hello` (or `luamake love run` in a LOVE project), asynchronous |
+| F4 | `luamake run` for the project's default binary target (or `luamake love run` in a LOVE project), asynchronous |
 | F5 | search in the current file |
 | F6 | cycle theme |
 | F7 | project directory |
@@ -107,9 +110,10 @@ and the panel is only rewritten when the text really changed; the event loop
 keeps processing keys. The output title and the status bar show the running
 task with elapsed seconds and output lines, then whether it exited with a
 code or was cancelled (a cancelled job is never reported as a successful
-build, whatever exit status the killed process produced). F8 sends a
-best-effort cancellation (see the documented limits of process cancellation
-in the architecture doc).
+build, whatever exit status the killed process produced). F8 sends a best-effort
+cancellation (see the documented limits of process cancellation in the
+architecture doc). Quitting Studio kills and cleans any active build/run/git
+job instead of leaving a child process behind.
 
 The workspace state (tabs, cursors, folds, bookmarks, layout, backend, keys)
 is written with the drafts every five seconds and again on a clean exit, so
@@ -157,16 +161,39 @@ Building Studio found several framework bugs that were fixed in the library:
 multi-level widget inheritance, opaque popups/dialogs, tab removal,
 ScrollView performance and the `tui.input` namespace collision.
 
+## Terminal and clipboard evaluation
+
+Clipboard: TermLib already exposes a capability-gated OSC 52 write
+(`App:copy`, `termlib.caps.osc52` deny by default, opt-in with
+`TERMLIB_OSC52=allow`) and bracketed paste is parsed into `paste` events with
+widget paste handlers. Studio wires `Alt-C`/palette `copy` to the selection
+or current line and reports when the policy denies the write. There is no
+system clipboard **read** (no portable pure-Lua API without spawning a helper
+or adding a native dependency), so paste remains the terminal's own paste
+key/bracketed paste. This adds no dependency and keeps portability.
+
+PTY terminal: pure Lua has no `forkpty`/`ioctl`; a PTY-backed terminal would
+need either an external helper (`script(1)`/`socat`, whose flags differ between
+GNU/BSD/BusyBox and which is absent on some Termux/stripped systems and absent
+on Windows) plus a terminal emulator (ANSI screen state machine), or a native
+dependency. Neither is justified for the conventional zero-dependency product.
+Decision: keep the shared-process output panel (progressive output, bounded
+memory, reliable cancellation, diagnostics) and evaluate a PTY adapter as an
+optional future capability only if a portable, dependency-free mechanism is
+selected. Interactive full-screen programs stay outside Studio today.
+
 ## Limitations
 
 - Git support is read-only: status, diff, log and show. Nothing in Studio
   stages, commits, checks out, resets or pushes; destructive operations stay a
   deliberate user action outside the app.
-- No integrated terminal emulator: the output panel shows stdout/stderr, not
-  a PTY-backed terminal (running fully interactive programs inside Studio is
-  therefore not supported; it is not presented as one).
-- No clipboard integration (no pure-Lua system clipboard), no configurable
-  keybindings.
+- No integrated PTY terminal emulator: the output panel shows stdout/stderr,
+  not a PTY-backed terminal (see the evaluation above); interactive
+  full-screen programs inside Studio are not supported.
+- Clipboard write is OSC 52 opt-in only (deny by default, disabled in some
+  terminals); there is no system clipboard read.
+- Keybindings are configurable per project in `.luamake/studio.lua`; the
+  editor/context shortcuts are fixed and listed in the help dialog.
 - Syntax highlighting is provided by Studio for Lua only (the editor's
   highlighter API is generic).
 - LSP features depend on the server being installed (`lua-language-server`,

@@ -13,7 +13,7 @@ import argparse, hashlib, json, os, pty, select, shutil, statistics, struct, sub
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LUA = os.environ.get("LUA", "lua5.4")
+LUA = os.environ.get("LUA") or ("lua5.4" if shutil.which("lua5.4") else "lua")
 
 CC_WRAPPER = r'''
 #include <stdio.h>
@@ -68,7 +68,22 @@ def bench_luamake(tree, work, repeat):
         clean_calls.append(len(log.read_text().splitlines()))
     r["clean_j4_s"] = statistics.median(clean_times)
     r["clean_cc_calls"] = int(statistics.median(clean_calls))
+    def snapshot():
+        result = {}
+        for rel in (".luamake/cache.lua", ".luamake/toolchain.lua", "compile_commands.json"):
+            path = fixture / rel
+            if path.exists():
+                st = path.stat()
+                result[rel] = (st.st_mtime_ns, path.read_bytes())
+            else:
+                result[rel] = None
+        return result
+    before_noop = snapshot()
     r["noop_median_s"], _, r["noop_cc_calls"] = timed(lua + ["-j", "4", "build"], fixture, reps=repeat)
+    after_noop = snapshot()
+    r["noop_rewrites_cache"] = before_noop[".luamake/cache.lua"] != after_noop[".luamake/cache.lua"]
+    r["noop_rewrites_toolchain"] = before_noop[".luamake/toolchain.lua"] != after_noop[".luamake/toolchain.lua"]
+    r["noop_rewrites_compile_commands"] = before_noop["compile_commands.json"] != after_noop["compile_commands.json"]
     src = fixture / "src/f3.c"; src.write_text(src.read_text() + "\n/* edit */\n")
     r["single_edit_s"], _, r["single_edit_cc_calls"] = timed(lua + ["-j", "4", "build"], fixture, reps=1)
     hdr = fixture / "src/common.h"; hdr.write_text(hdr.read_text() + "\n/* edit */\n")
@@ -88,6 +103,23 @@ def bench_termlib(tree, repeat):
             if line.startswith("peak memory:"): d["peak_mb"] = float(line.split()[2])
         vals.append(d)
     return {k: statistics.median(r[k] for r in vals if k in r) for k in vals[0]}
+
+def bench_workloads(tree, repeat):
+    vals = []
+    for _ in range(repeat):
+        out = run([LUA, "benchmarks/app_workloads.lua"], tree)
+        d = {}
+        for line in out.splitlines():
+            if line.startswith("peak memory:"):
+                d["peak_mb"] = float(line.split()[2])
+                continue
+            m = line.split()
+            if len(m) >= 3 and m[-2].isdigit():
+                try: d[" ".join(m[:-2])] = float(m[-1])
+                except ValueError: pass
+        vals.append(d)
+    keys = sorted(set().union(*(v.keys() for v in vals)))
+    return {k: statistics.median(r[k] for r in vals if k in r) for k in keys}
 
 def bench_idle(tree, repeat):
     vals = []
@@ -144,6 +176,7 @@ def main():
         res = {"tree": str(tree), "commit": run(["git", "-C", str(tree), "rev-parse", "--short", "HEAD"]).strip() if (tree / ".git").exists() else "unknown"}
         res["luamake"] = bench_luamake(tree, work, args.repeat)
         res["termlib_micro_us"] = bench_termlib(tree, args.repeat)
+        res["workloads"] = bench_workloads(tree, args.repeat)
         res["idle_loop"] = bench_idle(tree, args.repeat)
         res["studio"] = bench_studio(tree, work, args.repeat)
         print(json.dumps(res, indent=2, sort_keys=True))

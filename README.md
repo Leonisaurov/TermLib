@@ -116,6 +116,8 @@ Constructors are lowercase (`tui.editor{...}`); classes live in
 | [Pending](docs/pending.md) | precise list of unfinished or unverified work |
 | [Dependencies](docs/dependencies.md) | external system tools and why |
 | [Benchmarks](docs/benchmarks.md) | before/after numbers, memory, chart |
+| [Product budgets](docs/PRODUCT_BUDGETS.md) | explicit startup/idle/memory/render/build/distribution budgets and checker |
+| [Security boundaries](docs/SECURITY_BOUNDARIES.md) | product trust boundaries, hardening and security-review handoff (not a certification) |
 | [Testing](docs/testing.md) | suites, results and gaps |
 | [Studio](docs/studio.md) | the demo IDE, keys and captures |
 

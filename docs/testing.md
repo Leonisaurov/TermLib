@@ -3,18 +3,26 @@
 ## Product workflow checks
 
 ```sh
-python3 tests/dist_product.py          # package x2, install with spaces, init/build/run/test/package/relocate/uninstall/reinstall
+python3 tests/dist_product.py          # reproducible archives, upgrade/repair, relocation, manifest safety, size budgets
+python3 tests/reference_apps.py        # greeter + tasks reference projects; optional --luanc PATH
+python3 tools/check_product_budgets.py --repeat 2   # product performance/size budgets
+python3 benchmarks/product_bench.py --repeat 3 --json
+lua5.4 benchmarks/app_workloads.lua    # representative application workloads
 python3 tests/studio_e2e.py            # PTY IDE flow (build/run/diagnostics/LSP/Git)
 python3 tests/studio_love_e2e.py       # PTY LOVE Native palette lifecycle
-lua5.4 -e 'assert(loadfile("examples/reference/greeter/main.lua"))'
 lua5.4 bin/luamake -P examples/reference/greeter build
 lua5.4 bin/luamake -P examples/reference/greeter test
+lua5.4 bin/luamake -P examples/reference/tasks test
 ```
 
-`tests/dist_product.py` verifies that distribution archives do not include
-`build/` or `.luamake/`, install into a prefix whose path contains spaces,
-and that the installed `luamake` can create a project, build/run/test/package
-it, relocate the package, inspect it as JSON, reinstall and uninstall it.
+`tests/dist_product.py` verifies deterministic archives across umasks,
+normalized tar metadata, manifest verification, archives excluding nested
+`build/`/cache/bytecode, installation into a prefix with spaces,
+init/build/run/test/package/relocation, upgrade/orphan/user-file handling,
+tampered-manifest rejection and uninstall/reinstall. It is wired into the
+`g10.yml` distribution job together with `tests/reference_apps.py` and the
+product budget checker. `tools/check_product_budgets.py` enforces the
+explicit budgets in [PRODUCT_BUDGETS.md](PRODUCT_BUDGETS.md).
 
 ## Running the suite
 
@@ -178,9 +186,15 @@ table in [external-projects.md](external-projects.md).
 
 ## Product-engineering regressions
 
-Targeted tests added with the product-engineering round: `luamake init`
+Targeted tests added across the product-engineering rounds: `luamake init`
 templates, generic reproducible packaging, changed-only file writes,
 toolchain/no-op cache behavior, `inspect`/`list`/`graph` JSON,
-`default_run` selection, Studio conventional default run target, Unicode ASCII
-fast paths, and Screen cell reuse/rendering. Run `lua5.4 tests/run.lua`
-(764 passed) and the compiler suites (100 passed and 2 multistate passed).
+`default_run` selection, Studio conventional default run target,
+Unicode/ASCII fast paths, Screen cell reuse/fill/box/hline rendering,
+linear input parsing and split paste markers, shared process temp cleanup,
+environment-change (`CPATH`) invalidation, and cache hash/digest agreement
+with the original algorithms. Run `lua5.4 tests/run.lua` (771 passed, 0
+failed, 0 skipped) and the compiler suites (100 passed and 2 multistate
+passed). The Studio PTY flow, distribution smoke, reference apps and budget
+checker are part of the mandatory `g10.yml` distribution job; CI matrix runs
+Lua 5.1–5.5, LuaJIT, real terminals, ARM64 glibc/Bionic and Studio E2E.
