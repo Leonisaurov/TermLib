@@ -11,7 +11,7 @@ the named commit.
 
 | Item | Evidence |
 | --- | --- |
-| TermLib conventional (library, six applications) | Quality Lab Q5 APROBAR (`53d9671`), Q9 APROBAR (`2c4f2f8`); TermLib suite 743/743 at the G14 head; suite job green at `d1a13e0` |
+| TermLib conventional (library, six applications) | Quality Lab Q5 APROBAR (`53d9671`), Q9 APROBAR (`2c4f2f8`); TermLib suite 744/744 at the G14 head; suite job green at `d1a13e0` |
 | LuaMake conventional (resolver, packages, lockfiles) | Q5/Q9 APROBAR; LuaMake audit green in Q9 |
 | Studio (conventional) | Q5/Q9 APROBAR CON CONDICIONES / CON UNA LIMITACIÓN DOCUMENTADA (QA-021, see limitations) |
 | Native distribution: install, upgrade, rollback, relocate, use masked, uninstall | Q4/Q7 APROBAR; G10 integration job at `d1a13e0` (run 51489335920) passes `tools/dist_native_check.sh` including the unchanged runtime file set across upgrade/rollback and the launcher with `LUA` unset and explicit override |
@@ -25,7 +25,7 @@ the named commit.
 | --- | --- | --- |
 | QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0` | Quality Lab Q10 re-execution |
 | QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Quality Lab Q10 with the server exported on PATH |
-| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, E2E 19/19 (exit 0), suite 743/743, matrix job at `d1a13e0` | Q10 "latest Studio changes" |
+| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, `test_love` 11/11, E2E 19/19 (exit 0), suite 744/744, matrix job at `d1a13e0` | Q10 "latest Studio changes" |
 | Integrated DYNABI 5 compiler (`978df44` merge `4805c45`) | `luanc` 51489342074 at `d1a13e0` (units, differential gcc/clang, ASan+UBSan, macOS, cross aarch64, Bionic, distribution, PTY apps) | Q10 at the exact product commit |
 | Corpus union 25/30 (`raylib-xmake-starter` equivalent after the xcbgen image fix) | selective run 51473377279 at `397bd48` | next full campaign when convenient (not a release gate) |
 

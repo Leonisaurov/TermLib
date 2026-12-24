@@ -205,4 +205,5 @@ success at that exact head (the cancellations on the earlier heads are the
 concurrency cancelling a superseded run, not failures). The compiler code is
 unchanged since `ab7bb60` (`luanc` 51478943475); the `luanc` workflow re-runs
 at each push. Local tooling evidence for the new code: `test_studio` 37/37,
-`test_love` 10/10, suite 743/743, Studio E2E 19/19 (exit 0).
+`test_love` 11/11 (including the love-task refusal fixture), suite
+744/744, Studio E2E 19/19 (exit 0).

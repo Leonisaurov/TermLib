@@ -90,7 +90,7 @@ signature is `8afbff04b0be6792`; modules are never shared across trees).
 
 ```sh
 # base checks (light)
-lua5.4 tests/run.lua                         # 743 passed, 0 failed
+lua5.4 tests/run.lua                         # 744 passed, 0 failed
 LUA=lua5.4 python3 tests/studio_e2e.py       # 19 checks, exit 0 (needs lua-language-server + clangd)
 # QA-021 negative reproduction
 PATH=/usr/bin:/bin LUA=/usr/bin/lua5.4 python3 tests/studio_e2e.py

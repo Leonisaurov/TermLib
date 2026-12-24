@@ -163,4 +163,25 @@ t.describe("love native contract", function()
     util.write_file(util.join(dir, "xmake.lua"), 'set_framework("other")\n')
     t.error_matches(function() Project.new(dir, "xmake.lua"):load() end, "unknown framework: other")
   end)
+
+  t.it("check validates and build/package refuse without the Interop tree", function()
+    local dir = project_dir("task", {
+      ["xmake.lua"] = table.concat({
+        'set_framework("love")',
+        'love_project { game = "game", engine = "deps/love", sdk = "sdk" }',
+      }, "\n") .. "\n",
+      ["game/main.lua"] = "print(1)\n",
+    })
+    util.write_file(util.join(dir, "deps/love/src/love.cpp"), "-- engine\n")
+    util.write_file(util.join(dir, "sdk/tools/love_aot.lua"), "-- aot\n")
+    local project = Project.new(dir, "xmake.lua"):load()
+    local task = require("luamake.love_task")
+    task(project, { "check" })
+    t.error_matches(function() task(project, { "build" }) end,
+      "only 'check' runs on this branch")
+    t.error_matches(function() task(project, { "package" }) end,
+      "only 'check' runs on this branch")
+    t.error_matches(function() task(project, { "nonsense" }) end,
+      "unknown love subcommand")
+  end)
 end)
