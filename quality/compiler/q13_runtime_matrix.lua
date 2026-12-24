@@ -60,10 +60,10 @@ local function show(...)
   print(table.concat(t, "\t"))
 end
 local sum = 0
-for i = 1, 200 do
+for i = 1, 6 do
   local f = assert(loadd("return function(x) return x + " .. i .. " end"))()
   sum = sum + f(1)
-  if i % 25 == 0 then collectgarbage("collect") end
+  collectgarbage("collect")
 end
 show("sum", sum)
 local f = assert(loadd("return function(x) coroutine.yield(x); return x * 2 end"))()
@@ -90,7 +90,7 @@ show("syntax", bad == nil, type(berr) == "string")
 local errf = assert(loadd("error({code = 7}, 0)"))
 local ok, obj = pcall(errf)
 show("error", ok, type(obj) == "table" and obj.code or "missing")
-for i = 1, 50 do
+for i = 1, 5 do
   local y = assert(loadd("return " .. i .. " * 2"))()
   assert(y == i * 2)
 end
@@ -111,6 +111,23 @@ if not check("dynamic.compile", exe ~= nil and exe ~= "", tostring(cerr or ""):g
 end
 
 local runtime = lab.luanc .. "/compiler/src/luanc/backend/c/runtime"
+local budget_src = work .. "/budget_host.lua"
+write(budget_src, [==[
+local sum = 0
+for i = 1, 200 do
+  local f = assert(load("return " .. i .. " * 3"))
+  sum = sum + f()
+end
+collectgarbage("collect")
+print("budget", sum)
+]==])
+local budget_exe, budget_cerr = lab.compile(budget_src, { level = 1, mode = "dynamic",
+  outdir = work .. "/build", timeout = opts.timeout })
+local budget_ref_rc, budget_ref_out = lab.reference_run(budget_src, { timeout = 60 })
+if not check("budget-host.compile", budget_exe ~= nil and budget_exe ~= "" and budget_ref_rc == 0,
+  string.format("%s ref_rc=%d", tostring(budget_cerr or budget_exe):gsub("%s+", " "):sub(1, 160), budget_ref_rc)) then
+  budget_exe = nil
+end
 local function env_for(tag, extra)
   local base = work .. "/" .. tag
   local cache, xdg, home, build = base .. "/cache", base .. "/xdg", base .. "/home", base .. "/build"
@@ -144,10 +161,13 @@ local function cache_stats(cache)
   return { files = files, blobs = blobs, elf = elf, hashes = hashes,
     tmp = tmp, other = other, allocated_bytes = bytes }
 end
-local function run_host(env, timeout)
-  local rc, out, err = lab.exec("env " .. env .. " timeout -k 5 " .. (timeout or opts.timeout) .. " " .. q(exe),
+local function run_prog(prog, env, timeout)
+  local rc, out, err = lab.exec("env " .. env .. " timeout -k 5 " .. (timeout or opts.timeout) .. " " .. q(prog),
     { timeout = (timeout or opts.timeout) + 30 })
   return rc, out or "", err or ""
+end
+local function run_host(env, timeout)
+  return run_prog(exe, env, timeout)
 end
 local function looks_sanitized(err)
   return (err or ""):find("AddressSanitizer", 1, true) ~= nil
@@ -198,17 +218,34 @@ local rc3, out3, err3, st3 = record_case("budget-tiny", "LUANC_DYNCACHE_BUDGET=1
 report_pass("budget-tiny.admission-rejects", rc3, out3, err3, st3,
   st3.files == 0, string.format("files=%d bytes=%d", st3.files, st3.allocated_bytes))
 
--- 4. Mid budget 64 KiB: admitted subset stays within budget, semantics intact.
+-- 4. Mid budget 64 KiB with 200 unique chunks: admitted subset stays within
+--    the budget, semantics intact (cold and warm).
 local mid_budget = 65536
-local rc4, out4, err4, st4 = record_case("budget-mid", "LUANC_DYNCACHE_BUDGET=65536")
-report_pass("budget-mid.bounded-storage", rc4, out4, err4, st4,
-  st4.files > 0 and st4.allocated_bytes <= mid_budget + 16384,
-  string.format("files=%d blobs=%d bytes=%d budget=%d", st4.files, st4.blobs,
-    st4.allocated_bytes, mid_budget))
-local rc4w, out4w, err4w, st4w = record_case("budget-mid-warm", "LUANC_DYNCACHE_BUDGET=65536", nil, "budget-mid")
-report_pass("budget-mid.warm-semantics", rc4w, out4w, err4w, st4w,
-  st4w.allocated_bytes <= mid_budget + 16384,
-  string.format("files=%d bytes=%d budget=%d", st4w.files, st4w.allocated_bytes, mid_budget))
+if budget_exe then
+  local function run_budget(tag, extra, base_tag)
+    local env, base, cache, xdg = env_for(base_tag or tag, extra)
+    local rc, out, err = run_prog(budget_exe, env)
+    local stats = cache_stats(cache)
+    reports[tag] = { rc = rc, matches_puc = (rc == 0 and out == budget_ref_out),
+      sanitizer = looks_sanitized(err), stderr_tail = err:sub(-400),
+      stdout_bytes = #out, cache = stats }
+    return rc, out, err, stats
+  end
+  local rc4, out4, err4, st4 = run_budget("budget-mid", "LUANC_DYNCACHE_BUDGET=65536")
+  check("budget-mid.bounded-storage",
+    rc4 == 0 and out4 == budget_ref_out and not looks_sanitized(err4)
+    and st4.files > 0 and st4.allocated_bytes <= mid_budget + 16384,
+    string.format("rc=%d match=%s files=%d blobs=%d bytes=%d budget=%d sanitizer=%s", rc4,
+      tostring(out4 == budget_ref_out), st4.files, st4.blobs, st4.allocated_bytes,
+      mid_budget, tostring(looks_sanitized(err4))))
+  local rc4w, out4w, err4w, st4w = run_budget("budget-mid-warm", "LUANC_DYNCACHE_BUDGET=65536", "budget-mid")
+  check("budget-mid.warm-semantics",
+    rc4w == 0 and out4w == budget_ref_out and not looks_sanitized(err4w)
+    and st4w.allocated_bytes <= mid_budget + 16384,
+    string.format("rc=%d match=%s files=%d bytes=%d budget=%d sanitizer=%s", rc4w,
+      tostring(out4w == budget_ref_out), st4w.files, st4w.allocated_bytes,
+      mid_budget, tostring(looks_sanitized(err4w))))
+end
 
 -- 5. External C-toolchain fallback (LUANC_JIT=0): ELF cache, output exact.
 local rc5, out5, err5, st5 = record_case("fallback", "LUANC_JIT=0")
@@ -220,26 +257,42 @@ report_pass("fallback.warm-matches-puc", rc5w, out5w, err5w, st5w,
   st5w.elf == st5.elf and st5w.files == st5.files,
   string.format("files=%d->%d elf=%d->%d", st5.files, st5w.files, st5.elf, st5w.elf))
 
--- 6. Cache refusal: world-writable cache directory must not be used, but the
---    program still executes correctly in memory.
-local open_base = work .. "/cache-refusal-open"
-local open_cache, open_xdg = open_base .. "/cache", open_base .. "/xdg"
-lab.mkdirp(open_cache); lab.mkdirp(open_base .. "/home"); lab.mkdirp(open_base .. "/build")
-os.execute("chmod 777 " .. q(open_cache))
-local open_env = table.concat({
-  "HOME=" .. q(open_base .. "/home"), "TMPDIR=" .. q(open_base .. "/build"),
-  "XDG_CACHE_HOME=" .. q(open_xdg), "LUANC_DYNCACHE=" .. q(open_cache),
-  "LUANC_RUNTIME_DIR=" .. q(runtime),
-  "LUANC_BIN=" .. q(lab.host_lua .. " " .. q(lab.luanc .. "/compiler/tools/luanc.lua")),
-}, " ")
-local rc6b, out6b, err6b = run_host(open_env)
-local st6b = cache_stats(open_cache)
-reports["cache-refusal-open"] = { rc = rc6b, matches_puc = (rc6b == 0 and out6b == ref_out),
-  sanitizer = looks_sanitized(err6b), stderr_tail = err6b:sub(-400),
-  stdout_bytes = #out6b, cache = st6b }
-report_pass("cache-refusal.world-writable-refused", rc6b, out6b, err6b, st6b,
-  st6b.files == 0 and stat_mode(open_cache) == "777",
-  string.format("mode=%s files=%d", tostring(stat_mode(open_cache)), st6b.files))
+-- 6. Cache refusal: a world-writable dynamic cache directory must be
+--    refused (load reports the privacy error); no files are written into it.
+local refusal_src = work .. "/refusal_host.lua"
+write(refusal_src, [[
+local f, e = load("return 1")
+print("load", f == nil, type(e) == "string",
+  (type(e) == "string" and e:find("not private", 1, true) ~= nil) or false)
+]])
+local refusal_exe, refusal_err = lab.compile(refusal_src, { level = 1, mode = "dynamic",
+  outdir = work .. "/build", timeout = opts.timeout })
+if check("cache-refusal.compile", refusal_exe ~= nil and refusal_exe ~= "",
+  tostring(refusal_err or ""):gsub("%s+", " "):sub(1, 200)) then
+  local open_base = work .. "/cache-refusal-open"
+  local open_cache, open_xdg = open_base .. "/cache", open_base .. "/xdg"
+  lab.mkdirp(open_cache); lab.mkdirp(open_base .. "/home"); lab.mkdirp(open_base .. "/build")
+  os.execute("chmod 777 " .. q(open_cache))
+  local open_env = table.concat({
+    "HOME=" .. q(open_base .. "/home"), "TMPDIR=" .. q(open_base .. "/build"),
+    "XDG_CACHE_HOME=" .. q(open_xdg), "LUANC_DYNCACHE=" .. q(open_cache),
+    "LUANC_RUNTIME_DIR=" .. q(runtime),
+    "LUANC_BIN=" .. q(lab.host_lua .. " " .. q(lab.luanc .. "/compiler/tools/luanc.lua")),
+  }, " ")
+  local rc6b, out6b, err6b = lab.exec("env " .. open_env .. " timeout -k 5 " .. opts.timeout .. " " .. q(refusal_exe),
+    { timeout = opts.timeout + 30 })
+  local st6b = cache_stats(open_cache)
+  local match6 = rc6b == 0 and out6b == "load\ttrue\ttrue\ttrue\n"
+  reports["cache-refusal"] = { rc = rc6b, matches_puc = match6,
+    sanitizer = looks_sanitized(err6b), stderr_tail = err6b:sub(-400),
+    stdout_bytes = #out6b, cache = st6b }
+  check("cache-refusal.world-writable-refused",
+    match6 and st6b.files == 0 and stat_mode(open_cache) == "777" and not looks_sanitized(err6b),
+    string.format("rc=%d match=%s mode=%s files=%d sanitizer=%s out=%q err=%q", rc6b,
+      tostring(match6), tostring(stat_mode(open_cache)), st6b.files,
+      tostring(looks_sanitized(err6b)), (out6b or ""):gsub("%s+$", ""):sub(1, 80),
+      (err6b or ""):gsub("%s+", " "):sub(1, 120)))
+end
 
 -- 7. Corrupt cached blob is rejected and rebuilt byte-identically.
 local corrupt_env, corrupt_base, corrupt_cache = env_for("cache-corrupt", nil)
@@ -283,7 +336,7 @@ for _, f in ipairs(keep) do assert(type(f(1)) == "number") end
 print("stress", #keep)
 ]==])
 local stress_exe, serr = lab.compile(stress_src, { level = 1, mode = "dynamic",
-  outdir = work .. "/build", timeout = opts.timeout, outname = "stress_host" })
+  outdir = work .. "/build", timeout = opts.timeout })
 if check("lifecycle.compile", stress_exe ~= nil and stress_exe ~= "", tostring(serr or ""):gsub("%s+", " "):sub(1, 200)) then
   local sref_rc, sref_out = lab.reference_run(stress_src, { timeout = 60 })
   local senv, sbase, scache, sxdg = env_for("lifecycle", "LUANC_DYNCACHE_BUDGET=0")

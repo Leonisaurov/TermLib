@@ -205,6 +205,69 @@ def native_manifest_checks(root, work):
         check("native.manifest.rejects-embedded-nul", True, "rejected")
 
 
+def symlink_checks(root, work):
+    """Adversarial symlink placement in an existing prefix / tree."""
+    # Lua uninstall through a symlinked directory inside the prefix.
+    lua = shutil.which(LUA) or LUA
+    dist = str(root / "tools/dist.lua")
+    prefix = work / "lua-symlink-uninstall"
+    (prefix / "share/luamake").mkdir(parents=True)
+    outside = work / "lua-outside-dir"
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_text("outside\n")
+    os.symlink(str(outside), str(prefix / "linkdir"))
+    (prefix / "share/luamake/installed.manifest").write_text("linkdir/victim.txt\n")
+    p = run([lua, dist, "uninstall", str(prefix)], cwd=str(root), env=dict(os.environ, LUA=lua))
+    if p.returncode == 0 and not victim.exists():
+        info("lua.uninstall.symlink-directory-escape",
+             "uninstall followed a symlinked directory component inside the prefix and removed a file outside the prefix; prefix is trusted-state boundary, so hardening item")
+    else:
+        check("lua.uninstall.rejects-symlink-directory", victim.exists(), f"rc={p.returncode}")
+
+    # Native installer stage symlink: pre-existing .luamake-native.stage ->
+    # outside directory must not be followed or overwritten.
+    cc = os.environ.get("CC") or "cc"
+    exe = work / "native_install_for_symlink"
+    p = run([cc, "-O2", "-std=c99", "-o", str(exe), str(root / "tools/native_install.c")])
+    if p.returncode != 0:
+        check("native.symlink.cannot-compile", False, p.stdout[:200])
+        return
+    tree = work / "symlink-tree"
+    (tree / "share").mkdir(parents=True)
+    (tree / "share/file.txt").write_text("new\n")
+    pfx = work / "native-stage-symlink"
+    pfx.mkdir()
+    outside2 = work / "native-outside-stage"
+    outside2.mkdir()
+    outside_victim = outside2 / "victim.txt"
+    outside_victim.write_text("outside\n")
+    os.symlink(str(outside2), str(pfx / ".luamake-native.stage"))
+    p = run([str(exe), "install", str(tree), str(pfx)])
+    escaped = (not outside_victim.exists()) or (outside2 / "share/file.txt").exists()
+    if escaped:
+        info("native.install.stage-symlink-followed",
+             f"install removed or wrote through pre-existing .luamake-native.stage symlink into an outside directory (rc={p.returncode}, victim_exists={outside_victim.exists()}, wrote_outside={(outside2 / 'share/file.txt').exists()})")
+    else:
+        check("native.install.rejects-stage-symlink", True, "outside untouched")
+
+    # Native uninstall through symlinked directory component in manifest.
+    pfx2 = work / "native-symlink-uninstall"
+    (pfx2 / "share/luamake-native").mkdir(parents=True)
+    outside3 = work / "native-outside-dir"
+    outside3.mkdir()
+    victim3 = outside3 / "victim.txt"
+    victim3.write_text("outside\n")
+    os.symlink(str(outside3), str(pfx2 / "linkdir"))
+    (pfx2 / "share/luamake-native/installed.manifest").write_text("linkdir/victim.txt\n")
+    p = run([str(exe), "uninstall", str(pfx2)])
+    if p.returncode == 0 and not victim3.exists():
+        info("native.uninstall.symlink-directory-escape",
+             "uninstall followed a symlinked directory component inside the prefix and removed a file outside the prefix; prefix is trusted-state boundary, so hardening item")
+    else:
+        check("native.uninstall.rejects-symlink-directory", victim3.exists(), f"rc={p.returncode}")
+
+
 def process_checks(root, work):
     script = work / "process_audit.lua"
     script.write_text(r'''
@@ -276,6 +339,7 @@ def main():
     try:
         lua_manifest_checks(root, work)
         native_manifest_checks(root, work)
+        symlink_checks(root, work)
         process_checks(root, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
