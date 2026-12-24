@@ -99,6 +99,29 @@ assert_num_gt() {
   awk -v v="$got" -v m="$min" 'BEGIN { exit !(v > m) }' \
     || fail "expected $key > $min, got $got in: $line"
 }
+wait_state_gt() {
+  local key=$1 min=$2 timeout=$3 what=$4 deadline=$((SECONDS + $3)) val
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    grab
+    val=$(field "$(latest 'TERMLIB_ANDROID STATE')" "$key" || echo 0)
+    if awk -v v="${val:-0}" -v m="$min" 'BEGIN { exit !(v > m) }'; then return 0; fi
+    sleep 0.5
+  done
+  fail "timeout after ${timeout}s waiting for STATE $key > $min ($what); last=${val:-?}"
+}
+wait_state_ne() {
+  local key=$1 old=$2 timeout=$3 what=$4 deadline=$((SECONDS + $3)) val
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    grab
+    val=$(field "$(latest 'TERMLIB_ANDROID STATE')" "$key" || echo "")
+    if [ -n "$val" ] && [ "$val" != "$old" ]; then return 0; fi
+    sleep 0.5
+  done
+  fail "timeout after ${timeout}s waiting for STATE $key != '$old' ($what); last='${val:-?}'"
+}
+png_size() {
+  python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1"
+}
 start_app() {
   local out=$1
   "${ADB[@]}" shell am start -W -n "$ACTIVITY" > "$out" 2>&1 || true
@@ -136,7 +159,11 @@ SCREEN=$("${ADB[@]}" shell wm size | tr -d '\r' | sed -n 's/^Physical size: *//p
 [ -n "$SCREEN" ] || SCREEN=$("${ADB[@]}" shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | head -1)
 W=${SCREEN%x*}; H=${SCREEN#*x}
 [ -n "$W" ] && [ -n "$H" ] || fail "cannot read screen size ($SCREEN)"
-note "screen ${W}x${H}"
+DENSITY=$("${ADB[@]}" shell wm density 2>/dev/null | tr -d '\r' \
+  | awk '/Override density:/ {o=$3} /Physical density:/ {p=$3} END {print o ? o : p}')
+[ -n "$DENSITY" ] || fail "cannot read display density from wm density"
+SCALE=$(awk -v d="$DENSITY" 'BEGIN { printf "%.6f", d / 160.0 }')
+note "screen ${W}x${H} density=${DENSITY}dpi scale=$SCALE"
 
 note "install fresh APK"
 "${ADB[@]}" uninstall "$APP_ID" >/dev/null 2>&1 || true
@@ -195,14 +222,33 @@ done
 [ "$AUDIO_OK" = 1 ] || fail "streaming music did not advance (music_tell=$T1..$T2)"
 note "music stream advanced ${T1}s -> ${T2}s"
 
-note "single touch tap + swipe"
-grab; BEFORE_TOUCH=$(count_re 'EVENT touchpressed')
+note "single touch tap + swipe (and window/density coordinate calibration)"
+grab
+BEFORE_TOUCH=$(count_re 'EVENT touchpressed')
+BEFORE_REL=$(count_re 'EVENT touchreleased')
+BEFORE_TM=$(field "$(latest 'TERMLIB_ANDROID STATE')" touch_moves || echo 0)
+BEFORE_TR=$(field "$(latest 'TERMLIB_ANDROID STATE')" touch_releases || echo 0)
+BEFORE_SCORE=$(field "$(latest 'TERMLIB_ANDROID STATE')" score || echo 0)
 "${ADB[@]}" shell input tap $((W / 2)) $((H / 2))
 wait_re 'EVENT touchpressed' $((BEFORE_TOUCH + 1)) 15 "tap touchpressed"
-grab; BEFORE_REL=$(count_re 'EVENT touchreleased'); BEFORE_SCORE=$(field "$(latest 'TERMLIB_ANDROID STATE')" score || echo 0)
+grab
+TAP_LINE=$(grep 'EVENT touchpressed' "$LOG" | tail -1 || true)
+TAP_X=$(field "$TAP_LINE" x || true); TAP_Y=$(field "$TAP_LINE" y || true)
+[ -n "$TAP_X" ] && [ -n "$TAP_Y" ] || fail "no logical touch coordinates in tap event: $TAP_LINE"
+# LÖVE reports touch/graphics coordinates in density-scaled units, while adb
+# input taps use physical display pixels.  The centre tap calibrates the
+# window's screen offset in the current orientation.
+SCREEN_OFF_X=$(awk -v p="$((W / 2))" -v l="$TAP_X" -v s="$SCALE" 'BEGIN { printf "%.2f", p - l * s }')
+SCREEN_OFF_Y=$(awk -v p="$((H / 2))" -v l="$TAP_Y" -v s="$SCALE" 'BEGIN { printf "%.2f", p - l * s }')
+note "coordinate calibration: scale=$SCALE offset=$SCREEN_OFF_X,$SCREEN_OFF_Y (tap $((W / 2)),$((H / 2)) -> logical $TAP_X,$TAP_Y)"
 "${ADB[@]}" shell input swipe $((W / 2)) $((H / 2)) $((W / 2 + 90)) $((H / 2 + 60)) 300
 wait_re 'EVENT touchreleased' $((BEFORE_REL + 1)) 15 "swipe touchreleased"
-wait_re 'EVENT touchmoved' 1 15 "swipe touchmoved"
+wait_re 'EVENT touchmoved' $((BEFORE_TM + 1)) 15 "swipe touchmoved"
+wait_state_gt touch_moves "$BEFORE_TM" 15 "swipe touchmoves"
+wait_state_gt touch_releases "$BEFORE_TR" 15 "swipe touchreleases"
+wait_state_gt score "$BEFORE_SCORE" 15 "swipe score"
+wait_state_gt saves 0 15 "saves after touch"
+wait_state_gt blips 0 15 "blips after touch"
 grab
 STATE=$(latest 'TERMLIB_ANDROID STATE')
 assert_num_gt "$STATE" touch_moves 0
@@ -296,6 +342,7 @@ if [ "$ROTATED" = 0 ]; then
   done
 fi
 [ "$ROTATED" = 1 ] || fail "orientation change did not produce a LÖVE resize event (resize count ${RESIZE_BEFORE:-0})"
+wait_state_ne window "$WIN_BEFORE" 15 "window dimensions after rotation"
 sleep 1
 grab
 WIN_AFTER=$(field "$(latest 'TERMLIB_ANDROID STATE')" window || echo "")
@@ -303,6 +350,21 @@ WIN_AFTER=$(field "$(latest 'TERMLIB_ANDROID STATE')" window || echo "")
 note "orientation/resize verified: $WIN_BEFORE -> $WIN_AFTER"
 sleep 1
 screenshot screen-rotated.png
+ROT_DIM=$(png_size "$WORK/screen-rotated.png")
+CW=${ROT_DIM%x*}; CH=${ROT_DIM#*x}
+[ -n "$CW" ] && [ -n "$CH" ] || fail "cannot read rotated screen dimensions ($ROT_DIM)"
+note "rotated display ${CW}x${CH}; calibrating current-orientation screen offset"
+grab
+ROT_TP_BEFORE=$(count_re 'EVENT touchpressed')
+"${ADB[@]}" shell input tap $((CW / 2)) $((CH / 2))
+wait_re 'EVENT touchpressed' $((ROT_TP_BEFORE + 1)) 15 "rotated calibration tap"
+grab
+ROT_TAP_LINE=$(grep 'EVENT touchpressed' "$LOG" | tail -1 || true)
+ROT_TAP_X=$(field "$ROT_TAP_LINE" x || true); ROT_TAP_Y=$(field "$ROT_TAP_LINE" y || true)
+[ -n "$ROT_TAP_X" ] && [ -n "$ROT_TAP_Y" ] || fail "no logical coordinates in rotated tap event: $ROT_TAP_LINE"
+ROT_OFF_X=$(awk -v p="$((CW / 2))" -v l="$ROT_TAP_X" -v s="$SCALE" 'BEGIN { printf "%.2f", p - l * s }')
+ROT_OFF_Y=$(awk -v p="$((CH / 2))" -v l="$ROT_TAP_Y" -v s="$SCALE" 'BEGIN { printf "%.2f", p - l * s }')
+note "rotated calibration: offset=$ROT_OFF_X,$ROT_OFF_Y (tap $((CW / 2)),$((CH / 2)) -> logical $ROT_TAP_X,$ROT_TAP_Y)"
 
 note "collect resource metrics"
 PID=$(pid_of)
@@ -316,12 +378,19 @@ GC_KB=$(field "$STATE" gc_kb || echo 0)
 MUSIC_TELL=$(field "$STATE" music_tell || echo 0)
 
 note "clean exit through the in-game QUIT button"
+sleep 1
 grab
 FINAL_BEFORE=$(count_re 'TERMLIB_ANDROID FINAL')
 QUITBTN=$(field "$(latest 'TERMLIB_ANDROID STATE')" quitbtn || true)
 [ -n "$QUITBTN" ] || fail "no quitbtn coordinates in STATE"
 QX=${QUITBTN%,*}; QY=${QUITBTN#*,}
-"${ADB[@]}" shell input tap "$QX" "$QY"
+QPX=$(awk -v o="$ROT_OFF_X" -v q="$QX" -v s="$SCALE" 'BEGIN { printf "%d", o + q * s + 0.5 }')
+QPY=$(awk -v o="$ROT_OFF_Y" -v q="$QY" -v s="$SCALE" 'BEGIN { printf "%d", o + q * s + 0.5 }')
+[ "${QPX:-0}" -ge 0 ] && [ "${QPX:-0}" -lt "$CW" ] \
+  && [ "${QPY:-0}" -ge 0 ] && [ "${QPY:-0}" -lt "$CH" ] \
+  || fail "QUIT tap $QPX,$QPY outside rotated display ${CW}x${CH}"
+note "QUIT logical $QX,$QY -> physical $QPX,$QPY (scale=$SCALE offset=$ROT_OFF_X,$ROT_OFF_Y)"
+"${ADB[@]}" shell input tap "$QPX" "$QPY"
 wait_re 'TERMLIB_ANDROID FINAL' $((FINAL_BEFORE + 1)) 15 "FINAL line after QUIT"
 grab
 FINAL1=$(latest 'TERMLIB_ANDROID FINAL')

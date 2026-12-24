@@ -228,7 +228,11 @@ function love.draw()
   love.graphics.push()
   love.graphics.translate(ox, oy)
   love.graphics.scale(scale)
-  love.graphics.setScissor(ox, oy, VW * scale, VH * scale)
+  -- LÖVE 11.5 setScissor's C binding uses luaL_checkinteger; LuaJIT
+  -- truncates fractional viewport offsets while LuaNC follows Lua 5.4 and
+  -- rejects them, so pass rounded integer coordinates explicitly.
+  love.graphics.setScissor(math.floor(ox), math.floor(oy),
+    math.ceil(VW * scale), math.ceil(VH * scale))
 
   -- Offscreen canvas drawn through the shader.
   love.graphics.setCanvas(canvas)
