@@ -25,8 +25,8 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 | Component | Source branch | Exact commit | Status |
 | --- | --- | --- | --- |
 | TermLib / LuaMake / Studio | `integration/g10-luanc` | `7168958` (docs over `d1a13e0`) + this docs commit | **validated head `d1a13e0`**: every workflow green (G10 integration 51489335920, matrix 51489342078 + 51489335919, Quality lab 51489342081, luanc 51489342074) |
-| LuaNC compiler | `feat/lua-native-compiler` | head `ccde4be` (G12.6 closure, **DYNABI 6**, D-016; `luanc` 51498835007 was in progress, matrix 51498835136 green; `02223a0` failed its `luanc` 51476303995) | **last verified checkpoint `978df44`** (luanc 51424255080, matrix 51424255103), merged as `4805c45`; no newer green checkpoint |
-| Interop / LÖVE Native | `feat/luanc-interop` | head `4b4db11` (matrix 51498681703 fails only Bionic; `luanc-interop` 51498681792 in progress) | last verified `9e300d8` (SDK approved in its own scope in Q4/Q6); branch still DYNABI 4 -> must rebase onto the validated baseline ABI (DYNABI 5, or 6 if that compiler checkpoint is accepted); not merged |
+| LuaNC compiler | `feat/lua-native-compiler` | head `9ba5959` (G12.6, **DYNABI 6**, D-016; `matrix` 51501693145 green, `luanc` 51501693144 in progress; `ccde4be`'s `luanc` was cancelled; `02223a0` failed 51476303995) | **last verified checkpoint `978df44`** (luanc 51424255080, matrix 51424255103), merged as `4805c45`; no newer green checkpoint |
+| Interop / LÖVE Native | `feat/luanc-interop` | head `abb7337` (matrix 51502732151 failed; `luanc-interop` 51502732241 in progress) | last verified `9e300d8` (SDK approved in its own scope in Q4/Q6); branch still DYNABI 4 -> single migration onto the accepted baseline ABI (DYNABI 5 today, DYNABI 6 if accepted); not merged |
 | Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | independent gate; Q10 requested on this checkpoint |
 
 Integration requirements for a compiler checkpoint and for Interop are
