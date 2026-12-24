@@ -94,7 +94,8 @@ def check_distribution(results):
                    check=True, stdout=subprocess.DEVNULL)
     dist = ROOT / "build/dist"
     for prefix, max_bytes, max_members in DIST_BUDGETS:
-        archives = sorted(dist.glob(prefix + "-*.tar.gz"))
+        archives = sorted(p for p in dist.glob(prefix + "-*.tar.gz")
+                          if not (prefix == "termlib" and p.name.startswith("termlib-native-")))
         if len(archives) != 1:
             results.append({"section": "distribution", "key": prefix + " archive",
                             "value": len(archives), "op": "==", "budget": 1, "ok": False})
@@ -104,7 +105,8 @@ def check_distribution(results):
             members = tf.getmembers()
         names = [m.name for m in members]
         clean = not any(("build/" in n or ".luamake/" in n or ".xmake/" in n
-                         or "__pycache__/" in n or n.endswith((".pyc", ".pyo")))
+                         or "__pycache__/" in n or "compile_commands.json" in n.split("/")
+                         or n.endswith((".pyc", ".pyo")))
                         for n in names)
         results.append({"section": "distribution", "key": prefix + " archive size",
                         "value": archive.stat().st_size, "op": "<=", "budget": max_bytes,

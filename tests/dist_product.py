@@ -68,13 +68,22 @@ def check_archive(archive, label, check):
           all(not n.startswith("/") and ".." not in n.split("/") for n in names))
     forbidden = ("build/", ".luamake/", ".xmake/", "__pycache__/")
     check(label + " excludes build/cache artifacts",
-          not any(any(part in n for part in forbidden) or n.endswith((".pyc", ".pyo")) for n in names))
+          not any(any(part in n for part in forbidden)
+                  or "compile_commands.json" in n.split("/")
+                  or n.endswith((".pyc", ".pyo")) for n in names))
     return members, names
 
 
 def main():
     work = Path(tempfile.mkdtemp(prefix="termlib-dist-product-"))
     ok = True
+
+    # Simulate a build-generated compile_commands.json (ignored by git) left
+    # behind by a reference-app build: archives must still be clean.
+    generated_probe = ROOT / "examples/reference/greeter/compile_commands.json"
+    created_probe = not generated_probe.exists()
+    if created_probe:
+        generated_probe.write_text("[]\n")
 
     def check(name, cond, detail=""):
         nonlocal ok
@@ -88,7 +97,8 @@ def main():
         run([LUA, "tools/dist.lua", "package"], cwd=ROOT, umask=0o022)
         dist = ROOT / "build/dist"
         sums1 = (dist / "SHA256SUMS").read_text()
-        terms = sorted(dist.glob("termlib-*.tar.gz"))
+        terms = sorted(p for p in dist.glob("termlib-*.tar.gz")
+                       if not p.name.startswith("termlib-native-"))
         luamas = sorted(dist.glob("luamake-*.tar.gz"))
         check("package creates termlib and luamake archives", len(terms) == 1 and len(luamas) == 1)
         term_archive, lua_archive = terms[0], luamas[0]
@@ -271,6 +281,8 @@ def main():
                         cwd=root2, env=env)
         check("recover reports a clean prefix", "none" in recovered.stdout, recovered.stdout)
     finally:
+        if created_probe and generated_probe.exists():
+            generated_probe.unlink()
         if KEEP:
             print("kept:", work)
         else:

@@ -58,12 +58,18 @@ local function has_component(path, name)
   return path:find("/" .. name .. "/", 1, true) ~= nil
 end
 
+local function has_basename(path, name)
+  if path == name then return true end
+  return #path > #name and path:sub(-(#name + 1)) == "/" .. name
+end
+
 --- Local build outputs, caches and bytecode created by app/test runs must
 -- never ship in a source archive (Lua patterns have no `(^|/)` alternation;
 -- check whole path components explicitly).
 local function excluded_member(member)
   if has_component(member, "__pycache__") or has_component(member, "build")
-    or has_component(member, ".luamake") or has_component(member, ".xmake") then
+    or has_component(member, ".luamake") or has_component(member, ".xmake")
+    or has_basename(member, "compile_commands.json") then
     return true
   end
   return member:match("%.py[co]$") ~= nil
