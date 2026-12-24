@@ -194,6 +194,10 @@ ANDROID_SDK=$(cd "$ANDROID_SDK" && pwd)
 
 if [ -n "$BUILD_TOOLS_ARG" ]; then
   BUILD_TOOLS=$BUILD_TOOLS_ARG
+elif [ -n "${LUANC_ANDROID_BUILD_TOOLS:-}" ]; then
+  BUILD_TOOLS=$LUANC_ANDROID_BUILD_TOOLS
+elif [ -d "$ANDROID_SDK/build-tools/34.0.0" ]; then
+  BUILD_TOOLS=34.0.0
 else
   BUILD_TOOLS=$(ls -1 "$ANDROID_SDK/build-tools" 2>/dev/null | sort -V | tail -1)
 fi
@@ -390,7 +394,7 @@ if [ "$CONVENTIONAL" = 1 ]; then
   note "packing the game into assets/game.love (conventional reference)"
   ( cd "$GAME_DIR" && zip -qr "$EMBED_ASSETS/game.love" . \
       -x 'love.project.lua' 'xmake.lua' '.git/*' '.luamake/*' 'build/*' '*.pyc' )
-  unzip -Z1 "$EMBED_ASSETS/game.love" | grep -qx 'main.lua' \
+  unzip -Z1 "$EMBED_ASSETS/game.love" | grep -Eq '^(\./)?main\.lua$' \
     || die "game.love archive has no main.lua at its root"
   if [ -n "$(find "$EMBED_ASSETS" -maxdepth 1 -type f ! -name 'game.love' -print -quit)" ]; then
     die "unexpected file next to game.love in the conventional embed assets"

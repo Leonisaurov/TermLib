@@ -612,11 +612,16 @@ function M.android_toolchain(compile_sdk)
       add_problem("Android platform %d not installed under %s/platforms (sdkmanager \"platforms;android-%d\")",
         csdk, info.sdk, csdk)
     end
-    local newest, newest_name
-    local handle = io.popen("ls -1 " .. util.shell_quote(util.join(info.sdk, "build-tools"))
-      .. " 2>/dev/null | sort -V | tail -1")
-    if handle then
-      newest_name = util.trim(handle:read("*a") or ""); handle:close()
+    local newest, newest_name = nil, nil
+    local preferred = os.getenv("LUANC_ANDROID_BUILD_TOOLS") or "34.0.0"
+    if util.exists(util.join(info.sdk, "build-tools", preferred, "apksigner")) then
+      newest_name = preferred
+    else
+      local handle = io.popen("ls -1 " .. util.shell_quote(util.join(info.sdk, "build-tools"))
+        .. " 2>/dev/null | sort -V | tail -1")
+      if handle then
+        newest_name = util.trim(handle:read("*a") or ""); handle:close()
+      end
     end
     if newest_name and newest_name ~= "" then
       newest = util.join(info.sdk, "build-tools/" .. newest_name)

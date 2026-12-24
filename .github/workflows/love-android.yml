@@ -217,9 +217,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
-          script: |
-            bash tests/love_android_emulator.sh "$LOVE_APK" "$RUNNER_TEMP/android-emulator-x86_64" \
-              --label native --application-id org.termlib.love_android_test
+          script: bash tests/love_android_emulator.sh "$LOVE_APK" "$RUNNER_TEMP/android-emulator-x86_64" --label native --application-id org.termlib.love_android_test
       - name: Emulator artifacts (logcat, screenshots, metrics)
         if: always()
         uses: actions/upload-artifact@v4
@@ -265,14 +263,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
-          script: |
-            bash tests/love_android_emulator.sh "$LOVE_APK_CONVENTIONAL" "$RUNNER_TEMP/android-emulator-conventional" \
-              --label conventional --application-id org.termlib.love_android_test
-            NATIVE_METRICS=$(find native-run -name metrics.json | head -1)
-            [ -n "$NATIVE_METRICS" ] || { echo "native metrics.json artifact not found"; find native-run -type f | head -40; exit 1; }
-            python3 tests/android_compare_metrics.py "$NATIVE_METRICS" \
-              "$RUNNER_TEMP/android-emulator-conventional/metrics.json" \
-              "$RUNNER_TEMP/android-compare.md"
+          script: bash -c 'bash tests/love_android_emulator.sh "$LOVE_APK_CONVENTIONAL" "$RUNNER_TEMP/android-emulator-conventional" --label conventional --application-id org.termlib.love_android_test && NATIVE_METRICS=$(find native-run -name metrics.json | head -1) && test -n "$NATIVE_METRICS" && python3 tests/android_compare_metrics.py "$NATIVE_METRICS" "$RUNNER_TEMP/android-emulator-conventional/metrics.json" "$RUNNER_TEMP/android-compare.md"'
       - name: Comparison artifacts (conventional evidence + Markdown)
         if: always()
         uses: actions/upload-artifact@v4
