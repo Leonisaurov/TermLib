@@ -17,8 +17,13 @@ with peak RSS 103 MB and peak cache 16.2 MB / 4,082 files (2,041 `.so` entries v
 205,198 `.so` / 355,749 files).  An
 AArch64 direct backend shares the IR/metadata/helper ABI and is validated
 by the embedded-blob QEMU harness (23 programs, malformed blobs,
-multi-state, GC lifecycle; NDK static Bionic and x64 4/4 each).  Binary
-chunk compatibility (LNCBIN1 and PUC 5.4 bytecode, metadata/stripped/env/
+multi-state, GC lifecycle; NDK static Bionic and x64 4/4 each).  CI run
+`51660864209` at `a067f4f` passed all 14 started Linux jobs (unit
+matrix, differential gcc/clang, ASan+UBSan, distribution, QEMU aarch64,
+Android Bionic + direct AArch64 JIT harness, TermLib PTY apps,
+diagnostics) with `official-long` 3/3 (`constructs`, `gc`, `locals` PASS
+under 900 s); macOS was cancelled before steps by GitHub runner capacity.
+Binary chunk compatibility (LNCBIN1 and PUC 5.4 bytecode, metadata/stripped/env/
 varargs/reader/mode/malformed) matches PUC stdout in a differential
 fixture.  `DYNABI` remains `luanc-dynamic-6` (public layouts/tags
 unchanged; additive `lnc_jit_fn_lastline`; runtime signature changed, so

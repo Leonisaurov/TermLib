@@ -1,7 +1,7 @@
 # Q12 focused validation request — LuaNC Native Dynamic
 
 **Revision:** branch `feat/lua-native-compiler`, implementation commit
-`b9ef892` (plus this documentation commit).  Baseline checkpoint:
+`b9ef892` (plus documentation and CI follow-up commits).  Baseline checkpoint:
 `007d5f4` (pushed, CI run `51641267746`).  **Status:** request only; no
 independent verdict is claimed here.  Historical Q9/Q10/Q11 reports and
 verdicts are preserved unchanged; this request asks for a focused Q12

@@ -172,6 +172,10 @@ jobs:
           LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
           # Measured G12.2 option: link dynamic modules with ld directly.
           LUANC_DYNLINK: ld
+          # LUANC_BIN is a script command (lua .../luanc.lua), so its path
+          # cannot locate the compiler tree; point the runtime at the sources
+          # so the in-process fastlib is built and binary chunks work.
+          LUANC_RUNTIME_DIR: ${{ github.workspace }}/compiler/src/luanc/backend/c/runtime
         run: |
           mkdir -p build/quality
           sh quality/oracle/fetch_official.sh

@@ -107,14 +107,27 @@ Read this first if you continue the work in a new session.
   `run_dist_tests.lua` 12/12;
   strict `aot_audit.lua` passed;
   official `constructs` OK in 256 s.
-- **CI**: baseline run `51641267746` at `007d5f4` passed unit matrix,
-  differential gcc/clang, distribution, QEMU aarch64, Android Bionic,
-  TermLib PTY apps and diagnostics; it failed the ASan dynamic step on a
-  300 s fastlib-build timeout and macOS was cancelled. Fix: fastlib's
-  internal build strips `LUANC_CFLAGS` (host runtime/JIT stay sanitized),
-  and Clang UBSan's indirect-call metadata check is skipped only around
-  the JIT entry call via `no_sanitize("function")`. Final CI run:
-  final push workflow run from this branch head (triggers `[long] [dynprofile]`; unit matrix, differential gcc/clang, sanitizers + JIT harness, distribution, QEMU AArch64, Android Bionic + direct AArch64 JIT harness, macOS, TermLib PTY apps, diagnostics official long/dynprofile; baseline run `51641267746`)..
+- **CI**: baseline run `51641267746` at `007d5f4` failed the ASan
+  dynamic step on a 300 s fastlib-build timeout and macOS was cancelled;
+  fix: fastlib's internal build strips `LUANC_CFLAGS` (host runtime/JIT
+  stay sanitized) and Clang UBSan's indirect-call metadata check is
+  skipped only around the JIT entry call via `no_sanitize("function")`.
+  G14 run `51660864209` at `a067f4f` (implementation `b9ef892`):
+  **14/14 started Linux jobs success** (unit matrix 5.1-5.5/LuaJIT,
+  native differential gcc/clang, ASan+UBSan + sanitized dynamic/JIT
+  harness/GC stress, distribution, QEMU aarch64, Android Bionic +
+  direct AArch64 JIT harness, TermLib PTY apps, diagnostics);
+  `benchmarks` skipped on demand.  Diagnostics `official-long`: **3/3
+  PASS** (`constructs`, `gc`, `locals` under 900 s);
+  `dynprofile-synth-native` soft `fastcompile` 0.345 ms/chunk.  macOS was
+  cancelled before any step by GitHub hosted-runner capacity (`The job
+  was not acquired by Runner of type hosted`), not by a test failure.
+  The `native` job's separate official diagnostic hit a configuration
+  gap (`errors` at binary-chunk load because `LUANC_RUNTIME_DIR` was not
+  set for script-command `LUANC_BIN`); fixed in the workflow, reproduced
+  locally with the env set (`errors` exits 0, only L-033
+  `PASS_STDOUT_DIFF`), and validated in the follow-up `[long]
+  [dynprofile]` run.
 
 ## G13 continuation - in-process JIT for Native Dynamic (historical)
 
