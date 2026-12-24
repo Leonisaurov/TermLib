@@ -62,8 +62,13 @@ or the process a sandbox.
 - `lnc_jit_load_blob()` reuses an installed program when the same key is
   already present; duplicate content is not mapped twice.
 
-**Assessment:** design has an explicit owner/count/unmap path; executable
-integration and sanitizer results are recorded in the revision assessment.
+**Assessment:** design has an explicit owner/count/unmap path for normal
+JIT programs, but the Q12 sanitizer run found a close-path UAF in
+`lnc_jit_closestate` (`SEC-008`): it caches `head = S->dynmods`, frees
+kind-5/4/2 nodes including `head` when no kind-6 index exists, then reads
+`head->kind` after the loop. This is confirmed by ASan in fallback and
+cache-refusal hosts and must be fixed before Dynamic closure/state-close
+security acceptance. Exact evidence is in the revision assessment.
 
 ### 3. Calling convention, stack alignment, register preservation
 
@@ -81,12 +86,14 @@ integration and sanitizer results are recorded in the revision assessment.
   `luanc_rt.c` are matched (helper index table `H`); semantic/differential
   tests exercise arithmetic, calls, varargs, tables, patterns, errors,
   coroutines and GC paths through the helpers.
-- **Residual risk:** unusual instructions not covered by the focused
-  differential suite are covered by candidate unit/differential tests and
-  the bounded fuzz suite; any new IR opcode requires a matching helper
-  contract update and regression. No calling-convention defect was found in
-  static review or the executed focused tests at this pin (see revision
-  assessment for exact run evidence).
+- **Residual risk / Q12 executed evidence:** static read says the register
+  usage/prologue stack math follows the SysV shape, but the Q12 sanitizer
+  profile at `007d5f4` produced a real ASan/UBSan failure at `lnc_call`
+  when invoking a JIT-created closure (`SEC-007`). That failure is blocking
+  and must be fixed/understood rather than dismissed from static review;
+  details and direct-vs-fallback triage are in
+  `../reports/SECURITY_FINDINGS.md` and
+  `../reports/SECURITY_ASSESSMENT_007d5f4.md`. No exploit is claimed.
 
 ### 4. LNCJIT1 parser / bounds validation and memory ownership
 

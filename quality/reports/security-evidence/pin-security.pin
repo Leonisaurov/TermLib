@@ -1,0 +1,16 @@
+# Dedicated independent Security Lab pin. Evaluates the standalone compiler
+# candidate 007d5f4 plus the already-Q11-validated integration tree 79b4cc0
+# (docs head; code eb797c0) for Interop/ecosystem source review. Historical
+# Q9/Q11 pins and verdicts remain unchanged.
+PRODUCT_REF=e56c1ec5d51e65ecf9ad07fe724aa3e66c8debc9
+LUANC_REF=007d5f4eba1b0d510a12458a1b365374541eb3b0
+INTEGRATION_REF=79b4cc0f843703625baf041d4576785b3799e7db
+PREV_LUANC_REF=0fec9bd56d95ba2342f5cb929f6867fe497a0aed
+EXPECTED_DYNABI=luanc-dynamic-6
+EXPECTED_RUNTIME_SIG=a709aa68cb8224ec
+EXPECTED_HEADER_SIG=a92937fb809c3c75
+PREV_RUNTIME_SIG=f68ff7301de03aae
+PREV_HEADER_SIG=b9d2b8cb53836bab
+Q11_INTEGRATION_REF=eb797c0c8deac30ce35fac7b66d9c657bb580670
+Q11_RUNTIME_SIG=e15efcb726b4e995
+Q11_HEADER_SIG=ce4f032c1d64eb6c

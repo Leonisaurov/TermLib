@@ -1,0 +1,1931 @@
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140881-509830-43380/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140881-509830-43380/gen.c:70:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   70 |     nc->localnames = lnc_ln1; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:137:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  137 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:138:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  138 |     nc->localnames = lnc_ln1; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:168:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  168 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:169:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  169 |     nc->localnames = lnc_ln2; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:199:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  199 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:200:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  200 |     nc->localnames = lnc_ln3; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:229:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  229 |     nc->localnames = lnc_ln4; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:299:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  299 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:300:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  300 |     nc->localnames = lnc_ln5; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:351:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  351 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:352:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  352 |     nc->localnames = lnc_ln6; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:391:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  391 |     nc->localnames = lnc_ln7; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:403:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  403 |     nc->localnames = lnc_ln8; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:441:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  441 |     nc->localnames = lnc_ln9; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:498:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  498 |     nc->localnames = lnc_ln11; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:524:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  524 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:525:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  525 |     nc->localnames = lnc_ln13; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c: In function ‘lnc_fn9’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:918:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  918 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:919:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  919 |     nc->localnames = lnc_ln10; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c: In function ‘lnc_fn11’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:972:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  972 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140883-792847-59330/gen.c:973:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  973 |     nc->localnames = lnc_ln12; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140885-479530-76301/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140885-479530-76301/gen.c:499:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  499 |     nc->localnames = lnc_ln1; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140885-479530-76301/gen.c:642:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  642 |     nc->localnames = lnc_ln2; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:191:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  191 |     nc->localnames = lnc_ln1; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:202:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  202 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:203:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  203 |     nc->localnames = lnc_ln2; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:213:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  213 |     nc->localnames = lnc_ln3; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:223:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  223 |     nc->localnames = lnc_ln4; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:233:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  233 |     nc->localnames = lnc_ln5; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:243:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  243 |     nc->localnames = lnc_ln6; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:253:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  253 |     nc->localnames = lnc_ln7; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:263:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  263 |     nc->localnames = lnc_ln8; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:273:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  273 |     nc->localnames = lnc_ln9; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:284:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  284 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:285:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  285 |     nc->localnames = lnc_ln10; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:295:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  295 |     nc->localnames = lnc_ln11; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:305:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  305 |     nc->localnames = lnc_ln12; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:315:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  315 |     nc->localnames = lnc_ln13; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:325:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  325 |     nc->localnames = lnc_ln14; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:335:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  335 |     nc->localnames = lnc_ln15; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:345:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  345 |     nc->localnames = lnc_ln16; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:710:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  710 |     nc->localnames = lnc_ln17; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:881:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  881 |     nc->localnames = lnc_ln18; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:892:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  892 |     nc->upnames = lnc_upn19;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140890-415605-110676/gen.c:893:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  893 |     nc->localnames = lnc_ln19; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:157:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  157 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:158:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  158 |     nc->localnames = lnc_ln1; nc->nslots = 21;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:172:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  172 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:173:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  173 |     nc->localnames = lnc_ln2; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:210:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  210 |     nc->localnames = lnc_ln3; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:247:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  247 |     nc->localnames = lnc_ln4; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:285:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  285 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:286:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  286 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:328:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  328 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:329:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  329 |     nc->localnames = lnc_ln6; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:367:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  367 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:368:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  368 |     nc->localnames = lnc_ln7; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:405:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  405 |     nc->localnames = lnc_ln8; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:437:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  437 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:438:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  438 |     nc->localnames = lnc_ln9; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:447:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  447 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:448:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  448 |     nc->localnames = lnc_ln10; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:524:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  524 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:525:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  525 |     nc->localnames = lnc_ln11; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:552:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  552 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:553:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  553 |     nc->localnames = lnc_ln13; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:597:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  597 |     nc->localnames = lnc_ln14; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:634:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  634 |     nc->localnames = lnc_ln15; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c: In function ‘lnc_fn11’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:1362:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1362 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140892-868359-129527/gen.c:1363:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1363 |     nc->localnames = lnc_ln12; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140894-924921-146765/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140894-924921-146765/gen.c:350:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  350 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140894-924921-146765/gen.c:351:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  351 |     nc->localnames = lnc_ln1; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140894-924921-146765/gen.c:599:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  599 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140894-924921-146765/gen.c:600:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  600 |     nc->localnames = lnc_ln2; nc->nslots = 11;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:83:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   83 |     nc->localnames = lnc_ln1; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:93:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   93 |     nc->localnames = lnc_ln2; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:284:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  284 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:285:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  285 |     nc->localnames = lnc_ln3; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:342:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  342 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:343:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  343 |     nc->localnames = lnc_ln4; nc->nslots = 15;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:434:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  434 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:435:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  435 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140897-217718-162111/gen.c:524:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  524 |     nc->localnames = lnc_ln6; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140899-572616-176313/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140899-572616-176313/gen.c:278:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  278 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140899-572616-176313/gen.c:279:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  279 |     nc->localnames = lnc_ln1; nc->nslots = 16;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:195:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  195 |     nc->localnames = lnc_ln1; nc->nslots = 10;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:246:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  246 |     nc->localnames = lnc_ln3; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:292:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  292 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:355:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  355 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:356:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  356 |     nc->localnames = lnc_ln9; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:416:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  416 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:417:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  417 |     nc->localnames = lnc_ln10; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:465:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  465 |     nc->localnames = lnc_ln11; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:514:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  514 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:515:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  515 |     nc->localnames = lnc_ln13; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:524:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  524 |     nc->upnames = lnc_upn14;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:525:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  525 |     nc->localnames = lnc_ln14; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:566:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  566 |     nc->localnames = lnc_ln15; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:601:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  601 |     nc->upnames = lnc_upn18;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:602:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  602 |     nc->localnames = lnc_ln18; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:698:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  698 |     nc->upnames = lnc_upn19;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:699:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  699 |     nc->localnames = lnc_ln19; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:742:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  742 |     nc->localnames = lnc_ln20; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:881:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  881 |     nc->upnames = lnc_upn21;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:882:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  882 |     nc->localnames = lnc_ln21; nc->nslots = 12;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:914:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  914 |     nc->upnames = lnc_upn22;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:915:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  915 |     nc->localnames = lnc_ln22; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:924:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  924 |     nc->upnames = lnc_upn23;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:925:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  925 |     nc->localnames = lnc_ln23; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1012:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1012 |     nc->upnames = lnc_upn24;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1013:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1013 |     nc->localnames = lnc_ln24; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1151:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1151 |     nc->upnames = lnc_upn25;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1152:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1152 |     nc->localnames = lnc_ln25; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn1’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1243:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1243 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1244:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1244 |     nc->localnames = lnc_ln2; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn3’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1309:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1309 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1310:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1310 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1316:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1316 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1317:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1317 |     nc->localnames = lnc_ln5; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn6’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1398:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1398 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1399:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1399 |     nc->localnames = lnc_ln7; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1405:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1405 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1406:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1406 |     nc->localnames = lnc_ln8; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn11’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1530:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1530 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1531:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1531 |     nc->localnames = lnc_ln12; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn15’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1646:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1646 |     nc->upnames = lnc_upn16;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1647:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1647 |     nc->localnames = lnc_ln16; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c: In function ‘lnc_fn16’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1690:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1690 |     nc->upnames = lnc_upn17;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140901-598707-196842/gen.c:1691:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1691 |     nc->localnames = lnc_ln17; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:620:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  620 |     nc->localnames = lnc_ln1; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:647:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  647 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:648:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  648 |     nc->localnames = lnc_ln2; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:963:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  963 |     nc->localnames = lnc_ln3; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:989:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  989 |     nc->localnames = lnc_ln4; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:1015:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1015 |     nc->localnames = lnc_ln5; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140903-823308-215562/gen.c:1061:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1061 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:115:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  115 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:116:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  116 |     nc->localnames = lnc_ln1; nc->nslots = 11;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:253:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  253 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:254:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  254 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:287:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  287 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:288:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  288 |     nc->localnames = lnc_ln3; nc->nslots = 16;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:324:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  324 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:325:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  325 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:389:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  389 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:390:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  390 |     nc->localnames = lnc_ln5; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:441:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  441 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:442:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  442 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:453:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  453 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:454:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  454 |     nc->localnames = lnc_ln7; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:489:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  489 |     nc->localnames = lnc_ln8; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:497:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  497 |     nc->localnames = lnc_ln9; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140906-113219-231807/gen.c:529:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  529 |     nc->localnames = lnc_ln10; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:251:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  251 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:252:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  252 |     nc->localnames = lnc_ln1; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:309:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  309 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:310:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  310 |     nc->localnames = lnc_ln3; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:341:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  341 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:342:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  342 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:396:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  396 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:397:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  397 |     nc->localnames = lnc_ln6; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:477:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  477 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:478:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  478 |     nc->localnames = lnc_ln8; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:487:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  487 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:488:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  488 |     nc->localnames = lnc_ln10; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:522:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  522 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:523:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  523 |     nc->localnames = lnc_ln11; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:644:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  644 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:645:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  645 |     nc->localnames = lnc_ln13; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:661:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  661 |     nc->localnames = lnc_ln14; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:715:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  715 |     nc->localnames = lnc_ln15; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:795:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  795 |     nc->upnames = lnc_upn16;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:796:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  796 |     nc->localnames = lnc_ln16; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:876:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  876 |     nc->upnames = lnc_upn18;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:877:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  877 |     nc->localnames = lnc_ln18; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:950:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  950 |     nc->upnames = lnc_upn20;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:951:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  951 |     nc->localnames = lnc_ln20; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1036:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1036 |     nc->upnames = lnc_upn22;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1037:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1037 |     nc->localnames = lnc_ln22; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1044:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1044 |     nc->upnames = lnc_upn23;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1045:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1045 |     nc->localnames = lnc_ln23; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn1’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1133:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1133 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1134:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1134 |     nc->localnames = lnc_ln2; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn3’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1242:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1242 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1243:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1243 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn6’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1357:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1357 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1358:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1358 |     nc->localnames = lnc_ln7; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn8’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1445:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1445 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1446:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1446 |     nc->localnames = lnc_ln9; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn11’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1600:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1600 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1601:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1601 |     nc->localnames = lnc_ln12; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn16’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1755:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1755 |     nc->upnames = lnc_upn17;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1756:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1756 |     nc->localnames = lnc_ln17; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn18’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1824:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1824 |     nc->upnames = lnc_upn19;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1825:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1825 |     nc->localnames = lnc_ln19; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c: In function ‘lnc_fn20’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1916:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1916 |     nc->upnames = lnc_upn21;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140908-181924-253537/gen.c:1917:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1917 |     nc->localnames = lnc_ln21; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:83:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   83 |     nc->localnames = lnc_ln1; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:95:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   95 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:96:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   96 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:190:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  190 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:191:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  191 |     nc->localnames = lnc_ln3; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:225:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  225 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140915-302131-299182/gen.c:226:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  226 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:195:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  195 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:196:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  196 |     nc->localnames = lnc_ln1; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:385:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  385 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:386:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  386 |     nc->localnames = lnc_ln2; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:449:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  449 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:450:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  450 |     nc->localnames = lnc_ln3; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:521:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  521 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:522:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  522 |     nc->localnames = lnc_ln4; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:606:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  606 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:607:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  607 |     nc->localnames = lnc_ln5; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:723:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  723 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:724:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  724 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:849:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  849 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:850:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  850 |     nc->localnames = lnc_ln7; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:909:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  909 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140917-574860-323926/gen.c:910:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  910 |     nc->localnames = lnc_ln8; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:457:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  457 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:458:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  458 |     nc->localnames = lnc_ln1; nc->nslots = 10;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:675:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  675 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:676:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  676 |     nc->localnames = lnc_ln2; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:692:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  692 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:693:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  693 |     nc->localnames = lnc_ln3; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:758:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  758 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:759:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  759 |     nc->localnames = lnc_ln4; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:869:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  869 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:870:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  870 |     nc->localnames = lnc_ln8; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:957:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  957 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:958:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  958 |     nc->localnames = lnc_ln9; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1043:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1043 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1044:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1044 |     nc->localnames = lnc_ln11; nc->nslots = 7;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1065:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1065 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1066:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1066 |     nc->localnames = lnc_ln12; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1152:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1152 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1153:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1153 |     nc->localnames = lnc_ln13; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1209:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1209 |     nc->upnames = lnc_upn14;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1210:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1210 |     nc->localnames = lnc_ln14; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1273:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1273 |     nc->upnames = lnc_upn15;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1274:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1274 |     nc->localnames = lnc_ln15; nc->nslots = 7;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1400:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1400 |     nc->upnames = lnc_upn18;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1401:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1401 |     nc->localnames = lnc_ln18; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1501:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1501 |     nc->localnames = lnc_ln19; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1554:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1554 |     nc->upnames = lnc_upn20;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1555:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1555 |     nc->localnames = lnc_ln20; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1573:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1573 |     nc->upnames = lnc_upn21;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1574:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1574 |     nc->localnames = lnc_ln21; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1596:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1596 |     nc->upnames = lnc_upn22;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1597:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1597 |     nc->localnames = lnc_ln22; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1789:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1789 |     nc->localnames = lnc_ln23; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1832:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1832 |     nc->upnames = lnc_upn24;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1833:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1833 |     nc->localnames = lnc_ln24; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1961:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1961 |     nc->upnames = lnc_upn25;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:1962:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1962 |     nc->localnames = lnc_ln25; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2053:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2053 |     nc->upnames = lnc_upn26;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2054:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2054 |     nc->localnames = lnc_ln26; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2149:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2149 |     nc->upnames = lnc_upn28;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2150:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2150 |     nc->localnames = lnc_ln28; nc->nslots = 11;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2192:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2192 |     nc->upnames = lnc_upn33;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2193:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2193 |     nc->localnames = lnc_ln33; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2244:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2244 |     nc->upnames = lnc_upn35;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2245:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2245 |     nc->localnames = lnc_ln35; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2321:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2321 |     nc->upnames = lnc_upn36;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2322:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2322 |     nc->localnames = lnc_ln36; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2459:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2459 |     nc->upnames = lnc_upn38;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2460:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2460 |     nc->localnames = lnc_ln38; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2553:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2553 |     nc->upnames = lnc_upn40;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2554:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2554 |     nc->localnames = lnc_ln40; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2632:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2632 |     nc->upnames = lnc_upn41;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2633:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2633 |     nc->localnames = lnc_ln41; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2679:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2679 |     nc->upnames = lnc_upn42;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:2680:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2680 |     nc->localnames = lnc_ln42; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn4’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3027:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3027 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3028:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3028 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3061:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3061 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3062:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3062 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3071:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3071 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3072:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3072 |     nc->localnames = lnc_ln7; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn9’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3260:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3260 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3261:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3261 |     nc->localnames = lnc_ln10; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn15’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3622:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3622 |     nc->upnames = lnc_upn16;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3623:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3623 |     nc->localnames = lnc_ln16; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3648:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3648 |     nc->upnames = lnc_upn17;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:3649:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3649 |     nc->localnames = lnc_ln17; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn26’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4042:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4042 |     nc->upnames = lnc_upn27;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4043:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4043 |     nc->localnames = lnc_ln27; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn28’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4146:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4146 |     nc->upnames = lnc_upn29;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4147:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4147 |     nc->localnames = lnc_ln29; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4218:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4218 |     nc->upnames = lnc_upn31;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4219:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4219 |     nc->localnames = lnc_ln31; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn29’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4296:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4296 |     nc->upnames = lnc_upn30;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4297:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4297 |     nc->localnames = lnc_ln30; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn31’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4370:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4370 |     nc->upnames = lnc_upn32;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4371:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4371 |     nc->localnames = lnc_ln32; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn33’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4452:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4452 |     nc->upnames = lnc_upn34;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4453:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4453 |     nc->localnames = lnc_ln34; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn36’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4621:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4621 |     nc->upnames = lnc_upn37;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4622:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4622 |     nc->localnames = lnc_ln37; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c: In function ‘lnc_fn38’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4725:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4725 |     nc->upnames = lnc_upn39;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140920-431201-362446/gen.c:4726:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4726 |     nc->localnames = lnc_ln39; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:140:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  140 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:141:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  141 |     nc->localnames = lnc_ln1; nc->nslots = 16;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:155:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  155 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:156:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  156 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:178:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  178 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:179:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  179 |     nc->localnames = lnc_ln3; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:270:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  270 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:271:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  271 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:386:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  386 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:387:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  387 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:466:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  466 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:467:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  467 |     nc->localnames = lnc_ln6; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:541:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  541 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:542:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  542 |     nc->localnames = lnc_ln7; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:587:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  587 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140923-811821-380475/gen.c:588:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  588 |     nc->localnames = lnc_ln8; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:162:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  162 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:163:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  163 |     nc->localnames = lnc_ln1; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:189:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  189 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:190:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  190 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:196:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  196 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:197:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  197 |     nc->localnames = lnc_ln3; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:233:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  233 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:279:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  279 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:280:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  280 |     nc->localnames = lnc_ln6; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:309:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  309 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:310:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  310 |     nc->localnames = lnc_ln7; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:361:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  361 |     nc->localnames = lnc_ln8; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:430:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  430 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:431:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  431 |     nc->localnames = lnc_ln9; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:457:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  457 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:458:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  458 |     nc->localnames = lnc_ln11; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:484:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  484 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:485:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  485 |     nc->localnames = lnc_ln12; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:519:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  519 |     nc->upnames = lnc_upn14;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:520:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  520 |     nc->localnames = lnc_ln14; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:582:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  582 |     nc->localnames = lnc_ln15; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c: In function ‘lnc_fn4’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:729:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  729 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:730:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  730 |     nc->localnames = lnc_ln5; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c: In function ‘lnc_fn9’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:873:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  873 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:874:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  874 |     nc->localnames = lnc_ln10; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c: In function ‘lnc_fn12’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:967:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  967 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:968:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  968 |     nc->localnames = lnc_ln13; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c: In function ‘lnc_fn15’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:1068:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1068 |     nc->upnames = lnc_upn16;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140925-668854-397545/gen.c:1069:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1069 |     nc->localnames = lnc_ln16; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140929-983418-428537/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140929-983418-428537/gen.c:1062:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1062 |     nc->localnames = lnc_ln1; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140932-586066-445052/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140932-586066-445052/gen.c:486:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  486 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140932-586066-445052/gen.c:487:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  487 |     nc->localnames = lnc_ln1; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140934-844957-463313/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140934-844957-463313/gen.c:105:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  105 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140934-844957-463313/gen.c:106:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  106 |     nc->localnames = lnc_ln1; nc->nslots = 17;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:431:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  431 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:432:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  432 |     nc->localnames = lnc_ln1; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:676:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  676 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:677:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  677 |     nc->localnames = lnc_ln2; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:688:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  688 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:689:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  689 |     nc->localnames = lnc_ln3; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:700:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  700 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:701:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  701 |     nc->localnames = lnc_ln4; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:925:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  925 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140936-190173-480896/gen.c:926:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  926 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c:165:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  165 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c:166:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  166 |     nc->localnames = lnc_ln1; nc->nslots = 15;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c:175:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  175 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c:176:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  176 |     nc->localnames = lnc_ln2; nc->nslots = 15;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c:1103:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1103 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140938-978398-501839/gen.c:1104:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1104 |     nc->localnames = lnc_ln3; nc->nslots = 7;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:563:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  563 |     nc->localnames = lnc_ln1; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:586:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  586 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:587:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  587 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:633:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  633 |     nc->localnames = lnc_ln3; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:710:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  710 |     nc->localnames = lnc_ln4; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:1275:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1275 |     nc->localnames = lnc_ln5; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:1373:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1373 |     nc->localnames = lnc_ln6; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:1394:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1394 |     nc->localnames = lnc_ln7; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140941-581087-528589/gen.c:1633:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1633 |     nc->localnames = lnc_ln8; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:142:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  142 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:143:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  143 |     nc->localnames = lnc_ln1; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:265:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  265 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:266:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  266 |     nc->localnames = lnc_ln3; nc->nslots = 23;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:682:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  682 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:683:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  683 |     nc->localnames = lnc_ln4; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:709:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  709 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:710:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  710 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:736:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  736 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:737:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  737 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:823:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  823 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:824:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  824 |     nc->localnames = lnc_ln7; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c: In function ‘lnc_fn1’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:1259:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1259 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140943-496686-549630/gen.c:1260:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1260 |     nc->localnames = lnc_ln2; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:915:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  915 |     nc->localnames = lnc_ln1; nc->nslots = 17;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:976:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  976 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:977:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  977 |     nc->localnames = lnc_ln2; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:1056:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1056 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:1057:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1057 |     nc->localnames = lnc_ln3; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:1068:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1068 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:1069:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1069 |     nc->localnames = lnc_ln4; nc->nslots = 10;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140950-981944-637030/gen.c:1645:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1645 |     nc->localnames = lnc_ln5; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:75:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   75 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:76:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   76 |     nc->localnames = lnc_ln1; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:82:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   82 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:83:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   83 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:108:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  108 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:109:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  109 |     nc->localnames = lnc_ln3; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140953-301767-651255/gen.c:114:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  114 |     nc->localnames = lnc_ln4; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:180:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  180 |     nc->localnames = lnc_ln1; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:212:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  212 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:213:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  213 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:223:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  223 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:224:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  224 |     nc->localnames = lnc_ln4; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:238:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  238 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:239:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  239 |     nc->localnames = lnc_ln5; nc->nslots = 7;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:770:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  770 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:771:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  771 |     nc->localnames = lnc_ln6; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:791:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  791 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:792:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  792 |     nc->localnames = lnc_ln7; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:910:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  910 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:911:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  911 |     nc->localnames = lnc_ln8; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:929:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  929 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:930:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  930 |     nc->localnames = lnc_ln9; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:1033:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1033 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:1034:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1034 |     nc->localnames = lnc_ln10; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c: In function ‘lnc_fn2’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:1316:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1316 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:1317:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1317 |     nc->localnames = lnc_ln3; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c: In function ‘lnc_fn10’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:1938:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1938 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140957-867618-690786/gen.c:1939:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1939 |     nc->localnames = lnc_ln11; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:300:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  300 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:301:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  301 |     nc->localnames = lnc_ln1; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:309:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  309 |     nc->localnames = lnc_ln2; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:684:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  684 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:685:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  685 |     nc->localnames = lnc_ln3; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:703:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  703 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:704:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  704 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:757:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  757 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:758:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  758 |     nc->localnames = lnc_ln5; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:812:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  812 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:813:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  813 |     nc->localnames = lnc_ln6; nc->nslots = 7;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:869:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  869 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:870:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  870 |     nc->localnames = lnc_ln8; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:976:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  976 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:977:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  977 |     nc->localnames = lnc_ln10; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:992:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  992 |     nc->localnames = lnc_ln11; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1003:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1003 |     nc->upnames = lnc_upn12;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1004:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1004 |     nc->localnames = lnc_ln12; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1158:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1158 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1159:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1159 |     nc->localnames = lnc_ln13; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1210:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1210 |     nc->upnames = lnc_upn14;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1211:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1211 |     nc->localnames = lnc_ln14; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1379:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1379 |     nc->upnames = lnc_upn15;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1380:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1380 |     nc->localnames = lnc_ln15; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1493:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1493 |     nc->upnames = lnc_upn16;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1494:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1494 |     nc->localnames = lnc_ln16; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1525:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1525 |     nc->upnames = lnc_upn17;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1526:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1526 |     nc->localnames = lnc_ln17; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1543:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1543 |     nc->localnames = lnc_ln18; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1647:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1647 |     nc->upnames = lnc_upn19;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1648:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1648 |     nc->localnames = lnc_ln19; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1808:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1808 |     nc->upnames = lnc_upn20;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1809:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1809 |     nc->localnames = lnc_ln20; nc->nslots = 7;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1852:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1852 |     nc->upnames = lnc_upn21;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1853:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1853 |     nc->localnames = lnc_ln21; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1879:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1879 |     nc->upnames = lnc_upn22;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1880:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1880 |     nc->localnames = lnc_ln22; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1975:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1975 |     nc->upnames = lnc_upn23;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:1976:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1976 |     nc->localnames = lnc_ln23; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c: In function ‘lnc_fn6’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:2287:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2287 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:2288:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2288 |     nc->localnames = lnc_ln7; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c: In function ‘lnc_fn8’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:2398:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2398 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:2399:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2399 |     nc->localnames = lnc_ln9; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c: In function ‘lnc_fn23’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:2937:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2937 |     nc->upnames = lnc_upn24;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140960-65601-720871/gen.c:2938:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2938 |     nc->localnames = lnc_ln24; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:133:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  133 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:134:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  134 |     nc->localnames = lnc_ln1; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:153:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  153 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:154:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  154 |     nc->localnames = lnc_ln2; nc->nslots = 8;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:191:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  191 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:192:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  192 |     nc->localnames = lnc_ln3; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:229:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  229 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:230:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  230 |     nc->localnames = lnc_ln4; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:267:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  267 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:268:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  268 |     nc->localnames = lnc_ln5; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:305:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  305 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:306:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  306 |     nc->localnames = lnc_ln6; nc->nslots = 9;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:343:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  343 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:344:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  344 |     nc->localnames = lnc_ln7; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:381:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  381 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:382:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  382 |     nc->localnames = lnc_ln8; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:419:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  419 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:420:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  420 |     nc->localnames = lnc_ln9; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:457:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  457 |     nc->upnames = lnc_upn10;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:458:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  458 |     nc->localnames = lnc_ln10; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:495:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  495 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140962-109497-738229/gen.c:496:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  496 |     nc->localnames = lnc_ln11; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:475:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  475 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:476:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  476 |     nc->localnames = lnc_ln1; nc->nslots = 14;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:486:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  486 |     nc->upnames = lnc_upn2;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:487:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  487 |     nc->localnames = lnc_ln2; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:499:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  499 |     nc->upnames = lnc_upn3;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:500:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  500 |     nc->localnames = lnc_ln3; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:540:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  540 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:541:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  541 |     nc->localnames = lnc_ln5; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:547:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  547 |     nc->upnames = lnc_upn6;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:548:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  548 |     nc->localnames = lnc_ln6; nc->nslots = 20;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:571:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  571 |     nc->upnames = lnc_upn7;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:572:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  572 |     nc->localnames = lnc_ln7; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:578:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  578 |     nc->upnames = lnc_upn8;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:579:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  579 |     nc->localnames = lnc_ln8; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:602:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  602 |     nc->upnames = lnc_upn9;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:603:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  603 |     nc->localnames = lnc_ln9; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:608:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  608 |     nc->localnames = lnc_ln10; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:631:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  631 |     nc->upnames = lnc_upn11;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:632:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  632 |     nc->localnames = lnc_ln11; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:637:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  637 |     nc->localnames = lnc_ln12; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:668:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  668 |     nc->upnames = lnc_upn13;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:669:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  669 |     nc->localnames = lnc_ln13; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:709:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  709 |     nc->upnames = lnc_upn14;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:710:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  710 |     nc->localnames = lnc_ln14; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:755:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  755 |     nc->localnames = lnc_ln15; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:765:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  765 |     nc->localnames = lnc_ln16; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:792:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  792 |     nc->upnames = lnc_upn17;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:793:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  793 |     nc->localnames = lnc_ln17; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:833:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  833 |     nc->upnames = lnc_upn19;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:834:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  834 |     nc->localnames = lnc_ln19; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:843:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  843 |     nc->upnames = lnc_upn21;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:844:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  844 |     nc->localnames = lnc_ln21; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:867:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  867 |     nc->upnames = lnc_upn22;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:868:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  868 |     nc->localnames = lnc_ln22; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:880:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  880 |     nc->upnames = lnc_upn23;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:881:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  881 |     nc->localnames = lnc_ln23; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:893:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  893 |     nc->upnames = lnc_upn24;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:894:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  894 |     nc->localnames = lnc_ln24; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:905:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  905 |     nc->upnames = lnc_upn25;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:906:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  906 |     nc->localnames = lnc_ln25; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:915:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  915 |     nc->upnames = lnc_upn26;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:916:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  916 |     nc->localnames = lnc_ln26; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:925:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  925 |     nc->upnames = lnc_upn27;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:926:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  926 |     nc->localnames = lnc_ln27; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:935:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  935 |     nc->upnames = lnc_upn28;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:936:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  936 |     nc->localnames = lnc_ln28; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:945:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  945 |     nc->upnames = lnc_upn29;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:946:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+  946 |     nc->localnames = lnc_ln29; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1049:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1049 |     nc->upnames = lnc_upn30;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1050:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1050 |     nc->localnames = lnc_ln30; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1073:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1073 |     nc->upnames = lnc_upn31;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1074:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1074 |     nc->localnames = lnc_ln31; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1096:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1096 |     nc->upnames = lnc_upn32;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1097:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1097 |     nc->localnames = lnc_ln32; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1126:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1126 |     nc->upnames = lnc_upn33;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1127:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1127 |     nc->localnames = lnc_ln33; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1165:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1165 |     nc->upnames = lnc_upn34;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1166:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1166 |     nc->localnames = lnc_ln34; nc->nslots = 4;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1193:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1193 |     nc->upnames = lnc_upn35;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1194:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1194 |     nc->localnames = lnc_ln35; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1221:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1221 |     nc->upnames = lnc_upn36;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1222:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1222 |     nc->localnames = lnc_ln36; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1335:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1335 |     nc->upnames = lnc_upn37;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1336:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1336 |     nc->localnames = lnc_ln37; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1363:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1363 |     nc->upnames = lnc_upn38;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1364:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1364 |     nc->localnames = lnc_ln38; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1415:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1415 |     nc->upnames = lnc_upn40;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1416:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1416 |     nc->localnames = lnc_ln40; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1466:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1466 |     nc->upnames = lnc_upn41;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1467:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1467 |     nc->localnames = lnc_ln41; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1521:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1521 |     nc->upnames = lnc_upn42;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1522:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1522 |     nc->localnames = lnc_ln42; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1828:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1828 |     nc->upnames = lnc_upn43;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1829:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1829 |     nc->localnames = lnc_ln43; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1882:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1882 |     nc->upnames = lnc_upn44;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1883:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1883 |     nc->localnames = lnc_ln44; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1906:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1906 |     nc->upnames = lnc_upn45;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1907:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1907 |     nc->localnames = lnc_ln45; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1936:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1936 |     nc->upnames = lnc_upn46;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1937:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1937 |     nc->localnames = lnc_ln46; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1960:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1960 |     nc->upnames = lnc_upn47;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1961:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1961 |     nc->localnames = lnc_ln47; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1990:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1990 |     nc->upnames = lnc_upn48;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:1991:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 1991 |     nc->localnames = lnc_ln48; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2014:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2014 |     nc->upnames = lnc_upn49;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2015:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2015 |     nc->localnames = lnc_ln49; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2039:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2039 |     nc->upnames = lnc_upn50;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2040:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2040 |     nc->localnames = lnc_ln50; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2082:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2082 |     nc->upnames = lnc_upn51;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2083:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2083 |     nc->localnames = lnc_ln51; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2264:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2264 |     nc->upnames = lnc_upn52;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2265:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2265 |     nc->localnames = lnc_ln52; nc->nslots = 10;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2295:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2295 |     nc->upnames = lnc_upn53;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2296:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2296 |     nc->localnames = lnc_ln53; nc->nslots = 6;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2353:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2353 |     nc->upnames = lnc_upn56;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2354:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2354 |     nc->localnames = lnc_ln56; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn3’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2535:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2535 |     nc->upnames = lnc_upn4;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2536:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2536 |     nc->localnames = lnc_ln4; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn17’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2998:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2998 |     nc->upnames = lnc_upn18;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:2999:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 2999 |     nc->localnames = lnc_ln18; nc->nslots = 5;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn19’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:3103:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3103 |     nc->upnames = lnc_upn20;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:3104:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3104 |     nc->localnames = lnc_ln20; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn38’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:3696:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3696 |     nc->upnames = lnc_upn39;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:3697:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 3697 |     nc->localnames = lnc_ln39; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn53’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:4165:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4165 |     nc->upnames = lnc_upn54;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:4166:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4166 |     nc->localnames = lnc_ln54; nc->nslots = 2;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:4192:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4192 |     nc->localnames = lnc_ln55; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c: In function ‘lnc_fn56’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140965-634451-769038/gen.c:4280:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+ 4280 |     nc->localnames = lnc_ln57; nc->nslots = 1;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140967-103802-782277/gen.c: In function ‘lnc_fn0’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140967-103802-782277/gen.c:74:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   74 |     nc->upnames = lnc_upn1;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140967-103802-782277/gen.c:75:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   75 |     nc->localnames = lnc_ln1; nc->nslots = 4;
+      |                    ^
+ok   01_values
+ok   02_arith
+ok   03_control
+ok   04_functions
+ok   05_tables
+ok   06_strings
+ok   07_meta
+ok   08_errors
+ok   09_gc
+ok   10_multi
+ok   11_goto
+ok   12_closures
+ok   13_patterns
+ok   14_many_results
+ok   15_close
+ok   16_io_utf8
+ok   17_binary_strings
+ok   18_types_soundness
+ok   19_weak
+ok   20_coroutines
+ok   21_finalizers
+ok   22_static_load
+ok   23_stdio_order
+ok   24_big_constructor
+ok   25_io_read
+ok   26_math_lib
+ok   27_table_move
+ok   28_pack
+ok   29_qa_findings
+ok   30_meta_args
+ok   31_eph
+ok   32_gmatch_init
+ok   33_slots
+ok   35_handler_error
+ok   36_pack_platform
+ok   37_coroutine_errors
+ok   38_debug_hooks
+ok   39_error_names
+ok   40_error_handler
+ok   pairs_metamethod
+
+40 passed, 0 failed

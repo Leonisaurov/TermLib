@@ -1,0 +1,10 @@
+Security Lab final dispatch (2026-12-24)
+run 51651530036, repo branch feat/quality-lab, head 71bae5e (lab)
+pin quality/pins/security.pin sha256 e75af18059a7669766c3051e7d5bbc8ab4ecb8b0fb2fcb72b33965560754aa54
+pin: product e56c1ec5d51e65ecf9ad07fe724aa3e66c8debc9; luanc 007d5f4eba1b0d510a12458a1b365374541eb3b0; integration 79b4cc0f843703625baf041d4576785b3799e7db
+jobs:
+  Security Lab audit ...     159658514743 success (artifact security-audit-51651530036, id 17794193368)
+  Security Lab sanitizers ... 159658514326 failure (artifact security-sanitizers-51651530036, id 17795207375)
+initial run 51649463525 at 3053a36:
+  audit 159651525860 failed only lab fuzz completion parser bug (artifact security-audit-51649463525, id 17794816029)
+  sanitizers 159651526319 failed SEC-007/SEC-008; triage script return bug fixed at 71bae5e

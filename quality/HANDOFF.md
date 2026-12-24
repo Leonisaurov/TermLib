@@ -1,5 +1,75 @@
 # Handoff
 
+## Q12 focused round (2026-12-24, UTC)
+
+Mission: focused independent validation of the standalone LuaNC direct
+x86-64/JIT candidate `007d5f4` (pin `quality/pins/q12.pin`) and a separate
+Security Lab evaluation (pin `quality/pins/security.pin`); preserve Q9/Q11
+historical verdicts, pins and evidence unchanged.
+
+Pins: candidate `feat/lua-native-compiler` `007d5f4` (DYNABI 6, runtime
+`a709aa68cb8224ec`, header `a92937fb809c3c75`), previous G12.6 `0fec9bd`,
+product baseline `main` `e56c1ec` (provenance only), Q11 integrated history
+`eb797c0`/`79b4cc0` untouched. Lab final Q12 run head `f5c2402`
+(`51653597309`); Security final run `51651530036` at `71bae5e`.
+
+### Campaigns and result
+
+- **Q12 final run `51653597309`** (`profile=q12`, lab `f5c2402`):
+  `q12-core` **success** (ABI 19/19; inventory 98/98; compiler tests 98/98;
+  differential gcc/clang 40/40 each; dynamic 5/5; cache/ABI 17/17; project
+  2/2; direct backend 33/33 +1 note; L-026 12/12); `q12-long` **success**
+  (errors oracle 6/6 with PUC 999962 vs LuaNC 9314 on 3 implementation-only
+  lines; L-038 constructs 8/8, cold 336.97 s / warm 95.23 s, 205,198
+  LNCJIT1 blobs/410,396 files/602,958,481 bytes, peak RSS 229,552/625,932
+  KB); `q12-perf` **success** (validity compile/execution/dynamic all true;
+  candidate warm dynamic cache 16,287 bytes vs prev 198,444; cold dominated
+  by first-time fastlib build; detailed table in report); `q12-findings`
+  **failure** (13/14 checks; QA-003 18 runs 0 fail, QA-035 strict/dynamic
+  15/15 each 0 fail, QA-036 `calls.lua` dynamic **15/15 rc=124 timeouts**,
+  remains open/not closed); `q12-sanitizers` **failure** (SEC-007/008).
+- **Security final run `51651530036`**: audit job `159658514743`
+  **success** (ABI 19/19, JIT audit 20 pass/7 notes, direct 33/33+1 note,
+  fuzz 11/11, resources 9 pass/2 notes, product 15/15, native 17/17,
+  ecosystem pass=5 fail=0 info=13); sanitizer job `159658514326` **failure**
+  (SEC-007 direct-JIT `lnc_call:1499` SEGV; SEC-008 `lnc_jit_closestate:3738`
+  close UAF affecting fallback/cache-refusal; unsanitized control passes).
+- Candidate owner CI at `007d5f4` is **not green**: `luanc` run
+  `51641267746` ASan+UBSan job failed (GCC dynamic test timeouts) and macOS
+  cancelled; `matrix` run `51641267765` failed Lua 5.5 LuaMake soak
+  (`orphan processes: 18586`). No merge to `main`/release; branch cleanup
+  untouched.
+
+### Verdicts / status
+
+Q9/Q11 verdicts and evidence are preserved unchanged. Q12 focused evidence:
+candidate core semantics **PASS for the executed Linux x86-64 scope** (not
+full ecosystem acceptance); errors oracle passes semantic assertions with
+documented implementation-dependent stack-depth normalization; QA-003/035
+remain open nondeterministic (clean Q12 runs do not close them) and QA-036
+remains open with concrete 15/15 dynamic timeouts. **Strict AOT** historical
+rejection is not overturned by this focused security round. **Native
+Dynamic remains rejected and is security-BLOCKED at `007d5f4` by SEC-007
+(High) and SEC-008 (Medium)** plus resource/trust hardening items
+SEC-001–003/006; no sandbox claim. Reports:
+`reports/Q12_FOCUSED_VALIDATION.md`,
+`reports/SECURITY_ASSESSMENT_007d5f4.md`,
+`reports/SECURITY_FINDINGS.md`; raw evidence under `reports/q12-evidence/`
+and `reports/security-evidence/`.
+
+### Next moves
+
+1. LuaNC owner: fix SEC-007 (direct-JIT sanitizer crash) and SEC-008
+   (close-path UAF), then publish a new commit and re-run ASan/UBSan gcc+clang
+   dynamic/cache/fuzz/JIT/triage plus dynamic tests under sanitizers; keep
+   the `luanc`/`matrix` CI checkpoint green (fix Lua 5.5 soak orphan failure).
+2. Keep QA-036 open; investigate `calls.lua` dynamic timeouts at `007d5f4`
+   (all 15 Q12 runs stopped at `testing functions and calls` / tail calls).
+3. Re-verify SEC-001–003 hardening after any fix; do not weaken tests or
+   treat sanitizer skips as acceptance.
+4. Cross-platform/macOS/Windows/ARM64 remains owner CI evidence; no
+   independent lab execution on this Linux host.
+
 ## Q11 round (2026-12-24, UTC)
 
 Mission: focused independent validation of the integrated DYNABI 6 + Interop
