@@ -11,6 +11,7 @@ lua tests/luanc_contract.lua                        # LuaNC runtime contract (CL
 lua bin/luamake test
 python3 tests/pty_test.py
 python3 tests/studio_e2e.py                           # Studio end-to-end in a real PTY
+python3 tests/studio_love_e2e.py                      # Studio LOVE Native palette lifecycle (stub SDK)
 lua examples/repository/demo.lua                      # package repository, 12 asserted steps
 lua tests/stress_paths.lua 18                         # adversarial path campaign
 lua tests/stress_dbexplorer.lua 100000 6              # DB Explorer stress (rows, cycles)

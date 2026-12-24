@@ -71,6 +71,7 @@ H.test("project: one file under two require names is one module", function()
   })
   H.eq(#res.ir.modules, 1)
   H.eq(res.ir.modules[1].name, "a.b")
+  H.eq(res.ir.modules[1].aliases[1], "a/b")
 end)
 
 H.test("project: one chunk name with different source is ambiguous", function()

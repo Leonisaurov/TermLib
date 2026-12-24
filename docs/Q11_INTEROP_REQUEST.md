@@ -10,12 +10,12 @@ campaign; it does not change any Quality Lab pin or verdict.
 | Field | Value |
 | --- | --- |
 | Interop source under test | `feat/luanc-interop` `aa0bc24` (I5 checkpoint; owner CI 51515845512 green, 11/11 jobs, also rerun 51498681792 for macOS) |
-| Integrated product revision | `integration/g10-luanc` `fd437e8` (merge of the interop tree onto the DYNABI 6 runtime `9ba5959`/`21b013f`) |
+| Integrated product revision | `integration/g10-luanc` `3c576dc` (interop tree integrated onto the DYNABI 6 runtime `9ba5959`/`21b013f`: `fd437e8`; absolute-path fix `066cb34`; validation/Studio/platform lifecycle `88741fa`; io.popen fallback `b5d763c`; Windows probes + Android NativeActivity AOT prototype `d5debb0`; require-alias and platform lifecycle fixes + Studio LOVE E2E `78933ed`; concurrent lifecycle CI fixes merged `82ce115`; stable window/macOS dylib/toolchain fixes and G14 docs `3c576dc`; docs-only successors do not change code) |
 | Compiler baseline | LuaNC `9ba5959` (G12.6), **DYNABI 6** (`luanc-dynamic-6`), merged in `21b013f`; the interop tree was migrated onto this runtime in one step (no intermediate DYNABI) |
-| Integrated runtime signature | `0c3bf4cd2a46f741`, header `addf80df1d3a3f31` |
+| Integrated runtime signature | `e15efcb726b4e995`, header `ce4f032c1d64eb6c` |
 | Standalone LuaNC `9ba5959` signatures | runtime `f68ff7301de03aae`, header `b9d2b8cb53836bab` (same DYNABI 6; modules are never shared across trees) |
 | Previous Q10 request | `compiler/interop/QUALITY_CAMPAIGN_REQUEST.md` pinned to `9c682b9` on `feat/luanc-interop`; kept unmodified |
-| Android | Out of scope here: NDK compile-only is not Android execution; the emulator prototype stays a separate, next step |
+| Android | Out of scope for Q11 acceptance: the Android NativeActivity AOT prototype was built and executed only in a local Android 14 x86_64 emulator (`docs/ANDROID_PROTOTYPE.md`); Android NDK compile-only and emulator evidence are not physical Android execution, and LÖVE Android remains a next step |
 
 ## Fronts
 
@@ -31,15 +31,24 @@ campaign; it does not change any Quality Lab pin or verdict.
    (`compiler/interop/tests/run_interop_tests.lua`, 25 tests: SDK, authentic
    LuaFileSystem/LPeg/LuaSocket/serpent/lume, host embedding, bindings,
    native package) and the ABI (`lnc_dynabi` `luanc-dynamic-6`).
-4. **LÖVE lifecycle** - `luanc-interop` job `love-native-luamake`:
-   `luamake init --template love-native`, `love check`, `love build`,
-   diagnostics, incremental rebuild, `love package`, packaged execution and
-   `love run` of the L2 game.
+4. **LÖVE lifecycle** - `luanc-interop` job `love-native-luamake`
+   (`compiler/interop/love/ci_luamake_love.sh`: `luamake init --template
+   love-native`, `love check`, diagnostics, `love build`, incremental
+   no-op, `love package`, packaged L2 input runs and `love run`), plus the
+   integrated `tests/love_lifecycle.sh` walkthrough (starter + installed
+   relocated SDK prefix check + L2 + incremental + package hash manifest +
+   native audit) on the Linux x86-64 and ARM64 jobs and
+   `tests/love_lifecycle_auto.sh` on macOS and Windows MSYS2.
+   `luamake love check` now collects all diagnostics (manifest, modules,
+   assets, patched engine, SDK tools, DYNABI/ABI identity, host toolchain,
+   target) and LuaMake reports `abi: luanc-dynamic-6` and the runtime
+   signature; package outputs carry `love-native.json` with SHA-256 hashes.  `tests/love_lifecycle.sh` waits for a stable window id and the L2 title, and the macOS package script resolves transitive Homebrew dylibs (libbrotlicommon) through the directories of libraries already copied and the Homebrew prefixes.
 5. **Windows and macOS distribution** - `love-native-windows` (PE package,
-   audit, fresh-directory run with posted input) and `love-native-macos`
-   (authentic engine build, AOT L1 run, Mach-O audit) jobs.
+   audit, fresh-directory run with posted input, LuaMake lifecycle) and
+   `love-native-macos` (authentic engine build, AOT L1 run, Mach-O audit,
+   LuaMake lifecycle with the portable dylib package) jobs.
 6. **Linux ARM64** - `love-native-arm64` (native `ubuntu-24.04-arm` runner:
-   L1-L3, stress, video, joystick, audit).
+   L1-L3, stress, video, joystick, audit, LuaMake lifecycle).
 7. **Runtime and ABI compatibility** - DYNABI 6 single baseline, runtime
    signature above; verify a module built against the integrated runtime is
    rejected by a different runtime, and that the conventional alpha still

@@ -19,8 +19,10 @@ The integrated product uses **DYNABI 6** (`luanc-dynamic-6`, LuaNC G12.6
 checkpoint `9ba5959`). The SDK and the runtime are built from the same
 LuaNC sources in the integrated tree; the compiler ABI and the runtime's
 `LNC_DYNABI` must agree and equal `luanc-dynamic-6` (validated by
-`luamake love check`). The integrated runtime signature is
-`b6fdf0f1a7763e4b` and the header identity is `b9d2b8cb53836bab`.
+`luamake love check`). The integrated runtime signature (Interop migrated onto DYNABI 6) is
+`e15efcb726b4e995`; the header identity is `ce4f032c1d64eb6c`.  The
+standalone LuaNC `9ba5959` signatures remain `f68ff7301de03aae` /
+`b9d2b8cb53836bab`; modules are never shared across trees.
 
 ## Lifecycle
 
@@ -131,9 +133,13 @@ LÖVE substitution is ever used.
   `@rpath`), assets, licenses, `run.sh` and the dependency manifest. A
   conventional `.app` wrapper is not produced yet; the portable directory is
   the supported macOS package shape.
-- **Android**: not packaged or executed as an application at this stage; the
-  NDK compile-only job is compile-only evidence, not Android application
-  support (see below).
+- **Android**: not packaged as a LÖVE Native distribution and not claimed as
+  supported.  The NDK compile-only job is compile-only evidence; separately,
+  the minimal NativeActivity prototype in `compiler/interop/android/` is a
+  real signed APK that embeds the LuaNC runtime/SDK and runs an AOT-compiled
+  Lua program, verified locally in an Android 14 x86_64 emulator (both
+  x86_64 and arm64-v8a built; see `docs/ANDROID_PROTOTYPE.md`).  This is an
+  Android application prototype for LuaNC, not a LÖVE Native Android app.
 
 The package manifest has the form:
 
@@ -158,14 +164,20 @@ The starter template supports `LOVE_NATIVE_AUTO_FRAMES=N` to run a bounded
 number of frames and write `run.log` plus `frame.png` for deterministic CI,
 and Escape to quit interactively.
 
-The CI evidence through LuaMake (`tests/love_lifecycle.sh`, Linux x86-64 and
-ARM64) covers the starter (`init → check → build → run → package`) and the L2
-game (window, images/quads/fonts/canvas/shader, audio effects and streamed
-music, physics contacts, keyboard, mouse, click, window resize, persistence,
-clean exit), plus a packaged run from its own directory, incremental
-rebuilds, package hash verification and the native audit (no interpreter,
-no Lua VM/LuaJIT symbols, no bytecode signature, no game source text). The
-interop CI job also validates L1/L2/L3 threads, video, virtual joystick and
+The CI evidence through LuaMake covers the dedicated `love-native-luamake`
+job (`compiler/interop/love/ci_luamake_love.sh`: init template, check,
+diagnostic refusal, build, incremental no-op, package and packaged L2 input
+runs), the full `tests/love_lifecycle.sh` walkthrough on Linux x86-64 and
+ARM64 (starter init → check → build → run → package, installed/relocated SDK
+prefix check, L2 window/images/quads/fonts/canvas/shader/audio/physics/
+keyboard/mouse/resize/persistence, packaged run from its own directory,
+incremental source and asset invalidation, package manifest hash
+verification and the native audit: no interpreter, no Lua VM/LuaJIT symbols,
+no bytecode signature, no game source text), and the portable
+`tests/love_lifecycle_auto.sh` on macOS and Windows MSYS2 (same lifecycle
+with auto-frame run.log/frame.png evidence and packaged run).  The interop
+CI jobs also validate L1/L2/L3 threads, 100 L3 stress runs under
+`LUANC_GCSTRESS=50` (`LOVE_NATIVE_STRESS=100`), video, virtual joystick and
 an external corpus project through the engine scripts.
 
 ## Platform status
@@ -176,7 +188,7 @@ an external corpus project through the engine scripts.
 | Linux ARM64 | CI | CI | CI (native runner; LuaMake lifecycle + L1-L3) | CI (portable dir) | Interop I5 + integration CI; Q10 pending |
 | Windows x86-64 | CI (MinGW) | CI | CI (package run with Mesa driver, posted input) | CI (PE directory) | Interop I5 + integration CI; Q10 pending |
 | macOS ARM64 | CI | CI | CI (engine build, AOT L1 run + packaged LuaMake run) | CI (portable directory) | Interop I5; input automation unavailable; Q10 pending |
-| Android | NDK compile-only | not claimed | not claimed | not claimed | prototype pending |
+| Android | NDK compile-only (LuaNC/SDK/LÖVE jobs) | not claimed | LuaNC NativeActivity prototype executed on local x86_64 AVD; LÖVE not ported | prototype only (debug-signed APK, local) | local emulator log; physical device not available |
 
 Compile-only is never reported as execution. macOS has no Accessibility-free
 synthetic input path on the runner, so its input coverage belongs to Linux
@@ -190,7 +202,10 @@ hardware is not present in CI. Audio output uses the null driver in CI.
 - `tests/love_lifecycle.sh`: full real-engine lifecycle on Linux via LuaMake
   (reusing CI's engine build directory; installed/relocated SDK prefix check,
   L2 input/audio/physics/persistence, incremental, package manifest hashes,
-  native audit).
+  native audit); also run by the Linux x86-64 and ARM64 jobs.
+- `compiler/interop/love/ci_luamake_love.sh`: the dedicated CI job's L2
+  lifecycle from a fresh engine build (init/check/diagnostic/build/
+  incremental/package/packaged execution/run).
 - `tests/love_lifecycle_auto.sh`: portable lifecycle on macOS/Windows MSYS2
   (init/check/build/run-with-auto-frames/package/run-packaged).
 - `compiler/interop/tests/run_interop_tests.lua`,

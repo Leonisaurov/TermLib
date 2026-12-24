@@ -33,9 +33,16 @@ fix framework-level problems.
   with the session and toggles back to the plain Lua interpreter. The compiler
   is `$LUANC` or `bin/luanc` next to the LuaMake tree, and a missing one is
   reported, never silently skipped.
-- **LOVE Native discovery** (experimental, opt-in): a project with
-  `love.project.lua` or `set_framework("love")` is announced at startup, and
-  the palette `love-check` runs `luamake love check`.
+- **LOVE Native lifecycle** (experimental, opt-in): a project with
+  `love.project.lua` or `set_framework("love")` is announced at startup.
+  Palette actions: `love-new` (create a template project, engine/SDK paths
+  preconfigured), `love-configure` (engine source, SDK directory, build
+  directory in `xmake.lua`), `love-check` (full validation and ABI identity),
+  `love-build`, `love-run`, `love-package` and `love-stop` (F8 cancels).
+  Generic Build/Run (F3/F4) route LOVE projects to `luamake love build` /
+  `love run` and never pass conventional backend flags to them; build
+  progress, cancellation, output states and diagnostics (`file:line` from
+  `love check` with absolute paths) use the shared build pipeline.
 - **Git integration** (read-only, through the real `git` CLI): status panel
   with branch and per-file codes (Ctrl-U), diff of the current file with hunk
   navigation (Ctrl-D), file history and commit diffs (Ctrl-H). Tab titles show
@@ -49,8 +56,8 @@ fix framework-level problems.
 | --- | --- |
 | F1 | help |
 | F2 / Ctrl-S | save the current file |
-| F3 | `luamake build` (asynchronous) |
-| F4 | `luamake run hello` (asynchronous) |
+| F3 | `luamake build` (or `luamake love build` in a LOVE project), asynchronous |
+| F4 | `luamake run hello` (or `luamake love run` in a LOVE project), asynchronous |
 | F5 | search in the current file |
 | F6 | cycle theme |
 | F7 | project directory |
@@ -80,7 +87,8 @@ fix framework-level problems.
 
 Every default chord is listed in the Studio help (F1) and can be rebound per
 project in `.luamake/studio.lua` (`keys = { build = "f5" }`); the palette lists
-every action including `luanc-backend`, `symbols`, `love-check`,
+every action including `luanc-backend`, `symbols`, `love-new`, `love-configure`,
+`love-check`, `love-build`, `love-run`, `love-package`, `love-stop`,
 `diagnostic-next` and `diagnostic-prev`.
 
 ## Builds do not block the UI
@@ -155,6 +163,9 @@ ScrollView performance and the `tui.input` namespace collision.
   highlighter API is generic).
 - LSP features depend on the server being installed (`lua-language-server`,
   `clangd`); without it they are simply unavailable, never silently faked.
+- `tests/studio_love_e2e.py` drives the LOVE Native palette lifecycle in a
+  PTY against a stub SDK: startup detection, `love-check`, `love-build`,
+  `love-package` exit 0, `love-native.json` and registry artifacts.
 - The PTY end-to-end flow (`tests/studio_e2e.py`) covers project open,
   explorer navigation, multi-cursor editing plus undo, global search,
   completion, targets, dependency graph, a real broken build with

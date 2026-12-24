@@ -736,7 +736,7 @@ M.library_env = library_env
 -- Returns { executable, registry, meta, build_dir, log }.
 function M.build(plan, opts)
   opts = opts or {}
-  M.check(plan)
+  M.check(plan, opts)
   local build_dir = util.absolute(plan.build_dir)
   util.mkdir_p(build_dir)
   local registry, meta = M.registry(plan, {
@@ -840,7 +840,7 @@ end
 -- Returns the package directory.
 function M.package(plan, artifact, opts)
   opts = opts or {}
-  M.check(plan)
+  M.check(plan, opts)
   local out = util.absolute(opts.out or util.join(plan.build_dir, "package"))
   local data = M.stage_assets(plan)
   -- Licenses: the engine's own text and the SDK's notices, when present.
@@ -908,7 +908,7 @@ end
 --- Run the built game with the staged assets.  Returns success, exit code.
 function M.run(plan, artifact, opts)
   opts = opts or {}
-  M.check(plan)
+  M.check(plan, opts)
   local data = M.stage_assets(plan)
   local libpath = M.library_path(util.absolute(plan.build_dir))
   local exe_abs = util.absolute(artifact.executable)

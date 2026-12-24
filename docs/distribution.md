@@ -110,7 +110,24 @@ development checkout. The TermLib distribution contains the framework,
 luamake, Studio, apps, examples, tests, tools and docs; `lua tests/run.lua`
 passes inside it.
 
-## Candidate verification (generation 9: 0.5.0-dev)
+## Candidate verification (G14 / 88741fa: 0.5.0-dev)
+
+At the integrated DYNABI 6 + Interop candidate `88741fa` (clean `git archive`
+extraction, `lua tools/dist.lua package` run twice byte-identically):
+
+| Archive | Files | SHA-256 |
+| --- | ---: | --- |
+| `termlib-0.5.0-dev.tar.gz` | 393 | `a7d566dee6ca5f5d4b2c92ad360e375cffa3223fc637512e960c83f7876432e1` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `a19bf48aa97aeacf9066dedf6834cab7bd3073b8c17dc09d27e10d6aa85e1dae` |
+
+`tools/dist.lua install` into a clean prefix and `bin/luamake --version`
+(`luamake 0.5.0-dev`) succeeded; `uninstall` left the prefix empty (0
+entries). The archive includes `docs/`, so later documentation commits change
+these bytes: the hashes belong to the `88741fa` extraction, never a later
+tree. LÖVE Native packages carry their own `love-native.json` dependency
+manifest with per-file SHA-256 hashes (see `love-native.md`).
+
+## Candidate verification (generation 9: 0.5.0-dev, historical)
 
 From the archives in `build/dist`, unpacked under an isolated directory
 (`~/Develop/.tmp/dist-g9`, outside the repository):
@@ -213,8 +230,8 @@ the DYNABI 6 product has independent verdict pending/unavailable.
 | **Studio** | the IDE on TermLib + LuaMake | accepted with the documented QA-021 limitation (Q5/Q7 APROBAR CON CONDICIONES; Q9 `2c4f2f8` APROBAR CON CONDICIONES) |
 | **TermLib Native** | the native distribution above (LuaNC-compiled LuaMake and apps) | distribution accepted (Q4/Q7 and Q9 `2c4f2f8` APROBAR); the launcher is RECHAZAR at Q9 (`2c4f2f8`) with QA-020 open and outside the alpha claim |
 | **LuaNC** | the compiler/runtime in `compiler/` | experimental, not accepted: Q9 at `2c4f2f8`/`ab920b2` (DYNABI 4) AOT strict RECHAZAR (9/32) and Native Dynamic RECHAZAR (15/32), QA-003/023/025/026/031/032/033/035/036; independent branch `b29a86f`/`8c9ed1e` DYNABI 5; later DYNABI 5/DYNABI 6 products not independently accepted (DYNABI 6 `5dfe2e7` verdict pending/unavailable) |
-| **Interop SDK** | `compiler/interop/` on its own front | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 at `2c4f2f8` **NO VERIFICADO**; current I5 checkpoint `9c682b9` (docs tip `aa0bc24`) has owner CI run 51511073378 green but is **not independently verified** (campaign trigger 2 exists, no active campaign) |
-| **LOVE Native** | opt-in LÖVE engine + AOT registry from the Interop front | experimental, Q9 **RECHAZAR como experimental** (not accepted; no independent lab acceptance yet; I5 owner CI green at `9c682b9` is not independent verification) |
+| **Interop SDK** | `compiler/interop/` integrated on DYNABI 6 (`3c576dc`) | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 at `2c4f2f8` **NO VERIFICADO**; I5 `9c682b9`/`aa0bc24` has owner CI 51515845512 green (11/11) and is integrated into `3c576dc` on DYNABI 6; Q11 focused independent validation requested, not yet verified |
+| **LOVE Native** | opt-in LÖVE engine + AOT registry, LuaMake lifecycle, platform packages | experimental, Q9 **RECHAZAR como experimental** (not accepted; Q11 requested for `3c576dc`; owner CI of the integrated lifecycle and platform jobs recorded in `G14_STATE.md` is a candidate signal, not independent acceptance) |
 
 The conventional alpha claim is TermLib + LuaMake + Studio. A native or
 experimental component is never presented as part of it, even when its own

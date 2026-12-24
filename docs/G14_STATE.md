@@ -85,41 +85,53 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   `luanc_lib.c` and `luanc_co.c` compile with `cc -fsyntax-only`; the full
   native contract build is a CI job (the local memory guard stops it at 2G).
 
-## G14.2 - Real LOVE Native integration
+## G14.2 - Real LOVE Native integration (integrated on DYNABI 6)
 
-- The Interop front implemented the LuaMake surface `init`, `check`, `build`,
-  `run` and `package` (`compiler/interop/LUAMAKE_LOVE.md`: `luamake init
-  --template love-native`, then build/run/package, calling
-  `tools/love_aot.lua`, `love/love_native_build.sh` and
-  `package_love_native.sh`).
-- At observation time the Interop tip had no green checkpoint, so nothing is
-  incorporated: importing a red runtime would put two divergent runtimes in
-  the tree. The integration point is explicit and the LuaMake front-end
-  (`luamake love check`) already validates their real example manifests.
-- When a green Interop checkpoint exists: merge its `compiler/interop` tree,
-  make `build`/`run`/`package` call its tools instead of reimplementing them,
-  and run the target walkthrough (init from the `love-native` template,
-  compile with LuaNC, link the authentic engine, run from its own distribution
-  directory, package assets and dependencies). It stays experimental and
-  opt-in until independent validation.
-- Preparation done on this side (`51bf851`): `luamake/love.lua`'s
-  `M.TOOLS`/`M.toolchain(sdk)` report presence of the five Interop tools the
-  lifecycle will call (`tools/love_aot.lua`, `tools/love_native_cli.lua`,
-  `tools/install_sdk.sh`, `love/love_native_build.sh`,
-  `love/package_love_native.sh`); `luamake love check` prints
-  `interop tools: N/5 found`. Verified against the Interop branch's real
-  tree (extracted read-only with `git archive`): `5/5 found`, valid for their
-  `love_native`, `love_native2` and `love_native3` example manifests. No
-  Interop runtime is imported and no compiler/engine tool is reimplemented.
-- The current Interop branch is still DYNABI 4 (`luanc-dynamic-4`), and Q9
-  recorded it at product `2c4f2f8` as **NO VERIFICADO** (candidate `610c40a`
-  red; last independent own-scope approval `9e300d8`). The current I5
-  checkpoint `9c682b9` (branch docs tip `aa0bc24`) has owner CI run
-  51511073378 green (11/11 jobs, including L1-L3 functional runs), but is not
-  independently verified. Its rebase onto the validated DYNABI 6 compiler
-  checkpoint `9ba5959` (merged as `21b013f`; independent verdict
-  pending/unavailable) is a prerequisite as important as its green CI (see
-  `docs/INTEGRATION_LEDGER.md`).
+- The Interop front (`feat/luanc-interop`) reached the I5 checkpoint
+  `9c682b9` (branch docs tip `aa0bc24`): owner CI runs `51515845512`
+  (`aa0bc24`, 11/11 jobs green, including Linux x86-64 Windows x86-64
+  Linux ARM64 and macOS arm64 LÖVE Native, gcc/clang interop, ASan+UBSan+GC
+  stress, QEMU aarch64, Android/Windows compile jobs) and `51511073378`
+  (`9c682b9`).  The I5 work includes the SDK registry synchronization and
+  the three missing GC roots, 100 L3 stress runs under GC stress, L2/L3
+  graphics/audio/physics/threads/video/joystick/corpus evidence and native
+  packaging audits.
+- The interop tree was migrated in one step onto the accepted **DYNABI 6**
+  runtime (`9ba5959` merged as `21b013f`; no intermediate DYNABI 4 -> 5
+  migration) and merged as `fd437e8`, followed by the absolute-path fix
+  `066cb34`, the completion commit `88741fa`, the io.popen fallback
+  `b5d763c`, the Windows host-probe + Android prototype commit `d5debb0`,
+  require-alias/platform fixes + Studio LOVE E2E `78933ed` and the merged
+  concurrent CI fixes `3c576dc`:
+  - compiler runtime/SDK: `LNC_INTEROP` userdata/finalizer hooks, per-state
+    AOT constant pools (D-017), multi-state `lnc_aot_pool`/`lnc_aot_run`,
+    `fr->cl` roots (current and suspended frames), gcstop restoration across
+    errors/pcall/xpcall/callmain, userdata `__name`/`__eq` 5.4 closure, SDK
+    thread/root teardown, Windows fiber close fix, Darwin module link flags,
+    prefix-layout interop discovery, ABI in the AOT registry identity;
+  - `compiler/interop`: complete Native SDK, authentic LÖVE patch set, AOT
+    registry generator, LÖVE Native examples and packaging scripts, plus the
+    macOS dylib package script and cross-platform engine build script;
+  - LuaMake: `init --template love-native`, full `love check` diagnostics
+    (manifest fields/modules/assets, patched engine, SDK tools/layout, host
+    toolchain/target, compiler `DYNABI` == runtime `LNC_DYNABI` == accepted
+    `luanc-dynamic-6`), `build`/`run`/`package` orchestration through the
+    SDK tools, platform library environment, package `love-native.json`
+    dependency manifest with SHA-256 hashes, incremental registry handling;
+  - Studio: LOVE Native create/configure/check/build/run/package palette
+    commands, framework-aware build/run tasks and diagnostics paths;
+  - CI/tests: `love-native-luamake` (fresh-engine L2 lifecycle), the full
+    `tests/love_lifecycle.sh` walkthrough on Linux x86-64 and ARM64, the
+    portable `tests/love_lifecycle_auto.sh` on macOS/Windows, and unit tests
+    (`tests/test_love.lua` and Studio helpers).
+- Integrated identity after the merge: **DYNABI 6**
+  (`luanc-dynamic-6`), runtime signature `e15efcb726b4e995`, header
+  `ce4f032c1d64eb6c` (standalone LuaNC `9ba5959`: `f68ff7301de03aae` /
+  `b9d2b8cb53836bab`; modules are never shared across trees).  LÖVE Native
+  stays explicit, experimental and opt-in; it does not affect the
+  conventional alpha.  Independent Quality Lab validation is requested in
+  `docs/Q11_INTEROP_REQUEST.md` (focused campaign, existing Q9 pins and
+  verdicts unchanged); passing CI is not independent acceptance.
 
 ## G14.3 - Studio and the development experience
 
@@ -179,12 +191,27 @@ instead of leaving it as a Studio defect. QA-021 stays a documented limitation
 until the lab re-executes it with the server actually exported; the product
 assertion is unchanged.
 
-Pending: a real LOVE build/run/package through the LuaMake interface (G14.2;
-Interop has the implementation, its branch has no green checkpoint yet), a
-build progress indicator beyond the output panel title, and the advanced
-search roadmap items. `tests/studio_e2e.py` covers the PTY flow; the palette,
-the backend toggle, the symbols outline and LOVE discovery are unit-tested
-only, and QA-021's context-dependent assertion stays in the E2E.
+Studio LOVE Native lifecycle (`88741fa`/`d5debb0`/`3c576dc`): the palette adds `love-new`
+(create a template project with the framework and SDK configured),
+`love-configure` (engine source, SDK directory and build directory in
+`xmake.lua`), `love-check`, `love-build`, `love-run`, `love-package` and
+`love-stop`; generic build/run (`F3`/`F4`) select the explicit `love
+build`/`love run` tasks for LOVE projects and never pass conventional
+backend flags to them.  Build progress, cancellation, diagnostics
+navigation (LOVE check diagnostics carry absolute `file:line`) and the
+existing PTY E2E behaviour are preserved; `studio/love.lua` unit tests cover
+create/configure/task selection.
+
+`tests/studio_love_e2e.py` drives the LOVE palette workflow in a PTY against
+a stub SDK (startup detection, `love-check`, `love-build`, `love-package`
+exit 0, `love-native.json` and AOT registry artifacts) and is wired into the
+matrix `studio-e2e` job; local run: all 7 checks pass, clean Ctrl-Q exit.
+
+Pending: a build progress indicator beyond the output panel title and the
+advanced search roadmap items. `tests/studio_e2e.py` covers the conventional
+PTY flow (19 checks); the palette, backend toggle, symbols outline and LOVE
+helpers are unit-tested, and QA-021's context-dependent assertion stays in
+the E2E.
 
 ## G14.4 - Xmake compatibility
 
@@ -206,22 +233,24 @@ Actions (`workflow_dispatch`, `manifest=corpus/g10_manifest.lua`).
 
 ## G14.5 - Distribution preparation
 
-`docs/distribution.md` now separates the six tracks and their guarantees:
+`docs/distribution.md` separates the six tracks and their guarantees:
 TermLib conventional, LuaMake conventional, TermLib Native, LuaNC, Interop
-SDK and LOVE Native. The conventional candidates were rebuilt and verified at
-this head (clean tree of `1de14e8`) with `lua tools/dist.lua package`:
+SDK and LOVE Native. The conventional candidates were rebuilt from a clean
+`git archive` of `88741fa` with `lua tools/dist.lua package`:
 
 | Archive | Files | SHA-256 |
 | --- | ---: | --- |
-| `termlib-0.5.0-dev.tar.gz` | 385 | `e91c58406e0c7026998dbf74f0831a6e08f54a4771c4bf6901e1597705d15fef` |
-| `luamake-0.5.0-dev.tar.gz` | 76 | `20c24aa23977273654a974cf4c7c0f829cb7e6c11a0770140f7556e2d43747f6` |
+| `termlib-0.5.0-dev.tar.gz` | 393 | `a7d566dee6ca5f5d4b2c92ad360e375cffa3223fc637512e960c83f7876432e1` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `a19bf48aa97aeacf9066dedf6834cab7bd3073b8c17dc09d27e10d6aa85e1dae` |
 
-`tools/dist.lua install` into a clean prefix installs 33 files, `bin/luamake
---version` answers `luamake 0.5.0-dev`, and `uninstall` leaves the prefix
-empty. The archive includes `docs/`, so the hashes change with any later docs
-commit and the published `SHA256SUMS` is regenerated at the release commit;
-nothing is published. The native candidate is rebuilt in CI, and one
-component's approval is never the ecosystem's.
+Two consecutive `lua tools/dist.lua package` runs at that extracted commit
+were byte-identical. `tools/dist.lua install` into a clean prefix, then
+`bin/luamake --version` printed `luamake 0.5.0-dev`; `uninstall` left 0
+entries. The archive includes `docs/`, so any later docs commit changes the
+bytes: these hashes belong to the `88741fa` extraction and are not reused for
+a later tree; the release tag must regenerate them. Nothing is published.
+The native candidate is rebuilt in CI, and one component's approval is never
+the ecosystem's.
 
 ## G14.6 - Verification of the checkpoint
 
@@ -258,3 +287,20 @@ superseded run, not failures. The compiler code is unchanged since
 Local tooling evidence for the new code: `test_studio` 37/37, `test_love`
 11/11 (including the love-task refusal fixture), suite 744/744, Studio E2E
 19/19 (exit 0).
+
+## G14.7 - Android application prototype (separate portability front)
+
+- No Android emulator CI prototype existed in the repository branches; the
+  existing Android evidence was NDK compile-only plus QEMU-user Bionic runs.
+- Added a minimal executable prototype in `compiler/interop/android/`:
+  NativeActivity APK (`hasCode=false`), NDK clang build of the LuaNC runtime
+  + Native SDK adapter + `android_native_app_glue` + LuaNC-generated
+  multi-unit AOT C (`lnc_aot_run`), with a C `print` closure logging to
+  logcat. APKs were built for `x86_64` and `arm64-v8a` (combined hashes and
+  build requirements in `docs/ANDROID_PROTOTYPE.md`).
+- Validated in the local Android 14 x86_64 AVD (emulator 37.2.12, headless
+  swiftshader): signed APK installed, NativeActivity launched, logcat shows
+  `luanc-android-aot-ok`, `sum=55`, `LuaNC Android AOT exit=0`. This proves
+  Android application packaging/execution of an AOT LuaNC program, not a
+  LÖVE Android build and not physical-device coverage; LÖVE Android
+  (SDL/GameActivity/EGL/assets) and a CI emulator job remain next steps.

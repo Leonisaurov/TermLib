@@ -400,7 +400,7 @@ echo game > "$out/game/data.txt"
       sdk = sdk_dir,
       build_dir = util.join(dir, "build"),
     })
-    local artifact = love.build(plan, { jobs = 1 })
+    local artifact = love.build(plan, { jobs = 1, require_toolchain = false })
     t.ok(util.exists(artifact.registry), "registry generated")
     t.ok(util.exists(artifact.meta), "AOT meta generated")
     t.ok(util.exists(artifact.executable), "executable built")
@@ -408,12 +408,12 @@ echo game > "$out/game/data.txt"
     local before = util.read_file(artifact.registry)
     local registry2 = love.registry(plan)
     t.eq(util.read_file(registry2), before)
-    local out = love.package(plan, artifact)
+    local out = love.package(plan, artifact, { require_toolchain = false })
     t.ok(util.exists(util.join(out, "README")), "package assembled")
     t.ok(util.exists(util.join(out, "love-native.json")), "package manifest written")
     t.contains(util.read_file(util.join(out, "love-native.json")),
       '"runtime_abi": "luanc-dynamic-6"')
-    local ok = love.run(plan, artifact)
+    local ok = love.run(plan, artifact, { require_toolchain = false })
     t.eq(ok, true)
   end)
 end)

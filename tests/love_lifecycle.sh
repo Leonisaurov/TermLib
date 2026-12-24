@@ -76,14 +76,26 @@ export ALSOFT_DRIVERS=null
 export SDL_VIDEODRIVER=x11
 export LOVE_NATIVE_AUTO_FRAMES=${LOVE_NATIVE_AUTO_FRAMES:-6000}
 
-# Wait for the LOVE window by title or class; prints its id.
+# Wait for the LOVE window by title (or class); prints its id once the id has
+# been stable for a moment.  A game that calls love.window.setMode in
+# love.load gets its initial window replaced; returning that id before the
+# replacement makes the next xdotool call die with BadWindow.
+# `strict` skips the class fallback, for games that set their title in
+# love.load after the initial window already exists.
 wait_window() {
-  local title=$1 deadline=$((SECONDS + 90)) wid=""
+  local title=$1 strict=${2:-} deadline=$((SECONDS + 90)) wid="" cand
   while [ "$SECONDS" -lt "$deadline" ]; do
-    wid=$(xdotool search --name "$title" 2>/dev/null | head -1) || wid=""
-    [ -n "$wid" ] && { echo "$wid"; return 0; }
-    wid=$(xdotool search --class love 2>/dev/null | head -1) || wid=""
-    [ -n "$wid" ] && { echo "$wid"; return 0; }
+    for cand in $(xdotool search --name "$title" 2>/dev/null; \
+                  { [ "$strict" = strict ] || xdotool search --class love 2>/dev/null; }); do
+      xdotool getwindowgeometry --shell "$cand" >/dev/null 2>&1 || continue
+      sleep 0.5
+      xdotool getwindowgeometry --shell "$cand" >/dev/null 2>&1 || continue
+      if [ "$strict" = strict ] && ! xdotool search --name "$title" 2>/dev/null | grep -qx "$cand"; then
+        continue
+      fi
+      echo "$cand"
+      return 0
+    done
     sleep 1
   done
   return 1
@@ -304,7 +316,7 @@ run_l2() {
     > "$WORK/$label.out" 2> "$WORK/$label.err" &
   local pid=$! wid
   SLOW_CLEANUP+=("$pid")
-  wid=$(wait_window "LOVE Native - L2") || {
+  wid=$(wait_window "LOVE Native - L2" strict) || {
     cat "$WORK/$label.out" "$WORK/$label.err" >&2
     kill "$pid" 2>/dev/null || true
     fail "no L2 window in $label"

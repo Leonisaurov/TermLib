@@ -37,18 +37,40 @@ is_system() {
   return 1
 }
 
-# Search for a dylib by basename in the build library directories.
+# Directories that supplied a library already copied (Homebrew puts
+# transitive dependencies in the same lib dir as the direct one).
+EXTRA_DIRS=""
+add_extra_dir() {
+  local dir=$1
+  [ -n "$dir" ] && [ -d "$dir" ] || return 0
+  case ":$EXTRA_DIRS:" in
+    *":$dir:"*) ;;
+    *) EXTRA_DIRS="$EXTRA_DIRS${EXTRA_DIRS:+:}$dir" ;;
+  esac
+}
+
+# Search for a dylib by basename in the build library directories, the
+# directories of libraries already found, and the host package prefixes
+# (Homebrew's brotlidec references libbrotlicommon through @rpath, and the
+# common library is not linked directly by the engine).
 find_lib() {
   local base=$1 dir cand
-  IFS=':' read -r -a _dirs <<< "$LIBDIRS"
+  local _dirs=()
+  local _old_ifs=$IFS
+  IFS=':'
+  for dir in $LIBDIRS:$EXTRA_DIRS:/opt/homebrew/lib:/usr/local/lib; do
+    [ -n "$dir" ] && _dirs+=("$dir")
+  done
+  IFS=$_old_ifs
+  for dir in /opt/homebrew/opt/*/lib /usr/local/opt/*/lib; do
+    [ -d "$dir" ] && _dirs+=("$dir")
+  done
   for dir in "${_dirs[@]}"; do
-    [ -n "$dir" ] || continue
     cand="$dir/$base"
     if [ -f "$cand" ]; then echo "$cand"; return 0; fi
   done
-  # Also look in the build tree next to the executable, if LIBDIRS omitted it.
+  # Also look deeper in the build tree (and keg dirs) as a fallback.
   for dir in "${_dirs[@]}"; do
-    [ -n "$dir" ] || continue
     cand=$(find "$dir" -maxdepth 3 -name "$base" -type f 2>/dev/null | head -1 || true)
     if [ -n "$cand" ] && [ -f "$cand" ]; then echo "$cand"; return 0; fi
   done
@@ -91,6 +113,8 @@ while [ "${#queue[@]}" -gt 0 ]; do
       echo "warning: dependency $dep ($base) not found in build tree; it stays a system path" >&2
       continue
     fi
+    add_extra_dir "$(dirname "$src")"
+    case "$dep" in /*) add_extra_dir "$(dirname "$dep")" ;; esac
     copied="$copied$base
 "
     cp -L "$src" "$OUT/lib/$base"
