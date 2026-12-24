@@ -74,27 +74,58 @@ index c10ef99..44ad914 100644
  	// Prefer game.love inside assets/ folder
  	AAsset *asset = AAssetManager_open(assetManager, "game.love", AASSET_MODE_RANDOM);
  	if (asset)
-diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
-index 946403f..9879689 100644
---- a/src/modules/love/boot.lua
-+++ b/src/modules/love/boot.lua
-@@ -192,8 +192,17 @@ function love.init()
+diff --git a/src/love.cpp b/src/love.cpp
+index e8b7a8c..9163352 100644
+--- a/src/love.cpp
++++ b/src/love.cpp
+@@ -236,11 +236,42 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	// Pop the love table returned by require "love".
+ 	lua_pop(L, 1);
  
- 	-- If config file exists, load it and allow it to update config table.
- 	local confok, conferr
--	if (not love.conf) and love.filesystem and love.filesystem.getInfo("conf.lua") then
--		confok, conferr = pcall(require, "conf")
-+	if (not love.conf) and love.filesystem then
-+		local hasconf = love.filesystem.getInfo("conf.lua")
-+		-- LuaNC Native: conf.lua was compiled as the "conf" module (it is
-+		-- not a file in the asset archive).
-+		if not hasconf and love._aot_game and package and package.preload
-+			and package.preload["conf"] ~= nil then
-+			hasconf = true
-+		end
-+		if hasconf then
-+			confok, conferr = pcall(require, "conf")
-+		end
- 	end
++#ifdef LOVE_ANDROID
++	// LuaNC Native on Android: Lua coroutines run on separate C stacks
++	// (lnc_co.c).  ART rejects JNI transitions from a stack address outside
++	// the calling pthread's bounds as a StackOverflowError, and LÖVE's
++	// window/system/filesystem callbacks call Java from C.  The Android root
++	// therefore runs the boot function directly on the SDL thread's real
++	// stack: boot.lua sees love._aot_no_coroutine and does not yield, and the
++	// returned boot function drives the normal loop until the game quits.
++	{
++		lua_getglobal(L, "love");
++		if (lua_istable(L, -1))
++		{
++			lua_pushboolean(L, 1);
++			lua_setfield(L, -2, "_aot_no_coroutine");
++		}
++		lua_pop(L, 1);
++	}
++#endif
++
+ 	// require "love.boot" (preloaded when love was required.)
+ 	lua_getglobal(L, "require");
+ 	lua_pushstring(L, "love.boot");
+ 	lua_call(L, 1, 1);
  
- 	-- Yes, conf.lua might not exist, but there are other ways of making
++#ifdef LOVE_ANDROID
++	{
++		int bootstatus = lua_pcall(L, 0, 1, 0);
++		if (bootstatus != LUA_OK)
++		{
++			const char *err = lua_tostring(L, -1);
++			SDL_Log("LOVE Native boot error: %s", err ? err : "unknown error");
++			lua_pop(L, 1);
++			lua_pushnil(L);
++		}
++	}
++#else
+ 	// Turn the returned boot function into a coroutine and call it until done.
+ 	// The boot function must run *inside* the coroutine: it yields after every
+ 	// iteration of its root loop.  (LuaNC: lua_newthread, then move the
+@@ -257,6 +288,7 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	if (bootstatus != LUA_OK)
+ 		nres = 1; // the error object is on the thread
+ 	lua_xmove(bootthread, L, nres);
++#endif
+ 
+ 	retval = 0;
+ 	DoneAction done = DONE_QUIT;

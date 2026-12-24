@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index dfb44de..e27d905 100644
+index dfb44de..937d5a3 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -27,6 +27,13 @@ cmake_minimum_required(VERSION 3.1)
@@ -211,7 +211,7 @@ index 6a448f4..f20f81e 100644
  	try
  	{
 diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
-index 038cab6..946403f 100644
+index 038cab6..69362d2 100644
 --- a/src/modules/love/boot.lua
 +++ b/src/modules/love/boot.lua
 @@ -113,7 +113,9 @@ function love.boot()
@@ -225,7 +225,27 @@ index 038cab6..946403f 100644
  		no_game_code = true
  	end
  
-@@ -319,7 +321,7 @@ function love.init()
+@@ -190,8 +192,17 @@ function love.init()
+ 
+ 	-- If config file exists, load it and allow it to update config table.
+ 	local confok, conferr
+-	if (not love.conf) and love.filesystem and love.filesystem.getInfo("conf.lua") then
+-		confok, conferr = pcall(require, "conf")
++	if (not love.conf) and love.filesystem then
++		local hasconf = love.filesystem.getInfo("conf.lua")
++		-- LuaNC Native: conf.lua was compiled as the "conf" module (it is
++		-- not a file in the game data directory).
++		if not hasconf and love._aot_game and package and package.preload
++			and package.preload["conf"] ~= nil then
++			hasconf = true
++		end
++		if hasconf then
++			confok, conferr = pcall(require, "conf")
++		end
+ 	end
+ 
+ 	-- Yes, conf.lua might not exist, but there are other ways of making
+@@ -319,7 +330,7 @@ function love.init()
  	if love.filesystem then
  		love.filesystem._setAndroidSaveExternal(c.externalstorage)
  		love.filesystem.setIdentity(c.identity or love.filesystem.getIdentity(), c.appendidentity)
@@ -234,6 +254,18 @@ index 038cab6..946403f 100644
  			require("main")
  		end
  	end
+@@ -376,7 +387,10 @@ return function()
+ 	while func do
+ 		local _, retval = xpcall(func, deferErrhand)
+ 		if retval then return retval end
+-		coroutine.yield()
++		-- LuaNC Native on platforms with a JNI-bound host (Android) sets
++		-- love._aot_no_coroutine: the root runs on the real thread stack so
++		-- JNI calls from engine code are inside the pthread bounds.
++		if not love._aot_no_coroutine then coroutine.yield() end
+ 	end
+ 
+ 	return 1
 diff --git a/src/modules/thread/LuaThread.cpp b/src/modules/thread/LuaThread.cpp
 index 79bc4d0..9465fe0 100644
 --- a/src/modules/thread/LuaThread.cpp
