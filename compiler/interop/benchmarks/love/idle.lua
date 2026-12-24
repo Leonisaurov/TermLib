@@ -1,0 +1,1 @@
+-- A thread body that does nothing: the cost of the state itself.

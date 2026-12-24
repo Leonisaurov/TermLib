@@ -1,0 +1,18 @@
+# Official Lua 5.4 test suite (semantic oracle)
+
+- Source: https://www.lua.org/tests/
+- Version pinned: `lua-5.4.9-tests.tar.gz` (matches the oracle interpreter
+  `lua5.4` 5.4.9 used by the lab).
+- URL: https://www.lua.org/tests/lua-5.4.9-tests.tar.gz
+- SHA-256: 7d971845f545ffc09fbb3128a86b2c6524161c70d0fdf0154a16e8c00c343fca
+- License: MIT, Copyright (C) 1994-2024 Lua.org, PUC-Rio. The suite is part of
+  the Lua distribution; every test file carries "See Copyright Notice in
+  all.lua", and `all.lua` carries the full MIT notice. The suite is fetched,
+  never vendored, and stays under `quality/.work/official` (gitignored).
+- Adaptation: `quality/oracle/run_official.lua` never edits the suite. It
+  runs each file first under PUC Lua 5.4; a file that does not pass there is
+  SKIPped (environment-dependent or needs the C API build). A file that PUC
+  passes is compiled by LuaNC and must exit 0; files that need features
+  LuaNC documents as absent (debug library, string.pack, ...) are recorded
+  as COMPILE_ERROR/FAIL with the exact diagnostic, never as PASS.
+- Fetch: `quality/oracle/fetch_official.sh` (verifies the hash above).

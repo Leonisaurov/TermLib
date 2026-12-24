@@ -123,6 +123,19 @@ local function orphan_pids(dir)
   return out
 end
 
+--- Orphan PIDs after a bounded wait: a terminated build's children die
+-- asynchronously; checking the instant the signal returns is a race. A child
+-- that is really stuck stays and is reported.
+local function wait_orphans(dir, tries)
+  local orphans = orphan_pids(dir)
+  for _ = 1, tries or 25 do
+    if #orphans == 0 then break end
+    util.exec_capture("sleep 0.2")
+    orphans = orphan_pids(dir)
+  end
+  return orphans
+end
+
 local scenarios = {}
 
 local function scenario(name, fn)
@@ -203,9 +216,9 @@ scenario("interrupted build leaves nothing behind", function()
   local command = interp .. " " .. util.shell_quote(util.join(ROOT, "bin/luamake"))
     .. " -P " .. util.shell_quote(dir) .. " build"
   util.exec_capture("timeout -s TERM 0.15 " .. command .. " 2>&1")
+  local orphans = wait_orphans(dir)
   local leftovers = find_files(dir, "-name '*.tmp*' -o -name '*.rsp'")
   if #leftovers > 0 then return false, "temporary files left: " .. leftovers[1] end
-  local orphans = orphan_pids(dir)
   if #orphans > 0 then return false, "orphan processes: " .. table.concat(orphans, ",") end
   local ok = build_dir(dir)
   if not ok then return false, "build after the interruption failed" end

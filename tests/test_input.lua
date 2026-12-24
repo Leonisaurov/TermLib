@@ -121,6 +121,28 @@ t.describe("input parser", function()
     t.eq(events[1].text, "hello 世界")
   end)
 
+  t.it("parses a large plain chunk in one feed without loss", function()
+    local parser = input.Parser.new()
+    local chunk = string.rep("abc XYZ 123 ", 400)
+    local events = parser:feed(chunk)
+    t.eq(#events, #chunk)
+    t.eq(events[1].text, "a")
+    t.eq(events[#events].text, " ")
+    t.eq(parser:pending(), false)
+  end)
+
+  t.it("keeps a split bracketed paste marker intact", function()
+    local parser = input.Parser.new()
+    t.eq(#parser:feed("\27[200~abc\27[201"), 0)
+    local events = parser:feed("~ tail")
+    t.eq(events[1].type, "paste")
+    t.eq(events[1].text, "abc")
+    t.eq(events[2].text, " ")
+    local rest = {}
+    for i = 3, #events do rest[#rest + 1] = events[i].text end
+    t.eq(table.concat(rest), "tail")
+  end)
+
   t.it("encodes symbolic key tokens", function()
     t.eq(input.encode("up"), "\27[A")
     t.eq(input.encode("enter"), "\r")

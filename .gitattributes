@@ -1,0 +1,4 @@
+# The LÖVE patch files carry CRLF content lines with LF hunk headers: git
+# must never normalize their line endings, on any platform, or `git apply`
+# stops matching the engine sources.
+compiler/interop/love/patches/*.patch -text

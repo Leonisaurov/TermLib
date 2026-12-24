@@ -1,0 +1,148 @@
+name: G10 integration
+
+# Integration gates that the regular matrix cannot cover: the LuaMake
+# contract against a natively compiled LuaMake (with interpreters masked) and
+# the distribution restored into a clean prefix.
+#
+# The six-family matrix, ARM64 glibc, ARM64 Bionic and the real-terminal jobs
+# run from matrix.yml on every push to this branch. QEMU and cross runs run
+# only there, never on the development host.
+
+on:
+  push:
+    branches: [integration/g10-luanc]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-contract:
+    name: Native LuaMake contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - name: Build native LuaNC CLI and LuaMake, run the contract three times
+        run: lua tools/g10_native_contract.lua
+
+  native-distribution:
+    name: Native distribution restore and use
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y build-essential python3
+      # The native artifact is the toolchain: extract, install, relocate, and
+      # use it with every Lua interpreter masked (see the script).
+      - name: Restore, relocate, use and uninstall
+        run: sh tools/dist_native_check.sh
+      - name: Upload the native candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: termlib-native-${{ github.sha }}
+          path: build/dist/termlib-native-*.tar.gz
+          if-no-files-found: error
+
+  studio-repeat:
+    name: Studio E2E repeated (flake research)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Research job: a failure is the evidence (the intermittent Ctrl-Q exit is
+    # recorded, not hidden), so it must not turn the integration gate red.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc git clangd
+      - name: Install lua-language-server (pinned)
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+      # The first-run flake under concurrent load is an observation without an
+      # attributed cause. Ten sequential runs give it a reproducible stage:
+      # a failure here is named by its iteration, and the log is kept.
+      - name: Ten runs
+        run: |
+          set -eu
+          for i in $(seq 1 10); do
+            echo "== run $i"
+            python3 tests/studio_e2e.py || { echo "studio_e2e failed on run $i"; exit 1; }
+          done
+
+  distribution:
+    name: Distribution restore and install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc
+      - name: Build the 0.5.0-dev candidates (reproducible across umask)
+        run: |
+          set -eu
+          lua tools/dist.lua package
+          cp build/dist/SHA256SUMS "$RUNNER_TEMP/sums-first"
+          (umask 0002; lua tools/dist.lua package)
+          cmp "$RUNNER_TEMP/sums-first" build/dist/SHA256SUMS
+          (umask 0022; lua tools/dist.lua package)
+          cmp "$RUNNER_TEMP/sums-first" build/dist/SHA256SUMS
+      - name: Verify and run the TermLib suite from the archive
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/dist"
+          mkdir -p "$work/termlib"
+          tar -xzf build/dist/termlib-0.5.0-dev.tar.gz -C "$work/termlib"
+          lua tools/dist.lua verify "$work/termlib/termlib-0.5.0-dev"
+          ( cd "$work/termlib/termlib-0.5.0-dev" && lua tests/run.lua )
+      - name: Install, build a consumer project, uninstall
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/dist"
+          mkdir -p "$work/luamake"
+          tar -xzf build/dist/luamake-0.5.0-dev.tar.gz -C "$work/luamake"
+          lua tools/dist.lua verify "$work/luamake/luamake-0.5.0-dev"
+          prefix="$work/prefix"
+          ( cd "$work/luamake/luamake-0.5.0-dev" && lua tools/dist.lua install "$prefix" )
+          mkdir -p "$work/consumer"
+          cd "$work/consumer"
+          printf 'target("hello")\n set_kind("binary")\n add_files("main.c")\n' > xmake.lua
+          printf '#include <stdio.h>\nint main(void){ printf("ok\\n"); return 0; }\n' > main.c
+          "$prefix/bin/luamake" -P . build
+          ./build/bin/hello
+          ( cd "$work/luamake/luamake-0.5.0-dev" && lua tools/dist.lua uninstall "$prefix" )
+          test -z "$(find "$prefix" -mindepth 1 -print -quit)"
+      - name: Product onboarding smoke (reproducible archives, upgrade, relocation)
+        run: python3 tests/dist_product.py
+      - name: Reference applications (TermLib + LuaMake workflow)
+        run: python3 tests/reference_apps.py
+      - name: Native installer recovery and concurrency checks
+        run: python3 tests/native_install_check.py
+      - name: Product performance and size budgets
+        run: python3 tools/check_product_budgets.py --repeat 2
+      - name: Archives stay byte-identical after product checks
+        run: cmp "$RUNNER_TEMP/sums-first" build/dist/SHA256SUMS
+      - name: Upload the conventional candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: termlib-conventional-${{ github.sha }}
+          path: |
+            build/dist/termlib-*.tar.gz
+            build/dist/luamake-*.tar.gz
+            build/dist/SHA256SUMS
+          if-no-files-found: error

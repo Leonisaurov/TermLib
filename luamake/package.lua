@@ -23,9 +23,26 @@ local sha256 = require("luamake.sha256")
 
 local M = {}
 
--- Directory of this module: the install driver ships next to it.
-local MODULE_DIR = (debug.getinfo(1, "S").source or ""):gsub("^@", "")
-  :match("^(.*)[/\\][^/\\]*$") or "."
+-- Directory of this module: the install driver ships next to it. It is
+-- resolved through package.path first because a native runtime has no debug
+-- library (LuaNC does not provide one); debug is only a fallback.
+local function module_dir()
+  local rel = "luamake/package.lua"
+  for template in (package.path or ""):gmatch("[^;]+") do
+    local candidate = template:gsub("%?", rel)
+    local f = io.open(candidate, "rb")
+    if f then
+      f:close()
+      return candidate:match("^(.*)[/\\][^/\\]*$") or "."
+    end
+  end
+  if debug and debug.getinfo then
+    local source = (debug.getinfo(1, "S").source or ""):gsub("^@", "")
+    return source:match("^(.*)[/\\][^/\\]*$") or "."
+  end
+  return "."
+end
+local MODULE_DIR = module_dir()
 local INSTALL_DRIVER = util.join(MODULE_DIR, "pkg_install_driver.lua")
 
 -- ---------------------------------------------------------------------------
@@ -165,6 +182,16 @@ local function load_definition(path)
   return definition_cache[path]
 end
 
+--- The package definition of `name` in any repository of the project (or an
+-- inline one), without building a candidate list.
+local function definition_for(project, name)
+  for _, repo in ipairs(project.repositories or {}) do
+    local path = xmake_definition_path(project, repo, name)
+    if path then return load_definition(path) end
+  end
+  return (project.package_defs or {})[name]
+end
+
 local function repo_candidates(project, repo, name, opts)
   local candidates = {}
   if repo.kind == "local" then
@@ -183,7 +210,9 @@ local function repo_candidates(project, repo, name, opts)
     local def_path = xmake_definition_path(project, repo, name)
     if def_path then
       local def = load_definition(def_path)
+      local versioned = 0
       for version, hash in pairs(def.versions or {}) do
+        versioned = versioned + 1
         candidates[#candidates + 1] = {
           name = name,
           version = version,
@@ -194,6 +223,28 @@ local function repo_candidates(project, repo, name, opts)
           source = repo.url,
           deps = def.deps,
         }
+      end
+      if versioned == 0 then
+        -- Xmake accepts a package defined only by its URLs. Without any
+        -- add_versions() entry a git source resolves to its default branch;
+        -- the install checks out whatever HEAD the clone has.
+        local git_url
+        for _, raw in ipairs(def.urls or {}) do
+          local url = type(raw) == "table" and (raw.url or raw[1]) or raw
+          if type(url) == "string" and url:match("%.git$") then git_url = url; break end
+        end
+        if git_url then
+          candidates[#candidates + 1] = {
+            name = name,
+            version = "latest",
+            kind = "source",
+            def = def,
+            def_path = def_path,
+            source = repo.url,
+            deps = def.deps,
+            git_default_branch = true,
+          }
+        end
       end
     end
   end
@@ -595,22 +646,90 @@ local function serialize_value(value, indent)
   return "nil"
 end
 
-local function first_archive_url(pkg)
-  local urls = pkg.def and pkg.def.urls or {}
-  local vars = { version = pkg.version, plat = require("luamake.toolchain").os(),
-    arch = require("luamake.toolchain").arch() }
-  local git_url
-  for _, raw in ipairs(urls) do
-    local url = require("luamake.pkgdef").substitute(raw, vars)
-    if url:match("%.git$") then
-      git_url = git_url or url
-    elseif url:match("^https?://") or url:match("^file://") or util.is_absolute(url) then
-      return url
+--- The version Xmake substitutes into a URL: "xorg:2023.2" is the hash
+-- namespace plus the real version, and the URL takes only "2023.2".
+local function version_base(pkg)
+  local version = tostring(pkg.version)
+  local prefix, rest = version:match("^([%w%.%-_]+):(.+)$")
+  if prefix and (pkg.def and pkg.def.versions or {})[version] then return rest end
+  return version
+end
+
+--- Every archive URL of the package with its expected SHA-256, in the order
+-- Xmake declares them. A dead mirror must not hide the next URL of the same
+-- package (util-macros lists a dead mirror before x.org).
+function M.archive_urls(pkg)
+  local out = {}
+  local versions = pkg.def and pkg.def.versions or {}
+  local base = version_base(pkg)
+  for _, raw in ipairs(pkg.def and pkg.def.urls or {}) do
+    local template, alias = raw, nil
+    local version = base
+    if type(raw) == "table" then
+      template = raw.url or raw[1]
+      alias = raw.alias
+      if type(raw.version) == "function" then
+        local ok, transformed = pcall(raw.version,
+          require("luamake.pkgdef").version_object(version))
+        if ok and transformed then version = tostring(transformed) end
+      end
+    end
+    local vars = { version = version, plat = require("luamake.toolchain").os(),
+      arch = require("luamake.toolchain").arch() }
+    local url = require("luamake.pkgdef").substitute(template, vars)
+    if not url:match("%.git$") and (url:match("^https?://") or url:match("^file://")
+      or util.is_absolute(url)) then
+      out[#out + 1] = {
+        url = url,
+        hash = alias and versions[alias .. ":" .. base] or versions[base],
+      }
     end
   end
-  return git_url
+  return out
 end
-M.first_archive_url = first_archive_url
+
+--- URL and expected SHA-256 for the package's archive, paired by alias.
+-- Xmake namespaces versions per URL alias ("cmake:1.93.0"); a URL with an
+-- alias must be checked against that alias' hash, never another URL's.
+function M.archive_url_and_hash(pkg)
+  local urls = pkg.def and pkg.def.urls or {}
+  local versions = pkg.def and pkg.def.versions or {}
+  local base = version_base(pkg)
+  local plain
+  local git_url
+  for _, raw in ipairs(urls) do
+    local template = raw
+    local alias
+    local version = base
+    if type(raw) == "table" then
+      template = raw.url or raw[1]
+      alias = raw.alias
+      if type(raw.version) == "function" then
+        local ok, transformed = pcall(raw.version,
+          require("luamake.pkgdef").version_object(version))
+        if ok and transformed then version = tostring(transformed) end
+      end
+    end
+    local vars = { version = version, plat = require("luamake.toolchain").os(),
+      arch = require("luamake.toolchain").arch() }
+    local url = require("luamake.pkgdef").substitute(template, vars)
+    local hash = alias and versions[alias .. ":" .. base] or versions[base]
+    if url:match("%.git$") then
+      -- git sources are pinned by commit, not by archive hash
+      git_url = git_url or url
+    elseif url:match("^https?://") or url:match("^file://") or util.is_absolute(url) then
+      if hash then return url, hash end
+      plain = plain or { url = url }
+    end
+  end
+  if plain then return plain.url, versions[base] end
+  return git_url, nil
+end
+
+--- First archive URL only (kept for callers that just need the location).
+function M.first_archive_url(pkg)
+  return (M.archive_url_and_hash(pkg))
+end
 
 --- Scan an install prefix for headers and libraries a consumer needs.
 local function export_from_prefix(prefix, def)
@@ -659,6 +778,7 @@ M.is_git_url = is_git_url
 -- lockfile, else the value add_versions() recorded (tag/commit), else the
 -- package version itself.
 local function git_ref(pkg)
+  if pkg.git_default_branch then return nil end
   if pkg.git_commit and pkg.git_commit ~= "" then return pkg.git_commit end
   local versions = pkg.def and pkg.def.versions or {}
   return versions[pkg.version] or pkg.version
@@ -666,7 +786,7 @@ end
 
 local function install_source_package(project, pkg, dest, opts)
   local def = pkg.def
-  local url = first_archive_url(pkg)
+  local url, expected_hash = M.archive_url_and_hash(pkg)
   if not url then error("package " .. pkg.name .. " has no installable URL", 0) end
 
   local hash
@@ -695,15 +815,33 @@ local function install_source_package(project, pkg, dest, opts)
   else
     local archive
     if url:match("^https?://") then
-      archive = M.download(project, url, opts)
+      -- Try every declared archive URL, not just the first: a dead mirror is
+      -- a download failure, not a package that cannot be built.
+      local errors = {}
+      for _, candidate in ipairs(M.archive_urls(pkg)) do
+        if candidate.url:match("^https?://") then
+          local ok, result = pcall(M.download, project, candidate.url, opts)
+          if ok then
+            archive, url = result, candidate.url
+            expected_hash = candidate.hash or expected_hash
+            break
+          end
+          errors[#errors + 1] = candidate.url .. ": " .. tostring(result):gsub("%s+$", "")
+        end
+      end
+      if not archive then
+        error("package " .. pkg.name .. ": every URL failed:\n  "
+          .. table.concat(errors, "\n  "), 0)
+      end
     else
       archive = url:match("^file://(.*)$") or url
       if not util.exists(archive) then error("package archive not found: " .. archive, 0) end
     end
     hash = sha256.sha256_file(archive)
-    if pkg.sha256 and pkg.sha256 ~= "" and hash ~= pkg.sha256 then
+    local want = expected_hash or pkg.sha256
+    if want and want ~= "" and hash ~= want then
       error("integrity check failed for " .. pkg.name .. " " .. pkg.version
-        .. ": expected " .. pkg.sha256 .. ", got " .. hash, 0)
+        .. ": expected " .. want .. ", got " .. hash, 0)
     end
     pkg.sha256 = hash
 
@@ -718,6 +856,8 @@ local function install_source_package(project, pkg, dest, opts)
   local configs = package_configs(project, pkg)
   local configs_path = absdest .. ".configs.lua"
   util.write_file(configs_path, "return " .. serialize_value(configs) .. "\n")
+  local deps_path = absdest .. ".deps.lua"
+  util.write_file(deps_path, "return " .. serialize_value(pkg._dep_manifests or {}) .. "\n")
   local result_path = absdest .. ".result.lua"
 
   local env = {
@@ -725,6 +865,7 @@ local function install_source_package(project, pkg, dest, opts)
     LUAMAKE_PKG_PREFIX = absdest,
     LUAMAKE_PKG_VERSION = pkg.version,
     LUAMAKE_PKG_CONFIGS = configs_path,
+    LUAMAKE_PKG_DEPS = deps_path,
     LUAMAKE_PKG_RESULT = result_path,
     LUAMAKE_PKG_MODE = project:mode(),
   }
@@ -741,7 +882,7 @@ local function install_source_package(project, pkg, dest, opts)
   local log_path = absdest .. ".log"
   local cmd = "cd " .. quote(util.absolute(srcdir)) .. " && "
     .. table.concat(assignments, " ") .. " "
-    .. quote(util.interpreter()) .. " " .. quote(driver)
+    .. util.lua_runner() .. " " .. quote(driver)
     .. " > " .. quote(log_path) .. " 2>&1"
   if not util.exec(cmd) then
     local out = util.read_file(log_path) or ""
@@ -889,7 +1030,14 @@ local function requirement_deps(cand)
   local deps = {}
   for _, dep in ipairs(cand.deps or {}) do
     if type(dep) == "table" then
-      deps[#deps + 1] = (dep.name or "") .. " " .. (dep.version or "")
+      if dep.name then
+        deps[#deps + 1] = {
+          name = dep.name,
+          constraint = dep.constraint or dep.version,
+          configs = dep.configs,
+          optional = dep.optional,
+        }
+      end
     else
       deps[#deps + 1] = dep
     end
@@ -904,6 +1052,35 @@ local function manifest_deps(manifest)
 end
 
 --- Dependencies of a candidate without installing it.
+-- on_load() may add dependencies (sol2 constrains lua to 5.4) and Xmake runs
+-- it while resolving. It is a pure description hook here, cached per candidate
+-- and config set because the resolver backtracks over the same candidate.
+local on_load_cache = {}
+local function on_load_deps(project, cand)
+  local def = cand.def
+  if not (def and def.hooks and def.hooks.load) then return {} end
+  local names = {}
+  for name, value in pairs(cand.configs or {}) do
+    names[#names + 1] = name .. "=" .. tostring(value)
+  end
+  table.sort(names)
+  -- The definition identity matters: inline definitions have no path, and two
+  -- packages with the same name and version must not share a cached hook.
+  local key = table.concat({ tostring(cand.def_path or cand.def), tostring(cand.version),
+    table.concat(names, ",") }, "|")
+  if on_load_cache[key] then return on_load_cache[key] end
+  local pkg = require("luamake.pkgdef").new_package(def, "", cand.version,
+    cand.configs or {}, { mode = project:mode() })
+  local ok, err = pcall(def.hooks.load, pkg)
+  if not ok then
+    log.warn("on_load failed for " .. tostring(def.name) .. ": " .. tostring(err))
+    on_load_cache[key] = {}
+  else
+    on_load_cache[key] = (pkg._added and pkg._added.deps) or {}
+  end
+  return on_load_cache[key]
+end
+
 local function candidate_deps(project, cand)
   if cand.kind == "dir" then
     local path = util.join(cand.path, "luamake.pkg")
@@ -913,7 +1090,9 @@ local function candidate_deps(project, cand)
     end
     return {}
   elseif cand.kind == "source" then
-    return requirement_deps(cand)
+    local deps = requirement_deps(cand)
+    for _, dep in ipairs(on_load_deps(project, cand)) do deps[#deps + 1] = dep end
+    return deps
   elseif cand.kind == "archive" then
     return requirement_deps(cand)
   end
@@ -942,6 +1121,18 @@ local function candidates_for(project, name, opts)
     local kind, path = repo_kind(repo.url)
     for _, cand in ipairs(repo_candidates(project, { url = repo.url, kind = kind, path = path }, name, opts)) do
       list[#list + 1] = cand
+    end
+  end
+  -- Xmake ext sources: a package already installed on the system is a valid
+  -- candidate (raylib's X11 packages declare pkgconfig:: entries).
+  local definition = definition_for(project, name)
+  if definition then
+    for _, ext in ipairs(definition.ext_sources or {}) do
+      local kind, extname = tostring(ext):match("^(%w+)::(.+)$")
+      if kind == "pkgconfig" then
+        local system = system_candidate(extname)
+        if system then list[#list + 1] = system end
+      end
     end
   end
   -- Package definitions declared inline in xmake.lua (package("x") ...
@@ -999,8 +1190,11 @@ end
 local function copy_constraints(map)
   local out = {}
   for name, entry in pairs(map) do
-    local copy = { list = {}, configs = {}, optional = entry.optional, required = entry.required }
-    for index, constraint in ipairs(entry.list) do copy.list[index] = constraint end
+    local copy = { list = {}, by = {}, configs = {}, optional = entry.optional, required = entry.required }
+    for index, constraint in ipairs(entry.list) do
+      copy.list[index] = constraint
+      copy.by[index] = entry.by and entry.by[index]
+    end
     for key, value in pairs(entry.configs) do copy.configs[key] = value end
     out[name] = copy
   end
@@ -1013,35 +1207,49 @@ local function copy_map(map)
   return out
 end
 
---- Backtracking resolver. Returns an ordered list of resolved candidates.
-function M.resolve_graph(project, requirements, lock, opts)
+local function debug_resolution(...)
+  if os.getenv("LUAMAKE_RESOLVE_DEBUG") then
+    print("[resolve] " .. table.concat({ ... }, " "))
+  end
+end
+
+--- One resolution attempt. `seeded` holds constraints learned from an earlier
+-- attempt (name -> constraint list). Returns the ordered solution, or nil plus
+-- the error, and the constraints whose conflicts were recorded.
+local function solve_graph(project, requirements, lock, opts, seeded)
   candidate_errors = {}
   local constraints = {} -- name -> { list = {constraint...}, configs = {}, optional = bool }
   local resolved = {}
   local order = {}
   local conflict_notes, notes_seen = {}, {}
+  -- Constraints that could not be met by an already selected package. They are
+  -- the feedback of the next attempt.
+  local conflict_requests = {}
   -- Every constraint ever pushed, never restored by backtracking: it explains
   -- a failed resolution even when no single branch held all of them.
   local constraint_history = {}
 
-  local function remember(name, constraint)
+  local function remember(name, constraint, by)
     constraint = constraint or "*"
     local list = constraint_history[name]
     if not list then list = {}; constraint_history[name] = list end
-    for _, existing in ipairs(list) do if existing == constraint then return end end
-    list[#list + 1] = constraint
+    for _, existing in ipairs(list) do
+      if existing.constraint == constraint then return end
+    end
+    list[#list + 1] = { constraint = constraint, by = by or "project" }
   end
 
   local function push(req)
     local name = req.name
     if not name or name == "" then error("invalid requirement: " .. tostring(req), 0) end
-    remember(name, req.constraint)
+    remember(name, req.constraint, req.from)
     local entry = constraints[name]
     if not entry then
-      entry = { list = {}, configs = {}, optional = req.optional }
+      entry = { list = {}, by = {}, configs = {}, optional = req.optional }
       constraints[name] = entry
     end
     entry.list[#entry.list + 1] = req.constraint or "*"
+    entry.by[#entry.by + 1] = req.from or "project"
     for key, value in pairs(req.configs or {}) do entry.configs[key] = value end
     -- Optional is per requirement, not per name: a hard requirement of the
     -- same package (from another dependency) must never be dropped silently.
@@ -1057,14 +1265,29 @@ function M.resolve_graph(project, requirements, lock, opts)
       return false
     end
     if resolved[name] and not satisfies_all(resolved[name].version, entry.list) then
-      -- Kept across backtracking: it explains why the search failed.
+      -- Kept across backtracking: it explains why the search failed, and it is
+      -- the feedback the next attempt uses to revise this choice.
       local note = string.format("%s %s is selected but %s is required",
         name, resolved[name].version, table.concat(entry.list, " and "))
       if not notes_seen[note] then
         notes_seen[note] = true
         conflict_notes[#conflict_notes + 1] = note
       end
+      local list = conflict_requests[name] or {}
+      for _, constraint in ipairs(entry.list) do
+        local seen = false
+        for _, existing in ipairs(list) do if existing == constraint then seen = true end end
+        if not seen then list[#list + 1] = constraint end
+      end
+      conflict_requests[name] = list
       return false
+    end
+    -- A later requirement may ask for configs the selection was not made with
+    -- (inja asks for nlohmann_json with cmake = true). Merging keeps the union;
+    -- packages are installed after resolution, so the configs still apply.
+    if resolved[name] then
+      resolved[name].configs = resolved[name].configs or {}
+      for key, value in pairs(req.configs or {}) do resolved[name].configs[key] = value end
     end
     return true
   end
@@ -1072,13 +1295,29 @@ function M.resolve_graph(project, requirements, lock, opts)
   for _, req in ipairs(requirements) do
     if not push(req) then return nil, "version conflict for '" .. req.name .. "'" end
   end
+  -- Constraints learned from a previous attempt: the packages they name are
+  -- resolved under the full requirement intersection from the start.
+  local seeded_names = {}
+  for name, list in pairs(seeded or {}) do seeded_names[#seeded_names + 1] = name end
+  table.sort(seeded_names)
+  for _, name in ipairs(seeded_names) do
+    for _, constraint in ipairs(seeded[name]) do
+      if not push({ name = name, constraint = constraint, from = "learned from a conflict" }) then
+        return nil, "version conflict for '" .. name .. "'"
+      end
+    end
+  end
 
   local function unresolved_name()
     local best, best_count
     for name in pairs(constraints) do
       if not resolved[name] then
         local count = #safe_candidates_for(project, name, opts)
-        if not best or count < best_count then best, best_count = name, count end
+        -- Deterministic tie-break: the declaration order and pairs() must not
+        -- change which package is chosen first.
+        if not best or count < best_count or (count == best_count and name < best) then
+          best, best_count = name, count
+        end
       end
     end
     return best
@@ -1125,6 +1364,8 @@ function M.resolve_graph(project, requirements, lock, opts)
         for _, dep in ipairs(candidate_deps(project, cand)) do
           local dep_req = M.normalize_requirement(dep)
           if type(dep_req) == "table" and dep_req.name then
+            -- Who asks for it: the diagnostics name both sides of a conflict.
+            dep_req.from = cand.name .. " " .. tostring(cand.version)
             -- Build-tool dependencies are provided by the host when present.
             local tool = BUILD_TOOLS[dep_req.name]
             if tool and util.exec("command -v " .. tool .. " >/dev/null 2>&1") then
@@ -1153,7 +1394,12 @@ function M.resolve_graph(project, requirements, lock, opts)
     local missing = {}
     for name, entry in pairs(constraints) do
       if not resolved[name] then
-        missing[#missing + 1] = name .. " (" .. table.concat(entry.list, ", ") .. ")"
+        local parts = {}
+        for index, constraint in ipairs(entry.list) do
+          local by = entry.by and entry.by[index]
+          parts[#parts + 1] = constraint .. (by and (" (" .. by .. ")") or "")
+        end
+        missing[#missing + 1] = name .. " (" .. table.concat(parts, ", ") .. ")"
       end
     end
     table.sort(missing)
@@ -1165,7 +1411,8 @@ function M.resolve_graph(project, requirements, lock, opts)
     end
     table.sort(details)
     -- Name the likely cause: a package whose seen constraints no available
-    -- version can satisfy (heuristic across attempts, only on failure).
+    -- version can satisfy (heuristic across attempts, only on failure). Every
+    -- constraint carries the package (or "project") that asked for it.
     local conflicts = {}
     for name, list in pairs(constraint_history) do
       if #list > 1 then
@@ -1175,12 +1422,20 @@ function M.resolve_graph(project, requirements, lock, opts)
         end
         local satisfiable = false
         for _, version in ipairs(versions) do
-          if satisfies_all(version, list) then satisfiable = true; break end
+          local all = true
+          for _, item in ipairs(list) do
+            if not semver.satisfies(version, item.constraint) then all = false; break end
+          end
+          if all then satisfiable = true; break end
         end
         if not satisfiable then
+          local parts = {}
+          for _, item in ipairs(list) do
+            parts[#parts + 1] = item.constraint .. " (" .. item.by .. ")"
+          end
           conflicts[#conflicts + 1] = string.format(
-            "version conflict for %s: constraints %s; available %s",
-            name, table.concat(list, " and "),
+            "version conflict for %s: %s; available %s",
+            name, table.concat(parts, " and "),
             #versions > 0 and table.concat(versions, ", ") or "none")
         end
       end
@@ -1198,7 +1453,113 @@ function M.resolve_graph(project, requirements, lock, opts)
     if resolved[name] and resolved[name].kind ~= "optional" then list[#list + 1] = resolved[name] end
   end
   -- order contains dependencies before dependents (post-order)
-  return list
+  return list, nil, conflict_requests
+end
+
+--- Check a complete solution against every hard requirement: the root
+-- requirements and every dependency of every selected package (an absent
+-- optional dependency is allowed, as is a build tool the host provides). The
+-- resolver never reports a solution that fails this check.
+local function solution_is_valid(project, requirements, solution)
+  local by_name = {}
+  for _, pkg in ipairs(solution) do by_name[pkg.name] = pkg end
+  local function satisfied(req)
+    local pkg = by_name[req.name]
+    if not pkg then return req.optional == true end
+    return semver.satisfies(pkg.version, req.constraint or "*")
+  end
+  for _, req in ipairs(requirements) do
+    if not satisfied(req) then
+      local pkg = by_name[req.name]
+      return false, string.format("%s %s does not satisfy %s",
+        req.name, pkg and tostring(pkg.version) or "(missing)", req.constraint or "*")
+    end
+  end
+  for _, pkg in ipairs(solution) do
+    for _, dep in ipairs(candidate_deps(project, pkg)) do
+      local req = M.normalize_requirement(dep)
+      if type(req) == "table" and req.name then
+        local tool = BUILD_TOOLS[req.name]
+        local provided = tool and util.exec("command -v " .. tool .. " >/dev/null 2>&1")
+        if not provided and not satisfied(req) then
+          return false, string.format("%s %s requires %s %s",
+            pkg.name, tostring(pkg.version), req.name, req.constraint or "*")
+        end
+      end
+    end
+  end
+  return true
+end
+
+--- Resolve with reconsideration. A constraint that conflicted with an already
+-- selected package becomes a forced constraint and the search restarts, so a
+-- later requirement can revise an earlier choice (sol2 needs Lua 5.4 after
+-- Lua 5.5 was selected). When the forced constraints cannot all be satisfied,
+-- the last complete solution is kept with a warning: it is valid, just not the
+-- preferred assignment.
+function M.resolve_graph(project, requirements, lock, opts)
+  local learned = {}
+  local last
+  for attempt = 1, 8 do
+    local solution, err, conflicts = solve_graph(project, requirements, lock, opts, learned)
+    if solution then last = solution end
+    if os.getenv("LUAMAKE_RESOLVE_DEBUG") then
+      local parts = {}
+      for _, pkg in ipairs(solution or {}) do parts[#parts + 1] = pkg.name .. "=" .. tostring(pkg.version) end
+      debug_resolution("attempt", tostring(attempt), table.concat(parts, " "))
+      for name, list in pairs(conflicts or {}) do
+        debug_resolution("conflict", name, table.concat(list, ","))
+      end
+    end
+    if not solution then
+      if last then
+        local valid, why = solution_is_valid(project, requirements, last)
+        if valid then
+          log.warn("package resolution: the preferred constraints cannot all be met; "
+            .. "keeping a valid solution")
+          return last
+        end
+        return nil, (err or "cannot resolve package")
+          .. "\n  the kept solution is not valid: " .. tostring(why)
+      end
+      return nil, err
+    end
+    local forced = false
+    local names = {}
+    for name in pairs(conflicts or {}) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      learned[name] = learned[name] or {}
+      for _, constraint in ipairs(conflicts[name]) do
+        local seen = false
+        for _, existing in ipairs(learned[name]) do
+          if existing == constraint then seen = true end
+        end
+        if not seen then
+          learned[name][#learned[name] + 1] = constraint
+          forced = true
+        end
+      end
+    end
+    if not forced then
+      local valid, why = solution_is_valid(project, requirements, solution)
+      if valid then return solution end
+      return nil, "package resolution produced an invalid solution: " .. tostring(why)
+    end
+  end
+  if last then
+    local valid, why = solution_is_valid(project, requirements, last)
+    if valid then return last end
+    return nil, "package resolution: the kept solution is not valid: " .. tostring(why)
+  end
+  return nil, "package resolution did not converge"
+end
+
+--- Public invariant: a resolved list satisfies the root requirements and the
+-- dependencies of every selected package. Returns true, or false plus the
+-- first violation. Exposed so callers and tests can check what was returned.
+function M.validate_graph(project, requirements, solution)
+  return solution_is_valid(project, requirements, solution)
 end
 
 --- Collect requirements from the project and its targets.
@@ -1242,8 +1603,46 @@ function M.resolve(project, opts)
   local lock = not opts.ignore_lock and M.read_lock(project) or nil
   local resolved, err = M.resolve_graph(project, requirements, lock, opts)
   if not resolved then error(err, 0) end
+  -- Recipes read the install info of anything already in the graph
+  -- (sol2 reads the lua include dirs with package:dep); install order is
+  -- dependency-first, so earlier packages are installed when a later one runs.
+  -- Paths are made absolute against the package prefix and the real library
+  -- files are listed: recipes feed them straight to CMake's Find modules.
+  local installed = {}
   for _, pkg in ipairs(resolved) do
+    if next(installed) then
+      local deps = {}
+      for name, manifest in pairs(installed) do deps[name] = manifest end
+      pkg._dep_manifests = deps
+    end
     M.install(project, pkg, opts)
+    local manifest = M.manifest(project, pkg)
+    if pkg.dir and pkg.dir ~= "" then
+      local fixed = {}
+      for key, value in pairs(manifest) do fixed[key] = value end
+      fixed.prefix = pkg.dir
+      for _, field in ipairs({ "includedirs", "sysincludedirs", "linkdirs" }) do
+        local list = {}
+        for _, dir in ipairs(manifest[field] or {}) do
+          list[#list + 1] = util.is_absolute(dir) and dir
+            or util.absolute(util.join(pkg.dir, dir))
+        end
+        fixed[field] = list
+      end
+      local libfiles = {}
+      for _, link in ipairs(manifest.links or {}) do
+        for _, dir in ipairs(fixed.linkdirs or {}) do
+          for _, pattern in ipairs({ "lib%s.a", "lib%s.so", "lib%s.dylib", "lib%s.so.*" }) do
+            local found = util.trim(util.exec_capture("ls "
+              .. quote(util.join(dir, pattern:format(link))) .. " 2>/dev/null | head -1") or "")
+            if found ~= "" then libfiles[#libfiles + 1] = found; break end
+          end
+        end
+      end
+      fixed.libfiles = libfiles
+      manifest = fixed
+    end
+    installed[pkg.name] = manifest
   end
   table.sort(resolved, function(a, b) return a.name < b.name end)
   M.write_lock(project, resolved)

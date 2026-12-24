@@ -45,6 +45,13 @@ local function holder(path)
 end
 
 local function self_pid()
+  -- Linux /proc gives our own pid without spawning a shell. The shell
+  -- fallback uses `$PPID` from the child shell, which is this Lua process.
+  local stat = util.read_file("/proc/self/stat")
+  if stat then
+    local pid = stat:match("^(%d+)")
+    if pid then return pid end
+  end
   return (util.exec_capture("echo $PPID") or ""):gsub("%s", "")
 end
 

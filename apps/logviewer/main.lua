@@ -10,9 +10,9 @@ local prefix = here:match("^(.-)apps[/\\]logviewer$")
 if prefix ~= nil then
   local root = prefix:gsub("[/\\]$", "")
   if root == "" then root = "." end
-  package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+  package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. (package.path or "")
 end
-package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. package.path
+package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. (package.path or "")
 
 local viewer = require("logviewer.app")
 viewer.new{ file = arg and arg[1] or nil }:run()

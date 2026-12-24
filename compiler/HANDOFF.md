@@ -1,0 +1,376 @@
+# Handoff
+
+Read this first if you continue the work in a new session.
+
+## G9 continuation (last verified run 50996388576, green)
+
+- The G9 block is listed in `docs/CONFORMANCE.md`; the open items are
+  QA-003 (intermittent `coroutine.wrap` error object; the stress lives in
+  `20_coroutines.lua` and `37_coroutine_errors.lua`), `closure.lua`
+  exceeding 300 s natively (`run_official.lua --profile` bisects it by
+  line), and the official-suite files that still fail on the documented
+  diagnostic format of run-time chunk errors.
+- Debug hooks exist since G10 (`f176420` + `3042f5b`): line, count,
+  call, return and tail call events, per-thread; `debug.getinfo/getlocal/
+  setlocal` accept a thread, and `yield`/`resume` materialize synthetic C
+  frames so levels number like PUC. Call-site names come from the
+  lowering. Granularity differences are in L-011.
+- Official suite at `3e482c5`: 7 files pass plus tpack; the remaining ones
+  are listed in `docs/CONFORMANCE.md` (G10 block). `run_official.lua
+  --profile` locates a slow file by bisection and `--probe` prints the
+  failing statement with its line; both run in the on-demand diagnostics
+  job, whose output is an artifact.
+- CI triggers: `workflow_dispatch` runs the probe (`run_official.lua
+  --probe` on an instrumented copy, stderr only), the valgrind corpus and
+  the benchmark campaign. A push whose message contains `[probe]`,
+  `[valgrind]` or `[bench]` runs the same steps. A push sent while a run
+  of the same concurrency group is being cancelled can be dropped: use
+  workflow_dispatch. A run that fails with zero jobs means the workflow
+  file was rejected (duplicate keys) - check with a strict YAML load.
+- Benchmarks: the last real campaign before the G9 `types` optimization
+  is run 50946865094 (1.26x PUC total, 2.0x LuaJIT at -O1); re-run to
+  measure the optimization.
+
+## G12 continuation
+
+- ABI: `DYNABI` is `luanc-dynamic-6` (D-016; the standalone branch moved
+  5 -> 6; the integrated product's earlier pin was at 4 and is a separate
+  state).  G11 changed `lnc_state` for the shared resume depth; G12.6
+  changed `lnc_state`/`lnc_threadstate`/`lnc_frame`/`lnc_upval` and the
+  tag set again (error-handler state, tail-call frame snapshot,
+  `istailcall`, GC step/closing flags, `LNC_TLIGHT`, `type_meta` size).
+  `luanc version` prints the ABI and `docs/EXTENSIONS.md` has the
+  compatibility and artifact-invalidation contract: a host and a module
+  must agree on `DYNABI` and on the runtime signature, and the dynamic
+  cache key covers both plus the compiler binary's content.  Interop's
+  branch must rebase onto this runtime and rebuild its modules; never keep
+  a private copy.  The repository has exactly one runtime implementation
+  (`compiler/src/luanc/backend/c/runtime/`); other checkouts are branches
+  of it, not forks.
+- G12.6 semantic changes (all in the differential corpus):
+  - `xpcall` handler runs at the error point before unwinding, with the
+    erroring frames alive; an error in the handler recurses to the limit
+    and ends in `error in error handling`; the handler is non-yieldable
+    and stays active through `__close` unwinding (`pcall` clears it for
+    its protected call).  `xpcall` validates the handler as a function
+    before running the body (no `__call` tables).
+  - Every C function has a frame; `debug.getinfo`, `debug.traceback`
+    (thread/message/level, global/module names, C frames, metamethod
+    names, tail-call markers, bottom `[C]: in ?`), hooks and close-frame
+    names (`close`/`metamethod`) follow the reference.  Tail calls to C
+    keep the call-site name and retain the popped Lua frame below it;
+    tail calls to Lua drop the name.  `debug.getregistry` and
+    `debug.setuservalue`/`getuservalue` are implemented (the latter only
+    for file-handle userdata/light userdata semantics; file handles carry
+    no user values).
+  - `__close`: non-closable declarations report the variable name;
+    removed/uncallable metamethods raise `metamethod 'close'`;
+    `coroutine.wrap` closes pending `<close>` variables on error even
+    though direct `coroutine.resume` leaves them for `coroutine.close`;
+    `coroutine.close` clears a message handler left active by a suspended
+    `xpcall` before unwinding, so `__close` errors are raw (official
+    `coroutine.lua:496-512`).
+  - GC: `collectgarbage("step", k)` accumulates work and completes a full
+    sweep (`dosteps(10) < dosteps(2)`, `dosteps(20000) == 1`); a reentrant
+    call from a finalizer validates its option/argument and returns one
+    nil; the default mode is `generational`, and a stopped collector
+    leaves explicit steps inert in generational mode while incremental
+    steps advance (an explicit `collect` runs in both); objects created
+    during state close are not queued as finalizers; weak tables are
+    cleared again after finalizer resurrection (weak `__gc` cleared before
+    lookup).  Official `gc.lua` passes in the 900 s long-budget
+    configuration.
+  - C library argument errors use the `luaL_argerror` naming rule
+    (call-site short name for direct field/method/global calls, qualified
+    `package.loaded` name through `pcall`/stored values, `?` when unnamed,
+    method `self` excluded); the common type/integer checks go through it
+    and a few explicit range messages keep their hardcoded short name.
+  - DCE preserves stores into active named locals so constant-folded
+    locals keep their `debug.getlocal` value; `load` reader errors report
+    the caller line.
+  - `debug.getlocal`/`setlocal` on C frames remain `nil`/`(C temporary)`
+    (PUC's raw C-stack temporaries are deliberately not emulated); extra
+    static temporary slots can show `(temporary)`; see L-011.
+- Reproduce/verify locally:
+  - `lua5.4 compiler/tests/run_tests.lua` -> 98 passed.
+  - `lua5.4 compiler/tests/run_differential.lua` -> 40 passed, including
+    `40_error_handler.lua`.
+  - `lua5.4 compiler/tests/run_dynamic_tests.lua` -> 5 passed;
+    `lua5.4 compiler/tests/run_dynamic_cache_tests.lua` -> 17 passed
+    (added the reverse runtime-mismatch direction and ABI check).
+  - `lua5.4 compiler/tests/run_luamake_contract_tests.lua` -> 14 passed:
+    the cancellation target now busy-waits in Lua instead of
+    `os.execute("sleep 30")` (glibc `system()` ignores SIGINT in the
+    caller while its child runs, so the old target printed "finished" and
+    exited 0 instead of being ended by the group signal).
+  - Local sanitizers: ASan+UBSan targeted `40_error_handler`, `15_close`,
+    `20_coroutines`, `37_coroutine_errors`, `38_debug_hooks`, `09_gc`,
+    `19_weak`, `21_finalizers` clean; `40_error_handler` and `09_gc` with
+    `LUANC_GCSTRESS=1` clean.
+  - Official `locals.lua`: PASS in non-probe dynamic mode with native
+    CLI + `LUANC_DYNLINK=ld` at timeout 900 (measured 108-136 s depending
+    on host load).  `--probe` on `locals` is not a valid conformance
+    verdict: the probe prelude wraps `pcall`, which changes
+    `debug.getinfo(2).name` seen by `__close` asserts.
+  - Official `errors.lua` probe: only reaches the documented binary-chunk
+    boundary (`unable to dump given function`, probe line 339); no
+    checkmessage mismatches remain (the two `PROBE assert failed` and
+    three `PROBE find failed` entries are expected negative assertions).
+  - Official `coroutine.lua`: PASS in level-1 dynamic mode with native
+    CLI + `ld` (timeout 120; the suspended-`xpcall` handler is cleared
+    for `coroutine.close` unwinding).
+  - Official `gc.lua`: PASS in the local long-budget dynamic run with
+    native CLI + `ld` (`--timeout=900`, 646 s wall in the last isolated
+    run, 651-734 s across host-load states, for 17,090 loads / 16,743
+    unique; full stdout matched).  Short-form check (5,000-load
+    loop skipped) also matches reference stdout.  `constructs.lua` has
+    206,780 loads (205,204 unique valid snippets): the per-chunk external
+    C compile makes it impossible within 900 s without abandoning the C
+    toolchain architecture (L-038).
+  - Native Dynamic cost (final code, native CLI, `LUANC_DYNLINK=ld`,
+    `DYNPROFILE_N=20`, fresh cache): mean 127 ms/miss in the final
+    isolated run (100-147 ms over 20), warm cache 0.04 ms; C compile
+    ~85 ms (59-97), ld link ~17.5 ms (11-20), compiler backend ~1.6 ms
+    (C signature helper 0.6 ms for the full runtime), frontend/lower/
+    optimize ~0.8 ms, startup ~2.7 ms, shell/process/I/O ~18 ms.  An
+    earlier pass on the same host with a higher CPU frequency measured
+    76 ms/miss (74-78 ms; cc ~51, ld ~10).  `LUANC_OPTIMIZE=0` was within
+    noise and not adopted.  The
+    earlier ~172-283 ms/miss was dominated by duplicate full-runtime
+    signature hashing (Lua loop); fixes: combined word-grouped portable
+    hash + identical C helper in LuaNC executables (`__luanc_hash_parts`,
+    reachable through `debug.getregistry`), no duplicate runtime/header
+    signature for shared modules, only necessary generated includes, and
+    the existing `LUANC_DYNLINK=ld`.  No interpreter/VM fallback is used.
+- Cache invalidation identity stays content-based: chunk bytes/name, ABI,
+  full runtime signature, compiler file content, `CC`, flags
+  (`LUANC_CFLAGS`, `LUANC_OPTIMIZE`, `LUANC_DYNLINK`), OS/architecture;
+  publication remains atomic and checksum-verified.  `L-038` records the
+  constructs cost boundary, the passing `gc` long run and measured
+  timings.
+- Multithread stability: the runtime had four process-wide mutable
+  statics.  The PRNG state and the warn flag now live in each state's
+  registry (like the reference's `global_State`), and the coroutine boot
+  pointer and the live C-stack counter are thread local, so two OS threads
+  with their own states share nothing.  `warn` is off until `warn("@on")`,
+  like the reference.
+- Update procedure for the main agent and the installed SDK:
+  1. pin a commit of this branch (never a branch name);
+  2. build the distribution with `compiler/tools/dist.lua` and install it
+     into the prefix (the tarball carries `abi <DYNABI>` in its manifest);
+  3. check `luanc version` prints the expected ABI;
+  4. run `compiler/tests/run_dynamic_cache_tests.lua` against it;
+  5. rebase Interop onto the same commit: runtime sources come from the
+     pin, and its campaigns are re-run after the rebase.
+- Compile-time A/B: `compiler/tools/bench_compile.py` measures cold, warm,
+  incremental and no-cache with wall time, child peak RSS and artifact
+  size; the benchmarks job runs it on the corpus for G8, G10 and G12.
+
+## G11 continuation
+
+- Last fully green checkpoint (every job, macOS included): run 51424255080
+  at `978df44`.  Earlier macOS jobs were often cancelled by the runner
+  infrastructure, not by the code.
+- Official suite (verified run 51347199140 at `23f949c`): 12 pass plus 2
+  skipped because the reference fails them.  Passing: bitwise, bwcoercion,
+  closure, coroutine, events, goto, literals, nextvar, pm, strings, utf8,
+  vararg (math and sort pass with a nondeterministic-text difference).
+  Still failing: `errors` (`:30`: one variable-detail case, L-010), and
+  the TIMEOUTs: `calls` (binary chunks: the AOT boundary, no bytecode
+  loader), `constructs`/`gc`/`locals` (cost of native compilation per
+  `load()`).  `closure` and `coroutine` passed after the G11 fixes
+  (weak-table scrub; xpcall arguments; tail-call result capacity; C
+  function hooks; currentline of outer levels; the shared resume limit).
+- `compiler/tests/probe/yield_across_c.lua` isolates nested yields through
+  pcall/xpcall; the diagnostics job runs it with `[corodetail]`.
+- Native Dynamic cost, measured with `LUANC_DYNPROFILE` (runs
+  51271049050 and 51283049918): 120-172 ms per `load()` miss (the spread is
+  runner load). `cc` plus link are ~60-66 ms of wall time, compiler
+  startup 3-4 ms of CPU, frontend + lowering + optimization below 0.6 ms;
+  the rest is process, shell and I/O waits. Options measured and not
+  adopted: the native frontend (A/B 176.5 vs 164.1 ms per load: the
+  natively compiled compiler spends more CPU in emission than the
+  interpreter), `-O0` modules (155.5 ms, -5%, but the loaded code runs
+  slower) and one cc invocation for compile+link (66 vs 61 ms: reverted).
+  `compiler/tools/dynprofile.lua` aggregates a log; the diagnostics job
+  runs the synthetic and official profiles with `[dynprofile]`.
+- The `.so` cache is keyed by chunk content, so unique chunks never reuse
+  it; at that checkpoint gc/locals/constructs stayed cost-bound (constructs
+  alone generates thousands of distinct chunks).  G12.6 later passes
+  `locals` and `gc` within the long budget while `constructs` remains
+  cost-bound L-038.  The `-Bsymbolic` link, per-load
+  environments, closure independence, ABI/runtime checks and atomic
+  publishing are invariants.
+
+## Compile cost (independent A/B, Quality Lab Q7)
+
+The lab measured G10 compiling the 25-file corpus 16-17% slower than G8
+(strict, O0-O2) with 7% more peak RSS and 17-24% larger binaries. Local
+attribution (same corpus, `--emit=c`, no C compiler):
+
+- IR instructions: 13709 -> 13836 (+0.9%): the frontend stages did not
+  regress.
+- Generated C: 1332 KB -> 1955 KB (+47%), almost all debug
+  instrumentation: hooks 192 KB, `S->varinfo` 166 KB, local names 82 KB,
+  call names 63 KB, upvalue names 39 KB, source positions +54 KB.
+- Runtime C sources: +13%, and every `luanc compile` rebuilt them: the
+  CLI compile path did not use the object cache (only `run` did), and the
+  runtime is ~80% of the C handed to `cc`. `compile` now enables the
+  object cache (`--no-cache` disables it, the load() path keeps it off),
+  and a single-unit program also goes through `build_units` when the cache
+  is on (it used one combined cc invocation and bypassed the cache):
+  `test_cache` checks the routing with a stubbed `os.execute` (6 cc calls
+  cold, 1 warm), and the benchmarks job times cold/warm/no-cache CLI
+  compiles: on `01_values` (run 51317490630) cold 1679 ms, warm 152 ms,
+  `--no-cache` 1564 ms - the warm compile only starts the CLI and links.
+
+## Where things are
+
+- Repository worktree: `../TermLib-luanc` (sibling of the main TermLib
+  checkout), branch `feat/lua-native-compiler`.
+- The main TermLib agent works in the original checkout; never touch its
+  working tree, branches or uncommitted changes.
+- Project root: `compiler/`. Read `README.md`, `STATUS.md`,
+  `ROADMAP.md` and `ARCHITECTURE.md` before changing code.
+- Decisions: `docs/decisions.md` (D-###). Limitations:
+  `docs/limitations.md` (L-###). Contracts: `docs/contracts.md`.
+  Conformance with Lua 5.4: `docs/CONFORMANCE.md`. Research:
+  `docs/research.md`.
+
+## Environment
+
+- Lua hosts available locally: `lua` (5.5.1), `lua5.4`, `lua5.5`,
+  `luajit`. The compiler must stay compatible with 5.1-5.5 hosts.
+- C toolchains: `gcc`, `clang`, `make`.
+- Target language of the compiler: Lua 5.4 semantics.
+- Prefer `TMPDIR=/tmp/opencode` for local builds.
+- `LUANC_OPTIMIZE` selects the optimization level of the test runners,
+  `LUANC_GCSTRESS=N` forces a full GC every N allocations (root bugs),
+  `LUANC_RUNTIME_DIR` overrides the C runtime location,
+  `LUANC_COSTACK` (KiB) sets each coroutine's C stack.
+- Heavy work (full architecture matrix, QEMU, sanitizer campaigns,
+  long fuzzing) belongs to CI, not the local machine: no QEMU locally.
+
+## Commands
+
+```sh
+cd ../TermLib-luanc
+lua5.4 compiler/tests/run_tests.lua            # unit tests
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_differential.lua
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_project_tests.lua
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_ecosystem_tests.lua
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_selfhost.lua    # includes stage 2/3
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_dynamic_tests.lua  # Native Dynamic (Linux)
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_luamake_tests.lua   # LuaMake natively (Linux)
+TMPDIR=/tmp/opencode lua5.4 compiler/tests/run_dist_tests.lua      # installable distribution
+lua5.4 compiler/tools/dist.lua --out /tmp/opencode/dist-out      # distribution tarball
+lua5.4 compiler/tools/luanc.lua compile compiler/examples/hello.lua -o /tmp/opencode/hello
+lua5.4 compiler/tools/luanc.lua build luanc.project.lua      # manifests
+```
+
+CI: `.github/workflows/luanc.yml` runs on pushes to this branch and on PRs
+touching `compiler/**`: unit matrix (Lua 5.1-5.5, LuaJIT), native
+differential (gcc/clang), projects, ecosystem snapshots, self-host
+(stage 1 + stage 2/3), Native Dynamic (Linux), strict-AOT audit,
+-O0/-O2/GC-stress differentials, fuzzing, ASan+UBSan, aarch64 under QEMU
+and macOS; an Android NDK job cross-compiles only. Cross runs use
+`CC=aarch64-linux-gnu-gcc` and
+`LUANC_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu"`.
+
+## State of the implementation (G4)
+
+NC1 (frontend) and NC2 (native backend) done for the implemented subset.
+NC3: coroutines on separate C stacks (D-013), weak tables/ephemerons,
+`__gc` finalizers, file handles, utf8. NC4: manifests, assets, per-module
+separate compilation with cached objects and incremental linking, Native
+Dynamic modules (D-014/D-015), static resolution of `load("literal")`
+(G4.2) and run-time compilation/loading of dynamic chunks (G4.3, mode
+`dynamic`, Linux). NC5: type-driven specialization, DCE, and a real -O2
+(copy propagation + CSE). NC8: stage 2 reached - a natively compiled
+compiler rebuilds itself byte-identically and the native CLI compiles
+working programs. NC6/NC7 partial (see ROADMAP). G4.4: LuaMake runs
+natively (dynamic mode) and builds real C projects.
+
+The differential corpus (`compiler/tests/differential/`) is the
+compatibility oracle: add a program there before/with every semantic fix.
+
+## Next steps, in order
+
+G8 (this branch): conformance and stabilization against PUC Lua 5.4.9.
+The finding-by-finding matrix is `docs/CONFORMANCE.md`; headline results
+of the last campaign (CI run 50936296155, 14 jobs success + 1 skipped):
+- Quality Lab: 17/17 inherited findings pass, differential corpus with
+  0 new failures (14 known, 40 fixed), and the official suite runs as a
+  diagnostic in dynamic mode.
+- The library is complete (math, string.pack/unpack/packsize,
+  table.move, os.date('*t')/os.time, os.setlocale, io.tmpfile, warn,
+  package.searchpath/cpath) except package.loadlib (Interop) and a
+  customizable package.searchers (L-007).
+- Reference semantics for sort/unpack/len, gsub/gmatch empty matches,
+  __eq/__le, unary metamethod arity, utf8 positions, %q/%p and format
+  validation, <close> conformance, located diagnostics and local-slot
+  reuse (QA-017).
+- GC: an isolated ephemeron trace found a stale constructor temporary,
+  now cleared by SETLIST (QA-004); the ASan step runs the differential at
+  LUANC_GCSTRESS=1 and is clean.
+- Runtime ABI: `lnc_state` gained `gc_mode` and `gc_stepmul` (internal
+  fields; the runtime signature check invalidates old dynamic modules).
+- Interop: the runtime rooting fixes and the pcall result-aliasing fix
+  were cherry-picked from `feat/luanc-interop` with attribution; the SDK
+  part stays there.
+Still open: QA-003 stability, package.searchers/loadlib, and the
+official-suite differences listed by the diagnostic run.
+
+Then the G7 record below.
+
+1. G7 (this branch): the convergence work is committed in small steps.
+   Done and verified in CI:
+   - G7.0 terminal reads: every read starts with clearerr + errno = 0 like
+     the reference, read(0) tests for available input, a float count
+     without an exact integer representation is rejected, the numeral
+     reader follows 5.4.9's prefix algorithm and ferror returns nil, the
+     message and the error number.  A terminal in raw mode (`min 0
+     time 1`) reports a timeout as EOF; without the reset, Notes stopped
+     processing input after the first timeout.  The PTY regression
+     `compiler/tests/io_timeout.py` failed before and passes after; the
+     differential program `25_io_read.lua` covers the rest.
+   - G7.1 applications: `compiler/tests/build_apps.py` builds the six apps,
+     `compiler/tests/pty_apps.py` drives each in a real PTY in both modes
+     (start screen, keys after expired reads, resize, quit, exit code,
+     termios restoration, process cleanup, Notes persistence, controlled
+     errors), and Studio's full tour runs through the native binary
+     (`STUDIO_CMD`).  The six-app scenarios pass in both modes in CI.
+   - G7.2 LuaMake: the 22-check contract still passes in both modes, and
+     the extended scenarios drive the demo package repository (transitive
+     packages, lockfile, Lua target), an authenticated remote object cache
+     with real reuse counted by compiler invocations, a no-op rebuild with
+     zero compiler calls, cancellation and strict-AOT compilation of the
+     managed app.
+   - G7.3 Bionic: the NDK binaries execute under qemu-aarch64 in CI and
+     match the reference (emulated Bionic, not a device).
+   - G7.4 Interop/Quality Lab contract: `docs/EXTENSIONS.md` records the
+     existing C interface, the proposed userdata/loadlib surface, the ABI
+     rules and the regression intake.
+   - G7.5 the distribution candidate (`0.1.0-alpha.1`, Linux x86-64) is
+     built and installed into a clean prefix by the CI distribution job;
+     nothing is released.
+   Remaining, in priority order:
+   - Studio's full tour is load-sensitive on shared runners (it passed
+     natively once); the six-app scenarios are the deterministic gate.
+   - G7.6 profiling: the on-demand benchmark job runs the corpus against
+     PUC Lua and LuaJIT with medians; a stage profile of types/dce/parse/GC
+     still has to be measured there (never on the development host).
+   - `package.searchers` is not customizable; the `debug` library is
+     partial (getinfo/traceback); dynamic loading is Linux-only.
+2. Close the `compile` benchmark gap: the per-stage profile is in
+   `benchmarks/README.md`; allocations are dominated by tables, closures
+   and upvalue cells - measure before optimizing.
+3. NC5 continuation: inlining, unboxing, loop optimization; keep -O2
+   verified by the differential at -O2 and GC stress.
+4. Runtime tail: `debug` library/stack traces, recursion depth (L-033).
+   Windows remains unvalidated (no MSVC audit, fibers written but not run).
+5. NC4 tail: distribution of libraries, C modules, general userdata
+   (D-015).
+6. Keep `STATUS.md` and `ROADMAP.md` current at every checkpoint and
+   commit small verified steps.
+- Probe: the remaining official `errors` failure is located with `[probe]`; its detail lists the failing `checkmessage`.

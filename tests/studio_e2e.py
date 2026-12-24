@@ -6,12 +6,14 @@ what the editor really wrote to disk. Tooling only (Python); Studio and
 TermLib are pure Lua.
 
     python3 tests/studio_e2e.py
+    STUDIO_CMD=build/apps/studio python3 tests/studio_e2e.py   # native
 
 The raw PTY transcript is kept in build/studio-e2e.log for inspection.
 """
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -24,7 +26,10 @@ sys.path.insert(0, HERE)
 
 from pty_test import LUA  # noqa: E402
 
-STUDIO = [LUA, os.path.join(ROOT, "studio", "main.lua")]
+# STUDIO_CMD runs the tour against another Studio executable (the LuaNC
+# build); by default the source is interpreted by LUA.
+STUDIO = (shlex.split(os.environ["STUDIO_CMD"]) if os.environ.get("STUDIO_CMD")
+          else [LUA, os.path.join(ROOT, "studio", "main.lua")])
 
 # Key bytes as a terminal sends them.
 CTRL_F = b"\x06"
@@ -135,18 +140,49 @@ def make_project():
     return project
 
 
+def spread_after_esc(stages, gap=0.45):
+    """Push stages that come too soon after a payload ending in ESC.
+
+    A lone ESC is only dispatched when the input parser flushes it, one tick
+    after it is read; a key sent within that window is parsed as part of an
+    escape sequence (ESC + key), so the intended dialog never opens.  The
+    delays are absolute, so a delayed stage shifts the ones after it.
+    """
+    out = []
+    last_esc = None
+    shift = 0.0
+    for delay, name, payload in stages:
+        d = delay + shift
+        if last_esc is not None and d < last_esc + gap:
+            shift += last_esc + gap - d
+            d = last_esc + gap
+        out.append((d, name, payload))
+        sent = payload.get("send") if isinstance(payload, dict) else payload
+        if isinstance(sent, bytes) and sent.endswith(b"\x1b"):
+            last_esc = d
+    return out
+
+
 def run_stages(cmd, stages, timeout, cols=120, rows=35):
     """Like pty_test.run_pty but records where each named stage starts.
 
     stages: list of (absolute_delay, name, payload). Each payload is bytes, a
-    callable(master), or None (a marker). Returns (output bytes, exit code,
-    {name: output length at that moment}, {name: wall time}).
+    callable(master), None (a marker), or a table {await = text, send = bytes,
+    max = seconds}: it waits until `text` has been rendered (at most `max`
+    seconds after its delay) and then sends the bytes.  A stage that fires
+    late shifts the ones after it, so absolute delays stay relative to what
+    actually happened.  Returns (output bytes, exit code, {name: output
+    length at that moment}, {name: wall time}).
     """
     import fcntl
     import pty
+    import re
     import select
     import struct
     import termios
+
+    def plain(data):
+        return re.sub(r"\x1b\[[0-9;?<>=]*[A-Za-z~]", "", data.decode("utf-8", "replace"))
 
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -171,31 +207,52 @@ def run_stages(cmd, stages, timeout, cols=120, rows=35):
             output += data
         if pending and time.time() - start >= pending[0][0]:
             _, name, payload = pending[0]
+            now = time.time() - start
+            entry = payload if isinstance(payload, dict) else None
             if isinstance(payload, tuple) and payload[0] == "wait":
                 # Synchronize on the application's own output instead of a
                 # fixed delay: proceed as soon as the pattern appears, or give
                 # up at the absolute deadline (the checks then report it).
                 pattern, limit = payload[1], payload[2]
                 text = output.decode("utf-8", "replace")
-                if re.search(pattern, text) or time.time() - start >= limit:
+                if not re.search(pattern, text) and now < limit:
+                    pass  # keep reading until the pattern appears
+                else:
                     # Keep the original pacing: shift every later stage by the
                     # time spent waiting.
-                    waited = time.time() - start - pending[0][0]
+                    waited = now - pending[0][0]
                     pending.pop(0)
                     if waited > 0:
                         for index in range(len(pending)):
                             stage = pending[index]
                             pending[index] = (stage[0] + waited, stage[1], stage[2])
                     marks[name] = len(output)
-                    times[name] = time.time() - start
+                    times[name] = now
             else:
-                pending.pop(0)
-                marks[name] = len(output)
-                times[name] = time.time() - start
-                if callable(payload):
-                    payload(master)
-                elif payload:
-                    os.write(master, payload)
+                # A stage may wait for text before sending: {"await", "send"}.
+                await_text = entry.get("await") if entry else None
+                max_wait = entry.get("max", 6.0) if entry else 0.0
+                if await_text and await_text not in plain(output) and now < pending[0][0] + max_wait:
+                    pass  # keep reading until the dialog is really there
+                else:
+                    if await_text and await_text not in plain(output):
+                        # Never silent: the key is still sent, and the failure
+                        # it causes is attributed to this stage.
+                        sys.stderr.write("stage %s: %r never appeared in %.1fs\n"
+                                         % (name, await_text, max_wait))
+                    waited = now - pending[0][0]
+                    pending.pop(0)
+                    if waited > 0:
+                        for index in range(len(pending)):
+                            stage = pending[index]
+                            pending[index] = (stage[0] + waited, stage[1], stage[2])
+                    marks[name] = len(output)
+                    times[name] = now
+                    action = entry.get("send") if entry else payload
+                    if callable(action):
+                        action(master)
+                    elif action:
+                        os.write(master, action)
         if proc.poll() is not None:
             time.sleep(0.1)
             while True:
@@ -257,16 +314,18 @@ def main():
             (9.9, "type_m", b"M."),
             (10.2, "completion", CTRL_SPACE),
             (10.3, "wait_completion", ("wait", r"Completion \(", 25)),
-            (12.2, "accept_completion", ENTER),
+            # The popup may take seconds on a loaded machine: a bounded wait,
+            # attributed to this stage if it times out, instead of a fixed one.
+            (12.2, "accept_completion", {"await": "Completion (", "send": ENTER, "max": 15.0}),
             (12.4, "save_completion", CTRL_S),
             (12.6, "snap_completion", snapshot("completion", "src/module.lua")),
             (12.8, "close_completion", ESC),
             # Targets and dependency graph.
             (13.0, "targets", CTRL_T),
-            (13.8, "close_targets", ESC),
+            (13.8, "close_targets", {"await": "Targets (", "send": ESC}),
             (14.1, "close_targets2", ESC),
             (14.4, "graph", CTRL_G),
-            (15.2, "close_graph", ESC),
+            (15.2, "close_graph", {"await": "Dependency graph", "send": ESC}),
             (15.5, "close_graph2", ESC),
             # Open hello.c, break it, build, then fix it and build again.
             (15.9, "open_hello", mouse(8, 4)),
@@ -277,13 +336,18 @@ def main():
             (17.5, "snap_broken", snapshot("broken", "src/hello.c")),
             (17.7, "build_broken", F3),
             (17.8, "wait_broken_build", ("wait", r"luamake build finished", 40)),
-            (20.1, "diagnostics", F9),
-            (20.9, "close_diag", ESC),
+            (20.1, "diagnostics", {"await": "error:", "send": F9, "max": 15.0}),
+            (20.9, "close_diag", {"await": "Diagnostics", "send": ESC}),
             (21.4, "undo_error", CTRL_Z * 20),
             (21.6, "save_fixed", CTRL_S),
             (21.8, "snap_fixed", snapshot("fixed", "src/hello.c")),
             (22.0, "build_fixed", F3),
             (22.1, "wait_fixed_build", ("wait", r"exit code 0", 40)),
+            # Symbols outline (Alt-O) while the language server is up and no
+            # dialog is open.
+            (23.0, "symbols", b"\x1bo"),
+            (23.3, "close_symbols", {"await": "Symbols (", "send": ESC}),
+            (23.9, "close_symbols2", ESC),
             # First run: completes (the program sleeps 1.5 s).
             (24.5, "run", F4),
             # Second run: edit and save while the external process runs, then
@@ -296,13 +360,17 @@ def main():
             # Git status and the diff of the first entry.
             (29.9, "git_status", CTRL_U),
             (30.7, "git_enter", ENTER),
-            (31.7, "close_diff", ESC),
+            (31.7, "close_diff", {"await": "Diff ", "send": ESC}),
             (32.0, "close_diff2", ESC),
             (32.3, "quit", CTRL_Q),
         ]
+        stages = spread_after_esc(stages)
         # Generous wall-clock cap for slow CI runners: the stages synchronize
         # on real output, so this only bounds a genuine hang.
         out, code, marks, times = run_stages(STUDIO + [project], stages, timeout=90)
+        for _, name, _ in stages:
+            if name in marks:
+                print("stage %-22s offset %7d time %5.2fs" % (name, marks[name], times[name]))
         transcript = out.decode("utf-8", "replace")
         logdir = os.path.join(ROOT, "build")
         os.makedirs(logdir, exist_ok=True)
@@ -314,6 +382,18 @@ def main():
         plain = re.sub(r"\x1b\[[0-9;?<>=]*[A-Za-z~]", "", transcript)
         flat = re.sub(r"\s+", "", plain)
 
+        # The completion popup needs the Lua language server on PATH. Without
+        # it Ctrl-Space cannot open the dialog at all and the assertion fails
+        # for an environment reason, so name it instead of leaving "FAIL
+        # completion dialog opened" to be read as a Studio defect (QA-021:
+        # the long g11 job appends the luals directory to GITHUB_PATH inside
+        # the same step that runs this script, and GITHUB_PATH only affects
+        # subsequent steps; the minimal job exports it in an earlier step).
+        lua_ls = shutil.which("lua-language-server")
+        if not lua_ls:
+            sys.stderr.write("PRECONDITION: lua-language-server is not on PATH; the "
+                             "completion dialog and the symbols outline cannot open "
+                             "(QA-021 environment condition)\n")
         checks = [
             ("git panel shows branch and files",
              "Gitstatus(main)" in flat and "scratch.txt" in plain),
@@ -324,7 +404,9 @@ def main():
              and "ZZfunction M.answer" in saved.get("multi_after", "")),
             ("undoing both typed characters restored the file",
              saved.get("multi_undone") == MODULE_LUA),
-            ("completion dialog opened", "Completion (" in plain),
+            ("completion dialog opened" + ("" if lua_ls else
+                                           " [lua-language-server not on PATH]"),
+             "Completion (" in plain),
             ("completion inserted text into the buffer",
              len(saved.get("completion", "")) > len(MODULE_LUA) + 3),
             ("global search ran", "matchesfor" in flat),
@@ -339,6 +421,9 @@ def main():
             ("rebuild after the fix succeeded",
              "luamakebuildfinishedwithexitcode0" in flat),
             ("diagnostics dialog opened", "Diagnostics" in plain),
+            ("symbols outline opened" + ("" if lua_ls else
+                                         " [lua-language-server not on PATH]"),
+             "Symbols (" in plain),
             ("editor accepted input while the run was active",
              "DURING" in saved.get("during_run", "")),
             ("run printed its result and finished",

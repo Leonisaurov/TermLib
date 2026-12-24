@@ -193,6 +193,20 @@ target("app")
     t.eq(mtime(exe), before, "executable was not rebuilt")
   end)
 
+  t.it("no-op build leaves cache and compile_commands untouched", function()
+    local function mtime(path)
+      return util.trim(util.exec_capture("stat -c %y " .. util.shell_quote(path)) or "")
+    end
+    local cache_path = util.join(root, ".luamake/cache.lua")
+    local cc_path = util.join(root, "compile_commands.json")
+    local before = { mtime(cache_path), mtime(cc_path) }
+    t.ok(util.exists(util.join(root, ".luamake/toolchain.lua")), "toolchain probes are cached")
+    local project = Project.new(root, "xmake.lua"):load()
+    build.build(project, { project:get("app") }, { jobs = 2 })
+    t.eq(mtime(cache_path), before[1], "cache file was not rewritten")
+    t.eq(mtime(cc_path), before[2], "compile_commands.json was not rewritten")
+  end)
+
   t.it("rebuilds when a header changes (depfile tracking)", function()
     local cache_before = cache.new(util.join(root, ".luamake/cache.lua"))
     local sig_before = cache_before:get("file:app:src/main.c").sig
@@ -226,6 +240,42 @@ int mathx_add(int a, int b) { return a + b + 1; }
     build.build(project, { project:get("app") }, { jobs = 2 })
     local cache_after = cache.new(util.join(root, ".luamake/cache.lua"))
     t.ok(cache_after:get("file:app:src/main.c").sig ~= sig_before, "flag change invalidates")
+  end)
+
+  t.it("rebuilds when the preprocessing environment changes", function()
+    local dir = fixture("environment")
+    util.remove_all(dir, ROOT)
+    write(dir, "xmake.lua", [[
+target("app")
+    set_kind("binary")
+    add_files("main.c")
+    set_outputdir("build/bin")
+]])
+    write(dir, "main.c", "int main(void) { return 0; }\n")
+    require("luamake.glob").invalidate()
+    local lua = util.shell_quote(util.interpreter())
+    local lm = util.shell_quote(util.absolute(util.join(ROOT, "bin/luamake")))
+    local function build_with(env_prefix)
+      local ok = util.exec("cd " .. util.shell_quote(dir) .. " && "
+        .. env_prefix .. lua .. " " .. lm .. " -P . build >/dev/null 2>&1")
+      t.ok(ok, "build succeeds")
+    end
+    build_with("")
+    local cache_path = util.join(dir, ".luamake/cache.lua")
+    local sig1 = cache.new(cache_path):get("file:app:main.c").sig
+    local extra = util.join(dir, "extra-include")
+    util.mkdir_p(extra)
+    local env_prefix = "CPATH=" .. util.shell_quote(extra) .. " "
+    build_with(env_prefix)
+    local sig2 = cache.new(cache_path):get("file:app:main.c").sig
+    t.ok(sig2 ~= sig1, "CPATH change invalidates the compile signature")
+    local obj = util.trim(util.exec_capture("find " .. util.shell_quote(util.join(dir, "build"))
+      .. " -name '*.o' 2>/dev/null | head -1") or "")
+    t.ok(obj ~= "", "an object file exists")
+    local before = util.exec_capture("stat -c %y " .. util.shell_quote(obj))
+    build_with(env_prefix)
+    local after = util.exec_capture("stat -c %y " .. util.shell_quote(obj))
+    t.eq(before, after, "unchanged environment is up to date")
   end)
 
   t.it("builds a working shared library", function()

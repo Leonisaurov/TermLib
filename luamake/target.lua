@@ -92,6 +92,12 @@ function Target:set_kind(kind)
   return self
 end
 
+--- Cosmetic grouping (IDE menus, install sections): recorded only.
+function Target:set_group(name)
+  self.group = name
+  return self
+end
+
 function Target:add_files(...) append_all(self.files, ...); return self end
 function Target:add_options(...)
   self.option_names = self.option_names or {}
@@ -309,6 +315,15 @@ function Target:set_prefixname(name) self.prefixname = name; return self end
 function Target:set_suffixname(name) self.suffixname = name; return self end
 function Target:set_toolchains(name) self.toolchain = name; return self end
 function Target:set_toolchain(name) self.toolchain = name; return self end
+function Target:set_lua_backend(name)
+  name = tostring(name)
+  if name ~= "lua" and name ~= "luajit" and name ~= "luanc" then
+    error("target '" .. self.name .. "': invalid Lua backend '" .. name
+      .. "' (expected lua, luajit or luanc)", 2)
+  end
+  self.lua_backend = name
+  return self
+end
 function Target:set_runtimes(name) self.runtimes = name; return self end
 
 function Target:remove_files(...)
@@ -344,6 +359,8 @@ function Target:after_run(...) self.hooks.after_run = last_function(...); return
 function Target:on_config(...) self.hooks.config = last_function(...); return self end
 function Target:on_load(...) self.hooks.load = last_function(...); return self end
 function Target:on_link(...) self.hooks.link = last_function(...); return self end
+function Target:before_link(...) self.hooks.before_link = last_function(...); return self end
+function Target:after_link(...) self.hooks.after_link = last_function(...); return self end
 function Target:on_install(...) self.hooks.install = last_function(...); return self end
 function Target:before_install(...) self.hooks.before_install = last_function(...); return self end
 function Target:after_install(...) self.hooks.after_install = last_function(...); return self end

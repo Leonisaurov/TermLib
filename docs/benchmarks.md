@@ -98,6 +98,27 @@ and 12.4 s because file globbing listed the whole tree (including
 `build/`) for every `src/**.lua` pattern; walking only the pattern's literal
 prefix brought project loading from 5.2 s to 2.5 ms.
 
+## G10: LuaMake interpreted vs native vs Xmake (2026-12-21)
+
+Same small C project (`target("hello") set_kind("binary") add_files("main.c")`),
+same gcc, median of 3 runs on one Linux x86-64 host. Interpreted =
+`lua bin/luamake`; native = LuaMake compiled by LuaNC (dynamic mode, -O1);
+Xmake = reference 3.1.3 with its package repo. Wall clock, seconds:
+
+| Tool | Startup | Clean build | No-op rebuild |
+| --- | ---: | ---: | ---: |
+| luamake (interpreted) | 0.006 | 0.030 | 0.029 |
+| luamake (native, LuaNC) | 0.005 | 0.028 | 0.027 |
+| Xmake 3.1.3 | 0.069 | 0.266 (plus 0.225 configure) | 0.248 |
+
+The native and interpreted LuaMake are within a few milliseconds of each
+other; Xmake pays its configure step and a heavier startup. Peak RSS is not
+reported for this run: without GNU time, `wait4` counts the pages a child
+inherits from the forking parent before `exec`, which makes short-lived
+processes look identical and inflated. The historically recorded LuaMake RSS
+(~14 MB) in the sections above stays as the measured value; Xmake's rows here
+are ~18 MB and are indicative only.
+
 ## Competitive benchmark: luamake vs Xmake (sv, Linux x86_64)
 
 `benchmarks/competitive.py` builds the same pinned external project with both
@@ -370,3 +391,47 @@ scan reports `truncated = true`.
   compaction percentiles only).
 
 These are gaps, not estimates.
+
+
+## Product engineering round (2026-12-24, branch `feat/product-engineering`)
+
+See `docs/HANDOFF_PRODUCT_ENGINEERING.md` for full tables, methodology and
+variability. Summary (medians, Lua 5.4, Linux x86-64, shared host):
+
+- TermLib render full paint 200x60: 2600 -> 1200 µs (2.17x); diff 1353 ->
+  1036 µs; app headless frame 5230 -> 3650 µs; list draw 4696 -> 2496 µs;
+  scroll view 1005 -> 250 µs; peak RSS 18.4 -> 15.3 MB.
+- Controlled idle loop: 1.279 -> 0.570 µs/tick; size polls 602 -> 302.
+- LuaMake no-op: compiler/linker invocations 5 -> 0; cache and
+  `compile_commands.json` not rewritten; single-file edit compiler calls
+  3 -> 2; generic project init/package/relocation fixed.
+- Studio PTY: startup 74 -> 66 ms, idle CPU 130 -> 80 ms per 2 s, RSS
+  8168 -> 7040 KB.
+- Reproduce with `python3 benchmarks/product_bench.py --repeat 3 --json`.
+
+
+## Product engineering round 2 (2026-12, branch `feat/product-engineering`)
+
+Full tables, representative workloads, budgets and methodology are in
+[PRODUCT_BUDGETS.md](PRODUCT_BUDGETS.md). Summary vs `2557f95`:
+
+- LuaMake 10-TU no-op median 34.1 -> 26.5 ms; external execs per no-op
+  16 -> 10 (5 shell probes); depfile parse 3000 paths 32.3 -> 7.8 ms;
+  one-file edit 145 -> 131 ms; header edit 273 -> 256 ms; clean -j4
+  282 -> 267 ms. No-op compiler calls remain 0 and cache/toolchain/
+  compile_commands rewrites remain 0. Process jobs share one temp directory
+  per process with shell-free cleanup and adaptive scheduler polling.
+- TermLib representative workloads: fill+box 2367 -> 345 us; 200k Unicode
+  list 3430 -> 1312 us; 1M styled VirtualList 1441 -> 752 us; 100k Table
+  1136 -> 416 us; plain 3 KB input 5663 -> 1709 us; mixed 5 KB input
+  2854 -> 1326 us; realistic headless app 251 -> 210 ms; ASCII sanitize
+  64 -> 23 us; ASCII fit 58 -> 27 us. Micro full/diff render and editor
+  insert stay within noise of the previous round.
+- Studio: startup ~55 ms, idle CPU 70 -> 50-60 ms per 2 s, RSS 7520 ->
+  6992 KB; quit kills/cleans active jobs; OSC 52 clipboard copy is opt-in.
+- Distribution: TermLib source archive now actually excludes nested
+  `build/`/cache artifacts: 8.73 MB / 511 members -> 2.40 MB / 501 members;
+  LuaMake 182 KB / 129 members; archives byte-identical across umasks.
+- Enforced by `python3 tools/check_product_budgets.py --repeat 2` (45 budgets
+  in the local run) and `tests/dist_product.py` (deterministic archives,
+  upgrade/repair, manifest confinement).

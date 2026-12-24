@@ -52,9 +52,11 @@ function M.new_definition(name)
   return {
     name = name,
     urls = {},
+    ext_sources = {},
     versions = {},
     deps = {},
     configs = {},
+    patches = {},
     exports = { includedirs = {}, linkdirs = {}, links = {}, defines = {},
       cflags = {}, cxxflags = {}, ldflags = {}, syslinks = {} },
     hooks = {},
@@ -69,14 +71,94 @@ function M.new_proxy(def)
   function proxy:set_homepage(text) def.homepage = text end
   function proxy:set_license(text) def.license = text end
   function proxy:set_author(text) def.author = text end
-  function proxy:add_urls(...) append(def.urls, ...) end
-  function proxy:set_urls(...) def.urls = { ... } end
+  -- Xmake keeps the option table attached to its URL:
+  -- add_urls(url, {version = function ...}) transforms $(version) for that
+  -- URL only.
+  local function add_urls(_, ...)
+    local args = { ... }
+    local i = 1
+    while i <= #args do
+      local item = args[i]
+      if type(item) == "table" then
+        def.urls[#def.urls + 1] = item
+        i = i + 1
+      elseif type(item) == "string" then
+        local opt = args[i + 1]
+        if type(opt) == "table" then
+          local entry = { url = item }
+          for key, value in pairs(opt) do entry[key] = value end
+          def.urls[#def.urls + 1] = entry
+          i = i + 2
+        else
+          def.urls[#def.urls + 1] = item
+          i = i + 1
+        end
+      else
+        i = i + 1
+      end
+    end
+  end
+  function proxy:add_urls(...) add_urls(proxy, ...) end
+  function proxy:set_urls(...)
+    def.urls = {}
+    add_urls(proxy, ...)
+  end
   function proxy:add_versions(version, hash)
     def.versions[tostring(version)] = hash and tostring(hash) or nil
   end
+  -- add_extsources("apt::libxcb1-dev", "pkgconfig::xcb"): system alternatives
+  -- to building the package. Only pkgconfig:: is acted on (the system package
+  -- manager names a package LuaMake cannot query portably).
+  function proxy:add_extsources(...)
+    for _, item in ipairs({ ... }) do
+      def.ext_sources[#def.ext_sources + 1] = tostring(item)
+    end
+  end
   function proxy:add_versionfiles() end
   function proxy:add_configs(name, opt) def.configs[name] = opt or {} end
-  function proxy:add_deps(...) append(def.deps, ...) end
+  function proxy:add_deps(...)
+    local args = { ... }
+    local index = 1
+    while index <= #args do
+      local item = args[index]
+      if type(item) == "table" and not item.name then
+        -- Options of the preceding dependency: add_deps("x", {configs = ...})
+        local previous = def.deps[#def.deps]
+        if type(previous) == "string" then
+          local name, constraint = previous:match("^(%S+)%s*(.*)$")
+          def.deps[#def.deps] = {
+            name = name,
+            constraint = constraint ~= "" and constraint or nil,
+            configs = item.configs,
+            optional = item.optional,
+          }
+        end
+      else
+        def.deps[#def.deps + 1] = item
+      end
+      index = index + 1
+    end
+  end
+  -- add_patches([version], patchfile, sha256): the patch is applied to the
+  -- extracted source before on_install. Accepted in both Xmake forms.
+  function proxy:add_patches(...)
+    local args = { ... }
+    local sha256
+    if type(args[#args]) == "string" and args[#args]:match("^%x+$") and #args[#args] == 64 then
+      sha256 = table.remove(args)
+    end
+    local version, file
+    if #args >= 2 then
+      version, file = tostring(args[1]), args[2]
+    else
+      file = args[1]
+    end
+    def.patches[#def.patches + 1] = {
+      version = version,
+      file = tostring(file),
+      sha256 = sha256,
+    }
+  end
   function proxy:set_kind(kind, opt)
     def.kind = kind
     def.kind_options = opt or {}
@@ -165,6 +247,7 @@ local function os_helpers()
     mv = function(src, dst) osops.mv(src, dst) end,
     rm = function(path) osops.rm(path) end,
     tryrm = function(path) osops.tryrm(path) end,
+    trycp = function(src, dst) return osops.trycp(src, dst) end,
     mkdir = function(path) util.mkdir_p(path) end,
     isfile = function(path) return util.is_file(path) end,
     is_file = function(path) return util.is_file(path) end,
@@ -186,6 +269,7 @@ local function os_helpers()
       return dirs
     end,
     curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
+    tmpfile = function() return os.tmpname() end,
     execv = function(program, args)
       local cmd = util.shell_quote(program)
       for _, value in ipairs(args or {}) do cmd = cmd .. " " .. util.shell_quote(tostring(value)) end
@@ -281,6 +365,30 @@ function M.load(path)
     package_end = function() end,
   }, { __index = platform_helpers() }))
   env.os = os_helpers()
+  -- Xmake's warning print: stderr, never a build failure.
+  env.wprint = function(...)
+    local parts = {}
+    for index = 1, select("#", ...) do parts[index] = tostring((select(index, ...))) end
+    io.stderr:write(table.concat(parts), "\n")
+  end
+  -- Xmake definitions resolve patch paths with os.scriptdir().
+  local scriptdir = util.dirname(path)
+  env.os.scriptdir = function() return scriptdir end
+  -- includes() inside a package definition loads helper files (boost ships
+  -- its library list in libs.lua) in the same DSL environment.
+  env.includes = function(...)
+    for _, item in ipairs({ ... }) do
+      local p = tostring(item)
+      if not util.is_absolute(p) then p = util.join(scriptdir, p) end
+      if util.is_dir(p) then p = util.join(p, "xmake.lua") end
+      if not util.exists(p) then
+        error("includes: cannot find " .. p, 0)
+      end
+      local chunk = load_chunk(p, env)
+      local ok, err = pcall(chunk)
+      if not ok then error(err, 0) end
+    end
+  end
   env.io = io_helpers()
   env.path = {
     join = util.join, directory = util.dirname, filename = util.basename,
@@ -320,6 +428,7 @@ function M.load(path)
   if not ok then error("error loading package definition " .. path .. ": " .. tostring(err), 0) end
   if not def then error("package definition has no package() name: " .. path, 0) end
   def.path = path
+  def.scriptdir = util.dirname(path)
   return def
 end
 
@@ -332,6 +441,53 @@ local function config_value(def, configs, name)
   local spec = def.configs[name]
   if spec and spec.default ~= nil then return spec.default end
   return nil
+end
+
+-- Xmake package scripts treat package:version() as a version object with
+-- comparison methods (sol2 calls version():ge("3.3")), while string methods
+-- must keep working. The object forwards everything it does not define to
+-- string, with the raw version as the string.
+local version_methods = {}
+local function version_compare(a, b)
+  local semver = require("luamake.semver")
+  a, b = tostring(a), tostring(b)
+  if semver.valid(a) and semver.valid(b) then return semver.compare(a, b) end
+  return a < b and -1 or (a > b and 1 or 0)
+end
+for method, test in pairs({
+  ge = function(c) return c >= 0 end,
+  gt = function(c) return c > 0 end,
+  le = function(c) return c <= 0 end,
+  lt = function(c) return c < 0 end,
+  eq = function(c) return c == 0 end,
+  ne = function(c) return c ~= 0 end,
+}) do
+  version_methods[method] = function(self, other)
+    return test(version_compare(self.raw, tostring(other)))
+  end
+end
+for _, field in ipairs({ "major", "minor", "patch" }) do
+  version_methods[field] = function(self)
+    local parsed = require("luamake.semver").parse(self.raw)
+    return parsed and parsed[field] or nil
+  end
+end
+
+function M.version_object(raw)
+  raw = tostring(raw)
+  return setmetatable({ raw = raw }, {
+    __tostring = function(self) return self.raw end,
+    __concat = function(a, b) return tostring(a) .. tostring(b) end,
+    __index = function(self, key)
+      local method = version_methods[key]
+      if method then return method end
+      local string_method = string[key]
+      if type(string_method) == "function" then
+        return function(_, ...) return string_method(self.raw, ...) end
+      end
+      return string_method
+    end,
+  })
 end
 
 function M.new_package(def, prefix, version, configs, opts)
@@ -347,7 +503,7 @@ function M.new_package(def, prefix, version, configs, opts)
   }
 
   function pkg:name() return def.name end
-  function pkg:version() return version end
+  function pkg:version() return M.version_object(version) end
   function pkg:installdir(...)
     local dir = util.join(prefix, ...)
     -- Xmake package scripts copy into installdir("include") before it exists;
@@ -360,6 +516,7 @@ function M.new_package(def, prefix, version, configs, opts)
     return config_value(def, configs, name)
   end
   function pkg:is_debug() return (opts.mode or "release") == "debug" end
+  function pkg:debug() return pkg:is_debug() end
   function pkg:is_plat(name)
     local host = require("luamake.toolchain").os()
     if name == "osx" then name = "macosx" end
@@ -367,6 +524,22 @@ function M.new_package(def, prefix, version, configs, opts)
   end
   function pkg:is_arch(name)
     return name == require("luamake.toolchain").arch()
+  end
+  -- Toolchain queries from package recipes: LuaMake builds with the host
+  -- cc/cxx, so only that family (and the shared binutils) is reported.
+  function pkg:has_tool(kind, ...)
+    local cc = tostring(opts.cc or os.getenv("CC") or "cc"):lower()
+    local family = cc:find("clang", 1, true) and "clang" or "gcc"
+    local tools = family == "clang"
+      and { clang = true, clangxx = true, ["clang-cl"] = true }
+      or { gcc = true, gxx = true }
+    for _, name in ipairs({ "ld", "lld", "ar", "ranlib", "strip", "sh", "mm", "as", "nasm", "yasm" }) do
+      tools[name] = true
+    end
+    for _, name in ipairs({ ... }) do
+      if tools[tostring(name)] then return true end
+    end
+    return false
   end
   function pkg:is_mode(name) return name == (opts.mode or "release") end
   function pkg:is_cross() return false end
@@ -384,12 +557,31 @@ function M.new_package(def, prefix, version, configs, opts)
   function pkg:buildhash() return opts.buildhash or "" end
   function pkg:buildir() return opts.srcdir or "." end
   function pkg:sourcedir() return opts.srcdir or "." end
+  function pkg:scriptdir() return def.scriptdir or "." end
+  -- No git ref is tracked for the install driver: archive versions are the
+  -- normal case, and recipes use this only to skip version-specific branches.
+  function pkg:gitref() return nil end
   function pkg:dep(name)
     local dep = (opts.deps or {})[name]
     if not dep then error("package dependency not resolved: " .. tostring(name), 0) end
     return dep
   end
+  function pkg:addenv(name, ...)
+    -- Recorded for completeness: the install driver exports the prefix by
+    -- scanning it, so an environment entry is informational only.
+    def.exports.env = def.exports.env or {}
+    local list = def.exports.env[name] or {}
+    for _, value in ipairs({ ... }) do list[#list + 1] = tostring(value) end
+    def.exports.env[name] = list
+  end
   function pkg:_record_engine(name) pkg._engines[name] = true end
+  -- Runtime package:add() used by on_load/on_install hooks (deps, links...).
+  function pkg:add(kind, ...)
+    pkg._added = pkg._added or {}
+    local list = pkg._added[kind] or {}
+    for _, item in ipairs({ ... }) do list[#list + 1] = item end
+    pkg._added[kind] = list
+  end
   function pkg:engines()
     local list = {}
     for name in pairs(pkg._engines) do list[#list + 1] = name end
@@ -454,6 +646,16 @@ tools["package.tools.cmake"] = {
       "-DCMAKE_INSTALL_PREFIX=" .. prefix,
       "-DCMAKE_BUILD_TYPE=" .. (package:is_debug() and "Debug" or "Release"),
       "-DCMAKE_POSITION_INDEPENDENT_CODE=ON" }
+    -- Dependencies installed earlier in the graph are findable by CMake:
+    -- without this, find_package(nlohmann_json) only sees the system.
+    local prefixes = {}
+    for _, dep in pairs(package._opts and package._opts.deps or {}) do
+      if dep.prefix then prefixes[#prefixes + 1] = dep.prefix end
+    end
+    if #prefixes > 0 then
+      table.sort(prefixes)
+      args[#args + 1] = "-DCMAKE_PREFIX_PATH=" .. table.concat(prefixes, ";")
+    end
     for _, config in ipairs(configs or {}) do args[#args + 1] = config end
     execv("cmake", args)
     execv("cmake", { "--build", builddir, "--parallel" })
@@ -523,6 +725,50 @@ tools["package.tools.xmake"] = {
     package:_record_engine("xmake")
   end,
 }
+
+-- Boost's own build system, used by the boost recipe when cmake is off. It is
+-- the upstream b2 tool, not an emulation of Xmake internals: bootstrap the
+-- source tree, point it at the host C++ compiler and install headers and
+-- static libraries into the package prefix. Optional compressors are disabled
+-- (no dependency wiring here), which the recipe's default configs do not need.
+-- Xmake's `import("b2.install")` returns the function itself, so this entry is
+-- callable, not a table.
+tools["b2.install"] = function(package, args, opt)
+    opt = opt or {}
+    local prefix = package:installdir()
+    local cxx = os.getenv("CXX") or "g++"
+    local toolset = cxx:find("clang", 1, true) and "clang" or "gcc"
+    util.write_file("user-config.jam", string.format("using %s : : %s ;\n", toolset, cxx))
+    if not util.exists("b2") and util.exists("bootstrap.sh") then
+      if not util.exec("./bootstrap.sh --prefix=" .. util.shell_quote(prefix)
+        .. " --without-icu") then
+        error("boost bootstrap failed", 2)
+      end
+    end
+    if not util.exists("b2") then error("b2 was not bootstrapped", 2) end
+    local jobs = tostring(opt.jobs or 4)
+    local argv = {
+      "--prefix=" .. prefix,
+      "--libdir=" .. prefix .. "/lib",
+      "-d2", "-j" .. jobs, "--hash", "-q",
+      "--layout=tagged-1.66",
+      "--user-config=user-config.jam",
+      "install",
+      "threading=multi",
+      "link=static",
+      "variant=" .. (package:is_debug() and "debug" or "release"),
+      "-sNO_ZLIB=1", "-sNO_BZIP2=1", "-sNO_LZMA=1", "-sNO_ZSTD=1",
+    }
+    if not util.exec("./b2 " .. table.concat(argv, " ")) then
+      error("b2 install failed", 2)
+    end
+    package:_record_engine("b2")
+end
+
+-- The boost recipe's on_load adds one link name per configured library; the
+-- installed prefix is scanned for its real libraries afterwards, so this shim
+-- only has to keep the definition loadable.
+tools["b2.load"] = function() end
 
 tools["package.tools.meson"] = {
   install = function(package, args, opt)

@@ -394,6 +394,8 @@ function Project:make_env(script_path)
     isdir = function(path) return util.is_dir(path) end,
     is_dir = function(path) return util.is_dir(path) end,
     curdir = function() return (util.exec_capture("pwd") or "."):gsub("%s+$", "") end,
+    -- Directory of the script being evaluated (Xmake semantics).
+    scriptdir = function() return project._script_dir or project.rootdir end,
     default_njob = function()
       local count = tonumber(((util.exec_capture("nproc") or ""):match("%d+")))
       return count or 4
@@ -545,6 +547,11 @@ function Project:make_env(script_path)
   end
 
   env.set_project = function(name) project.name = name end
+  -- Target grouping is cosmetic (IDE/menu organisation): record it.
+  env.set_group = function(name)
+    if current then return current:set_group(name) end
+    project.group = name
+  end
   env.set_version = function(version, opt)
     project.version = version
     if type(opt) == "table" and opt.build then
@@ -911,6 +918,18 @@ function Project:make_env(script_path)
     end
   end
 
+  -- LOVE Native (experimental, opt-in): set_framework("love") selects it and
+  -- love_project{} configures it. It is never an auto-detected default, and
+  -- every other framework keeps working unchanged.
+  env.set_framework = function(name)
+    if name ~= "love" then error("unknown framework: " .. tostring(name), 2) end
+    project.framework = name
+  end
+  env.love_project = function(desc)
+    if type(desc) ~= "table" then error("love_project() expects a table", 2) end
+    project.love = desc
+  end
+
   env.add_repositories = function(...)
     for _, item in ipairs({ ... }) do
       if type(item) == "table" then
@@ -945,12 +964,13 @@ function Project:make_env(script_path)
     "on_run", "on_build", "before_build", "after_build",
     "before_run", "after_run", "on_config", "on_install", "on_clean",
     "before_install", "after_install", "before_clean", "after_clean",
+    "before_link", "after_link",
     "add_links", "add_linkdirs", "add_syslinks", "add_rpathdirs",
     "set_warnings", "set_optimize", "set_symbols", "set_targetdir",
     "set_basename", "set_prefixname", "set_suffixname", "add_options",
     "set_rundir", "set_runargs", "set_strip", "set_fpmodels", "set_encodings", "set_exceptions",
     "set_extension", "set_runtimes",
-    "add_headerfiles", "add_generator", "set_installdir",
+    "add_headerfiles", "add_generator", "set_installdir", "set_lua_backend",
   }
   for _, name in ipairs(target_fns) do
     env[name] = function(...)

@@ -1,3 +1,41 @@
+# G11 verification matrix
+
+Branch `integration/g10-luanc` (PR #1). PASS means the command ran and
+succeeded on this branch; a documented limitation is named, never counted as
+PASS.
+
+| Item | Status | Evidence | Commit |
+| --- | --- | --- | --- |
+| LuaMake contract, four modalities | PASS | g10 workflow 50773221605: conventional, native, native + LuaNC backend and native with every interpreter masked, each exactly 22/22, exit 0, no tolerated failure | bc6a7b2 |
+| Native distribution | PASS | g10 workflow 50773221605: built and verified, installed with the artifact's own installer, unpacked tree deleted, prefix relocated, C and Lua projects, package from a local repository, `luanc-run`, explicit AOT, six apps on a PTY (expected marker, reaction to a key or resize, exit 0, termios restored, idle CPU 0-7%), complete uninstall to empty | bc6a7b2 |
+| Studio E2E repeated | PASS | ten runs green in 50773221605 after the EOF-wait race fix (the app closes the terminal before the LSP shutdown; the test polled too early). The mandatory single Studio E2E runs in the matrix job | bc6a7b2 |
+| TermLib suite (six families) | PASS | matrix run 50773229507: six Lua families, Studio E2E, real terminals, ARM64 glibc and Bionic | bc6a7b2 |
+| External corpus (30 pinned) | 23 equivalent of 30 | final campaign 50790488715 on the code-final commit: 27 Xmake-buildable, 24 LuaMake-built, 23 equivalent; the other 7 causes are in `external-projects.md`. `raylib-xmake-starter` was equivalent in two earlier rounds (union: 24) | 5c6d516 |
+
+# G10 verification matrix
+
+Branch `integration/g10-luanc`. PASS means the command ran and succeeded on
+this branch; a documented limitation is named, never counted as PASS.
+
+| Item | Status | Evidence | Commit |
+| --- | --- | --- | --- |
+| TermLib suite (Lua 5.4) | PASS | `lua tests/run.lua`: 696 passed, 0 failed | 615d63d |
+| TermLib suite (six families) | PASS | matrix run 50725430426: all six Lua families, Studio E2E, real terminals, ARM64 glibc and Bionic | 489aecf |
+| LuaNC unit suite | PASS | `lua5.4 compiler/tests/run_tests.lua`: 93 passed | 615d63d |
+| LuaNC differential | PASS | `lua5.4 compiler/tests/run_differential.lua`: 24 passed | 615d63d |
+| LuaNC Native Dynamic | PASS | `lua5.4 compiler/tests/run_dynamic_tests.lua`: 5 passed | 615d63d |
+| LuaMake contract, conventional | PASS | `tests/luanc_contract.lua`: 22/22 | 615d63d |
+| LuaMake contract, native + LuaNC backend | PASS | `tools/g10_native_contract.lua`: 22/22 | 615d63d |
+| LuaMake contract, plain native | PARTIAL | 20/22: the two dynamic-require checks need `package.path` search (L-007) | 615d63d |
+| Native with every interpreter masked | PARTIAL | no interpreter invoked; same two L-007 checks | 615d63d |
+| Native applications | PARTIAL | six compile and render on a PTY; none exits on a key (runtime `io.stdin:read` does not block) | 615d63d |
+| ARM64 Bionic | PASS | run 50725430426 (the earlier failure was the test fixture's `/bin/sh`, now the real shell) | 489aecf |
+| External corpus (30 pinned) | 22 equivalent of 30 after the fixes | `corpus/g10_manifest.lua`, campaign 50710840593; remaining causes in `external-projects.md` | 108f486 |
+| Security audit | PASS (2 partials documented) | `docs/G10_SECURITY_AUDIT.md` | 615d63d |
+| Performance comparison | PASS | `docs/benchmarks.md` G10 table: native 28 ms, interpreted 30 ms, Xmake 266 ms on the same C project; RSS not attributable with the local harness | 5ef9060 |
+| Studio repeated E2E | REPRODUCED, CAUSE NOT ATTRIBUTED | ten sequential runs in CI: run 9 failed at the final Ctrl-Q (process alive, code None) | 69ae5c6 |
+| Native distribution | PASS | `termlib-native-0.5.0-dev.tar.gz`: 41 files verified; install, consumer C build+run without PATH setup, uninstall leaves 0 entries | a109118 |
+
 # G9 verification matrix
 
 Every row was executed on this tree unless it says otherwise. PASS means the

@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   interpreters:
     name: Lua ${{ matrix.lua }}
@@ -67,6 +70,8 @@ jobs:
           echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
           "$HOME/.local/luals/bin/lua-language-server" --version
       - run: python3 tests/studio_e2e.py
+      - run: python3 tests/studio_love_e2e.py
+      - run: python3 tests/studio_process_e2e.py
 
   terminals:
     name: Real terminals (tmux, kitty, foot)
@@ -103,7 +108,11 @@ jobs:
     # Real Bionic validation in a Termux userland (Android libc), ARM64 under
     # QEMU in CI - never on the development host. The checkout is copied into
     # the container's writable home because the Termux entrypoint runs as its
-    # own user, then the full suite runs on the Termux Lua 5.4.
+    # own user, then the full suite runs on the Termux Lua 5.4. The image
+    # `pkg` re-picks a random mirror on every invocation (one returned 429 Too
+    # Many Requests), so TERMUX_PKG_NO_MIRROR_SELECT keeps the pinned official
+    # mirror; openssl is installed explicitly because git and ssh-keygen link
+    # against libcrypto.
     name: ARM64 Android Bionic (Termux, QEMU)
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -115,5 +124,8 @@ jobs:
           docker run --rm --platform linux/arm64 \
             -v "$PWD:/work:ro" termux/termux-docker:aarch64 \
             bash -c 'cp -a /work "$HOME/project" && cd "$HOME/project" \
-              && pkg update -y && pkg install -y lua54 make clang sqlite git \
+              && printf "deb https://packages.termux.dev/apt/termux-main stable main\n" > "$PREFIX/etc/apt/sources.list" \
+              && rm -f "$PREFIX"/etc/apt/sources.list.d/* \
+              && export TERMUX_PKG_NO_MIRROR_SELECT=1 \
+              && pkg update -y && pkg install -y lua54 make clang sqlite git openssl \
               && lua5.4 tests/run.lua'

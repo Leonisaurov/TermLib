@@ -45,12 +45,27 @@ local function write(rel, content)
   util.write_file(util.join(PROJECT, rel), content)
 end
 
+-- The build tool under test. By default it is bin/luamake launched by the
+-- interpreter running this script; LUAMAKE_LAUNCHER points the same checks
+-- at a different launcher (a natively compiled LuaMake) without changing any
+-- expectation.
+local LAUNCHER = os.getenv("LUAMAKE_LAUNCHER")
+
+local function tool_command()
+  if LAUNCHER and LAUNCHER ~= "" then
+    return util.shell_quote(LAUNCHER)
+  end
+  return util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(root .. "/bin/luamake")
+end
+
 -- The CLI is invoked through one shell; append the exit code so a failure is
 -- distinguishable from a successful command with empty output.
 local function cli(args, dir_)
+  local extra = os.getenv("LUAMAKE_FLAGS") or ""
+  if extra ~= "" then extra = " " .. extra end
   local cmd = "cd " .. util.shell_quote(dir_ or PROJECT) .. " && "
-    .. util.shell_quote(util.interpreter()) .. " " .. util.shell_quote(root .. "/bin/luamake")
-    .. " -P " .. util.shell_quote(dir_ or PROJECT) .. " " .. args
+    .. tool_command()
+    .. " -P " .. util.shell_quote(dir_ or PROJECT) .. extra .. " " .. args
     .. " 2>&1; echo __EXIT__:$?"
   local out = util.exec_capture(cmd) or ""
   local code = tonumber(out:match("__EXIT__:(%d+)%s*$") or "-1")

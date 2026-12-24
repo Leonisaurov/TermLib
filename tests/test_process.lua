@@ -138,6 +138,17 @@ t.describe("process engine", function()
     t.eq(manager.stats.failed, expected_failed)
   end)
 
+  t.it("removes the shared temporary directory after the last job", function()
+    local job = process.spawn("true")
+    local dir = job.dir
+    t.ok(dir ~= nil and dir ~= "", "temporary directory recorded")
+    job:wait()
+    job:cleanup()
+    local leftover = io.open(dir .. "/.", "r")
+    if leftover then leftover:close() end
+    t.eq(leftover, nil, "temporary directory was removed")
+  end)
+
   t.it("manages several concurrent jobs", function()
     local manager = process.manager{ max_jobs = 3 }
     local started = 0

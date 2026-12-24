@@ -8,6 +8,7 @@
 --   LUAMAKE_PKG_PREFIX   install prefix (package:installdir())
 --   LUAMAKE_PKG_VERSION  resolved version
 --   LUAMAKE_PKG_CONFIGS  Lua file returning the configuration table
+--   LUAMAKE_PKG_DEPS     Lua file returning the dependency manifests
 --   LUAMAKE_PKG_RESULT   where to write { engines = {...} }
 --   LUAMAKE_PKG_MODE     debug/release
 
@@ -46,15 +47,68 @@ if configs_path then
   configs = require("luamake.evaluator").load_data(text, "@configs") or {}
 end
 
+local deps = {}
+local deps_path = os.getenv("LUAMAKE_PKG_DEPS")
+if deps_path then
+  local text = require("luamake.util").read_file(deps_path)
+  deps = require("luamake.evaluator").load_data(text, "@deps") or {}
+  -- package:dep(name) returns a package-like object; fetch() gives its
+  -- install manifest (includedirs, linkdirs, links, ...), as in Xmake.
+  for _, dep in pairs(deps) do
+    if type(dep) == "table" and dep.fetch == nil then
+      dep.fetch = function(self) return self end
+    end
+  end
+end
+
 local pkg = pkgdef.new_package(def, prefix, version, configs, {
   mode = os.getenv("LUAMAKE_PKG_MODE") or "release",
   srcdir = ".",
+  deps = deps,
 })
+
+-- on_load runs before on_install, as in Xmake: it may add deps or links.
+if def.hooks.load then
+  local okload, loaderr = pcall(def.hooks.load, pkg)
+  if not okload then io.stderr:write("on_load failed: ", tostring(loaderr), "\n") end
+end
 
 local fn = def.hooks.install
 if not fn then
   io.stderr:write("package " .. tostring(def.name) .. " has no on_install\n")
   os.exit(1)
+end
+
+-- Apply the version-matching patches before the recipe runs, like Xmake.
+do
+  local semver = require("luamake.semver")
+  local sha256 = require("luamake.sha256")
+  local util = require("luamake.util")
+  for _, patch in ipairs(def.patches or {}) do
+    local applies = true
+    if patch.version and patch.version ~= "" then
+      local ok, matched = pcall(semver.satisfies, version, patch.version)
+      applies = ok and matched or false
+    end
+    if applies then
+      local file = patch.file
+      if not util.is_absolute(file) then file = def.scriptdir .. "/" .. file end
+      local data = util.read_file(file)
+      if not data then
+        io.stderr:write("patch not found: ", tostring(file), "\n")
+        os.exit(1)
+      end
+      if patch.sha256 and sha256.sha256(data) ~= patch.sha256 then
+        io.stderr:write("patch checksum mismatch: ", tostring(file), "\n")
+        os.exit(1)
+      end
+      local okpatch, code = os.execute("patch -p1 -i " .. util.shell_quote(file))
+      if not (okpatch == true or okpatch == 0) then
+        io.stderr:write("patch failed (", tostring(code), "): ", tostring(file), "\n")
+        os.exit(1)
+      end
+    end
+  end
 end
 
 local ok, err = pcall(fn, pkg)

@@ -122,6 +122,25 @@ Legend: ✅ compatible · 🟡 partial / different semantics · ❌ incompatible
 | MSVC / Windows toolchain | ❌ | POSIX shell assumed |
 | Rust / Go / other languages | ⬜ | extension point: source-language dispatch in `build.lua` |
 
+## Public compatibility vs Xmake internals
+
+LuaMake implements the public Xmake interface: `xmake.lua` project files,
+the documented package DSL and the `package.tools.*` helpers. Some recipes
+depend on Xmake's own implementation modules instead; that is a different
+category, not a compatibility bug.
+
+| Observable | Depends on | Category |
+| --- | --- | --- |
+| benchbox: Boost built with CMake | xmake-repo's private `cmake/install.lua` helper | Xmake-repo internals |
+| xmake-template | its project imports `core.project.config` | Xmake core internals |
+| recipes that shell out to `xmake` | the `xmake` binary | package interoperability: `LUAMAKE_XMAKE` runs the reference binary, recorded as such |
+| ttp `add_requires("tbox dev")` | a git-branch package version | an Xmake package feature LuaMake does not implement; Xmake cannot build that pin either |
+| Termina / raylib | system GL/X11/xcb libraries | environment (Xmake fails too for Termina) |
+
+When a recipe legitimately needs Xmake, the reference binary may be used and
+the result is reported as interoperability, never as a native implementation.
+Reimplementing Xmake's internal modules is out of scope.
+
 ## TermLib-side platform notes
 
 | Platform | TermLib | luamake |

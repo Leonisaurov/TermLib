@@ -438,6 +438,9 @@ end
 function App:loop()
   local last_w, last_h = self.terminal:size()
   local ticks = 0
+  -- stty size is a subprocess: checking every tick would idle at several
+  -- shells/second. 1 s keeps resize responsive without the idle cost.
+  local SIZE_CHECK_TICKS = 10
   while self.running do
     if self.dirty then self:draw() end
     local chunk = self.terminal:read(1)
@@ -453,7 +456,7 @@ function App:loop()
     end
 
     ticks = ticks + 1
-    if ticks % 5 == 0 then
+    if ticks % SIZE_CHECK_TICKS == 0 then
       local w, h = self.terminal:size()
       if w ~= last_w or h ~= last_h then
         last_w, last_h = w, h

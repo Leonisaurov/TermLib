@@ -1,0 +1,556 @@
+name: luanc-interop
+# Independent workflow for the LuaNC Native SDK (compiler/interop/**).
+# Heavy, foreign or graphical work belongs here, never on the developer
+# machine.  Every job states what it proves: "compiled" is never reported
+# as "validated".
+
+on:
+  push:
+    branches: [integration/g10-luanc, main]
+    paths:
+      - "compiler/interop/**"
+      - "compiler/src/luanc/backend/c/**"
+      - "luamake/**"
+      - "studio/**"
+      - "tests/test_love.lua"
+      - "tests/test_studio.lua"
+      - "tests/love_lifecycle*.sh"
+      - "docs/love-native.md"
+      - ".github/workflows/luanc-interop.yml"
+  pull_request:
+    paths:
+      - "compiler/interop/**"
+      - "compiler/src/luanc/backend/c/**"
+      - "luamake/**"
+      - "studio/**"
+      - "tests/test_love.lua"
+      - "tests/test_studio.lua"
+      - "tests/love_lifecycle*.sh"
+      - "docs/love-native.md"
+      - ".github/workflows/luanc-interop.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: luanc-interop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: interop (Linux x86-64, ${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: SDK, authentic LuaFileSystem, bindings and package format
+        env:
+          CC: ${{ matrix.cc }}
+        run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: SDK installation, relocation and an external project
+        env:
+          CC: ${{ matrix.cc }}
+        run: lua compiler/interop/tests/run_install_tests.lua
+      - name: Interop artifact audit (no interpreter, no bytecode)
+        if: matrix.cc == 'gcc'
+        run: lua compiler/interop/tools/interop_audit.lua
+      - name: No regressions in the existing suite
+        if: matrix.cc == 'gcc'
+        run: lua compiler/tests/run_tests.lua
+      - name: Interop executable links no Lua interpreter
+        if: matrix.cc == 'gcc'
+        run: |
+          lua compiler/tools/luanc.lua build compiler/interop/examples/hello_native/luanc.project.lua
+          ./hello_native > /dev/null
+          if ldd hello_native | grep -i lua; then
+            echo "interop executable links a Lua library" >&2
+            exit 1
+          fi
+          # The SDK provides the lua_*/luaL_* C API symbols itself; what must
+          # never appear is a Lua VM or LuaJIT.
+          if nm hello_native | grep -E ' (lua[VDUFHCGOSTXMY]_|luaJIT|lj_)'; then
+            echo "interop executable contains Lua VM symbols" >&2
+            exit 1
+          fi
+
+  sanitizers:
+    name: ASan + UBSan + GC stress
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: SDK and LuaFileSystem under sanitizers
+        env:
+          CC: clang
+          # -O0 overrides the manifest's -O1: with DYNABI 6 the generated
+          # LPeg unit is ~2.3 MB and clang -O1 + sanitizers needs >15 min
+          # for that single unit; -O0 keeps the sanitizers fully effective
+          # and builds the whole suite in minutes.
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+          # Leak detection is on for every test executable.  The one exception
+          # is the LPeg run, which spawns the short-lived native compiler CLI:
+          # the runner sets detect_leaks=0 for that subprocess only.
+          ASAN_OPTIONS: "detect_leaks=1"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+          LUANC_TIMEOUT: "300"
+        run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: Same with GC stress
+        env:
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+          ASAN_OPTIONS: "detect_leaks=1"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+          LUANC_GCSTRESS: "50"
+          LUANC_TIMEOUT: "600"
+        run: lua compiler/interop/tests/run_interop_tests.lua
+      - name: The sanitizers themselves are effective
+        run: |
+          # A green sanitizer job is only evidence if the sanitizers can fail:
+          # two known-bad programs must be caught with the same flags.
+          cat > "$RUNNER_TEMP/ub.c" <<'EOF'
+          #include <stdio.h>
+          int main(void) { int x = 2147483647; x += 1; printf("%d\n", x); return 0; }
+          EOF
+          cat > "$RUNNER_TEMP/as.c" <<'EOF'
+          #include <stdlib.h>
+          int main(void) { char *p = malloc(4); p[4] = 1; free(p); return 0; }
+          EOF
+          clang -fsanitize=address,undefined -fno-omit-frame-pointer -g "$RUNNER_TEMP/ub.c" -o "$RUNNER_TEMP/ub"
+          if UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/ub" 2>&1 | grep -q "runtime error"; then
+            echo "UBSan reports the signed overflow"
+          else
+            echo "UBSan did not report a signed overflow" >&2; exit 1
+          fi
+          clang -fsanitize=address -fno-omit-frame-pointer -g "$RUNNER_TEMP/as.c" -o "$RUNNER_TEMP/as"
+          if ASAN_OPTIONS=detect_leaks=0 "$RUNNER_TEMP/as" 2>&1 | grep -q "AddressSanitizer"; then
+            echo "ASan reports the heap-buffer-overflow"
+          else
+            echo "ASan did not report a heap overflow" >&2; exit 1
+          fi
+
+  cross-aarch64:
+    name: cross aarch64 (QEMU user)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install cross toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+      - name: Cross-compile and execute the interop suite under QEMU
+        env:
+          CC: aarch64-linux-gnu-gcc
+          LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
+        run: lua compiler/interop/tests/run_interop_tests.lua
+
+  macos:
+    name: macOS (clang)
+    # Pinned like the engine job: GitHub's macOS arm64 pool cancels queued
+    # jobs after ~15 min ("not acquired"); a fixed label got runners.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Interop suite on a second real operating system
+        run: lua compiler/interop/tests/run_interop_tests.lua
+
+  android:
+    name: Android NDK (compile only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Cross-compile the SDK and a module against Bionic
+        run: |
+          NDK=""
+          for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+            [ -n "$base" ] || continue
+            if [ -d "$base" ]; then NDK=$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1); fi
+            [ -n "$NDK" ] && [ -d "$NDK/toolchains" ] && break
+          done
+          if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TC/aarch64-linux-android21-clang"
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_api.c -o lnc_api-android.o
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_aux.c -o lnc_aux-android.o
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/interop/include \
+            -I compiler/interop/vendor/luafilesystem/src \
+            compiler/interop/vendor/luafilesystem/src/lfs.c -o lfs-android.o
+          file lnc_api-android.o lfs-android.o
+          # compiled, not executed: an ARM64 GNU/Linux QEMU run is not Android
+
+  windows:
+    name: Windows (MinGW, compile only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Cross-compile the SDK objects (no link)
+        run: |
+          CC=x86_64-w64-mingw32-gcc
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_api.c -o lnc_api-win.o
+          $CC -c -O1 -DLNC_INTEROP=1 \
+            -I compiler/src/luanc/backend/c/runtime \
+            -I compiler/interop/include \
+            compiler/interop/src/lnc_aux.c -o lnc_aux-win.o
+          file lnc_api-win.o lnc_aux-win.o
+          # The runtime's Windows path is not audited yet (STATUS.md):
+          # this job proves the SDK sources compile for the target only.
+
+  love-native:
+    name: LOVE Native (authentic engine + LuaNC, Linux x86-64)
+    # Pinned to the image LÖVE's own Linux CI uses: SDL3 and the engine are
+    # built from source here, never on a developer machine.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LÖVE 11.5's Linux build dependencies (system SDL2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev \
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox \
+            love
+      - name: Pinned LÖVE source
+        run: |
+          # 11.5 tag (annotated) -> commit; a stable release is the first base.
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        run: |
+          # Every patch, in order (0001 the engine, 0002 the virtual joystick
+          # test hook).
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
+          git -C "$RUNNER_TEMP/love" status --short
+      - name: Pinned corpus project (unmodified external game)
+        run: |
+          # corpus/README.md: the project, its commit and its result.
+          git clone -q https://github.com/piXelicidio/locas-ants.git "$RUNNER_TEMP/corpus-locas-ants"
+          git -C "$RUNNER_TEMP/corpus-locas-ants" checkout -q 33833d6174416d1504d6fc74e49b44d1401d1bff
+      - name: Build and run the AOT game under Xvfb
+        env:
+          LUA: lua5.4
+          CORPUS_DIR: ${{ runner.temp }}/corpus-locas-ants
+          CORPUS_NAME: locas-ants
+          # Repeated L3 runs under GC stress after the functional L3 test:
+          # intermittent multithreading failures must show up in CI.
+          LOVE_NATIVE_STRESS: "100"
+        run: |
+          compiler/interop/love/ci_love_native.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+      - name: LuaMake lifecycle (starter, installed SDK, incremental, audit)
+        env:
+          LUA: lua5.4
+          JOBS: "4"
+        run: |
+          bash tests/love_lifecycle.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-lifecycle" \
+            "$RUNNER_TEMP/love-build/build"
+      - name: Artifacts (executable, captures, logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-l1
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-lifecycle/lifecycle-summary.txt
+            ${{ runner.temp }}/love-lifecycle/*.log
+            ${{ runner.temp }}/love-lifecycle/*.out
+            ${{ runner.temp }}/love-lifecycle/*.err
+            ${{ runner.temp }}/love-lifecycle/*.png
+            ${{ runner.temp }}/love-lifecycle/game-l2/love.project.lua
+            ${{ runner.temp }}/love-build/package/love-native.json
+            ${{ runner.temp }}/love-build/love_aot.c
+            ${{ runner.temp }}/love-build/game.out
+            ${{ runner.temp }}/love-build/game.err
+            ${{ runner.temp }}/love-build/xvfb.log
+            ${{ runner.temp }}/love-build/openbox.log
+            ${{ runner.temp }}/love-build/screen.png
+            ${{ runner.temp }}/love-build/build/**/love
+            ${{ runner.temp }}/love-build/home/.local/share/love/**/*
+            ${{ runner.temp }}/love-build/l2/*.log
+            ${{ runner.temp }}/love-build/l2/*.png
+            ${{ runner.temp }}/love-build/l2/*.out
+            ${{ runner.temp }}/love-build/l2/*.err
+            ${{ runner.temp }}/love-build/l3/*.log
+            ${{ runner.temp }}/love-build/l3/*.out
+            ${{ runner.temp }}/love-build/l3/*.err
+            ${{ runner.temp }}/love-build/corpus/game.out
+            ${{ runner.temp }}/love-build/corpus/game.err
+            ${{ runner.temp }}/love-build/corpus/shot.png
+            ${{ runner.temp }}/love-build/video/out
+            ${{ runner.temp }}/love-build/video/err
+
+  love-native-macos:
+    name: LOVE Native (authentic engine + LuaNC, macOS)
+    # Apple Silicon runner: the authentic engine built from source against the
+    # SDK with Homebrew dependencies, the AOT game executed, its own log read.
+    # Input automation has no Accessibility-permitted counterpart here, which
+    # the job states: input is proven on Linux and Windows.
+    # A fixed arm64 image label: since Nov 2026 GitHub cancels queued
+    # macos-latest jobs after ~15 min with "runner not acquired" when its
+    # macOS pool is saturated; a fixed label sometimes gets a runner.
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install lua sdl2 openal-soft freetype \
+            libmodplug theora libvorbis libogg mpg123 pkg-config
+      - name: Pinned LOVE source and the LuaNC patch set
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
+      - name: Build the engine and run the AOT game
+        run: |
+          compiler/interop/love/ci_love_native_macos.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+      - name: LuaMake lifecycle (init, check, build, run, package)
+        env:
+          LUA: lua
+          JOBS: "4"
+        run: |
+          bash tests/love_lifecycle_auto.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-lifecycle" "$RUNNER_TEMP/love-build"
+      - name: Artifacts (log, capture, lifecycle)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-macos
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-build/game.out
+            ${{ runner.temp }}/love-build/game.err
+            ${{ runner.temp }}/love-build/home/**
+            ${{ runner.temp }}/love-lifecycle/lifecycle-summary.txt
+            ${{ runner.temp }}/love-lifecycle/*.log
+            ${{ runner.temp }}/love-lifecycle/*.out
+            ${{ runner.temp }}/love-lifecycle/*.err
+            ${{ runner.temp }}/love-build/package/love-native.json
+
+  love-native-luamake:
+    name: LOVE Native (LuaMake lifecycle, Linux x86-64)
+    # A real LÖVE project (the L2 game) goes through init, check, build,
+    # package, run and packaged execution via LuaMake on this tree.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LOVE 11.5's Linux build dependencies (system SDL2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev \
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox
+      - name: Pinned LOVE source
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        run: |
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
+      - name: LuaMake lifecycle (init, check, build, package, run)
+        run: |
+          Xvfb :99 -screen 0 1024x768x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          sleep 2
+          openbox > "$RUNNER_TEMP/openbox.log" 2>&1 &
+          export DISPLAY=:99
+          compiler/interop/love/ci_luamake_love.sh "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-luamake"
+      - name: Artifacts (logs, captures)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-luamake
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-luamake/*.log
+            ${{ runner.temp }}/love-luamake/*.png
+            ${{ runner.temp }}/love-luamake/*.out
+            ${{ runner.temp }}/love-luamake/*.err
+            ${{ runner.temp }}/xvfb.log
+            ${{ runner.temp }}/openbox.log
+
+  love-native-arm64:
+    name: LOVE Native (authentic engine + LuaNC, Linux ARM64)
+    # A native ARM64 runner: the same engine sources, patch set and harness
+    # as the x86-64 job, so "ARM64 works" is an execution result, not a
+    # cross-compile claim (the interop library already covers QEMU aarch64).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LOVE 11.5's Linux build dependencies (system SDL2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev \
+            xvfb x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri openbox \
+            love
+      - name: Pinned LOVE source
+        run: |
+          LOVE_COMMIT=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        run: |
+          for p in "$GITHUB_WORKSPACE"/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$p"
+          done
+      - name: Build and run the AOT game under Xvfb
+        env:
+          LUA: lua5.4
+          # Repeated L3 runs under GC stress on the second architecture.
+          LOVE_NATIVE_STRESS: "20"
+        run: |
+          compiler/interop/love/ci_love_native.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+      - name: LuaMake lifecycle (init, check, build, run, package, incremental)
+        env:
+          LUA: lua5.4
+          JOBS: "4"
+        run: |
+          bash tests/love_lifecycle.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-lifecycle" \
+            "$RUNNER_TEMP/love-build/build"
+      - name: Artifacts (lifecycle)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-arm64
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-lifecycle/lifecycle-summary.txt
+            ${{ runner.temp }}/love-lifecycle/*.log
+            ${{ runner.temp }}/love-lifecycle/*.out
+            ${{ runner.temp }}/love-lifecycle/*.err
+            ${{ runner.temp }}/love-lifecycle/*.png
+            ${{ runner.temp }}/love-build/package/love-native.json
+
+  love-native-windows:
+    name: LOVE Native (authentic engine + LuaNC, Windows x86-64)
+    # The engine is built with MinGW-w64 under MSYS2 and the packaged game is
+    # run in a clean directory with a fresh APPDATA: "compiled" is not
+    # "validated" (the run step proves window, rendering, input and exit).
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            ca-certificates
+            findutils
+            git
+            lua
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-gdb
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-libmodplug
+            mingw-w64-x86_64-libogg
+            mingw-w64-x86_64-libtheora
+            mingw-w64-x86_64-libvorbis
+            mingw-w64-x86_64-mesa
+            mingw-w64-x86_64-mpg123
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-openal
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-SDL2
+            mingw-w64-x86_64-zlib
+      - name: Pinned LOVE source
+        shell: msys2 {0}
+        run: |
+          # 11.5 tag (annotated) -> commit; the same base as the Linux job.
+          mkdir -p .work
+          git init -q .work/love
+          git -C .work/love fetch -q --depth 1 https://github.com/love2d/love.git 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          git -C .work/love checkout -q FETCH_HEAD
+      - name: Apply the LuaNC patch set
+        shell: msys2 {0}
+        run: |
+          # git -C changes directory first: the patch path must be absolute.
+          for p in compiler/interop/love/patches/*.patch; do
+            git -C .work/love apply "$(pwd)/$p"
+          done
+          git -C .work/love status --short
+      - name: Build the engine, package and audit the distribution
+        shell: msys2 {0}
+        run: compiler/interop/love/ci_love_native_windows.sh .work/love .work/build
+      - name: Run the distribution from an independent directory
+        run: >-
+          pwsh -File compiler/interop/love/run_love_native_windows.ps1
+          -DistDir .work/build/dist -DriverDir .work/build/driver
+      - name: LuaMake lifecycle (init, check, build, run, package)
+        shell: msys2 {0}
+        env:
+          LUA: lua
+          JOBS: "4"
+          LOVE_DRIVER_DIR: .work/build/driver
+        run: |
+          bash tests/love_lifecycle_auto.sh .work/love .work/love-lifecycle .work/build
+      - name: Artifacts (distribution, AOT registry)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-windows
+          if-no-files-found: warn
+          path: |
+            .work/build/dist/**
+            .work/build/aot-meta.txt
+            .work/build/love_aot.c
+            .work/build/lovec.out
+            .work/build/run-diag/attach.out
+            .work/build/driver/**
+            .work/love-lifecycle/lifecycle-summary.txt
+            .work/love-lifecycle/*.log
+            .work/love-lifecycle/*.out
+            .work/love-lifecycle/*.err
+            .work/build/package/love-native.json

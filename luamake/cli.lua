@@ -14,6 +14,7 @@ luamake ]] .. version .. [[ - a pure-Lua build tool that runs xmake.lua
 usage: luamake [options] [task] [targets...]
 
 tasks:
+  init      write a new project (--template lua|love-native [dir])
   build     build targets (default)
   run       build and run targets
   test      build and run test targets
@@ -24,8 +25,10 @@ tasks:
   package   create build/<name>-<version>.tar.gz
   pkg       package manager (list, install, remove, update, clean)
             and authoring (init [dir] [name] [version], bump [manifest] [part])
-  list      list targets, kinds, deps and files
-  graph     print the dependency graph (--dot for graphviz)
+  love      LOVE Native project check/build/run/package (experimental, opt-in)
+  inspect   project summary, targets and default run target (--json)
+  list      list targets, kinds, deps and files (--json)
+  graph     print the dependency graph (--dot for graphviz, --json)
   cache     inspect the object cache (stats, list, verify, clean, prune,
             remote-stats, remote-gc)
   help      show this help
@@ -36,10 +39,11 @@ options:
   -v, --verbose       verbose output
   -F, --force         rebuild even when up to date
   -n, --dry-run       only print what would be done
-  -j N                run up to N build processes in parallel
+  -j N, --jobs=N      run up to N build processes in parallel
   -k, --keep-going    keep building independent targets after a failure
   -m, --mode NAME     build mode (debug/release/...)
   --key=value         set a project option (e.g. --mode=debug)
+  --json              machine-readable output for inspect/list/graph
   --offline           never touch the network (package resolution)
   --objcache          enable the content-addressed object cache
   --objcache-portable  reuse artifacts across checkouts of the same project
@@ -54,6 +58,11 @@ options:
   --remote-cache-timeout=N seconds per remote transfer (default 5)
   --remote-cache-secret=S shared secret: authenticate every remote object (HMAC)
   --remote-cache-secret-file=F read the shared secret from a file
+  --lua-backend=NAME  Lua toolchain for Lua targets: lua (default), luajit or luanc
+  --luanc[=PATH]      LuaNC compiler (default: $LUANC or luanc on PATH)
+  --luanc-opt=N       optimization level passed to LuaNC (0, 1, 2)
+  --luanc-aot=MODE    LuaNC compilation mode (strict or dynamic)
+  --luanc-root=DIR   module root passed to LuaNC (default: the entry's directory)
   --prefer-system     use an installed system package before building it
   --repo URL          add a package repository for this invocation
   -h, --help          show this help]]
@@ -80,10 +89,34 @@ function M.parse_args(argv)
       opts.jobs = tonumber(argv[i]) or 1
     elseif a:match("^%-j%d+$") then
       opts.jobs = tonumber(a:sub(3))
+    elseif a:match("^%-%-jobs=") then
+      opts.jobs = tonumber(a:match("=(.*)$")) or 1
     elseif a == "-m" or a == "--mode" then
       i = i + 1
       opts.config = opts.config or {}
       opts.config.mode = argv[i]
+    elseif a == "--template" then
+      i = i + 1
+      opts.template = argv[i]
+    elseif a == "--name" then
+      i = i + 1
+      opts.name = argv[i]
+    elseif a:match("^%-%-lua%-backend=") then
+      local value = a:match("=(.*)$")
+      if value ~= "lua" and value ~= "luajit" and value ~= "luanc" then
+        error("--lua-backend expects 'lua', 'luajit' or 'luanc'", 0)
+      end
+      opts.lua_backend = value
+    elseif a == "--luanc" then
+      opts.luanc = true
+    elseif a:match("^%-%-luanc=") then
+      opts.luanc = a:match("=(.*)$")
+    elseif a:match("^%-%-luanc%-opt=") then
+      opts.luanc_opt = a:match("=(.*)$")
+    elseif a:match("^%-%-luanc%-aot=") then
+      opts.luanc_aot = a:match("=(.*)$")
+    elseif a:match("^%-%-luanc%-root=") then
+      opts.luanc_root = a:match("=(.*)$")
     elseif a:match("^%-%-[%w_]+=") then
       local k, v = a:match("^%-%-([%w_]+)=(.*)$")
       opts.config = opts.config or {}
@@ -152,6 +185,8 @@ function M.parse_args(argv)
       opts.dry_run = true
     elseif a == "--dot" then
       opts.dot = true
+    elseif a == "--json" then
+      opts.json = true
     elseif a == "-h" or a == "--help" then
       opts.help = true
     elseif a == "--version" then
@@ -168,6 +203,38 @@ end
 
 --- Entry point. argv is the standard Lua arg table (argv[1] = first user arg).
 function M.run(argv)
+  local util = require("luamake.util")
+  -- A native LuaMake has no interpreter behind it: register itself so Lua
+  -- subprocesses (package install driver, Lua launchers) can re-exec it.
+  -- LUA still overrides util.interpreter(), but it must not make a native run
+  -- depend on an interpreter it does not need (QA-020: the masked contract
+  -- invoked lua5.4 for pkgapp only because LUA was set).
+  if arg and arg[-1] == nil and arg[0] then
+    util.set_native_self(util.absolute(arg[0]))
+  end
+  -- Internal mode used by util.lua_runner(): run a Lua file as a program in
+  -- this same runtime. It is not part of the user interface.
+  if argv[1] == "--run-script" then
+    local script = argv[2]
+    if not script then
+      log.error("--run-script needs a Lua file")
+      os.exit(2)
+    end
+    local script_arg = { [0] = script }
+    for index = 3, #argv do script_arg[#script_arg + 1] = argv[index] end
+    arg = script_arg
+    local chunk, err = loadfile(script)
+    if not chunk then
+      log.error(tostring(err))
+      os.exit(1)
+    end
+    local ok, run_err = pcall(chunk)
+    if not ok then
+      log.error(tostring(run_err))
+      os.exit(1)
+    end
+    return
+  end
   local ok, opts, positional = pcall(M.parse_args, argv)
   if not ok then
     log.error(opts)
@@ -188,6 +255,11 @@ function M.run(argv)
   local task_name = positional[1] or "build"
   if task_name == "help" then
     M.usage()
+    return
+  end
+  -- Project authoring works without a project: there may be no xmake.lua yet.
+  if task_name == "init" then
+    tasks.init(positional, opts)
     return
   end
   -- Package authoring works without a project: there may be no xmake.lua yet.

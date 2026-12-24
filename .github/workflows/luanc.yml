@@ -1,0 +1,690 @@
+name: luanc
+# Independent workflow for the Lua Native Compiler (compiler/**).
+# Heavy work (multi-version hosts, sanitizers, cross-architecture runs
+# under QEMU) belongs here, not on the developer machine.
+
+on:
+  push:
+    branches: [feat/lua-native-compiler, main]
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc.yml"
+  pull_request:
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: luanc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit (Lua ${{ matrix.lua }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ["5.1.5", "5.2.4", "5.3.6", "5.4.9", "5.5.1", "luajit-2.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: ${{ matrix.lua }}
+      - name: Frontend, IR and codegen unit tests
+        run: lua compiler/tests/run_tests.lua
+
+  native:
+    name: native differential (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Compile and compare against the reference interpreter
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_differential.lua
+      - name: Multi-module projects
+        env:
+          LUA: lua
+          CC: ${{ matrix.cc }}
+        run: lua compiler/tests/run_project_tests.lua
+      - name: Native Dynamic loading (compile Lua at run time)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Native Dynamic cache identity, ABI and integrity
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_dynamic_cache_tests.lua
+      - name: Native Dynamic with GC stress
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_GCSTRESS: "200"
+        run: lua compiler/tests/run_dynamic_tests.lua
+      - name: LuaMake runs natively (dynamic mode, no Lua interpreter)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_luamake_tests.lua
+      - name: LuaMake functional contract (native vs reference)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_luamake_contract_tests.lua
+      - name: Real TermLib modules (ecosystem snapshots)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_ecosystem_tests.lua
+      - name: Self-compilation stage 1 (lexer, parser, verifier, codegen)
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: lua compiler/tests/run_selfhost.lua
+      - name: Strict-AOT artifact audit
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+        run: lua compiler/tools/aot_audit.lua
+      - name: Differential without optimizations
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_OPTIMIZE: "0"
+        run: lua compiler/tests/run_differential.lua
+      - name: Differential at -O2
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_OPTIMIZE: "2"
+        run: lua compiler/tests/run_differential.lua
+      - name: Differential with GC stress
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+          LUANC_GCSTRESS: "200"
+        run: lua compiler/tests/run_differential.lua
+      - name: Quality Lab differential corpus (independent lab)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          lua quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=50 \
+            --json=build/quality/corpus-g8.json --md=build/quality/corpus-g8.md
+      - name: Quality Lab inherited findings (independent lab)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+        run: |
+          mkdir -p build/quality
+          lua quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
+            --json=build/quality/repro-g8.json --md=build/quality/repro-g8.md
+      # The official suite is the broadest semantic oracle, but LuaNC still
+      # has tracked differences: this step is diagnostic until a full run is
+      # clean (the report lists every file's exact status).
+      - name: Official Lua 5.4 suite (independent oracle, diagnostic)
+        # A diagnostic campaign still runs after an earlier failure.
+        if: matrix.cc == 'gcc' && !cancelled()
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          # dynamic load() compiles at run time by invoking this command
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+          # Measured G12.2 option: link dynamic modules with ld directly.
+          LUANC_DYNLINK: ld
+        run: |
+          mkdir -p build/quality
+          sh quality/oracle/fetch_official.sh
+          lua quality/oracle/run_official.lua --level=1 --mode=dynamic \
+            --json=build/quality/official-g8.json --md=build/quality/official-g8.md
+      - name: Official string.pack tests (independent oracle, diagnostic)
+        if: matrix.cc == 'gcc' && !cancelled()
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          lua quality/oracle/run_official.lua --level=1 --mode=dynamic --files=tpack \
+            --json=build/quality/official-tpack.json --md=build/quality/official-tpack.md
+      - name: Quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-reports
+          path: build/quality/
+          if-no-files-found: ignore
+      - name: Deterministic differential fuzzing
+        if: matrix.cc == 'gcc'
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          for seed in 1 2 3; do
+            lua compiler/tests/fuzz.lua --seed=$seed --count=20
+          done
+      - name: Strict artifact links no Lua interpreter
+        run: |
+          lua compiler/tools/luanc.lua compile compiler/examples/hello.lua -o hello
+          ./hello
+          if ldd hello | grep -i lua; then
+            echo "strict executable links a Lua library" >&2
+            exit 1
+          fi
+          if nm hello | grep -E ' (lua_|luaL_|luaV_)'; then
+            echo "strict executable contains Lua VM symbols" >&2
+            exit 1
+          fi
+
+  diagnostics:
+    # On-demand detail, isolated from the delivery jobs: the official-suite
+    # probe, the closure.lua line ladder and valgrind on the coroutine
+    # corpus.  Every output is uploaded, so a lost runner log does not lose
+    # the data.
+    name: diagnostics (official probe, ladder, valgrind)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]') || contains(github.event.head_commit.message, '[profile]') || contains(github.event.head_commit.message, '[valgrind]') || contains(github.event.head_commit.message, '[dynprofile]') || contains(github.event.head_commit.message, '[corodetail]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Fetch the official suite
+        run: sh quality/oracle/fetch_official.sh
+      - name: Valgrind on the coroutine corpus
+        # Uninitialised memory is invisible to ASan; QA-003 (wrap losing the
+        # error object now and then) looks exactly like that.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[valgrind]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          sudo apt-get update && sudo apt-get install -y valgrind
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tests/differential/20_coroutines.lua \
+            --root compiler/src -o /tmp/valgrind-coroutines
+          valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+            --log-file=build/quality/valgrind-coroutines.log /tmp/valgrind-coroutines
+          cat build/quality/valgrind-coroutines.log
+          lua compiler/tools/luanc.lua compile compiler/tests/differential/37_coroutine_errors.lua \
+            --root compiler/src -o /tmp/valgrind-coroutine-errors
+          valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+            --log-file=build/quality/valgrind-coroutine-errors.log /tmp/valgrind-coroutine-errors
+          cat build/quality/valgrind-coroutine-errors.log
+      - name: Official suite probe (diagnostic detail)
+        # The same files, compiled from an instrumented copy (assert/pcall/
+        # load wrappers that only write to stderr): the suite and its
+        # expectations are untouched.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          # One process per file, bounded: a file that exhausts memory or
+          # dies must not take the runner (and every other file's output)
+          # with it.  4GB of address space is far above what a compile or a
+          # suite file needs.
+          ulimit -v 4000000 || true
+          for f in coroutine errors math constructs; do
+            echo "== probe $f"
+            timeout 240 lua quality/oracle/run_official.lua --probe --level=1 --mode=dynamic --timeout=120 --files=$f \
+              --json=build/quality/official-probe-$f.json --md=build/quality/official-probe-$f.md \
+              || echo "probe $f exit $?"
+          done
+      - name: Official crashing files under valgrind
+        # calls and coroutine die with signal 11 in the plain run; valgrind
+        # turns that into a report with the invalid access and its stack.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[probe]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          sudo apt-get update && sudo apt-get install -y valgrind
+          mkdir -p build/quality
+          for f in calls coroutine; do
+            lua compiler/tools/luanc.lua compile quality/.work/official/lua-5.4.9-tests/$f.lua \
+              --root compiler/src --aot=dynamic -O1 -o /tmp/valgrind-$f || continue
+            ( cd quality/.work/official/lua-5.4.9-tests && \
+              timeout 600 valgrind --error-exitcode=99 --track-origins=yes --leak-check=no \
+                --log-file=$GITHUB_WORKSPACE/build/quality/valgrind-$f.log /tmp/valgrind-$f ) || true
+            cat build/quality/valgrind-$f.log
+          done
+      - name: Long-budget official run of the cost-bound files
+        # TIMEOUT at 120 s is a harness limit, not a suite verdict.  This
+        # runs constructs/gc/locals with a 900 s budget in the optimized
+        # configuration (native CLI, direct ld) to see whether they pass
+        # or really fail.  On demand ([long]) because it can take ~45 min.
+        if: contains(github.event.head_commit.message, '[long]')
+        timeout-minutes: 55
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_RUNTIME_DIR: ${{ github.workspace }}/compiler/src/luanc/backend/c/runtime
+        run: |
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tools/luanc.lua \
+            --root compiler/src -o /tmp/luanc-native-cli
+          sh quality/oracle/fetch_official.sh
+          LUANC_BIN=/tmp/luanc-native-cli LUANC_DYNLINK=ld \
+          timeout 3000 lua quality/oracle/run_official.lua --level=1 --mode=dynamic --timeout=900 \
+            --files=constructs,gc,locals \
+            --json=build/quality/official-long.json --md=build/quality/official-long.md || true
+      - name: Official closure.lua profile (line ladder)
+        # QA-023: closure.lua is far slower natively than in the reference.
+        # The ladder runs prefixes of the file and prints the wall time of
+        # each, so the section where the cost explodes is located by
+        # measurement, not by guesswork.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[profile]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          lua quality/oracle/run_official.lua --profile --level=1 --mode=dynamic --files=closure,constructs,gc,locals \
+            --profile-timeout=8 \
+            --json=build/quality/official-profile.json --md=build/quality/official-profile.md
+      - name: Native Dynamic compile-cost profile (G11.3)
+        # Measures where a load() miss spends its time (runtime phases plus
+        # the compiler's phases and the C toolchain) instead of guessing.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dynprofile]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+          LUANC_ROOT: ${{ github.workspace }}
+          LUANC_BIN: lua ${{ github.workspace }}/compiler/tools/luanc.lua
+        run: |
+          mkdir -p build/quality
+          rm -f build/quality/dynprofile-*.log
+          # Synthetic: N unique chunks, then the same ones cached.
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth.log DYNPROFILE_N=20 \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth.log | tee build/quality/dynprofile-synth.txt
+          # A/B: the same workload with the CLI compiled natively (no Lua
+          # startup and no module loading per load()).
+          lua compiler/tools/luanc.lua compile compiler/tools/luanc.lua --root compiler/src -o /tmp/luanc-native-cli
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth-native.log DYNPROFILE_N=20 LUANC_BIN=/tmp/luanc-native-cli \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth-native.log | tee build/quality/dynprofile-synth-native.txt
+          # A/B: modules compiled at -O0 (LUANC_OPTIMIZE is part of the key).
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-synth-O0.log DYNPROFILE_N=20 LUANC_OPTIMIZE=0 \
+            lua compiler/tools/luanc.lua run --aot=dynamic compiler/tests/dynamic/profile.lua || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-synth-O0.log | tee build/quality/dynprofile-synth-O0.txt
+          # Official gc.lua: thousands of unique loads.  It still times out;
+          # the samples gathered up to the timeout are the measurement.
+          LUANC_DYNPROFILE=$PWD/build/quality/dynprofile-gc.log \
+            timeout 180 lua quality/oracle/run_official.lua --level=1 --mode=dynamic --timeout=120 --files=gc \
+              --json=build/quality/official-dynprofile-gc.json --md=build/quality/official-dynprofile-gc.md || true
+          lua compiler/tools/dynprofile.lua build/quality/dynprofile-gc.log | tee build/quality/dynprofile-gc.txt
+      - name: Yield-across-C detail (coroutine)
+        # Locates the first divergence from the reference in the nested
+        # yield-through-pcall/xpcall pattern: every step is printed.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[corodetail]')
+        continue-on-error: true
+        env:
+          LUA: lua
+          HOST_LUA: lua
+          CC: gcc
+        run: |
+          mkdir -p build/quality
+          lua compiler/tools/luanc.lua compile compiler/tests/probe/yield_across_c.lua \
+            --root compiler/src --aot=dynamic -O1 -o /tmp/yield-across-c
+          timeout 60 /tmp/yield-across-c 2>&1 | tee build/quality/yield-across-c.txt
+          echo "--- reference ---"
+          lua compiler/tests/probe/yield_across_c.lua | tee build/quality/yield-across-c-ref.txt
+      - name: Diagnostics reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics
+          path: build/quality/
+          if-no-files-found: ignore
+
+  sanitizers:
+    name: ASan + UBSan differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Run the corpus with sanitized runtime
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          ASAN_OPTIONS: "detect_leaks=1"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_differential.lua
+      - name: Native Dynamic with sanitized runtime
+        env:
+          LUA: lua
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # Loaded modules are never unloaded by design (L-035): leak
+          # detection is off, memory errors and UB are still checked.
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_dynamic_tests.lua
+      - name: Differential with maximum GC stress under sanitizers
+        env:
+          LUA: lua
+          CC: clang
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          # GCSTRESS=1 collects at almost every allocation: the most
+          # demanding configuration, a use-after-free shows up immediately.
+          LUANC_GCSTRESS: "1"
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: lua compiler/tests/run_differential.lua
+
+  cross-aarch64:
+    name: cross aarch64 (QEMU user)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install cross toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Cross-compile and execute under QEMU
+        env:
+          LUA: lua
+          CC: aarch64-linux-gnu-gcc
+          LUANC_RUNNER: "qemu-aarch64 -L /usr/aarch64-linux-gnu"
+        run: lua compiler/tests/run_differential.lua
+
+  distribution:
+    name: distribution (clean prefix)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Build the distribution candidate
+        run: lua compiler/tools/dist.lua --out dist-out --stage dist-stage
+      - name: Install into a clean prefix and verify every capability
+        env:
+          LUA: lua
+          CC: gcc
+        run: LUANC_DIST=$(ls dist-out/*.tar.gz) lua compiler/tests/run_dist_tests.lua
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luanc-dist
+          path: dist-out/*.tar.gz
+          if-no-files-found: error
+
+  # Android/Bionic: compile only.  Executing the artifact would need an
+  # Android device or emulator, and an ARM64 GNU/Linux QEMU run is NOT an
+  # Android validation - so this job only proves the runtime builds
+  # against the NDK sysroot and never claims execution.
+  cross-android:
+    # Three different facts, never mixed: this job cross-compiles with the
+    # NDK, then executes the Bionic binaries under qemu-aarch64.  QEMU runs
+    # only in CI (never on the development host).  A physical Android device
+    # is not validated here.
+    name: Android Bionic ARM64 (NDK compile + QEMU execution)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install qemu-user
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Cross-compile and execute on Bionic under QEMU
+        run: |
+          NDK=""
+          for base in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+            [ -n "$base" ] || continue
+            if [ -d "$base" ]; then NDK=$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1); fi
+            [ -n "$NDK" ] && [ -d "$NDK/toolchains" ] && break
+          done
+          if [ -z "$NDK" ]; then echo "no Android NDK found on this runner" >&2; exit 1; fi
+          echo "NDK: $NDK"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC="$TC/aarch64-linux-android21-clang"
+          export LUANC_CFLAGS="-static"   # qemu-aarch64 has no Bionic linker
+          for prog in hello:compiler/examples/hello.lua \
+                      coroutines:compiler/tests/differential/20_coroutines.lua \
+                      patterns:compiler/tests/differential/13_patterns.lua \
+                      tables:compiler/tests/differential/05_tables.lua \
+                      pack:compiler/tests/differential/28_pack.lua; do
+            name=${prog%%:*}; src=${prog#*:}
+            lua compiler/tools/luanc.lua compile "$src" -o "$name-android"
+            file "$name-android"
+            # Compare stdout and the exit code (a corpus program may end in a
+            # deliberate error); stderr wording is not a contract.
+            ncode=0
+            qemu-aarch64 "./$name-android" > "$name-bionic.out" 2> "$name-bionic.err" || ncode=$?
+            rcode=0
+            lua "$src" > "$name-reference.out" 2>/dev/null || rcode=$?
+            if [ "$ncode" != "$rcode" ]; then
+              echo "$name: Bionic exit $ncode, reference $rcode" >&2
+              cat "$name-bionic.err" >&2
+              exit 1
+            fi
+            diff -u "$name-reference.out" "$name-bionic.out" || {
+              echo "$name: Bionic output differs from the reference" >&2; exit 1; }
+          done
+          echo "Bionic execution matches the reference (emulated, not a device)"
+
+  # Real TermLib applications in a real PTY: every app is compiled by LuaNC
+  # and driven side by side with its interpreted version (the oracle), then
+  # Studio's complete end-to-end tour runs through the native binary.
+  termlib-apps:
+    name: TermLib applications (PTY, native vs reference)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Build the six applications natively
+        env:
+          LUA: lua
+          CC: gcc
+        run: python3 compiler/tests/build_apps.py --out build/apps
+      - name: Timed-out terminal reads keep the stream usable (regression)
+        run: python3 compiler/tests/io_timeout.py --lua lua
+      - name: Interactive PTY scenarios, native against the reference
+        env:
+          LUA: lua
+        run: >-
+          python3 compiler/tests/pty_apps.py --reference --native build/apps
+          --app notes --app files --app monitor --app dbexplorer
+          --app logviewer --app studio
+      # The reference tour is the main repository's own CI job (matrix.yml);
+      # here the same tour runs through the native binary.  It has completed
+      # natively (18/18, run 50759651242) but is a long chain of timed stages
+      # against a live editor and stays load-sensitive on shared runners (the
+      # reference tour is flaky there too), so it is diagnostic, with one
+      # retry, while the six-app scenarios above are the deterministic gate.
+      - name: Studio end-to-end tour through the native binary
+        continue-on-error: true
+        env:
+          STUDIO_CMD: build/apps/studio
+        # This tour is a long chain of timed stages against a live editor:
+        # it has completed natively (18/18) but is load-sensitive on shared
+        # runners, so one retry is allowed.  The six-app scenarios above are
+        # the deterministic gate.
+        run: |
+          mkdir -p build
+          for attempt in 1 2; do
+            python3 tests/studio_e2e.py && exit 0
+            echo "attempt $attempt failed; retrying" >&2
+          done
+          exit 1
+      - name: Keep the Studio transcript on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-e2e-log
+          path: build/studio-e2e.log
+          if-no-files-found: ignore
+
+  # Measurement campaign, on demand only: shared runners are noisy and the
+  # numbers are environment-dependent (the harness marks cells with > 10%
+  # spread).  Same runner, same commit, median of several runs, LuaJIT and
+  # PUC Lua measured side by side.
+  benchmarks:
+    # On demand: workflow_dispatch (needs this file on the default branch) or
+    # a push whose message carries the [bench] marker.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench]')
+    name: benchmarks (on demand)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The compile-time A/B checks out G8 and G10 in worktrees.
+          fetch-depth: 0
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit
+      - name: Run the benchmark corpus against PUC Lua and LuaJIT
+        env:
+          LUA: lua
+        run: lua compiler/benchmarks/run.lua --runs=3 --levels=0,1 > benchmark-report.md
+      - name: Object cache reuse across CLI invocations
+        # The runtime objects are the same for every compile: a warm cache
+        # must remove their cc work (only the unit and the link remain).
+        env:
+          CC: gcc
+        run: |
+          rm -rf /tmp/luanc-bench-cache
+          mkdir -p /tmp/bench
+          f=compiler/tests/differential/01_values.lua
+          {
+            for pass in cold warm; do
+              t0=$(date +%s%N)
+              LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src -o /tmp/bench/$pass
+              t1=$(date +%s%N)
+              echo "$pass: $(( (t1-t0)/1000000 )) ms"
+            done
+            t0=$(date +%s%N)
+            LUANC_CACHE=/tmp/luanc-bench-cache lua compiler/tools/luanc.lua compile $f --root compiler/src --no-cache -o /tmp/bench/nocache
+            t1=$(date +%s%N)
+            echo "no-cache: $(( (t1-t0)/1000000 )) ms"
+          } | tee object-cache.txt
+      - name: Compile-time A/B across revisions (G8, G10, G12)
+        # The Quality Lab measured G10 16-17% slower than G8 on its corpus;
+        # this repeats the measurement with one harness on this corpus and
+        # adds G12, so the number is comparable across revisions.
+        env:
+          CC: gcc
+        run: |
+          mkdir -p build/bench
+          for rev in G8:ff212b4 G10:3e482c5 G12:HEAD; do
+            label=${rev%%:*}; ref=${rev#*:}
+            if [ "$label" = G12 ]; then
+              cli="lua compiler/tools/luanc.lua"; root="compiler/src"
+            else
+              dir=/tmp/rev-$label
+              git worktree add -f "$dir" "$ref" >/dev/null
+              cli="lua $dir/compiler/tools/luanc.lua"; root="$dir/compiler/src"
+            fi
+            python3 compiler/tools/bench_compile.py --label "$label" \
+              --cli "$cli" --root "$root" --corpus quality/corpus/valid \
+              --cache /tmp/bench-corpus-$label \
+              --out build/bench/corpus-$label.json
+          done
+          git worktree remove --force /tmp/rev-G8
+          git worktree remove --force /tmp/rev-G10
+      - name: Per-stage profile (interpreted vs native)
+        env:
+          LUA: lua
+          CC: gcc
+        run: |
+          lua compiler/benchmarks/profile.lua > stage-profile-interpreted.txt
+          lua compiler/tools/luanc.lua compile compiler/benchmarks/profile.lua \
+            --root compiler/src -o /tmp/luanc-profile
+          /tmp/luanc-profile > stage-profile-native.txt
+          cat stage-profile-interpreted.txt stage-profile-native.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-report
+          path: |
+            benchmark-report.md
+            stage-profile-interpreted.txt
+            stage-profile-native.txt
+            object-cache.txt
+            build/bench
+          if-no-files-found: error
+
+  # A second real operating system: executes the corpus on macOS (Mach-O,
+  # arm64 on recent runners, so it validates the assembly switch there too).
+  macos:
+    name: macOS (clang)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Frontend, IR and codegen unit tests
+        run: lua compiler/tests/run_tests.lua
+      - name: Compile and compare against the reference interpreter
+        env:
+          LUA: lua
+        run: lua compiler/tests/run_differential.lua

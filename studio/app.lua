@@ -6,6 +6,9 @@ local tui = require("termlib")
 local highlighter = require("studio.highlighter")
 local git = require("studio.git")
 local keys = require("studio.keys")
+local buildstate = require("studio.buildstate")
+local search = require("studio.search")
+local diagnostics = require("studio.diagnostics")
 local process = require("shared.process")
 
 local M = {}
@@ -16,15 +19,21 @@ local HELP = [[
 ## Keys
 - **F1** this help
 - **F2 / Ctrl-S** save the current file
+- **Alt-C** copy the selection (or current line) with OSC 52 when the terminal allows it
 - **F3** build the project with luamake
-- **F4** run the project with luamake
+- **F4** run the project's default binary with luamake
 - **F5** search in the current editor
 - **Ctrl-F** global search across the project (Enter searches, Enter on a result opens it)
+- **Ctrl-P** command palette (every action, including new-project, test, backend, symbols and the LOVE Native lifecycle)
+- **Alt-O** symbols outline of the current file
 - **Ctrl-T** target inspector
 - **Ctrl-G** dependency graph
 - **Ctrl-K** package manager (lockfile view)
 - **F6** cycle the theme
 - **F7** change the project directory
+- **F8** cancel the running build
+- **F9** diagnostics list (Enter opens the file at the line)
+- **Shift-F9 / Alt-Shift-F9** next / previous diagnostic
 - **Ctrl-Space** LSP completion
 - **F10** LSP hover
 - **F11** fold / unfold the block at the cursor
@@ -43,6 +52,9 @@ Keys can be rebound per project in `.luamake/studio.lua`
 
 ## Navigation
 Tab moves focus between the menu, explorer, tab bar, editor and output.
+Paste uses the terminal's bracketed paste (or the terminal's own paste key);
+copy sends OSC 52 only when `TERMLIB_OSC52=allow` (clipboard policy is deny by
+default; see `termlib.caps`).
 The explorer opens files with Enter, directories by entering them, and the
 parent directory with Backspace.
 
@@ -91,6 +103,8 @@ end
 function M.run(root_dir, project_dir)
   local settings = require("studio.settings")
   local saved = settings.load(settings.path(project_dir or root_dir))
+  local backend = require("studio.backend")
+  local love_native = require("studio.love")
   -- Unsaved buffers survive a crash: recovered in memory, never written to
   -- disk without an explicit save.
   local drafts_mod = require("studio.drafts")
@@ -103,6 +117,7 @@ function M.run(root_dir, project_dir)
     project = project_dir or root_dir,
     files = {},   -- path -> { editor, tab, dirty, name }
     theme = math.max(1, math.min(#THEMES, saved.theme or 1)),
+    backend = backend.choice(saved.backend),
     lsp = {},             -- language -> client
     lsp_ready = {},       -- language -> initialized
     lsp_open = {},        -- path -> didOpen sent
@@ -177,6 +192,20 @@ function M.run(root_dir, project_dir)
 
   local refresh_status
 
+  -- Cancel/kill a shared-process job and drop its temporary files. A bounded
+  -- wait lets the OS report the status; cleanup is always idempotent.
+  local function terminate_job(job, wait_ms)
+    if not job then return end
+    if job.state ~= "exited" then
+      job:cancel()
+      job:kill()
+      if wait_ms and wait_ms > 0 then
+        job:wait({ timeout_ms = wait_ms, interval = 0.02 })
+      end
+    end
+    job:cleanup()
+  end
+
   -- Parse "file:line: message" lines from build output.
   local function refresh_diagnostics(text)
     local entries = {}
@@ -196,7 +225,8 @@ function M.run(root_dir, project_dir)
   local run_git, refresh_git, open_git_status, open_diff, open_history,
     reload_current, check_disk_changes, show_diff
   local lsp_for, lsp_did_open, lsp_did_change, lsp_poll, lsp_restart,
-    open_completion, open_hover, open_definition, open_references, goto_position
+    open_completion, open_hover, open_definition, open_references, open_symbols,
+    goto_position
 
   open_file = function(path)
     local existing = state.files[path]
@@ -481,6 +511,39 @@ function M.run(root_dir, project_dir)
     end)
   end
 
+  -- Symbols of the current file (outline navigation): the server's document
+  -- symbols, flattened with their nesting, jump to the symbol's line.
+  open_symbols = function()
+    local client, path = cursor_lsp_position()
+    if not client then return end
+    client:request("textDocument/documentSymbol", {
+      textDocument = { uri = tui.lsp.uri(path) },
+    }, function(err, result)
+      local symbols = require("studio.symbols")
+      local entries = symbols.flatten(result)
+      if #entries == 0 then
+        output:set_value(err and tostring(err.message) or "no symbols found")
+        return
+      end
+      local items = {}
+      for index, entry in ipairs(entries) do items[index] = symbols.label(entry) end
+      local dialog
+      local list = tui.list{ items = items, flex = 1 }
+      list.on_select = function(_, index)
+        local entry = entries[index]
+        if not entry then return end
+        if dialog then dialog:close() end
+        goto_position(path, entry)
+      end
+      dialog = tui.dialog{
+        title = "Symbols (" .. #entries .. ")", width = math.min(70, app.width - 4),
+        height = math.min(18, app.height - 2), content = list,
+        buttons = { { text = "Close" } },
+      }
+      dialog:open(app)
+    end)
+  end
+
   save_current = function()
     local path = current_path()
     if not path then return end
@@ -501,15 +564,50 @@ function M.run(root_dir, project_dir)
     refresh_status()
   end
 
+  -- Clipboard copy through TermLib's OSC 52 capability (deny by default;
+  -- the user opts in with TERMLIB_OSC52=allow). Paste is handled by the
+  -- terminal's bracketed paste and the editor's on_paste handler.
+  local function copy_current()
+    local editor = current_editor()
+    if not editor then
+      output:set_value("nothing to copy: no editor focused")
+      return
+    end
+    local text = editor:selected_text()
+    if not text or text == "" then
+      text = editor:document():line(editor.cursor.line) or ""
+    end
+    if text == "" then
+      output:set_value("nothing to copy on this line")
+      return
+    end
+    if app:copy(text) then
+      output:set_value(string.format("copied %d bytes to the terminal clipboard (OSC 52)", #text))
+    else
+      output:set_value("clipboard unavailable: OSC 52 is disabled (set TERMLIB_OSC52=allow)")
+    end
+  end
+
   run_luamake = function(task)
     if state.job then
       output:set_value("a build is already running (F8 cancels it)")
       return
     end
+    local extra = ""
+    -- LOVE Native tasks use the native SDK/compiler; the conventional backend
+    -- selection flags do not apply to them.
+    if not tostring(task):match("^love ") then
+      local flags, flag_err = backend.flags(state.backend, state.root)
+      if not flags then
+        output:set_value(flag_err)
+        return
+      end
+      for _, flag in ipairs(flags) do extra = extra .. " " .. tui.util.shell_quote(flag) end
+    end
     local interpreter = (arg and arg[-1]) or os.getenv("LUA") or "lua"
     local cmd = tui.util.shell_quote(interpreter) .. " "
       .. tui.util.shell_quote(state.root .. "/bin/luamake")
-      .. " -P " .. tui.util.shell_quote(state.project) .. " " .. task
+      .. " -P " .. tui.util.shell_quote(state.project) .. " " .. task .. extra
     local job = process.spawn(cmd)
     if not job then
       output:set_value("could not start luamake")
@@ -517,33 +615,67 @@ function M.run(root_dir, project_dir)
     end
     state.job = job
     state.task = task
+    state.job_started = os.time()
+    state.job_cancelled = false
+    state.job_text = nil
     output:set_value("$ " .. cmd .. "\n")
-    output_box.title = " Output - luamake " .. task .. " (running, F8 cancels) "
+    output_box.title = buildstate.running_title(task, 0, 0, false)
+    refresh_status()
     state.timer = app:every(80, function()
       if not state.job then return end
       local job_state, code = state.job:poll()
-      output:set_value("$ " .. cmd .. "\n" .. state.job:stdout() .. state.job:stderr())
+      local text = state.job:stdout() .. state.job:stderr()
+      local elapsed = math.max(0, os.time() - (state.job_started or os.time()))
+      if text ~= state.job_text then
+        -- Rewriting the whole buffer every tick is wasteful for a long
+        -- build: only touch the panel when the output really changed.
+        state.job_text = text
+        output:set_value("$ " .. cmd .. "\n" .. text)
+      end
+      local lines = buildstate.count_lines(text)
       if job_state == "exited" then
-        local text = state.job:stdout() .. state.job:stderr()
-        output:set_value("$ " .. cmd .. "\n" .. text
-          .. string.format("\n[luamake %s finished with exit code %s]", state.task, tostring(code)))
-        output_box.title = " Output - luamake " .. state.task
-          .. " (exit " .. tostring(code) .. ") "
+        local title, footer = buildstate.finished(task, code, state.job_cancelled, elapsed, lines)
+        output:set_value("$ " .. cmd .. "\n" .. text .. footer)
+        output_box.title = title
         refresh_diagnostics(text)
         state.job:cleanup()
         state.job = nil
+        state.task = nil
+        state.job_cancelled = false
+        state.job_text = nil
         if state.timer then app:cancel(state.timer); state.timer = nil end
+      else
+        output_box.title = buildstate.running_title(task, elapsed, lines,
+          state.job_cancelled == true)
       end
+      refresh_status()
       app:invalidate()
     end)
   end
 
   cancel_build = function()
     if state.job then
+      state.job_cancelled = true
       state.job:cancel()
-      output_box.title = " Output - cancelling..."
+      output_box.title = buildstate.running_title(state.task or "", 0, 0, true)
+      refresh_status()
       app:invalidate()
     end
+  end
+
+  -- LuaNC is an explicit backend choice; it is never enabled silently.
+  local function toggle_backend()
+    local next_choice = backend.next(state.backend)
+    if next_choice == "luanc" then
+      local compiler, err = backend.find(state.root)
+      if not compiler then
+        output:set_value("LuaNC backend unavailable: " .. tostring(err))
+        return
+      end
+    end
+    state.backend = next_choice
+    output:set_value("Lua backend: " .. state.backend
+      .. (state.backend == "luanc" and " (the next build uses LuaNC)" or ""))
   end
 
   -- Git (read-only: status, diff, log, show through the real CLI) -----------
@@ -599,6 +731,11 @@ function M.run(root_dir, project_dir)
   end
 
   refresh_git = function(callback)
+    if state.git.root == "" then
+      -- Known non-repository: never spawn a failing git status every timer tick.
+      if callback then callback() end
+      return
+    end
     local function fetch_status()
       run_git("status --porcelain=v1 -b", function(text)
         if text then
@@ -835,12 +972,14 @@ function M.run(root_dir, project_dir)
     local results = {}
     local list = tui.list{ items = {}, flex = 1 }
     local dialog
-    local scan -- { query, job, files, consumed, partial, index, timer }
+    local scan -- { query, ignore_case, job, files, consumed, partial, index, timer, truncated }
+    local last_query
+    local ignore_case = false
 
     local function stop_scan()
       if not scan then return end
       if scan.timer then app:cancel(scan.timer) end
-      if scan.job then scan.job:cancel(); scan.job:cleanup() end
+      if scan.job then terminate_job(scan.job, 0) end
       scan = nil
     end
 
@@ -853,6 +992,10 @@ function M.run(root_dir, project_dir)
       end
       list.items = items
       list:invalidate()
+      if dialog then
+        dialog.title = string.format("Global search - %d matches", #results)
+          .. (scan and " (searching)" or "")
+      end
     end
 
     -- One slice per timer tick: the file listing streams from a real job and
@@ -878,7 +1021,7 @@ function M.run(root_dir, project_dir)
         end
       end
       local budget = 12
-      while budget > 0 and scan.index <= #scan.files and #results < 300 do
+      while budget > 0 and scan.index <= #scan.files and #results < search.LIMIT do
         local path = scan.files[scan.index]
         scan.index = scan.index + 1
         budget = budget - 1
@@ -888,32 +1031,33 @@ function M.run(root_dir, project_dir)
           handle:close()
           -- skip binary and huge files
           if not data:find("\0", 1, true) and #data <= 2 * 1024 * 1024 then
-            local line_no = 0
-            for line in (data .. "\n"):gmatch("(.-)\n") do
-              line_no = line_no + 1
-              if line:find(scan.query, 1, true) then
-                results[#results + 1] = { path = path, line = line_no, text = line }
-                if #results >= 300 then break end
-              end
+            for _, match in ipairs(search.match_text(data, scan.query, scan.ignore_case,
+              search.LIMIT - #results)) do
+              results[#results + 1] = { path = path, line = match.line, text = match.text }
             end
           end
         end
       end
+      if #results >= search.LIMIT then scan.truncated = true end
       render()
-      if #results >= 300 and scan.job then
-        scan.job:cancel()
-        scan.job:cleanup()
+      if scan.truncated and scan.job then
+        terminate_job(scan.job, 0)
         scan.job = nil
       end
-      if not scan.job and (#results >= 300 or scan.index > #scan.files) then
+      if not scan.job and (scan.truncated or scan.index > #scan.files) then
         app:cancel(scan.timer)
-        output:set_value(string.format("%d matches for %q", #results, scan.query))
+        output:set_value(search.summary(scan.query, #results, scan.truncated))
+        local query, truncated = scan.query, scan.truncated
         scan = nil
+        render()
+        return
       end
+      render()
     end
 
     local function run(query)
       stop_scan()
+      last_query = query
       results = {}
       render()
       if not query or query == "" then return end
@@ -923,7 +1067,8 @@ function M.run(root_dir, project_dir)
         output:set_value("could not start find")
         return
       end
-      scan = { query = query, job = job, files = {}, consumed = 0, partial = "", index = 1 }
+      scan = { query = query, ignore_case = ignore_case, job = job, files = {}, consumed = 0,
+        partial = "", index = 1, truncated = false }
       scan.timer = app:every(25, tick)
       output:set_value(string.format("searching %q...", query))
     end
@@ -937,9 +1082,16 @@ function M.run(root_dir, project_dir)
       local editor = current_editor()
       if editor then editor:goto_line(result.line, 1) end
     end
+    -- After the list so Tab from the query goes straight to the results.
+    local case_box = tui.checkbox{ label = "Ignore case", checked = false,
+      on_toggle = function(checked)
+        ignore_case = checked
+        if last_query and last_query ~= "" then run(last_query) end
+      end }
     local content = tui.box{ direction = "column" }
     content:add(search_input)
     content:add(list)
+    content:add(case_box)
     dialog = tui.dialog{
       title = "Global search (Enter to search)",
       width = math.min(90, app.width - 4),
@@ -968,29 +1120,34 @@ function M.run(root_dir, project_dir)
     dialog:open(app)
   end
 
+  local function switch_project(value)
+    if not value or value == "" then return end
+    state.project = value
+    explorer:set_path(value)
+    state.git.root = nil
+    state.git.branch = nil
+    state.git.entries = {}
+    state.git.files = {}
+    state.git.count = 0
+    refresh_git()
+    -- Servers are rooted at the project directory: restart them there.
+    for language, client in pairs(state.lsp) do
+      client:shutdown(1)
+      state.lsp[language] = nil
+      state.lsp_ready[language] = nil
+    end
+    for path in pairs(state.lsp_open) do state.lsp_open[path] = nil end
+    state.lsp_diagnostics = {}
+    refresh_status()
+  end
+
   open_project = function()
     local path_input = tui.input{ value = state.project }
     local dialog
     local function apply(value)
       if not value or value == "" then return end
-      state.project = value
-      explorer:set_path(value)
-      state.git.root = nil
-      state.git.branch = nil
-      state.git.entries = {}
-      state.git.files = {}
-      state.git.count = 0
-      refresh_git()
-      -- Servers are rooted at the project directory: restart them there.
-      for language, client in pairs(state.lsp) do
-        client:shutdown(1)
-        state.lsp[language] = nil
-        state.lsp_ready[language] = nil
-      end
-      for path in pairs(state.lsp_open) do state.lsp_open[path] = nil end
-      state.lsp_diagnostics = {}
+      switch_project(value)
       if dialog then dialog:close() end
-      refresh_status()
     end
     path_input.on_submit = apply
     dialog = tui.dialog{
@@ -1006,11 +1163,144 @@ function M.run(root_dir, project_dir)
     dialog:open(app)
   end
 
+  -- LOVE Native lifecycle: create a project, configure engine/SDK, validate,
+  -- build, run, cancel and package through the LuaMake LOVE tasks.
+  local create_love_project = function()
+    local dir_input = tui.input{
+      value = tui.util.join(state.project, "love-game"),
+      placeholder = "new project directory",
+    }
+    local name_input = tui.input{ value = "love-game", placeholder = "project name" }
+    local content = tui.box{ direction = "column" }
+    content:add(tui.label{ text = "Directory" })
+    content:add(dir_input)
+    content:add(tui.label{ text = "Name" })
+    content:add(name_input)
+    local dialog
+    local function create()
+      local dir = dir_input.value
+      local name = name_input.value
+      if not dir or dir == "" then return end
+      local ok, result = pcall(love_native.create, dir, {
+        name = (name and name ~= "") and name or nil,
+        sdk = tui.util.join(state.root, "compiler/interop"),
+      })
+      if not ok then
+        output:set_value("love init failed: " .. tostring(result))
+        return
+      end
+      switch_project(dir)
+      if dialog then dialog:close() end
+      local main = tui.util.join(dir, "main.lua")
+      if tui.util.exists(main) then open_file(main) end
+      output:set_value("created LOVE Native project " .. dir .. " (files: "
+        .. table.concat(result, ", ") .. "). Palette: love-configure, love-check, love-build, love-run, love-package.")
+    end
+    dialog = tui.dialog{
+      title = "New LOVE Native project",
+      width = 66, height = 9, content = content,
+      buttons = {
+        { text = "Create", close = false, on_click = create },
+        { text = "Cancel" },
+      },
+    }
+    dialog:open(app)
+  end
+
+  local create_lua_project = function()
+    local dir_input = tui.input{
+      value = tui.util.join(state.project, "app"),
+      placeholder = "new project directory",
+    }
+    local name_input = tui.input{ value = "app", placeholder = "project name" }
+    local content = tui.box{ direction = "column" }
+    content:add(tui.label{ text = "Directory" })
+    content:add(dir_input)
+    content:add(tui.label{ text = "Name" })
+    content:add(name_input)
+    local dialog
+    local function create()
+      local dir = dir_input.value
+      local name = name_input.value
+      if not dir or dir == "" then return end
+      local ok, result = pcall(require("luamake.templates").create, dir, {
+        name = (name and name ~= "") and name or nil,
+        template = "lua",
+      })
+      if not ok then
+        output:set_value("project init failed: " .. tostring(result))
+        return
+      end
+      switch_project(dir)
+      if dialog then dialog:close() end
+      local main = tui.util.join(dir, "main.lua")
+      if tui.util.exists(main) then open_file(main) end
+      output:set_value("created Lua project " .. dir .. " (files: "
+        .. table.concat(result, ", ") .. "). F3 builds, F4 runs; palette: test.")
+    end
+    dialog = tui.dialog{
+      title = "New Lua project",
+      width = 66, height = 9, content = content,
+      buttons = {
+        { text = "Create", close = false, on_click = create },
+        { text = "Cancel" },
+      },
+    }
+    dialog:open(app)
+  end
+
+  local configure_love = function()
+    local cfg = love_native.config(state.project)
+    local engine_input = tui.input{ value = cfg.engine or "deps/love", placeholder = "engine source" }
+    local sdk_input = tui.input{
+      value = cfg.sdk or os.getenv("LUANC_INTEROP_DIR") or "compiler/interop",
+      placeholder = "SDK tree or installed prefix",
+    }
+    local build_input = tui.input{ value = cfg.build_dir or "build/love", placeholder = "build dir" }
+    local content = tui.box{ direction = "column" }
+    content:add(tui.label{ text = "Engine source" }); content:add(engine_input)
+    content:add(tui.label{ text = "SDK directory" }); content:add(sdk_input)
+    content:add(tui.label{ text = "Build directory" }); content:add(build_input)
+    local dialog
+    local function apply()
+      local ok, err = pcall(love_native.configure, state.project, {
+        game = cfg.game or ".",
+        engine = engine_input.value or "deps/love",
+        sdk = sdk_input.value or "",
+        build_dir = build_input.value or "build/love",
+      })
+      if not ok then
+        output:set_value("love configure failed: " .. tostring(err))
+        return
+      end
+      if dialog then dialog:close() end
+      local xmake = tui.util.join(state.project, "xmake.lua")
+      if state.files[xmake] and not state.files[xmake].dirty then reload_current() end
+      output:set_value("configured LOVE Native framework in " .. xmake)
+    end
+    dialog = tui.dialog{
+      title = "Configure LOVE Native (framework, engine, SDK)",
+      width = 66, height = 11, content = content,
+      buttons = {
+        { text = "Apply", close = false, on_click = apply },
+        { text = "Cancel" },
+      },
+    }
+    dialog:open(app)
+  end
+
   -- Command palette: one input, commands matched by prefix.
   local COMMANDS = {
     { name = "save", run = function() save_current() end },
-    { name = "build", run = function() run_luamake("build") end },
-    { name = "run", run = function() run_luamake("run hello") end },
+    { name = "copy", run = function() copy_current() end },
+    { name = "build", run = function()
+        run_luamake(love_native.task(state.project, "build") or "build")
+      end },
+    { name = "run", run = function()
+        run_luamake(love_native.task(state.project, "run") or "run")
+      end },
+    { name = "test", run = function() run_luamake("test") end },
+    { name = "new-project", run = function() create_lua_project() end },
     { name = "stop", run = function() cancel_build() end },
     { name = "search", run = function() open_search() end },
     { name = "global-search", run = function() open_global_search() end },
@@ -1025,7 +1315,18 @@ function M.run(root_dir, project_dir)
     { name = "lsp-hover", run = function() open_hover() end },
     { name = "lsp-definition", run = function() open_definition() end },
     { name = "lsp-references", run = function() open_references() end },
+    { name = "symbols", run = function() open_symbols() end },
+    { name = "diagnostic-next", run = function() jump_diagnostic(1) end },
+    { name = "diagnostic-prev", run = function() jump_diagnostic(-1) end },
+    { name = "love-new", run = function() create_love_project() end },
+    { name = "love-configure", run = function() configure_love() end },
+    { name = "love-check", run = function() run_luamake("love check") end },
+    { name = "love-build", run = function() run_luamake("love build") end },
+    { name = "love-run", run = function() run_luamake("love run") end },
+    { name = "love-package", run = function() run_luamake("love package") end },
+    { name = "love-stop", run = function() cancel_build() end },
     { name = "lsp-restart", run = function() lsp_restart() end },
+    { name = "luanc-backend", run = function() toggle_backend() end },
     { name = "git-status", run = function() open_git_status() end },
     { name = "git-diff", run = function()
         local path = current_path()
@@ -1065,28 +1366,9 @@ function M.run(root_dir, project_dir)
 
   -- Diagnostics: file:line: message lines from build output.
   open_diagnostics = function()
-    local entries = {}
-    for _, diag in ipairs(state.diagnostics or {}) do
-      entries[#entries + 1] = { path = diag.path, line = diag.line, message = diag.message }
-    end
-    local severities = { "error", "warning", "info", "hint" }
-    for path, list in pairs(state.lsp_diagnostics or {}) do
-      for _, diag in ipairs(list) do
-        entries[#entries + 1] = {
-          path = path,
-          line = diag.range.start.line + 1,
-          message = (severities[diag.severity or 1] or "error") .. ": " .. tostring(diag.message),
-        }
-      end
-    end
-    table.sort(entries, function(a, b)
-      if a.path ~= b.path then return a.path < b.path end
-      return a.line < b.line
-    end)
+    local entries = diagnostics.collect(state.diagnostics, state.lsp_diagnostics)
     local texts = {}
-    for _, diag in ipairs(entries) do
-      texts[#texts + 1] = string.format("%s:%d  %s", diag.path, diag.line, diag.message)
-    end
+    for _, diag in ipairs(entries) do texts[#texts + 1] = diagnostics.label(diag) end
     if #texts == 0 then
       output:set_value("no diagnostics yet (build or open a file with a language server)")
       return
@@ -1101,13 +1383,31 @@ function M.run(root_dir, project_dir)
       if editor then editor:goto_line(diag.line, 1) end
     end
     dialog = tui.dialog{
-      title = "Diagnostics",
+      title = "Diagnostics (" .. #entries .. ")",
       width = math.min(90, app.width - 4),
       height = math.min(16, app.height - 2),
       content = list,
       buttons = { { text = "Close" } },
     }
     dialog:open(app)
+  end
+
+  -- Next/previous diagnostic without opening the list; wraps around.
+  local function jump_diagnostic(direction)
+    local entries = diagnostics.collect(state.diagnostics, state.lsp_diagnostics)
+    if #entries == 0 then
+      output:set_value("no diagnostics yet (build or open a file with a language server)")
+      return
+    end
+    local editor = current_editor()
+    local entry = diagnostics.neighbor(entries, current_path(),
+      editor and editor.cursor.line or nil, direction)
+    if not entry then return end
+    open_file(entry.path)
+    local target = current_editor()
+    if target then target:goto_line(entry.line, 1) end
+    output:set_value(string.format("diagnostic %d/%d: %s",
+      diagnostics.index_of(entries, entry) or 1, #entries, diagnostics.label(entry)))
   end
 
   open_targets = function()
@@ -1218,9 +1518,20 @@ function M.run(root_dir, project_dir)
     end
     local disk_info = path and state.files[path] and state.files[path].disk_changed
       and "  ·  [changed on disk]" or ""
-    status.text = string.format(" %s%s  ·  theme: %s  ·  %s%s  ·  %d diag%s%s  ·  TermLib Studio",
-      state.project, dirty, THEMES[state.theme].name, pos, lsp_info, lsp_count, git_info, disk_info)
-    status:invalidate()
+    local build_info = ""
+    if state.job then
+      local elapsed = math.max(0, os.time() - (state.job_started or os.time()))
+      local lines = buildstate.count_lines(state.job_text or "")
+      build_info = string.format("  ·  %s %d%s", state.job_cancelled and "cancelling" or "building",
+        elapsed, state.job_cancelled and "s" or ("s, " .. lines .. " lines"))
+    end
+    local text = string.format(" %s%s  ·  theme: %s  ·  %s%s  ·  %d diag%s%s%s  ·  TermLib Studio",
+      state.project, dirty, THEMES[state.theme].name, pos, lsp_info, lsp_count, git_info, disk_info,
+      build_info)
+    if status.text ~= text then
+      status.text = text
+      status:invalidate()
+    end
   end
 
   -- menu --------------------------------------------------------------------
@@ -1229,8 +1540,12 @@ function M.run(root_dir, project_dir)
   end
   action("Help F1", function() open_help() end)
   action("Save F2", function() save_current() end)
-  action("Build F3", function() run_luamake("build") end)
-  action("Run F4", function() run_luamake("run hello") end)
+  action("Build F3", function()
+    run_luamake(love_native.task(state.project, "build") or "build")
+  end)
+  action("Run F4", function()
+    run_luamake(love_native.task(state.project, "run") or "run")
+  end)
   action("Stop F8", function() cancel_build() end)
   action("Find F5", function() open_search() end)
   action("Theme F6", function() cycle_theme() end)
@@ -1250,6 +1565,7 @@ function M.run(root_dir, project_dir)
   local DEFAULT_KEYS = {
     help = "f1",
     save = { "f2", "ctrl+s" },
+    copy = "alt+c",
     build = "f3",
     run = "f4",
     find = "f5",
@@ -1257,6 +1573,11 @@ function M.run(root_dir, project_dir)
     project = "f7",
     stop = "f8",
     diagnostics = "f9",
+    -- Terminals cannot tell ctrl+shift+letter from ctrl+letter, and alt+F9 is
+    -- not a reliable CSI modifier: use shift+F9 / alt+shift+F9 and alt+O.
+    diagnostic_next = "shift+f9",
+    diagnostic_prev = "alt+shift+f9",
+    symbols = "alt+o",
     hover = "f10",
     fold = "f11",
     definition = "f12",
@@ -1280,13 +1601,21 @@ function M.run(root_dir, project_dir)
   local key_actions = {
     help = open_help,
     save = save_current,
-    build = function() run_luamake("build") end,
-    run = function() run_luamake("run hello") end,
+    copy = copy_current,
+    build = function()
+      run_luamake(love_native.task(state.project, "build") or "build")
+    end,
+    run = function()
+      run_luamake(love_native.task(state.project, "run") or "run")
+    end,
     find = open_search,
     theme = cycle_theme,
     project = open_project,
     stop = cancel_build,
     diagnostics = open_diagnostics,
+    diagnostic_next = function() jump_diagnostic(1) end,
+    diagnostic_prev = function() jump_diagnostic(-1) end,
+    symbols = open_symbols,
     hover = open_hover,
     fold = function()
       local editor = current_editor()
@@ -1350,17 +1679,47 @@ function M.run(root_dir, project_dir)
     if action then action() end
   end
 
+  local function collect_session()
+    local session = { theme = state.theme, active = tabs.active or 1, backend = state.backend,
+      files = {}, cursors = {},
+      folds = {}, bookmarks = {}, keys = saved.keys,
+      layout = { main = main.ratio, right = right.ratio } }
+    local ordered = {}
+    for path, info in pairs(state.files) do
+      ordered[#ordered + 1] = { tab = info.tab, path = path }
+      session.cursors[path] = { info.editor.cursor.line, info.editor.cursor.col }
+      local folds = {}
+      for start, stop in pairs(info.editor.folds or {}) do folds[start] = stop end
+      if next(folds) then session.folds[path] = folds end
+      local marks = info.editor:bookmark_lines()
+      if #marks > 0 then session.bookmarks[path] = marks end
+    end
+    table.sort(ordered, function(a, b) return a.tab < b.tab end)
+    for _, item in ipairs(ordered) do session.files[#session.files + 1] = item.path end
+    return session
+  end
+  local function save_session()
+    settings.save(collect_session(), settings.path(state.project))
+  end
+
   app:every(200, refresh_status)
-  -- Unsaved buffers are persisted every few seconds (crash recovery).
-  app:every(5000, function() persist_drafts() end)
-  -- Git state is polled in the background (the editor stays responsive).
-  app:every(3000, function() refresh_git() end)
-  app:every(2000, function() check_disk_changes() end)
+  -- Unsaved buffers and the workspace state are persisted every few seconds,
+  -- so a crash loses at most a few seconds of work and tabs, cursors, folds,
+  -- bookmarks, layout and backend survive without a clean exit.
+  app:every(5000, function() persist_drafts(); save_session() end)
+  -- Git state and external file changes are polled in the background without
+  -- blocking the UI; a non-repository is detected once and then skipped.
+  app:every(5000, function() refresh_git() end)
+  app:every(5000, function() check_disk_changes() end)
   -- LSP responses arrive asynchronously: poll without blocking the loop.
   app:every(100, function()
     if next(state.lsp) then lsp_poll() end
   end)
   app.on_quit = function()
+    terminate_job(state.job, 200)
+    state.job = nil
+    terminate_job(state.git and state.git.job, 200)
+    if state.git then state.git.job = nil end
     for _, client in pairs(state.lsp) do client:shutdown(1) end
   end
 
@@ -1405,26 +1764,16 @@ function M.run(root_dir, project_dir)
   end
   refresh_status()
   refresh_git()
+  local love_desc = love_native.describe(state.project)
+  if love_desc then
+    output:set_value(love_desc
+      .. ". Palette: love-check, love-build, love-run, love-package, love-configure.")
+  end
   app:run()
 
   -- keep the final unsaved buffers, then persist the session for the next start
   persist_drafts()
-  local session = { theme = state.theme, active = tabs.active or 1, files = {}, cursors = {},
-    folds = {}, bookmarks = {}, keys = saved.keys,
-    layout = { main = main.ratio, right = right.ratio } }
-  local ordered = {}
-  for path, info in pairs(state.files) do
-    ordered[#ordered + 1] = { tab = info.tab, path = path }
-    session.cursors[path] = { info.editor.cursor.line, info.editor.cursor.col }
-    local folds = {}
-    for start, stop in pairs(info.editor.folds or {}) do folds[start] = stop end
-    if next(folds) then session.folds[path] = folds end
-    local marks = info.editor:bookmark_lines()
-    if #marks > 0 then session.bookmarks[path] = marks end
-  end
-  table.sort(ordered, function(a, b) return a.tab < b.tab end)
-  for _, item in ipairs(ordered) do session.files[#session.files + 1] = item.path end
-  settings.save(session, settings.path(state.project))
+  save_session()
 end
 
 return M

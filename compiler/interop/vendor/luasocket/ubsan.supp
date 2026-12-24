@@ -1,0 +1,9 @@
+# LuaSocket stores its socket send/recv functions in generic function
+# pointers:  io_init(&tcp->io, (p_send) socket_send, ...)  where the generic
+# type takes void * and the function takes p_socket.  The cast is ABI-safe on
+# every platform the library supports, but it is formally undefined and
+# clang's -fsanitize=function reports it at the indirect call
+# (vendor/luasocket/buffer.c:176).  The vendor source is used unmodified, so
+# the check is suppressed for this library only: the rest of the suite keeps
+# it enabled.
+function:buffer.c

@@ -44,7 +44,66 @@ ready; the names are the contract, not shipped flags):
 | Diagnostics | `file:line:column: message` on stderr and a non-zero exit; LuaMake parses them like compiler diagnostics |
 | Distribution | executables produced through the existing `package`/`install` tasks with the same prefix layout |
 
-## Audit: what TermLib and LuaMake use from the Lua runtime
+## Implemented in LuaMake (G10)
+
+The contract above is implemented as an explicit, opt-in backend:
+
+```sh
+lua bin/luamake --lua-backend=luanc --luanc=/path/to/luanc run app
+lua bin/luamake --lua-backend=luanc --luanc-opt=2 --luanc-aot=dynamic run app
+```
+
+- `--lua-backend=lua|luajit|luanc` (default `lua`: the interpreter running
+  LuaMake). `luajit` resolves `luajit` on `PATH`. `luanc` is never selected
+  implicitly.
+- `--luanc[=PATH]`: the compiler, defaulting to `$LUANC` and then `luanc` on
+  `PATH`. A missing compiler is an error naming `--luanc`/`LUANC`, not a
+  silent fallback.
+- `--luanc-opt=N` (`0`, `1`, `2`), `--luanc-aot=strict|dynamic` and
+  `--luanc-root=DIR` (default: the project root).
+- A target can override the backend with `set_lua_backend("luanc")`.
+- The compiler is invoked as an argv list (`{luanc, "run", "-O2", "--root",
+  dir, file, args...}`), never as one path string; every token is quoted when
+  the command is rendered. In dynamic mode the compiler's directory is put on
+  `PATH` for the child, because the runtime compiles chunks with the same
+  compiler.
+- The version probe (`luanc --version`) is the compiler identity; it is
+  path-free, so the same compiler installed elsewhere has the same identity.
+- Diagnostics keep LuaNC's `file:line:col: stage: message` shape on stderr
+  and a non-zero exit; LuaMake propagates the exit code.
+
+Notes from a real run: a generated Lua launcher calls `dofile`, so running it
+through LuaNC needs `--luanc-aot=dynamic`; strict mode is for entries whose
+require graph is statically resolvable. The launcher no longer assumes
+`package.path` exists (LuaNC strict mode has no search path), and the
+dynamic cache is content-addressed by LuaNC itself.
+
+### Verified in G11 (`tools/g10_native_contract.lua`)
+
+The tool builds the LuaNC CLI and LuaMake natively with the sources of this
+checkout, then runs `tests/luanc_contract.lua` unchanged through four launch
+mechanisms. Since G11 no failure is tolerated: every modality must run exactly
+22 checks, exit 0 and print no `FAIL`.
+
+| Run | Result |
+| --- | --- |
+| conventional `lua bin/luamake` | 22/22 |
+| native LuaMake | 22/22 |
+| native LuaMake with `--lua-backend=luanc` | 22/22 |
+| native LuaMake, every Lua interpreter masked | 22/22 |
+
+The two former failures of the plain native run (a package app whose launcher
+calls `require` at run time) pass since LuaNC G6 gives the dynamic runtime a
+`package.path` search (from `LUA_PATH` or a default). The masked run proves
+that nothing else invoked a Lua interpreter.
+
+Two integration bugs were found and fixed on this branch: the dynamic
+loader rewrote a shebang as `-#!` (invalid Lua; now a same-length comment),
+and a native LuaMake had no way to run a Lua subprocess (the install driver,
+a launcher) without an interpreter - it now re-executes itself with
+`--run-script`, which is a structured argv entry, not an opaque path.
+
+
 
 `src/` (TermLib), `studio/`, `shared/` and `luamake/`, at the G9 tree.
 

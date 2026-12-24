@@ -5,7 +5,7 @@
 local here = (arg and arg[0]) or ""
 local root_dir = here:match("^(.*)[/\\]examples[/\\][^/\\]*$")
 if root_dir == nil or root_dir == "" then root_dir = "." end
-package.path = root_dir .. "/src/?.lua;" .. root_dir .. "/src/?/init.lua;" .. package.path
+package.path = root_dir .. "/src/?.lua;" .. root_dir .. "/src/?/init.lua;" .. (package.path or "")
 
 local tui = require("termlib")
 
@@ -35,6 +35,11 @@ local function meminfo()
 end
 
 local app = tui.app()
+-- The footer advertises Ctrl-Q: bind it (Ctrl-C is the App default).
+local commands = tui.commands.new()
+app:set_commands(commands)
+commands:register("quit", { description = "Quit", keys = { "ctrl+q" },
+  run = function() app:quit() end })
 
 local root = tui.box{ direction = "column", padding = 1, gap = 1 }
 local header = root:add(tui.box{ direction = "row", gap = 2, height = 1 })

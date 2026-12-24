@@ -1336,7 +1336,14 @@ function Editor:draw(screen)
     end
     local text_x = self.x + gutter - self.scroll_x
     local clusters = self:_clusters(line_no)
-    screen:print(text_x, y, table.concat(clusters, "", from_col, math.min(to_col - 1, #clusters)), base)
+    local last_col = math.min(to_col - 1, #clusters)
+    local visible_text
+    if from_col == 1 and last_col >= #clusters then
+      visible_text = line -- cached cluster table is not needed for a full line
+    else
+      visible_text = table.concat(clusters, "", from_col, last_col)
+    end
+    screen:print(text_x, y, visible_text, base)
 
     local function draw_cols(from, to, st)
       from = math.max(from, from_col)

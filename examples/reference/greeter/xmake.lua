@@ -1,0 +1,22 @@
+set_project("greeter")
+set_version("0.1.0")
+add_includedirs("src")
+
+target("greeter_core")
+    set_kind("bundle")
+    set_basedir("src")
+    set_entrymodule("greeter")
+    add_files("src/**.lua")
+    set_outputdir("build/lib")
+
+target("greeter")
+    set_kind("binary")
+    add_files("main.lua")
+    add_deps("greeter_core")
+    set_outputdir("build/bin")
+
+target("tests")
+    set_kind("test")
+    add_files("tests/run.lua")
+    add_deps("greeter_core")
+    set_outputdir("build/tests")
