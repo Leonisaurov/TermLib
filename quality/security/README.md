@@ -25,9 +25,10 @@ compiler is not automatically secure.
 | Script | Purpose |
 | --- | --- |
 | `quality/security/jit_audit.lua` | W^X mapping lifecycle, no-RWX `/proc/self/maps`, cache permissions/symlink refusal, insecure fastlib-directory refusal, corrupt cache rebuild, strict artifact independence |
-| `quality/compiler/direct_backend.lua` | Independent direct-vs-fallback semantic/native verification, strace no-child-exec, LNCJIT1 blobs, executable mapping lifecycle, multi-state isolation |
+| `quality/compiler/direct_backend.lua` | Independent direct-vs-fallback semantic/native verification, strace no-child-exec, LNCJIT1 blobs, executable mapping lifecycle, separate-unit link/run (two-state API is integration-only at this pin) |
 | `quality/security/fuzz_binary.lua` | Deterministic bounded fuzzing of Lua source parsing/IR/x64 emission, PUC binary chunks, LNCBIN1 snapshots, cache metadata mutations; preserves failing case |
 | `quality/security/resource_probe.lua` | Bounded cache/file-descriptor/mapping growth, retained-closure mappings, catchable stack exhaustion, cleanup effectiveness |
+| `quality/security/sanitizer_triage.lua` | Separates sanitized direct JIT, sanitized C fallback (`LUANC_JIT=0`) and an unsanitized control on the same runner; preserves exact stdout/stderr |
 | `quality/security/ecosystem_audit.sh` | Static Interop/runtime contract markers, CI permissions/action pinning and ecosystem trust-boundary evidence |
 | `quality/security/audit.lua` | Existing product/dynamic security probes (data-as-code, cache/privacy, CLI secret non-echo) |
 | `quality/native/audit.lua` | Strict vs Native Dynamic artifact/dependency/symbol audit |

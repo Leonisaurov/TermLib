@@ -200,8 +200,11 @@ local function run_fuzz(tag, host_src, dir, n)
     { timeout = opts.timeout + 30 })
   local lastcase = nil
   for n in (out or ""):gmatch("case (%d+)[^\n]*") do lastcase = tonumber(n) end
-  local done_line = (out or ""):match("(done[^\n]+)")
-  local ok = rc == 0 and done_line ~= nil and done_line:find("done " .. n, 1, true) ~= nil
+  local done_line = (out or ""):match("(done[\t ][^\n]+)")
+  local done_n, compiled, rejected, errors =
+    (out or ""):match("done[ \t]+(%d+)[ \t]+compiled[ \t]+(%d+)[ \t]+rejected[ \t]+(%d+)[ \t]+errors[ \t]+(%d+)")
+  local accounted = tonumber(compiled or -1) + tonumber(rejected or -1) + tonumber(errors or -1)
+  local ok = rc == 0 and tonumber(done_n) == n and accounted == n
   if not ok and lastcase then
     local srcfile = string.format("%s/case-%03d.%s", dir, lastcase, tag == "source" and "lua" or "bin")
     local data = read(srcfile)

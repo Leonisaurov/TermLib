@@ -157,14 +157,20 @@ Still, this is a native-artifact parser and should be hardened defensively.
 - `quality/compiler/direct_backend.lua`: independent semantic differential,
   direct-vs-C-fallback comparison, strace warm-run no-child-exec and RX
   `mprotect`, LNCJIT1 cache format, stale/corrupt/flag/identity invalidation,
-  strict boundaries, two-state isolation.
+  strict boundaries, separate-unit link/run. The two-state
+  `lnc_aot_pool`/`lnc_aot_run` API is an integration `79b4cc0` feature and is
+  not claimed by standalone `007d5f4` evidence.
 - `quality/security/fuzz_binary.lua`: deterministic malformed source, PUC
   and LNCBIN1 mutations and cache metadata mutations with failing-case
   preservation.
 - `quality/security/resource_probe.lua`: bounded cache/files/FD/mapping growth,
   retained mappings, catchable stack overflow, cleanup.
+- `quality/security/sanitizer_triage.lua`: runs a minimal load/closure/call
+  probe compiled with the job's sanitizer flags (direct JIT), with
+  `LUANC_JIT=0` (external C fallback), and with an unsanitized control on the
+  same runner; preserves stdout/stderr for each condition.
 - Sanitizer job: ASan+UBSan with `-O0` on bounded fuzz, dynamic tests, cache
-  tests and JIT audit.
+  tests, JIT audit and the direct-vs-fallback triage probe.
 
 Exact execution results, revision pins and run IDs are in
 `../reports/SECURITY_ASSESSMENT_007d5f4.md` and the Security Lab run
