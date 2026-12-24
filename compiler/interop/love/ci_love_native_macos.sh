@@ -45,9 +45,23 @@ echo 'return "poison"' > "$GAMEDIR/poison.lua"
 # 4. Run it: frames drive the game to its own finish(), then a clean exit.
 HOMEDIR="$BUILD/home"
 rm -rf "$HOMEDIR"; mkdir -p "$HOMEDIR"
+# macOS has no GNU timeout: run in the background and wait with a deadline.
+HOME="$HOMEDIR" LOVE_NATIVE_AUTO_FRAMES=120 "$BIN" "$GAMEDIR" \
+  > "$BUILD/game.out" 2> "$BUILD/game.err" &
+GPID=$!
+WAITED=0
+while kill -0 "$GPID" 2>/dev/null && [ "$WAITED" -lt 120 ]; do
+  sleep 1
+  WAITED=$((WAITED + 1))
+done
+if kill -0 "$GPID" 2>/dev/null; then
+  kill "$GPID" 2>/dev/null || true
+  echo "the game did not exit within 120 s" >&2
+  cat "$BUILD/game.out" "$BUILD/game.err" >&2
+  exit 1
+fi
 set +e
-HOME="$HOMEDIR" LOVE_NATIVE_AUTO_FRAMES=120 timeout 120 "$BIN" "$GAMEDIR" \
-  > "$BUILD/game.out" 2> "$BUILD/game.err"
+wait "$GPID"
 STATUS=$?
 set -e
 echo "--- game stdout"; cat "$BUILD/game.out"
