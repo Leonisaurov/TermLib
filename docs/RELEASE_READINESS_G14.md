@@ -1,7 +1,8 @@
 # Release-readiness checklist (G14)
 
-Candidate: `integration/g10-luanc`, validated checkpoint `d1a13e0` (every
-workflow green), followed by documentation commits. Nothing is merged into
+Candidate: `integration/g10-luanc`, validated checkpoint `465793b` (every
+workflow green; code identical to `d1a13e0` plus the `test_love` fixture),
+followed by documentation commits. Nothing is merged into
 `main`; no release or publication has been performed.
 
 The checklist is a gate, not a plan: an item is ticked only with evidence at
@@ -11,10 +12,10 @@ the named commit.
 
 | Item | Evidence |
 | --- | --- |
-| TermLib conventional (library, six applications) | Quality Lab Q5 APROBAR (`53d9671`), Q9 APROBAR (`2c4f2f8`); TermLib suite 744/744 at the G14 head; suite job green at `d1a13e0` |
+| TermLib conventional (library, six applications) | Quality Lab Q5 APROBAR (`53d9671`), Q9 APROBAR (`2c4f2f8`); TermLib suite 744/744 at the G14 head; suite job green at `465793b` |
 | LuaMake conventional (resolver, packages, lockfiles) | Q5/Q9 APROBAR; LuaMake audit green in Q9 |
 | Studio (conventional) | Q5/Q9 APROBAR CON CONDICIONES / CON UNA LIMITACIÓN DOCUMENTADA (QA-021, see limitations) |
-| Native distribution: install, upgrade, rollback, relocate, use masked, uninstall | Q4/Q7 APROBAR; G10 integration job at `d1a13e0` (run 51489335920) passes `tools/dist_native_check.sh` including the unchanged runtime file set across upgrade/rollback and the launcher with `LUA` unset and explicit override |
+| Native distribution: install, upgrade, rollback, relocate, use masked, uninstall | Q4/Q7 APROBAR; G10 integration jobs at `d1a13e0` (51489335920) and `465793b` (51502163337) pass `tools/dist_native_check.sh` including the unchanged runtime file set across upgrade/rollback and the launcher with `LUA` unset and explicit override |
 | Four LuaMake contract modalities (conventional, native, native+LuaNC backend, masked interpreters) | G10 integration 51489335920: 22/22 each |
 | Interop SDK (its own declared scope) | Q4/Q6 APROBAR at `9e300d8`; not re-verified in Q9 |
 | Conventional distribution candidate build | `lua tools/dist.lua package` reproducible (two consecutive builds byte-identical); install 33 files, `--version`, uninstall to empty |
@@ -23,10 +24,10 @@ the named commit.
 
 | Item | What was verified locally / in the integration CI | Needed |
 | --- | --- | --- |
-| QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0` | Quality Lab Q10 re-execution |
+| QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0` and `465793b` | Quality Lab Q10 re-execution |
 | QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Quality Lab Q10 with the server exported on PATH |
-| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, `test_love` 11/11, E2E 19/19 (exit 0), suite 744/744, matrix job at `d1a13e0` | Q10 "latest Studio changes" |
-| Integrated DYNABI 5 compiler (`978df44` merge `4805c45`) | `luanc` 51489342074 at `d1a13e0` (units, differential gcc/clang, ASan+UBSan, macOS, cross aarch64, Bionic, distribution, PTY apps) | Q10 at the exact product commit |
+| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, `test_love` 11/11, E2E 19/19 (exit 0), suite 744/744, matrix job at `465793b` | Q10 "latest Studio changes" |
+| Integrated DYNABI 5 compiler (`978df44` merge `4805c45`) | `luanc` 51489342074 at `d1a13e0` and 51502169276 at `465793b` (units, differential gcc/clang, ASan+UBSan, macOS, cross aarch64, Bionic, distribution, PTY apps) | Q10 at the exact product commit |
 | Corpus union 25/30 (`raylib-xmake-starter` equivalent after the xcbgen image fix) | selective run 51473377279 at `397bd48` | next full campaign when convenient (not a release gate) |
 
 ## 3. Experimental (not approved; outside any alpha claim)

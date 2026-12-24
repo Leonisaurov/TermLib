@@ -199,11 +199,13 @@ the symbols E2E, followed by documentation:
 | `b60823a` | 51487136347 success | 51487136282 success | 51487142983 success | 51487143096 cancelled (superseded by the next push) |
 | `51bf851` (distribution checks, LOVE toolchain) | 51488217245 success | 51488217236 success, 51488224124 success | 51488224054 success | 51488224034 cancelled (superseded by the next push) |
 | **`d1a13e0`** (symbols E2E, terminal-safe chords) | 51489335920 success | 51489342078 success, 51489335919 success | 51489342081 success | 51489342074 success |
+| **`465793b`** (docs + `test_love` lifecycle fixture over `d1a13e0`) | 51502163337 success | 51502163309 success, 51502169327 success | 51502169272 success | 51502169276 success |
 
-`d1a13e0` is a **fully green checkpoint**: every required workflow completed
-success at that exact head (the cancellations on the earlier heads are the
-concurrency cancelling a superseded run, not failures). The compiler code is
-unchanged since `ab7bb60` (`luanc` 51478943475); the `luanc` workflow re-runs
-at each push. Local tooling evidence for the new code: `test_studio` 37/37,
-`test_love` 11/11 (including the love-task refusal fixture), suite
-744/744, Studio E2E 19/19 (exit 0).
+`d1a13e0` was a fully green checkpoint; `465793b` completes the same
+required workflows green with docs and the `test_love` fixture added. The
+cancellations on the earlier heads are the concurrency cancelling a
+superseded run, not failures. The compiler code is unchanged since
+`ab7bb60` (`luanc` 51478943475); the `luanc` workflow re-runs at each push.
+Local tooling evidence for the new code: `test_studio` 37/37, `test_love`
+11/11 (including the love-task refusal fixture), suite 744/744, Studio E2E
+19/19 (exit 0).

@@ -11,9 +11,13 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
   Q5 (`53d9671`) and Q9 (`2c4f2f8`) accepted the conventional product; the
   integrated compiler in this branch is the later consolidated LuaNC G12
   checkpoint (`978df44`, DYNABI 5), merged as `4805c45`.
-- **Validated integration checkpoint: `ab7bb60`** - every workflow green at
-  that head (G10 integration 51478937079, matrix 51478937037/51478943539,
-  Quality lab 51478943446, luanc 51478943475 including `macOS (clang)`).
+- **Validated checkpoints**: `465793b` (and `d1a13e0` before it, same code
+  except docs and the `test_love` fixture) - every required workflow completed
+  success at those heads: G10 integration 51502163337/51489335920, matrix
+  51502163309 + 51502169327 / 51489342078 + 51489335919, Quality lab
+  51502169272/51489342081, luanc 51502169276/51489342074 (incl. macOS).
+  `465793b` adds the ABI convergence documentation afterwards as docs-only
+  commits.
 - After `ab7bb60`, code commits add the G14 Studio round (`8f97f0d`), the
   QA-021 E2E precondition and ledger (`b60823a`), the LOVE toolchain report
   and distribution checks (`51bf851`), and the symbols E2E / terminal-safe
@@ -24,7 +28,7 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 
 | Component | Source branch | Exact commit | Status |
 | --- | --- | --- | --- |
-| TermLib / LuaMake / Studio | `integration/g10-luanc` | `7168958` (docs over `d1a13e0`) + this docs commit | **validated head `d1a13e0`**: every workflow green (G10 integration 51489335920, matrix 51489342078 + 51489335919, Quality lab 51489342081, luanc 51489342074) |
+| TermLib / LuaMake / Studio | `integration/g10-luanc` | `67aa731` and this docs commit (over the validated `465793b`) | **validated checkpoint `465793b`**: every workflow green (G10 integration 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276) |
 | LuaNC compiler | `feat/lua-native-compiler` | head `9ba5959` (G12.6, **DYNABI 6**, D-016; `matrix` 51501693145 green, `luanc` 51501693144 in progress; `ccde4be`'s `luanc` was cancelled; `02223a0` failed 51476303995) | **last verified checkpoint `978df44`** (luanc 51424255080, matrix 51424255103), merged as `4805c45`; no newer green checkpoint |
 | Interop / LÖVE Native | `feat/luanc-interop` | head `abb7337` (matrix 51502732151 failed; `luanc-interop` 51502732241 in progress) | last verified `9e300d8` (SDK approved in its own scope in Q4/Q6); branch still DYNABI 4 -> single migration onto the accepted baseline ABI (DYNABI 5 today, DYNABI 6 if accepted); not merged |
 | Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | independent gate; Q10 requested on this checkpoint |
@@ -109,6 +113,7 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
 | --- | --- | --- |
 | `ab7bb60` G10 integration / matrix / Quality lab / luanc | 51478937079 / 51478937037, 51478943539 / 51478943446 / 51478943475 | all success (incl. macOS) |
 | `51bf851` G10 integration (distribution checks) / Quality lab | 51488217245 / 51488224054 | success / success |
+| `465793b` G10 integration / matrix / Quality lab / luanc | 51502163337 / 51502163309, 51502169327 / 51502169272 / 51502169276 | **all success** (fully green checkpoint) |
 | `d1a13e0` G10 integration / matrix / Quality lab / luanc | 51489335920 / 51489342078, 51489335919 / 51489342081 / 51489342074 | **all success** (fully green checkpoint) |
 | `51bf851` G10 integration / matrix / Quality lab | 51488217245 / 51488217236, 51488224124 / 51488224054 | success (its `luanc` 51488224034 cancelled by the next push) |
 | Corpus selective raylib | 51473377279 (at `397bd48`) | success, equivalent-build |
