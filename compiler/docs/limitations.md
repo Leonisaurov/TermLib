@@ -67,31 +67,46 @@ evidence.
   (`(local 'x')`, `(global 'y')`, `(field 'z')`, `(method 'm')`,
   `(upvalue 'u')`) from a register-origin pass over the lowered code, with
   each local's live range (a reused slot keeps the name of the scope that
-  is active at the instruction).  Residual differences: for an arithmetic
-  error the reference names the operand that is not a number, while the
-  emitter can only prefer a statically known name, so when the optimizer
-  folds away the read that carried the name the reported operand can
-  differ only where the reference deliberately loses the name: a value
-  produced by a short-circuit expression (`(aaa or aaa) + ...`) is named
-  by our register-origin pass but not by the reference's TESTSET-based
-  algorithm, so the official `errors.lua` still rejects one assert that
-  requires the message to contain no name.
-  Argument errors raised by C library functions also carry the caller's
-  source location (the reference prints none for a C function) and name
-  the library function rather than the caller's `'?'`.
+  is active at the instruction).  Operand naming comes from a
+  register-origin pass over the lowered code; the official `errors.lua`
+  probe matches every `checkmessage` assertion through line 280,
+  including the negative assertions that require no name in a
+  short-circuit expression (the probe logs those as expected `find
+  failed` diagnostics).  Coverage after that point is not reached because
+  of the binary-chunk boundary (L-026).
+  C library argument errors are formatted like `luaL_argerror`: the
+  function is named from the call site (short field/method/global name)
+  or, when called through a value such as `pcall(f, ...)`, by its
+  qualified name from `package.loaded` (falling back to `?`), and a method
+  call does not count `self`.  The common type/integer checks use this
+  path; a few explicit range messages still hardcode the short library
+  name.
 - **L-011** Debug information is carried per function (source, line,
-  upvalue names, register names), so `debug.getinfo`, `traceback`,
-  `getupvalue`/`setupvalue` and `getlocal`/`setlocal` work on real frames,
-  including on a *suspended thread* (a synthetic C frame represents
-  `yield`, so levels number like the reference). Line, count, call, return
-  and tail call hooks run from generated code: a line event fires per
-  source-line change, the count hook ticks at line changes and loop
-  jumps (not per instruction), C functions emit no call/return events (the
-  AOT runtime has no frame for them), and a hook may yield where the
-  reference would sometimes refuse. `debug.getinfo 'n'` recovers the
-  call-site name for local, field, method and global calls (upvalue and
-  tail calls are unnamed like the reference); hooks do not expose varargs
-  through `getlocal`, and `debug.traceback` does not accept a thread.
+  upvalue names, register names).  `debug.getinfo`, `traceback`,
+  `getlocal`/`setlocal`, `get/setupvalue`, `get/setmetatable`,
+  `upvalueid`/`upvaluejoin`, `sethook`/`gethook`, `setuservalue`/
+  `getuservalue` and `getregistry` exist; `traceback` accepts a thread and
+  reports global/module names from `package.loaded`, C frames, metamethod
+  names and `(...tail calls...)`.  Every C function has a frame, so C
+  frames appear in levels and call/return hooks fire for them; the main
+  thread carries a closure-less bottom C frame.  A Lua function reached by
+  a tail call loses its call-site name like the reference, while a
+  tail-called C function keeps it and is shown with a retained Lua frame
+  below it (the retained frame does not expose its locals).  Metamethod
+  frames (arithmetic, index, newindex, len, concat, close) are named; an
+  error handler runs at the error point with the erroring frames alive and
+  sees the same frame stack as the reference.  `debug.getlocal` on a C
+  frame returns nil (the reference exposes raw PUC C-stack temporaries
+  such as `(C temporary), 0`; those are an implementation artifact of
+  PUC's stack, not ported), `setlocal` on a C frame returns
+  `(C temporary)`; a static temporary slot can show `(temporary)` where
+  the reference returns nil.  Hooks do not expose varargs through
+  `getlocal`, the `getinfo` option `r` is not implemented, and hooks may
+  yield where the reference sometimes refuses.  Constant-folded named
+  locals keep their value for `getlocal` (DCE preserves active local
+  stores).  The registry has the internal `__luanc_hash_parts` C helper
+  used by the compiler signature module; it is visible through
+  `debug.getregistry` like any registry entry.
 - **L-012** `#t` returns a valid border but can differ from the reference
   for tables with holes (the Lua specification allows any border).
 - **L-013** (resolved) String library functions coerce numbers to strings
@@ -118,9 +133,19 @@ evidence.
 - **L-021** NaN formatting depends on the platform (`-nan` here), as in C.
 - **L-022** Only `return f()` becomes a tail call; that matches the
   reference, and it is trampolined so it does not grow the C stack.
-- **L-023** The GC is triggered by allocation thresholds only; there is no
-  `collectgarbage("step")` granularity (it performs a full collection) and
-  no generational mode.
+- **L-023** The GC is triggered by allocation thresholds only and is a
+  stop-the-world mark-and-sweep collector: `collectgarbage("step", k)`
+  accumulates work units and runs one full collection when a cycle
+  completes (`dosteps(10) < dosteps(2)`, `dosteps(20000) == 1` hold); a
+  reentrant call from a finalizer validates its option/argument and
+  returns one nil.  Mode switches remember the mode and return the
+  previous name; the default is `generational` like the reference, and
+  both modes run the same collector.  A stopped collector leaves explicit
+  steps inert in generational mode while incremental steps still advance
+  (an explicit `collect` still runs in both), matching the reference.
+  Finalizers created during state close are not queued for finalization
+  (like the reference's closing state).  There is no incremental
+  granularity or real generational mode.
 - **L-024** (resolved) `tostring` honors a metatable `__name` (`type`
   still does not, like the reference). Error messages do not use
   `__name` yet. The entry is kept for numbering continuity.
@@ -140,11 +165,14 @@ evidence.
   binary mode, `local f = load; f(...)`, a shadowed `_ENV` without an
   explicit env, and `loadfile`/`dofile` resources.
   `string.dump` raises "unable to dump given function" because every
-  function is native.  The official `calls.lua` and `errors.lua` (line 280) load binary chunks
-  (`load(string.dump(f))`): they cannot pass without a bytecode loader,
-  which the strict AOT contract excludes by design - a documented
-  boundary, not a bug.  Every diagnostic check of `errors.lua` before that
-  point is expected to match.
+  function is native.  The official `calls.lua` and `errors.lua` load
+  binary chunks (`load(string.dump(f))`): they cannot pass without a
+  bytecode loader, which the strict AOT contract excludes by design - a
+  documented boundary, not a bug.  The G12.6 probe of `errors.lua` reaches
+  the same boundary (`unable to dump given function` at probe line 339)
+  with all earlier `checkmessage` assertions matching; the probe's `find
+  failed`/`assert failed` lines are the expected negative assertions
+  (`assert(false)`, `assert(nil)` and the no-name checks), not failures.
 - **L-027** The table array part only grows through constructors and raw
   integer writes; `t[#t+1] = v` is correct but may use the hash part and
   be slower.
@@ -178,14 +206,16 @@ evidence.
   `require`s a module absent from the host
   fails to compile; loaded code is never unloaded (each distinct loaded
   module costs about 40 KB of RSS, measured, plus its constants in the
-  heap). The module cache must
+  heap).  The module cache must
   be private to the user (it is refused otherwise) and has no automatic
   pruning or storage budget: it is content-addressed, so removing it by
-  hand is always safe. A killed compiler can leave `tmp-*` files (never a
+  hand is always safe.  A killed compiler can leave `tmp-*` files (never a
   usable module: a module is only trusted when its checksum matches).
   The compiler identity covers the files named by `LUANC_BIN`, not what a
-  wrapper script runs transitively. macOS/Windows loaders are not
-  validated.
+  wrapper script runs transitively.  macOS/Windows loaders are not
+  validated.  Chunk modules are built with a C toolchain at run time; the
+  measured cost and the practical boundary of the official suites are in
+  L-038.
 - **L-036** There is no PUC-Lua C API compatibility: native libraries use
   the LuaNC ABI (D-015). General userdata with metatables and `__gc` for C
   extensions is not implemented yet (`FILE*` is the only userdata).
@@ -195,3 +225,37 @@ evidence.
   the large literal tables of TermLib's `wcwidth`/`unicode_tables` compile;
   other single expressions (a call with hundreds of arguments) can still
   exceed it. Found compiling TermLib applications.
+- **L-038** Every distinct run-time `load()` chunk is a separate native C
+  compilation (the design deliberately has no interpreter or bytecode
+  VM); unique chunks never hit the content-addressed module cache.  After
+  G12.6 the measured native-CLI + `LUANC_DYNLINK=ld` cost is about 127 ms
+  per miss in the final isolated run (cc ~85 ms, ld link ~17.5 ms, compiler
+  backend ~1.6 ms including the C signature helper, frontend/lowering/
+  optimization ~0.8 ms, startup ~2.7 ms, shell/I/O ~18 ms; 20 samples
+  100-147 ms with `-O1`), and an earlier pass on the same host with a
+  higher CPU frequency measured 76 ms (74-78 ms); warm cache hit
+  0.03-0.05 ms.  Schemes
+  tried and retained: C signature helper for LuaNC executables (full
+  runtime hash 31 ms -> 0.6 ms), no duplicate signature/header hash for
+  shared modules, conditional generated includes, `LUANC_DYNLINK=ld`;
+  `-O0` modules measured within noise (not adopted because it slows
+  loaded code).  The official `locals.lua` completes in dynamic mode with
+  the native CLI + `ld` (measured PASS at timeout 900 even at the host's
+  slower CPU state; the long job uses a 900 s budget) even though its
+  probe-wrapped copy is not usable for `debug.getinfo(2)` name checks
+  (wrapping `pcall` in the probe prelude changes the caller frame name).
+  `gc.lua` contains 17,090 loads (16,743 unique: a 5,000-chunk `load`
+  loop plus syntax fragments); the syntax fragments fail fast and the
+  valid chunks need one C compile each.  With the native CLI + `ld` it
+  passes the long-budget run (local PASS at timeout 900: 734 s in the
+  final run, 651 s in an earlier one; `locals.lua` passes well inside the
+  same budget).  `constructs.lua`
+  generates 206,780 loads (205,204 unique valid snippets): at the
+  measured C toolchain floor (~40-50 ms per tiny chunk for `cc`, ~9 ms
+  for `ld` plus loader/process overhead) even perfect overhead removal
+  cannot fit it in a 900 s CI budget without abandoning per-chunk C
+  compilation (which would require a different native code generator or
+  an interpreter, both outside the current contract).  Native Dynamic
+  therefore remains cost-bound on `constructs.lua` (and `gc.lua` runs
+  near the 900 s budget); the long job reports the measured outcome for
+  the former instead of increasing timeouts as a substitute for it.

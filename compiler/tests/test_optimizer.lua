@@ -71,12 +71,16 @@ H.test("fold: jump threading removes trivial hops", function()
   H.ok(after <= before, "jumps did not increase")
 end)
 
-H.test("dce: removes pure dead definitions", function()
-  local d = dump("local x = 1\nlocal y = x\nreturn 2")
-  H.eq(count(d, "LOADK"), 1, "only the returned constant remains: " .. d)
-  -- a dead closure/cell creation is pure too
+H.test("dce: removes pure dead temporaries, keeps named locals", function()
+  -- Named locals stay observable through debug.getlocal until their scope
+  -- ends, so their stores are never dead code even with no Lua-level read.
+  local ir = ir_of("local x = 1\nlocal y = x\nreturn 2")
+  local d = driver.dump_ir(ir)
+  H.eq(count(d, "LOADK"), 3, "both local stores and the returned constant remain")
+  H.ok((ir.removed_instructions or 0) > 0, "dead folded temporaries are removed")
+  -- a dead closure creation into a named local is observable too
   d = dump("do local f = function() return 1 end end\nreturn 2")
-  H.eq(count(d, "CLOSURE"), 0)
+  H.eq(count(d, "CLOSURE"), 1, "named local closure store is kept")
 end)
 
 H.test("dce: keeps effects and unproven failures", function()
@@ -86,9 +90,12 @@ H.test("dce: keeps effects and unproven failures", function()
   -- string arithmetic may raise: it is kept even if the result is unused
   d = dump('do local x = "a" + 1 end\nreturn 1')
   H.eq(count(d, "ADD"), 1)
-  -- integer arithmetic is proven: removed when dead
-  d = dump("do local x = 1 + 2 end\nreturn 1")
+  -- integer arithmetic is proven and its temp folds/removes; the named
+  -- local store itself stays for debug visibility
+  local ir = ir_of("do local x = 1 + 2 end\nreturn 1")
+  local d = driver.dump_ir(ir)
   H.eq(count(d, "ADD"), 0)
+  H.eq(count(d, "LOADK"), 2, "the local store and the return value remain")
   -- a table index may fail: kept
   d = dump("do local x = t.k end\nreturn 1")
   H.ok(count(d, "GETFIELD") >= 1, "table index kept")

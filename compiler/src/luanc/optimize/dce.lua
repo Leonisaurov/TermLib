@@ -26,12 +26,31 @@ local PURE = {
   GETCELL = true, NEWCELL = true, CLOSURE = true, NOT = true,
 }
 
-function M.removable(instr, fn)
+-- A named local stays observable through debug.getlocal until its scope
+-- ends (and its declaration store happens just before its recorded range
+-- starts): a definition into an active local slot is never dead code even
+-- when every Lua-level read was constant-folded.
+local function active_local(instr, ranges)
+  if instr.dst == nil or instr.seq == nil or not ranges then return false end
+  local list = ranges[instr.dst]
+  if not list then return false end
+  local seq = instr.seq
+  for _, rg in ipairs(list) do
+    if seq == rg.start_seq - 1
+      or (rg.start_seq <= seq and seq < (rg.end_seq or math.huge)) then
+      return true
+    end
+  end
+  return false
+end
+
+function M.removable(instr, fn, ranges)
   -- Clearing a slot releases a reference the GC can observe (weak
   -- tables, memory): never remove nil stores even when the slot is dead.
   if instr.op == "LOADNIL" or instr.op == "SCRUB" or instr.op == "SCRUBCELL" then
     return false
   end
+  if active_local(instr, ranges) then return false end
   if instr.op == "LOADK" then
     local c = fn and fn.consts[instr.k]
     return not (c and c.kind == "nil")
@@ -160,6 +179,12 @@ end
 function M.run_function(lowered, fn, byid)
   local removed_total = 0
   local blocks = fn.blocks
+  local ranges = {}
+  for _, rg in ipairs(fn.local_ranges or {}) do
+    local list = ranges[rg.slot]
+    if not list then list = {}; ranges[rg.slot] = list end
+    list[#list + 1] = rg
+  end
   local succs = {}
   for _, b in ipairs(blocks) do succs[b] = successors(b) end
   for _ = 1, 20 do
@@ -182,7 +207,7 @@ function M.run_function(lowered, fn, byid)
         effects(fn, instr, byid, u, d)
         local dead = next(d) ~= nil
         for k in pairs(d) do if live[k] then dead = false end end
-        if dead and M.removable(instr, fn) then
+        if dead and M.removable(instr, fn, ranges) then
           removed = removed + 1
         else
           keep[#keep + 1] = instr

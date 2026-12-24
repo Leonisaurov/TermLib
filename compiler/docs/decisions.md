@@ -186,7 +186,7 @@ flags, the runtime signature, `CC`, and OS/architecture.  The runtime
 signature is a hash of the runtime sources, compiled into the host
 (`LNC_RUNTIME_SIG`) and exported by each module (`lnc_dynruntime()`): a
 module built by a different runtime is refused before it can touch the
-host state, and the ABI (`lnc_dynabi()`, currently `luanc-dynamic-5`) is
+host state, and the ABI (`lnc_dynabi()`, currently `luanc-dynamic-6`) is
 checked first.  The artifact is published atomically (module first,
 checksum second, checksum only when the published file is the one this
 process built) and accepted only when its full content hash matches the
@@ -224,3 +224,34 @@ loaded without a compatibility layer that does not exist yet.  Userdata
 is a runtime object type (`LNC_TFILE` is the first one); a general
 `lnc_newuserdata` with metatables and `__gc` is the next step for C
 extensions.
+
+## D-016 - DYNABI 6 for the G12 frame, error-handler and GC state
+
+G12.6 adds observable state layout and tag changes to the public header:
+`lnc_state` gains the active error handler/depth (`errhandler`,
+`errhandling`), tail-call pending state (`calltail`, `tailwhere`,
+`tailframe`, `tailframe_valid`), step-progress and closing flag
+(`gc_stepacc`, `gc_closing`); `lnc_threadstate` carries `errhandler` and
+`errhandling` for suspended threads; `lnc_frame` gains `istailcall`;
+`LNC_TLIGHT` is a new tag (with `type_meta` sized for it); and
+`lnc_upval` no longer stores a per-cell `id` (upvalueid returns light
+userdata).  These are internal fields, but the documented contract treats
+the public header (`lnc_state`/`lnc_frame` layout and tag values) as part
+of the Native Dynamic ABI, and the installed SDK manifest, `luanc
+version`, and the ABI check of a loaded module all name that string.
+Keeping `luanc-dynamic-5` would make the SDK version conflate two
+incompatible layouts even though the runtime signature would still
+refuse a mixed pair.  Both protections apply: `DYNABI` moves to
+`luanc-dynamic-6` and every runtime signature changes with the sources.
+
+The standalone compiler on this branch moved 5 -> 6.  The integrated
+product's earlier pin was still at DYNABI 4 (`feat/quality-lab` record);
+that is a separate product state and is not evidence that 6 is a move
+from 4.  Interop and any installed SDK must take the runtime sources from
+the new LuaNC pin and rebuild their modules; old modules are refused with
+`incompatible native module ABI` when only the ABI differs or `the native
+module was built with a different LuaNC runtime than this host` when the
+runtime content differs.  The G12.6 runtime also changes the signature
+hash implementation (word-grouped portable hash plus an identical C
+helper inside LuaNC executables), so all pre-G12.6 dynamic caches are
+invalidated by identity.

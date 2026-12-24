@@ -38,7 +38,8 @@ error. Diagnostics go to stderr with `file:line:col: stage: message`.
 Environment: `CC` (C compiler), `LUANC_CFLAGS` (extra flags),
 `LUANC_RUNNER` (prefix to execute produced binaries, used by the
 differential runner for QEMU cross runs), `TMPDIR` (build directory),
-`LUANC_OPTIMIZE` (optimization level for the test runners, default 1),
+`LUANC_OPTIMIZE` (optimization level for the test runners and loaded
+chunks when set, default 1),
 `LUANC_GCSTRESS` (full GC every N allocations, for root-correctness
 testing), `LUANC_RUNTIME_DIR` (where the C runtime sources live, for
 embedding).
@@ -167,7 +168,7 @@ another mode.
   `~/.cache/luanc/dynamic`; it must be private to the user - owned by
   them and not group/world writable - and is created with mode 0700).
 - **ABI.** A module exports `lnc_dynabi()` (version string, currently
-  `luanc-dynamic-5`), `lnc_dynruntime()` (content signature of the
+  `luanc-dynamic-6`), `lnc_dynruntime()` (content signature of the
   runtime it was built with), `lnc_dyninit(lnc_state*)` and
   `lnc_dynopen(lnc_state*, lnc_value env, lnc_value *out)`. The host
   checks the ABI string and the runtime signature before calling (the
@@ -178,7 +179,8 @@ another mode.
 - **Cache identity.** Chunk bytes, chunk name, ABI string, runtime
   signature, the content of the compiler command's files (a rebuilt
   compiler at the same path is a different compiler), `CC`, codegen flags
-  (`LUANC_CFLAGS`, `LUANC_OPTIMIZE`), OS and architecture. Publishing is
+  (`LUANC_CFLAGS`, `LUANC_OPTIMIZE`), the link mode (`LUANC_DYNLINK`), OS
+  and architecture. Publishing is
   atomic (module then checksum, and only when the published module is the
   one this process built); a cached module is used only when its full
   content hash matches (a corrupted module is rejected and rebuilt).

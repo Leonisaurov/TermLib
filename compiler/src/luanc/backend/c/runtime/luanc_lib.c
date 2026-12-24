@@ -36,14 +36,41 @@ static int lnc_ret1(lnc_value *out, int outcap, lnc_value v) {
 }
 
 static void lnc_error_at(lnc_state *S, lnc_value msg, int level);
+static int debug_global_name(lnc_state *S, lnc_closure *cl, char *buf, size_t cap);
 
 static inline lnc_value lnc_arg(lnc_value *args, int nargs, int i) {
   return i <= nargs ? args[i - 1] : lnc_nilv();
 }
 
+/* luaL_argerror: name the C library function by the call-site name when
+ * the compiler recorded one (a field/method/global call), otherwise look
+ * it up in package.loaded (a call through pcall or a stored value).  A
+ * method call does not count `self` in the argument number. */
+static void lnc_argerror(lnc_state *S, int arg, const char *fmt, ...) {
+  char detail[256], nb[128];
+  const char *name = NULL;
+  lnc_frame *fr = S->frames;
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(detail, sizeof detail, fmt, ap);
+  va_end(ap);
+  if (fr && fr->namewhat && strcmp(fr->namewhat, "method") == 0) {
+    arg--;
+    if (arg == 0) {
+      lnc_runtime_error(S, "calling '%s' on bad self (%s)",
+        (fr->name && fr->name[0]) ? fr->name : "?", detail);
+      return;
+    }
+  }
+  if (fr && fr->name && fr->name[0]) name = fr->name;
+  else if (fr && fr->cl && debug_global_name(S, fr->cl, nb, sizeof nb)) name = nb;
+  if (!name) name = "?";
+  lnc_runtime_error(S, "bad argument #%d to '%s' (%s)", arg, name, detail);
+}
+
 static lnc_table *lnc_checktable(lnc_state *S, lnc_value *args, int nargs, int i) {
   lnc_table *t = lnc_as_table(lnc_arg(args, nargs, i));
-  if (!t) lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_objtypename(S, lnc_arg(args, nargs, i)));
+  if (!t) lnc_argerror(S, i, "table expected, got %s", lnc_objtypename(S, lnc_arg(args, nargs, i)));
   return t;
 }
 
@@ -53,7 +80,7 @@ static lnc_table *lnc_checktable(lnc_state *S, lnc_value *args, int nargs, int i
 static int64_t lnc_len_check(lnc_state *S, lnc_value v, int i) {
   lnc_value r;
   if (v.tag != LNC_TTABLE && lnc_metamethod(S, v, "__len").tag == LNC_TNIL)
-    lnc_runtime_error(S, "bad argument #%d (table expected, got %s)", i, lnc_objtypename(S, v));
+    lnc_argerror(S, i, "table expected, got %s", lnc_objtypename(S, v));
   r = lnc_len(S, v);
   lnc_value n;
   if (lnc_tonumber(r, &n)) {
@@ -79,7 +106,7 @@ static lnc_str *lnc_checkstr(lnc_state *S, lnc_value *args, int nargs, int i) {
     v = lnc_tostring(S, v);
     args[i - 1] = v;
   }
-  if (v.tag != LNC_TSTR) lnc_runtime_error(S, "bad argument #%d (string expected, got %s)", i, lnc_objtypename(S, v));
+  if (v.tag != LNC_TSTR) lnc_argerror(S, i, "string expected, got %s", lnc_objtypename(S, v));
   return (lnc_str *)v.u.gc;
 }
 
@@ -96,13 +123,13 @@ static int64_t lnc_checkint(lnc_state *S, lnc_value *args, int nargs, int i) {
         if ((double)r == d) return r;
       }
     }
-    lnc_runtime_error(S, "bad argument #%d (number has no integer representation)", i);
+    lnc_argerror(S, i, "number has no integer representation");
   }
   /* luaL_checkinteger on a non-number: name the expected type (and tell a
    * missing argument from an explicit nil, as the reference does). */
   if (v.tag == LNC_TNIL)
-    lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, i > nargs ? "no value" : "nil");
-  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_objtypename(S, v));
+    lnc_argerror(S, i, "number expected, got %s", i > nargs ? "no value" : "nil");
+  lnc_argerror(S, i, "number expected, got %s", lnc_objtypename(S, v));
   return 0;
 }
 
@@ -114,7 +141,7 @@ static double lnc_checknum(lnc_state *S, lnc_value *args, int nargs, int i) {
     lnc_value n;
     if (lnc_tonumber(v, &n)) return n.tag == LNC_TINT ? (double)n.u.i : n.u.n;
   }
-  lnc_runtime_error(S, "bad argument #%d (number expected, got %s)", i, lnc_objtypename(S, v));
+  lnc_argerror(S, i, "number expected, got %s", lnc_objtypename(S, v));
   return 0;
 }
 
@@ -491,28 +518,56 @@ static int lib_collectgarbage(lnc_state *S, lnc_value *args, int nargs, lnc_valu
   for (op = 0; opts[op]; op++) if (strcmp(opts[op], opt) == 0) break;
   if (!opts[op])
     lnc_runtime_error(S, "bad argument #1 to 'collectgarbage' (invalid option '%s')", opt);
-  switch (op) {
-    case 0: S->gc_enabled = 0; return lnc_ret1(out, outcap, lnc_intv(0));
-    case 1: S->gc_enabled = 1; return lnc_ret1(out, outcap, lnc_intv(0));
-    case 2: lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_intv(0));
-    case 3:  /* count: kilobytes as a float */
-      if (outcap >= 1) out[0] = lnc_numv((double)S->bytes / 1024.0);
-      return outcap >= 1 ? 1 : 0;
-    case 4: lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_boolv(1));
-    case 5: case 6: {  /* setpause / setstepmul: set when nonzero, return the old value */
-      int p = (nargs >= 2 && args[1].tag != LNC_TNIL) ? (int)lnc_checkint(S, args, nargs, 2) : 0;
-      int prev = (op == 5) ? S->gc_pause : S->gc_stepmul;
-      if (p != 0) {
-        if (op == 5) S->gc_pause = p;
-        else S->gc_stepmul = p;
+  {
+    /* Options with a numeric argument validate it before the collector's
+     * reentrancy check, like luaL_optinteger in the reference (a finalizer
+     * gets nil from a valid call but an error from a badly typed one). */
+    int arg2 = 0;
+    int has2 = (nargs >= 2 && args[1].tag != LNC_TNIL);
+    if (has2 && (op == 4 || op == 5 || op == 6))
+      arg2 = (int)lnc_checkint(S, args, nargs, 2);
+    if (S->gc_running) return lnc_ret1(out, outcap, lnc_nilv());  /* reentrant call: nil */
+    /* Like the reference, a stopped collector leaves explicit steps inert
+     * in generational mode (the 5.4 default), while incremental mode
+     * still advances them.  In both modes `stop` only disables automatic
+     * collections. */
+    if (!S->gc_enabled && op == 4 && S->gc_mode)
+      return lnc_ret1(out, outcap, lnc_boolv(0));
+    switch (op) {
+      case 0: S->gc_enabled = 0; return lnc_ret1(out, outcap, lnc_intv(0));
+      case 1: S->gc_enabled = 1; return lnc_ret1(out, outcap, lnc_intv(0));
+      case 2: S->gc_stepacc = 0; lnc_fullgc(S); return lnc_ret1(out, outcap, lnc_intv(0));
+      case 3:  /* count: kilobytes as a float */
+        if (outcap >= 1) out[0] = lnc_numv((double)S->bytes / 1024.0);
+        return outcap >= 1 ? 1 : 0;
+      case 4: {  /* step: work units until a cycle completes (full sweep) */
+        int threshold = (S->gc_stepmul > 0) ? S->gc_stepmul : 100;
+        int siz = has2 ? arg2 : 0;
+        if (threshold < 20) threshold = 20;
+        if (siz > 0) S->gc_stepacc += siz;
+        else S->gc_stepacc += 1;
+        if ((siz > 0 && siz >= threshold) || S->gc_stepacc >= threshold) {
+          S->gc_stepacc = 0;
+          lnc_fullgc(S);
+          return lnc_ret1(out, outcap, lnc_boolv(1));
+        }
+        return lnc_ret1(out, outcap, lnc_boolv(0));
       }
-      return lnc_ret1(out, outcap, lnc_intv(prev));
-    }
-    case 7: return lnc_ret1(out, outcap, lnc_boolv(S->gc_enabled));
-    case 8: case 9: {  /* mode switch: return the previous mode name */
-      const char *prev = S->gc_mode ? "generational" : "incremental";
-      S->gc_mode = (op == 8);
-      return lnc_ret1(out, outcap, lnc_newstr_c(S, prev));
+      case 5: case 6: {  /* setpause / setstepmul: set when nonzero, return the old value */
+        int p = has2 ? arg2 : 0;
+        int prev = (op == 5) ? S->gc_pause : S->gc_stepmul;
+        if (p != 0) {
+          if (op == 5) S->gc_pause = p;
+          else S->gc_stepmul = p;
+        }
+        return lnc_ret1(out, outcap, lnc_intv(prev));
+      }
+      case 7: return lnc_ret1(out, outcap, lnc_boolv(S->gc_enabled));
+      case 8: case 9: {  /* mode switch: return the previous mode name */
+        const char *prev = S->gc_mode ? "generational" : "incremental";
+        S->gc_mode = (op == 8);
+        return lnc_ret1(out, outcap, lnc_newstr_c(S, prev));
+      }
     }
   }
   return 0;
@@ -2005,7 +2060,10 @@ static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value *err) 
     if (lnc_isnum(piece)) piece = lnc_tostring(S, piece);
     if (piece.tag != LNC_TSTR) {
       char msg[768];
-      if (S->where) snprintf(msg, sizeof msg, "%s: reader function must return a string", S->where);
+      /* Called from the C load function: the Lua caller's line is the C
+       * frame's callwhere (S->where is NULL while a C function runs). */
+      const char *where = S->frames ? S->frames->callwhere : S->where;
+      if (where) snprintf(msg, sizeof msg, "%s: reader function must return a string", where);
       else snprintf(msg, sizeof msg, "reader function must return a string");
       free(buf);
       lnc_poproot(S);
@@ -2874,6 +2932,88 @@ static int lib_debug_traceback(lnc_state *S, lnc_value *args, int nargs, lnc_val
     free(buf);
     return lnc_ret1(out, outcap, result);
   }
+}
+
+/* Internal helper exposed through the registry: hashes a sequence of
+ * optional names and file contents with the exact same algorithm as
+ * portable_hash_pair below (used by the compiler when it runs inside a
+ * LuaNC executable, where the C loop replaces hundreds of thousands of
+ * interpreted arithmetic calls). */
+typedef struct lnc_sig_hash {
+  uint32_t h1, h2;
+  unsigned char buf[4];
+  int nbuf;
+} lnc_sig_hash;
+
+static void lnc_sig_word(lnc_sig_hash *h, uint32_t w) {
+  h->h1 = (uint32_t)((uint64_t)h->h1 * 131u + w);
+  h->h2 = (uint32_t)((uint64_t)h->h2 * 257u + w);
+}
+
+static void lnc_sig_byte(lnc_sig_hash *h, unsigned char b) {
+  h->buf[h->nbuf++] = b;
+  if (h->nbuf == 4) {
+    uint32_t w = ((uint32_t)h->buf[0] << 24) | ((uint32_t)h->buf[1] << 16) |
+                 ((uint32_t)h->buf[2] << 8) | (uint32_t)h->buf[3];
+    lnc_sig_word(h, w);
+    h->nbuf = 0;
+  }
+}
+
+static void lnc_sig_feed(lnc_sig_hash *h, const unsigned char *data, size_t n) {
+  size_t i = 0;
+  while (h->nbuf != 0 && i < n) lnc_sig_byte(h, data[i++]);
+  while (i + 3 < n) {
+    uint32_t w = ((uint32_t)data[i] << 24) | ((uint32_t)data[i + 1] << 16) |
+                 ((uint32_t)data[i + 2] << 8) | (uint32_t)data[i + 3];
+    lnc_sig_word(h, w);
+    i += 4;
+  }
+  while (i < n) lnc_sig_byte(h, data[i++]);
+}
+
+static void lnc_sig_finish_byte(lnc_sig_hash *h, unsigned char b) {
+  h->h1 = (uint32_t)((uint64_t)h->h1 * 131u + b);
+  h->h2 = (uint32_t)((uint64_t)h->h2 * 257u + b);
+}
+
+static void lnc_sig_feed_file(lnc_sig_hash *h, const char *path) {
+  FILE *fp = fopen(path, "rb");
+  unsigned char buf[65536];
+  size_t got;
+  if (!fp) return;  /* a missing file is the empty string, like readfile */
+  while ((got = fread(buf, 1, sizeof buf, fp)) > 0) lnc_sig_feed(h, buf, got);
+  fclose(fp);
+}
+
+static int lib_hash_parts(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  lnc_sig_hash h;
+  char hex[24];
+  int i;
+  h.h1 = 5381;
+  h.h2 = 5381;
+  h.nbuf = 0;
+  if (nargs % 2 != 0)
+    lnc_runtime_error(S, "bad argument #%d to '__luanc_hash_parts' (path expected)", nargs);
+  for (i = 0; i < nargs; i += 2) {
+    lnc_value name = args[i], file = args[i + 1];
+    if (name.tag == LNC_TSTR) {
+      lnc_sig_feed(&h, (const unsigned char *)lnc_strdata(name), lnc_strlen(name));
+      lnc_sig_byte(&h, 0);
+    }
+    if (file.tag != LNC_TSTR)
+      lnc_runtime_error(S, "bad argument #%d to '__luanc_hash_parts' (string expected)", i + 2);
+    lnc_sig_feed_file(&h, lnc_strdata(file));
+    if (i + 2 < nargs) lnc_sig_byte(&h, 0);
+  }
+  for (i = 0; i < h.nbuf; i++) lnc_sig_finish_byte(&h, h.buf[i]);
+  snprintf(hex, sizeof hex, "%08x%08x", (unsigned)h.h1, (unsigned)h.h2);
+  return lnc_ret1(out, outcap, lnc_newstr_c(S, hex));
+}
+
+static int lib_debug_getregistry(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  (void)args; (void)nargs;
+  return lnc_ret1(out, outcap, lnc_tablev(S->registry));
 }
 
 static int lib_debug_getmetatable(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
@@ -4034,6 +4174,8 @@ void lnc_openlibs(lnc_state *S) {
   S->modules = lnc_newtable_raw(S);
   S->loaded = lnc_newtable_raw(S);
   S->loading = lnc_newtable_raw(S);
+  /* Internal content-hash helper for the compiler's signature module. */
+  lnc_setfunc(S, S->registry, "__luanc_hash_parts", lib_hash_parts);
 
   /* base */
   lnc_setfunc(S, G, "print", lib_print);
@@ -4087,6 +4229,7 @@ void lnc_openlibs(lnc_state *S) {
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "sethook", lib_debug_sethook);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "gethook", lib_debug_gethook);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "traceback", lib_debug_traceback);
+    lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getregistry", lib_debug_getregistry);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getmetatable", lib_debug_getmetatable);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "setmetatable", lib_debug_setmetatable);
     lnc_setfunc(S, (lnc_table *)dblib.u.gc, "getupvalue", lib_debug_getupvalue);

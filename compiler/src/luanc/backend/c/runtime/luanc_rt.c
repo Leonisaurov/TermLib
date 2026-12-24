@@ -323,6 +323,10 @@ static void lnc_clearweak(lnc_state *S) {
 
 void lnc_mark_finalizable(lnc_state *S, lnc_gcobj *o) {
   int i;
+  /* Objects created by a finalizer during state close are not queued for
+   * finalization (the reference's GCSTPCLS), or a finalizer that creates
+   * another finalizable object would never end. */
+  if (S->gc_closing) return;
   for (i = 0; i < S->nfin; i++) if (S->finobj[i] == o) return;
   if (S->nfin >= S->fincap) {
     int newcap = S->fincap ? S->fincap * 2 : 8;
@@ -438,6 +442,14 @@ void lnc_fullgc(lnc_state *S) {
     }
     npending = np;
     lnc_propagate(S);
+    /* Resurrection can make weak tables (or keys of ephemerons) reachable
+     * for the first time; run the weak pass again, as the reference does
+     * after markbeingfnz, so a weak __gc metamethod is cleared before the
+     * finalizer is looked up. */
+    if (np > 0) {
+      lnc_converge_ephemerons(S);
+      lnc_clearweak(S);
+    }
   }
 
   /* The intern table is a weak cache: drop every entry this cycle did not
@@ -522,6 +534,7 @@ void lnc_fullgc(lnc_state *S) {
     S->gc_count++;
   }
   S->gc_running = 0;
+  S->gc_stepacc = 0;
   S->gc_threshold = (size_t)((double)S->bytes * (double)S->gc_pause / 100.0);
   if (S->gc_threshold < LNC_INITIAL_GC) S->gc_threshold = LNC_INITIAL_GC;
 }
@@ -543,6 +556,7 @@ lnc_state *lnc_newstate(void) {
   S->bytes = sizeof(lnc_state);
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
+  S->gc_mode = 1;      /* the reference's default mode is generational */
   S->gc_stepmul = 100;  /* the reference's default step multiplier */
   {
     const char *stress = getenv("LUANC_GCSTRESS");
@@ -607,6 +621,7 @@ void lnc_closestate(lnc_state *S) {
   /* Closing the state runs every pending finalizer, reachable or not, in
    * reverse registration order (like lua_close).  A finalizer may register
    * new ones, so drain the list; the guard bounds pathological re-registration. */
+  S->gc_closing = 1;
   {
     int guard = 0;
     while (S->nfin > 0 && guard++ < 100000) {
@@ -2906,7 +2921,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-5"
+#define LNC_DYNABI "luanc-dynamic-6"
 
 /* Content signature of the runtime this host carries (set by build.lua from
  * the runtime sources); dynamic modules export theirs and must match. */

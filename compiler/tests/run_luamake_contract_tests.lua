@@ -418,8 +418,15 @@ target("sleeper")
   set_kind("binary")
   add_files("sleeper.lua")
 ]])
+    -- The target waits in Lua rather than through os.execute("sleep 30"):
+    -- system() ignores SIGINT in the caller while the child runs, so the
+    -- intended interrupt would kill only the sleep and the target would
+    -- print "finished" and exit 0.  A busy wait keeps the target's default
+    -- signal disposition, so a terminal-like SIGINT to the group ends it.
     T.writefile(proj .. "/sleeper.lua",
-      "io.write(\"sleeping\\n\")\nio.flush()\nos.execute(\"sleep 30\")\nprint(\"finished\")\n")
+      "io.write(\"sleeping\\n\")\nio.flush()\n"
+      .. "local t = os.time()\nwhile os.time() - t < 30 do end\n"
+      .. "print(\"finished\")\n")
     -- A terminal Ctrl-C signals the whole foreground group, so the test
     -- starts LuaMake in its own session and signals that group: signalling
     -- only the parent would leave the target running by construction.

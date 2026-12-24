@@ -138,4 +138,16 @@ show(debug.getinfo(co, 0, "nSl").what, tostring(debug.getinfo(co, 0, "nSl").name
 local an, av = debug.getlocal(co, 1, 2)
 show(an, av)
 print(debug.setlocal(co, 0, 1, 5))
+
+-- a constant-folded local still has its value for debug.getlocal
+local function constlocal(a)
+  local x = 7
+  local n1, v1 = debug.getlocal(1, 1)
+  local n2, v2 = debug.getlocal(1, 2)
+  return n1, v1, n2, v2
+end
+show(constlocal(3))
+
+-- a load reader that returns a non-string reports the caller's position
+print(pcall(function() return load(function() return {} end) end))
 print("=== done")

@@ -272,6 +272,7 @@ struct lnc_state {
   int gc_enabled;
   int gc_mode;             /* 0 = incremental, 1 = generational (collectgarbage) */
   int gc_stepmul;          /* collectgarbage('setstepmul'): remembered value */
+  int gc_stepacc;          /* work accumulated toward the next completed step cycle */
   /* LUANC_GCSTRESS=N: run a full collection every N allocations, to
    * surface missing GC roots (N=1 is the harshest setting). */
   int gc_stress;
@@ -352,6 +353,7 @@ struct lnc_state {
   int nfin;
   int fincap;
   int gc_running;          /* a collection is in progress (no reentry) */
+  int gc_closing;          /* state close: new objects are not finalizable */
   /* LUANC_GCSTATS=1: cumulative allocation and collection counters,
    * printed to stderr when the state closes.  Profiling aid, no API. */
   size_t alloc_bytes;      /* bytes ever allocated by the runtime */
