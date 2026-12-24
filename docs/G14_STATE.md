@@ -96,6 +96,16 @@ run must be a symmetric campaign in Actions.
 `docs/distribution.md` now separates the six tracks and their guarantees:
 TermLib conventional, LuaMake conventional, TermLib Native, LuaNC, Interop
 SDK and LOVE Native. The conventional candidates were rebuilt and verified at
-their commit (`G13_STATE.md`, G13.8) and the native candidate must be rebuilt
-at the merged head in CI. Nothing is published, and one component's approval
-is never the ecosystem's.
+this head (clean tree of `1de14e8`) with `lua tools/dist.lua package`:
+
+| Archive | Files | SHA-256 |
+| --- | ---: | --- |
+| `termlib-0.5.0-dev.tar.gz` | 385 | `e91c58406e0c7026998dbf74f0831a6e08f54a4771c4bf6901e1597705d15fef` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `20c24aa23977273654a974cf4c7c0f829cb7e6c11a0770140f7556e2d43747f6` |
+
+`tools/dist.lua install` into a clean prefix installs 33 files, `bin/luamake
+--version` answers `luamake 0.5.0-dev`, and `uninstall` leaves the prefix
+empty. The archive includes `docs/`, so the hashes change with any later docs
+commit and the published `SHA256SUMS` is regenerated at the release commit;
+nothing is published. The native candidate is rebuilt in CI, and one
+component's approval is never the ecosystem's.
