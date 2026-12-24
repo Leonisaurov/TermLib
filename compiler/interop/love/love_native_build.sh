@@ -104,6 +104,6 @@ cmake --build "$BUILD" --target love -j"$JOBS"
 # default) also contains an executable named love: it is a copy, not the
 # build's output.
 BIN=$(find "$BUILD" -type f \( -name love -o -name love.exe \) -perm -u+x \
-  -not -path "*/package/*" -not -path "*/CMakeFiles/*" | head -1)
+  -not -path "*/package/*" -not -path "*/dist/*" -not -path "*/CMakeFiles/*" | head -1)
 [ -n "$BIN" ] || { echo "love: the build produced no 'love' executable in $BUILD" >&2; exit 1; }
 echo "executable: $BIN"

@@ -118,6 +118,12 @@ IDENTITY=$(head -1 "$META")
   printf '  "target": { "os": "windows", "arch": "x86_64" },\n'
   printf '  "run": "love.exe game",\n'
   printf '  "aot_identity": "%s",\n' "$IDENTITY"
+  if [ -n "${LUANC_PACKAGE_RUNTIME_ABI:-}" ]; then
+    printf '  "runtime_abi": "%s",\n' "$LUANC_PACKAGE_RUNTIME_ABI"
+  fi
+  if [ -n "${LUANC_PACKAGE_RUNTIME_SIGNATURE:-}" ]; then
+    printf '  "runtime_signature": "%s",\n' "$LUANC_PACKAGE_RUNTIME_SIGNATURE"
+  fi
   printf '  "files": [\n'
   first=1
   while IFS= read -r rel; do

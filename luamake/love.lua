@@ -459,7 +459,8 @@ end
 
 --- Validate the project, its environment and the ABI contract.  Raises one
 -- error listing every diagnostic; returns the plan on success.
-function M.check(plan)
+function M.check(plan, opts)
+  opts = opts or {}
   local errors = {}
   local function add(fmt, ...) errors[#errors + 1] = string.format(fmt, ...) end
   local game_dir = plan.game.dir
@@ -582,34 +583,35 @@ function M.check(plan)
     add("unsupported LuaNC Native SDK ABI %s (expected 1)", tostring(info.sdk_abi))
   end
 
-  -- Host toolchain and Lua host availability.
-  if not plan.lua_host_ok then
-    -- M.lua_host is checked lazily in build; probe the interpreter here.
+  -- Host toolchain and Lua host availability.  Unit tests (stub SDKs with
+  -- no build) may opt out with { require_toolchain = false }; the CLI always
+  -- runs the full check.
+  if opts.require_toolchain ~= false then
     local ok, host = pcall(M.lua_host)
     if not ok or not host or host == "" then
       add("no Lua host to run the SDK tools (set LUA)")
     end
-  end
-  local cc = os.getenv("CC")
-  local cc_ok = false
-  if cc and cc ~= "" then
-    cc_ok = tool_exists(cc)
-  else
-    for _, candidate in ipairs({ "cc", "gcc", "clang" }) do
-      if tool_exists(candidate) then cc = candidate; cc_ok = true; break end
+    local cc = os.getenv("CC")
+    local cc_ok = false
+    if cc and cc ~= "" then
+      cc_ok = tool_exists(cc)
+    else
+      for _, candidate in ipairs({ "cc", "gcc", "clang" }) do
+        if tool_exists(candidate) then cc = candidate; cc_ok = true; break end
+      end
     end
-  end
-  if not cc_ok then
-    add("no C compiler found (set CC or install cc/gcc/clang)")
-  end
-  if not tool_exists("cmake") then
-    add("cmake not found (needed to build the authentic LÖVE engine)")
-  end
-  if plan.host.os == "windows" and not tool_exists("ninja") then
-    add("ninja not found (needed by the Windows MinGW engine build)")
-  end
-  if plan.host.os == "macos" and not tool_exists("brew") then
-    add("Homebrew not found (needed for the macOS engine dependencies)")
+    if not cc_ok then
+      add("no C compiler found (set CC or install cc/gcc/clang)")
+    end
+    if not tool_exists("cmake") then
+      add("cmake not found (needed to build the authentic LÖVE engine)")
+    end
+    if plan.host.os == "windows" and not tool_exists("ninja") then
+      add("ninja not found (needed by the Windows MinGW engine build)")
+    end
+    if plan.host.os == "macos" and not tool_exists("brew") then
+      add("Homebrew not found (needed for the macOS engine dependencies)")
+    end
   end
 
   if #errors > 0 then
@@ -708,7 +710,8 @@ function M.library_path(build_dir)
   for _, file in ipairs(util.list_files(build_dir)) do
     -- The packaged copies come from a previous package run, not the build.
     if not file:match("/package/") and not file:match("/licenses/")
-      and not file:match("/gamedata/")
+      and not file:match("/gamedata/") and not file:match("/dist/")
+      and not file:match("/driver/")
       and (file:match("%.so$") or file:match("%.so%.") or file:match("%.dylib$")
         or file:match("%.dll$") or file:match("%.[Ee][Xx][Ee]$")) then
       local dir = util.absolute(util.dirname(file))
@@ -870,7 +873,10 @@ function M.package(plan, artifact, opts)
       util.shell_quote(out), util.shell_quote(meta),
       util.shell_quote(util.absolute(plan.engine)),
     }, " ")
-    ok = util.exec(env .. cmd)
+    local meta_env = "LUANC_PACKAGE_RUNTIME_ABI=" .. util.shell_quote(tostring(plan.abi or ""))
+      .. " LUANC_PACKAGE_RUNTIME_SIGNATURE="
+      .. util.shell_quote(tostring(plan.runtime_signature or "")) .. " "
+    ok = util.exec(meta_env .. env .. cmd)
   elseif host == "macos" then
     local script = util.absolute(util.join(plan.sdk, "love/package_love_native_macos.sh"))
     if not util.exists(script) then

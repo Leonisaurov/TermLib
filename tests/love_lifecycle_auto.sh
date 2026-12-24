@@ -34,6 +34,9 @@ fi
 mkdir -p "$WORK"
 LOVE_SRC=$(cd "$LOVE_SRC" && pwd)
 WORK=$(cd "$WORK" && pwd)
+if [ -n "${LOVE_DRIVER_DIR:-}" ] && [ -d "$LOVE_DRIVER_DIR" ]; then
+  LOVE_DRIVER_DIR=$(cd "$LOVE_DRIVER_DIR" && pwd)
+fi
 mkdir -p "$BUILD"
 BUILD=$(cd "$BUILD" && pwd)
 
@@ -114,9 +117,23 @@ if [ "$HOST_OS" = "windows" ] && command -v cygpath >/dev/null 2>&1; then
 else
   HOME_RUN_WIN="$HOME_RUN"
 fi
-( cd "$STARTER" && HOME="$HOME_RUN_WIN" APPDATA="$HOME_RUN_WIN" LOVE_NATIVE_AUTO_FRAMES=90 \
-  run_limited 180 $LUAMAKE run ) > "$WORK/run.out" 2> "$WORK/run.err" \
-  || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "luamake run failed"; }
+if [ "$HOST_OS" = "windows" ]; then
+  (
+    cd "$STARTER" || exit 1
+    export HOME="$HOME_RUN_WIN" APPDATA="$HOME_RUN_WIN"
+    export GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=0 ALSOFT_DRIVERS=null
+    if [ -n "${LOVE_DRIVER_DIR:-}" ] && [ -d "$LOVE_DRIVER_DIR" ]; then
+      export PATH="$LOVE_DRIVER_DIR:$PATH"
+    fi
+    export LOVE_NATIVE_AUTO_FRAMES=90
+    run_limited 180 $LUAMAKE run
+  ) > "$WORK/run.out" 2> "$WORK/run.err" \
+    || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "luamake run failed"; }
+else
+  ( cd "$STARTER" && HOME="$HOME_RUN_WIN" APPDATA="$HOME_RUN_WIN" LOVE_NATIVE_AUTO_FRAMES=90 \
+    run_limited 180 $LUAMAKE run ) > "$WORK/run.out" 2> "$WORK/run.err" \
+    || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "luamake run failed"; }
+fi
 RUNLOG=$(find "$HOME_RUN" -name run.log | head -1)
 [ -n "$RUNLOG" ] || { cat "$WORK/run.out" "$WORK/run.err" >&2; fail "the game wrote no run.log"; }
 grep -q "reason=frames" "$RUNLOG" || fail "the game did not reach its frame limit: $(cat "$RUNLOG")"

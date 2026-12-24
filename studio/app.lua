@@ -23,7 +23,7 @@ local HELP = [[
 - **F4** run the project with luamake
 - **F5** search in the current editor
 - **Ctrl-F** global search across the project (Enter searches, Enter on a result opens it)
-- **Ctrl-P** command palette (every action, including backend, symbols, love-check)
+- **Ctrl-P** command palette (every action, including backend, symbols and the LOVE Native lifecycle)
 - **Alt-O** symbols outline of the current file
 - **Ctrl-T** target inspector
 - **Ctrl-G** dependency graph

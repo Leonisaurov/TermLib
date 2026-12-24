@@ -708,7 +708,11 @@ function M.emit(lowered, opts)
   for _, mod in ipairs(lowered.modules or {}) do
     w(string.format("  { lnc_value m_ = lnc_newclosure(S, %s, 0);", fnname(mod.fnid)))
     w("    " .. setmeta("m_", mod.fnid))
-    w(string.format("    lnc_register_module(S, %s, m_); }", cstring(mod.name)))
+    w(string.format("    lnc_register_module(S, %s, m_);", cstring(mod.name)))
+    for _, alias in ipairs(mod.aliases or {}) do
+      w(string.format("    lnc_register_module(S, %s, m_);", cstring(alias)))
+    end
+    w("  }")
   end
   w("  {")
   w("    lnc_value base[2];")
@@ -874,9 +878,21 @@ local function emit_unit(lowered, fns, index, units, opts)
     -- The program as a function of the state: a host (or a test) can run the
     -- same AOT code on several independent states, in any order.
     w("int lnc_aot_run(lnc_state *S) {")
-    for j = 2, #units do
-      w(string.format("  lnc_register_module(S, %s, %s(S));",
-        cstring(units[j].name), unit_open(j - 1)))
+    -- Register every compiled module name (including require aliases of the
+    -- same source unit) from lowered.modules, not only the unit's primary.
+    for _, mod in ipairs(lowered.modules or {}) do
+      for j = 2, #units do
+        local u = units[j]
+        if mod.fnid >= u.fnid and mod.fnid < u.fnid + (u.count or 1) then
+          w(string.format("  { lnc_value m_ = %s(S);", unit_open(j - 1)))
+          w(string.format("    lnc_register_module(S, %s, m_);", cstring(mod.name)))
+          for _, alias in ipairs(mod.aliases or {}) do
+            w(string.format("    lnc_register_module(S, %s, m_);", cstring(alias)))
+          end
+          w("  }")
+          break
+        end
+      end
     end
     w("  {")
     w("    lnc_value base[2];")

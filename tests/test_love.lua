@@ -215,7 +215,7 @@ echo game > "$out/game/data.txt"
     local engine_dir = engine(dir, { unpatched = true })
     local sdk_dir = sdk(dir, { abi = "luanc-dynamic-4" })
     local plan = love.plan({ game = util.join(dir, "game"), engine = engine_dir, sdk = sdk_dir })
-    local ok, err = pcall(love.check, plan)
+    local ok, err = pcall(love.check, plan, { require_toolchain = false })
     t.not_ok(ok)
     t.contains(tostring(err), "does not carry the LuaNC patch set")
     t.contains(tostring(err), "unsupported LuaNC runtime ABI")
@@ -233,7 +233,7 @@ echo game > "$out/game/data.txt"
     }, "\n") .. "\n")
     local plan2 = love.plan({ game = util.join(dir, "game"),
       engine = engine(dir), sdk = sdk(dir) })
-    local ok2, err2 = pcall(love.check, plan2)
+    local ok2, err2 = pcall(love.check, plan2, { require_toolchain = false })
     t.not_ok(ok2)
     t.contains(tostring(err2), "differs from host os")
   end)
@@ -342,7 +342,7 @@ echo game > "$out/game/data.txt"
       "project(love)\n# LUANC_SDK_DIR\n")
     local plan = love.plan({ game = dir, engine = util.join(dir, "deps/love"),
       sdk = stub_sdk(dir), build_dir = util.join(dir, "build/love") })
-    love.check(plan)
+    love.check(plan, { require_toolchain = false })
     t.eq(plan.modules[1], "main.lua")
   end)
 

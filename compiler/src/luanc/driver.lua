@@ -129,6 +129,8 @@ function M.compile_project(entry_source, entry_name, opts)
           prev.name, name, chunkname))
       end
       seen[name] = prev
+      prev.aliases = prev.aliases or {}
+      prev.aliases[#prev.aliases + 1] = name
       return
     end
     local m = { name = name, source = source, chunkname = chunkname }
@@ -306,7 +308,9 @@ function M.compile_project(entry_source, entry_name, opts)
       count = #m.resolved.functions,
     }
     if m.name ~= ENTRY then
-      modinfo[#modinfo + 1] = { name = m.name, fnid = m.offset }
+      -- Another require name for the same source chunk (e.g. a module and
+      -- its init.lua path) is carried as an alias of the same function.
+      modinfo[#modinfo + 1] = { name = m.name, fnid = m.offset, aliases = m.aliases }
     end
   end
 

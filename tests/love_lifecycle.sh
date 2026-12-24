@@ -377,7 +377,10 @@ HASH_2B=$(sha256sum "$REG_1" | cut -d' ' -f1)
 echo "incremental: changed asset list regenerated the registry and reached the package"
 
 # Native audit: no interpreter, no VM symbols, no bytecode, no game source.
-bash "$REPO/compiler/interop/love/audit_love_native.sh" "$EXE_2" "$GAME_L2_SRC" \
+AUDIT_LIBS=$(find "$BUILD" -type f \( -name '*.so' -o -name '*.so.*' \) \
+  -not -path '*/package/*' -not -path '*/gamedata/*' -printf '%h\n' | sort -u | paste -sd: -)
+LD_LIBRARY_PATH="$AUDIT_LIBS:${LD_LIBRARY_PATH:-}" \
+  bash "$REPO/compiler/interop/love/audit_love_native.sh" "$EXE_2" "$GAME_L2_SRC" \
   > "$WORK/l2-audit.log" 2>&1 \
   || { cat "$WORK/l2-audit.log" >&2; fail "native audit failed"; }
 cat "$WORK/l2-audit.log"

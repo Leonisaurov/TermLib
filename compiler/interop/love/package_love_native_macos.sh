@@ -55,16 +55,32 @@ find_lib() {
   return 1
 }
 
-declare -A copied=()
+copied="
+"
+already_copied() {
+  case "$copied" in
+    *"
+$1
+"*) return 0 ;;
+  esac
+  return 1
+}
 queue=("$OUT/love")
 while [ "${#queue[@]}" -gt 0 ]; do
   file=${queue[0]}
-  queue=("${queue[@]:1}")
+  if [ "${#queue[@]}" -gt 1 ]; then
+    queue=("${queue[@]:1}")
+  else
+    queue=()
+  fi
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
     if is_system "$dep"; then continue; fi
     base=$(basename "$dep")
-    if [ -n "${copied[$base]:-}" ]; then continue; fi
+    if already_copied "$base"; then continue; fi
+    case "$base" in
+      libSystem*|libc.dylib|libobjc*|libresolv*|libdyld*|libm.dylib) continue ;;
+    esac
     src=""
     if [ -f "$dep" ] && ! is_system "$dep"; then
       src="$dep"
@@ -75,10 +91,8 @@ while [ "${#queue[@]}" -gt 0 ]; do
       echo "warning: dependency $dep ($base) not found in build tree; it stays a system path" >&2
       continue
     fi
-    case "$base" in
-      libSystem*|libc.dylib|libobjc*|libresolv*|libdyld*|libm.dylib) continue ;;
-    esac
-    copied[$base]=1
+    copied="$copied$base
+"
     cp -L "$src" "$OUT/lib/$base"
     chmod u+w "$OUT/lib/$base"
     queue+=("$OUT/lib/$base")

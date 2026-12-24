@@ -25,7 +25,8 @@ while [ "$SECONDS" -lt "$DEADLINE" ]; do
 done
 [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] \
   || { tail -40 "$LOG" >&2; echo "emulator did not boot" >&2; exit 1; }
-"$ADB" install -r "$APK" >/dev/null
+"$ADB" uninstall org.luanc.androidprototype >/dev/null 2>&1 || true
+"$ADB" install "$APK" >/dev/null
 "$ADB" logcat -c
 "$ADB" shell am start -n org.luanc.androidprototype/android.app.NativeActivity >/dev/null
 DEADLINE=$((SECONDS + 60))
