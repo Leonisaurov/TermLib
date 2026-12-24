@@ -134,19 +134,70 @@ local function measure_run(tag, cache, xdg)
   }
 end
 
+local function split_lines(text)
+  local out = {}
+  for line in ((text or "") .. "\n"):gmatch("([^\n]*)\n") do out[#out + 1] = line end
+  if out[#out] == "" and (text or ""):sub(-1) == "\n" then out[#out] = nil end
+  return out
+end
+local SWEEP_PATTERN = "^testing short%-circuit optimizations %([01]%)$"
+local function normalize_constructs(text)
+  local out, sweep = {}, nil
+  for _, line in ipairs(split_lines(text)) do
+    local v = line:match("^testing short%-circuit optimizations %(([01])%)$")
+    if v then
+      sweep = v
+      line = "testing short-circuit optimizations (<official-random-sweep>)"
+    end
+    out[#out + 1] = line
+  end
+  return table.concat(out, "\n"), sweep
+end
+local function compare_output(out)
+  local raw_match = out == ref_stdout
+  local nout, sweep = normalize_constructs(out)
+  local nref, ref_sweep = normalize_constructs(ref_stdout)
+  local norm_match = nout == nref
+  local only_allowed = raw_match
+  local diff_line, diff_ref, diff_got = nil, nil, nil
+  if not raw_match then
+    local rl, gl = split_lines(ref_stdout), split_lines(out)
+    only_allowed = (#rl == #gl)
+    for i = 1, math.max(#rl, #gl) do
+      if rl[i] ~= gl[i] then
+        diff_line, diff_ref, diff_got = i, rl[i], gl[i]
+        if not (rl[i] or ""):match(SWEEP_PATTERN) or not (gl[i] or ""):match(SWEEP_PATTERN) then
+          only_allowed = false
+        end
+        break
+      end
+    end
+  end
+  return {
+    raw_match = raw_match, norm_match = norm_match, only_allowed = only_allowed,
+    ref_sweep = ref_sweep, out_sweep = sweep,
+    diff_line = diff_line, diff_ref = diff_ref, diff_got = diff_got,
+  }
+end
+
 local cache, xdg = work .. "/dyncache", work .. "/xdg"
 lab.mkdirp(cache); lab.mkdirp(xdg); lab.mkdirp(work .. "/home")
 local cold = measure_run("cold", cache, xdg)
-cold.output_matches_puc = cold.stdout == ref_stdout and cold.exit_code == ref_code
+local cold_cmp = compare_output(cold.stdout)
+cold.output_matches_puc = cold_cmp.norm_match and cold_cmp.only_allowed
+  and cold.exit_code == ref_code
+cold.raw_output_matches_puc = cold_cmp.raw_match
 cold.under_budget = cold.exit_code == 0 and cold.elapsed_s and cold.elapsed_s < opts.timeout
 local unique = math.max(cold.cache_lncjit1 or 0, 1)
 cold.derived_wall_ms_per_unique_blob = (cold.elapsed_s and cold.elapsed_s * 1000 / unique) or nil
 check("constructs.completes-under-budget", cold.under_budget,
   string.format("exit=%s elapsed=%ss budget=%ds rss=%sKB wall_ms=%d",
     tostring(cold.exit_code), tostring(cold.elapsed_s), opts.timeout, tostring(cold.maxrss_kb), cold.wall_ms))
-check("constructs.output-matches-puc", cold.output_matches_puc,
-  string.format("exit=%s ref=%s out_tail=%q err_tail=%q", tostring(cold.exit_code),
-    tostring(ref_code), cold.stdout:sub(-60), cold.stderr:sub(-160)))
+check("constructs.output-normalized-matches-puc", cold.output_matches_puc,
+  string.format("exit=%s ref=%s raw_match=%s only_official_random_sweep_diff=%s ref_sweep=%s out_sweep=%s diff_line=%s",
+    tostring(cold.exit_code), tostring(ref_code), tostring(cold_cmp.raw_match),
+    tostring(cold_cmp.only_allowed), tostring(cold_cmp.ref_sweep), tostring(cold_cmp.out_sweep),
+    tostring(cold_cmp.diff_line)))
 check("constructs.cache-is-LNCJIT1-only", cold.cache_lncjit1 > 0
   and cold.cache_lncjit1 <= cold.cache_so and cold.cache_tmp == 0,
   string.format("so=%d LNCJIT1=%d hash=%d tmp=%d files=%d", cold.cache_so,
@@ -168,6 +219,7 @@ local function compact(r)
     cache_apparent_bytes = r.cache_apparent_bytes,
     cache_so = r.cache_so, cache_hash = r.cache_hash, cache_tmp = r.cache_tmp,
     cache_lncjit1 = r.cache_lncjit1, output_matches_puc = r.output_matches_puc,
+    raw_output_matches_puc = r.raw_output_matches_puc,
     derived_wall_ms_per_unique_blob = r.derived_wall_ms_per_unique_blob,
   }
 end
@@ -185,20 +237,23 @@ if cold.stderr ~= "" then print("cold stderr tail: " .. cold.stderr:sub(-400)) e
 local warm_report = nil
 if opts.warm == 1 then
   local warm = measure_run("warm", cache, xdg)
-  warm.output_matches_puc = warm.stdout == ref_stdout and warm.exit_code == ref_code
+  local warm_cmp = compare_output(warm.stdout)
+  warm.output_matches_puc = warm_cmp.norm_match and warm_cmp.only_allowed
+    and warm.exit_code == ref_code
+  warm.raw_output_matches_puc = warm_cmp.raw_match
   warm.under_budget = warm.exit_code == 0 and warm.elapsed_s and warm.elapsed_s < opts.timeout
   write(stem .. "-warm.stdout.txt", warm.stdout)
   write(stem .. "-warm.stderr.txt", warm.stderr)
-  local dline, dref, dgot = lab.first_diff(ref_stdout, warm.stdout)
   warm_report = compact(warm)
   check("warm.completes-under-budget", warm.under_budget,
     string.format("exit=%s elapsed=%ss rss=%sKB files=%d file_alloc=%d", tostring(warm.exit_code),
       tostring(warm.elapsed_s), tostring(warm.maxrss_kb), warm.cache_files,
       warm.cache_file_allocated_bytes))
-  check("warm.output-matches-puc", warm.output_matches_puc,
-    string.format("exit=%s ref=%s first_diff_line=%s ref=%q got=%q err=%q", tostring(warm.exit_code),
-      tostring(ref_code), tostring(dline), tostring(dref), tostring(dgot),
-      warm.stderr:gsub("%s+", " "):sub(1, 120)))
+  check("warm.output-normalized-matches-puc", warm.output_matches_puc,
+    string.format("exit=%s ref=%s raw_match=%s only_official_random_sweep_diff=%s ref_sweep=%s out_sweep=%s diff_line=%s err=%q",
+      tostring(warm.exit_code), tostring(ref_code), tostring(warm_cmp.raw_match),
+      tostring(warm_cmp.only_allowed), tostring(warm_cmp.ref_sweep), tostring(warm_cmp.out_sweep),
+      tostring(warm_cmp.diff_line), warm.stderr:gsub("%s+", " "):sub(1, 120)))
   check("warm.cache-stays-bounded", warm.cache_file_allocated_bytes <= opts.budget + 4096
     and warm.cache_files <= 8192,
     string.format("files=%d->%d file_alloc=%d budget=%d", cold.cache_files, warm.cache_files,
@@ -215,11 +270,15 @@ check("cache.cleanup-effective", crc == 0 and not exists,
 
 local pass, fail = 0, 0
 for _, c in ipairs(checks) do if c.ok then pass = pass + 1 else fail = fail + 1 end end
+local ref_norm, ref_sweep = normalize_constructs(ref_stdout)
+write(stem .. "-reference.stdout.txt", ref_stdout)
 write(opts.json, json.encode({
   pin = { product = lab.pins().product, luanc = lab.pins().luanc },
   file = opts.file, timeout_s = opts.timeout, budget_bytes = opts.budget,
   warm_enabled = opts.warm == 1,
-  reference = { exit_code = ref_code, stdout_bytes = #ref_stdout },
+  reference = { exit_code = ref_code, stdout_bytes = #ref_stdout,
+    official_random_sweep = ref_sweep, normalized_normalized_for_sweep = ref_norm },
+  raw_output_preserved = true,
   cold = cold_report, warm = warm_report,
   cleanup = { files_removed = before_files, file_allocated_bytes_removed = before_bytes, effective = not exists },
   summary = { total = #checks, pass = pass, fail = fail }, checks = checks,
