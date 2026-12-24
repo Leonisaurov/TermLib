@@ -102,7 +102,7 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   `066cb34`, the completion commit `88741fa`, the io.popen fallback
   `b5d763c`, the Windows host-probe + Android prototype commit `d5debb0`,
   require-alias/platform fixes + Studio LOVE E2E `78933ed` and the merged
-  concurrent CI fixes `3c576dc`:
+  concurrent CI fixes `6aac559`:
   - compiler runtime/SDK: `LNC_INTEROP` userdata/finalizer hooks, per-state
     AOT constant pools (D-017), multi-state `lnc_aot_pool`/`lnc_aot_run`,
     `fr->cl` roots (current and suspended frames), gcstop restoration across
@@ -191,7 +191,7 @@ instead of leaving it as a Studio defect. QA-021 stays a documented limitation
 until the lab re-executes it with the server actually exported; the product
 assertion is unchanged.
 
-Studio LOVE Native lifecycle (`88741fa`/`d5debb0`/`3c576dc`): the palette adds `love-new`
+Studio LOVE Native lifecycle (`88741fa`/`d5debb0`/`6aac559`): the palette adds `love-new`
 (create a template project with the framework and SDK configured),
 `love-configure` (engine source, SDK directory and build directory in
 `xmake.lua`), `love-check`, `love-build`, `love-run`, `love-package` and
