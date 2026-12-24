@@ -121,4 +121,21 @@ function M.packages(project)
   return entries
 end
 
+
+--- First runnable target for `luamake run`: a default binary first, then a
+-- binary, then a default test, then any test/phony, then the first target.
+-- Studio and other front ends use this instead of hard-coding "hello".
+function M.default_run(project)
+  local targets = project.targets or {}
+  local function pick(kind, default_only)
+    for _, target in ipairs(targets) do
+      if target.kind == kind and (not default_only or target.default) then return target.name end
+    end
+  end
+  return pick("binary", true) or pick("binary", false)
+    or pick("test", true) or pick("test", false)
+    or pick("phony", false)
+    or (targets[1] and targets[1].name) or nil
+end
+
 return M

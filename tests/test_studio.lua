@@ -359,6 +359,17 @@ t.describe("studio love discovery", function()
     t.eq(love.task(dir, "package"), nil)
     t.eq(love.describe(dir), nil)
   end)
+
+  t.it("runs the project's default binary, not a hard-coded target", function()
+    local dir = fixture("conventional-app")
+    util.write_file(util.join(dir, "xmake.lua"), table.concat({
+      'target("mylib")', '  set_kind("bundle")', '  add_files("src/lib.lua")',
+      'target("app")', '  set_kind("binary")', '  add_files("main.lua")',
+    }, "\n") .. "\n")
+    util.write_file(util.join(dir, "main.lua"), 'print("app")\n')
+    util.write_file(util.join(dir, "src/lib.lua"), 'return 1\n')
+    t.eq(love.task(dir, "run"), "run app")
+  end)
 end)
 
 t.describe("studio buildstate", function()

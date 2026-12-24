@@ -113,19 +113,18 @@ function List:draw(screen)
   if self.selected >= self.offset + self.h then self.offset = self.selected - self.h + 1 end
   self.offset = math.max(1, math.min(self.offset, math.max(1, n - self.h + 1)))
 
+  local blank_prefix = string.rep(" ", unicode.strwidth(self.marker))
+  local plain_style = self:style_of("list")
+  local sel_focused = self:style_of("list_selected_focused")
+  local sel_style = self:style_of("list_selected")
   for i = 0, self.h - 1 do
     local idx = self.offset + i
     local item = self.items[idx]
     if not item then break end
     local is_sel = idx == self.selected
-    local role
-    if is_sel then
-      role = self.focused and "list_selected_focused" or "list_selected"
-    else
-      role = "list"
-    end
-    local st = self:item_style(item) or self:style_of(role)
-    local prefix = is_sel and self.marker or string.rep(" ", #self.marker)
+    local st = self:item_style(item)
+      or (is_sel and (self.focused and sel_focused or sel_style) or plain_style)
+    local prefix = is_sel and self.marker or blank_prefix
     -- Items are one physical row: untrusted text is made visible, never
     -- forwarded as terminal control sequences.
     local text = unicode.fit(prefix .. unicode.sanitize(self:item_text(item)), self.w)

@@ -22,6 +22,14 @@
 local M = {}
 
 local counter = 0
+-- One private temporary directory is created per process and jobs keep their
+-- files in it with unique prefixes. Cleanup removes the job's files with
+-- os.remove (no shell) and removes the shared directory only when the last
+-- live job is cleaned up. This replaces one mktemp + one rm -rf shell per
+-- spawned process, which dominates small builds and Studio polls.
+local temp_base = nil
+local job_seq = 0
+local active_jobs = 0
 
 local function quote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
@@ -40,11 +48,8 @@ local function mkdir_p(path)
   os.execute("mkdir -p " .. quote(path))
 end
 
-local function rm_rf(path)
-  os.execute("rm -rf " .. quote(path))
-end
-
-local function make_temp_dir()
+local function ensure_temp_base()
+  if temp_base then return temp_base end
   local pipe = io.popen("mktemp -d 2>/dev/null")
   local dir
   if pipe then
@@ -57,6 +62,7 @@ local function make_temp_dir()
       .. tostring(os.time()) .. "-" .. counter
     mkdir_p(dir)
   end
+  temp_base = dir
   return dir
 end
 
@@ -116,14 +122,18 @@ M.Job = Job
 -- Returns a job or nil, error.
 function M.spawn(command, opts)
   opts = opts or {}
-  local dir = make_temp_dir()
+  local base = ensure_temp_base()
+  job_seq = job_seq + 1
+  local prefix_path = base .. "/j" .. tostring(job_seq)
+  active_jobs = active_jobs + 1
   local job = setmetatable({
-    dir = dir,
+    dir = base,
+    job_id = job_seq,
     command = command,
-    stdout_path = dir .. "/stdout",
-    stderr_path = dir .. "/stderr",
-    status_path = dir .. "/status",
-    pid_path = dir .. "/pid",
+    stdout_path = prefix_path .. ".stdout",
+    stderr_path = prefix_path .. ".stderr",
+    status_path = prefix_path .. ".status",
+    pid_path = prefix_path .. ".pid",
     stdout_offset = 0,
     stderr_offset = 0,
     stdout_chunks = {},
@@ -238,16 +248,9 @@ end
 --- Non-blocking state check: returns "running" or "exited", exit code.
 function Job:poll()
   if self.state == "exited" then return self.state, self.exit_code end
-  if not self.identity then
-    local pid = self:pid()
-    local info = read_proc_info(pid)
-    if info then
-      self.identity = info.identity
-      -- Only signal the group when the job is its leader: killing -pid
-      -- otherwise would target an unrelated group.
-      self.pgid = info.pgid == pid
-    end
-  end
+  -- Check the published status first: a job that already finished needs no
+  -- /proc read or identity lookup. Identity is loaded lazily while running,
+  -- and _signal reads fresh /proc data before signalling.
   local status = read_file(self.status_path)
   local code = M.parse_status(status)
   if code ~= nil then
@@ -268,6 +271,16 @@ function Job:poll()
       self.synthetic_exit = true
     end
   else
+    if not self.identity then
+      local pid = self:pid()
+      local info = read_proc_info(pid)
+      if info then
+        self.identity = info.identity
+        -- Only signal the group when the job is its leader: killing -pid
+        -- otherwise would target an unrelated group.
+        self.pgid = info.pgid == pid
+      end
+    end
     self:read_output()
   end
   return self.state, self.exit_code
@@ -332,9 +345,18 @@ function Job:wait(opts)
 end
 
 function Job:cleanup()
-  if not self.cleaned then
-    self.cleaned = true
-    rm_rf(self.dir)
+  if self.cleaned then return end
+  self.cleaned = true
+  os.remove(self.stdout_path)
+  os.remove(self.stderr_path)
+  os.remove(self.status_path)
+  os.remove(self.status_path .. ".tmp")
+  os.remove(self.pid_path)
+  active_jobs = math.max(0, active_jobs - 1)
+  if active_jobs == 0 and temp_base == self.dir then
+    -- Only one shell call per process lifetime, not one per job.
+    os.execute("rmdir " .. quote(self.dir) .. " 2>/dev/null")
+    temp_base = nil
   end
 end
 
@@ -394,6 +416,7 @@ function Manager:poll()
       self.stats.completed = self.stats.completed + 1
       if code ~= 0 then self.stats.failed = self.stats.failed + 1 end
       if job.on_complete then job.on_complete(job, code) end
+      job:cleanup()
     else
       still[#still + 1] = job
     end

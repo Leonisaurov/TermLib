@@ -150,20 +150,25 @@ function VirtualList:draw(screen)
   if self.selected >= self.offset + visible then self.offset = self.selected - visible + 1 end
   self.offset = math.max(1, math.min(self.offset, math.max(1, n - visible + 1)))
 
+  local marker_width = unicode.strwidth(self.marker)
+  local blank_prefix = string.rep(" ", marker_width)
+  local plain_style = self:style_of("list")
+  local sel_focused = self:style_of("list_selected_focused")
+  local sel_style = self:style_of("list_selected")
   for i = 0, visible - 1 do
     local index = self.offset + i
     if index > n then break end
     local is_sel = index == self.selected
-    local role = is_sel and (self.focused and "list_selected_focused" or "list_selected") or "list"
-    local prefix = is_sel and self.marker or string.rep(" ", unicode.strwidth(self.marker))
+    local role_style = is_sel and (self.focused and sel_focused or sel_style) or plain_style
+    local prefix = is_sel and self.marker or blank_prefix
     local entry = self:line_entry(index)
-    local st = self:line_style(index) or self:style_of(role)
+    local st = self:line_style(index) or role_style
     local y = self.y + i
     if type(entry) == "table" and entry.segments then
       -- Styled spans: the app can highlight matches without splitting the line.
       local x = self.x
       screen:print(x, y, prefix, st)
-      x = x + unicode.strwidth(prefix)
+      x = x + marker_width
       for _, segment in ipairs(entry.segments) do
         if x >= self.x + self.w then break end
         local segment_text = segment.text or ""

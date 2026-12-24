@@ -91,10 +91,10 @@ function M.generate(project)
       util.mkdir_p(util.dirname(dest))
       if opt.onlycopy then
         local data = assert(util.read_file(util.join(base, file)), "cannot read " .. file)
-        util.write_file(dest, data)
+        util.write_file_if_changed(dest, data)
       else
         local data = assert(util.read_file(util.join(base, file)), "cannot read " .. file)
-        util.write_file(dest, substitute(data, vars))
+        util.write_file_if_changed(dest, substitute(data, vars))
       end
       written = written + 1
     end

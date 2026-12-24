@@ -90,6 +90,38 @@ cleanly (only LuaRocks' own manifest remains). The rockspec lists 61 modules;
 modified or published. LuaRocks covers TermLib only; luamake is distributed
 through `install`/the archive instead.
 
+## Onboarding smoke test (mandatory integration CI)
+
+`python3 tests/dist_product.py` (run by the `g10.yml` distribution job)
+exercises the whole archive-to-application workflow in an isolated temporary
+directory:
+
+- packages both source candidates under caller umasks `0022` and `0002` and
+  checks the archives and `SHA256SUMS` are byte-identical;
+- validates sorted tar members, zero owner/mtime, umask-independent normalized
+  modes, no absolute/`..` members, deterministic `SHA256SUMS`, manifest
+  verification and archive size/member budgets;
+- verifies both `MANIFEST.sha256` files and loads TermLib from the unpacked
+  TermLib archive; `verify` rejects unsafe manifest paths;
+- installs into a prefix whose path contains spaces, exercises `init`,
+  `build`, `run`, `test`, `package`, relocation, `inspect --json`;
+- upgrades to a v2 tree (changed/new/removed files), checks user files survive
+  and orphaned files are removed, then reinstalls the original tree to repair
+  the previous version;
+- rejects a tampered install manifest before deleting or moving anything
+  (outside files and installed files stay untouched), runs concurrent
+  packaging and concurrent installs (one coherent version, no transaction or
+  lock directories), checks the `recover` CLI on a clean prefix, uninstalls to
+  only user files, then to an empty prefix, and reinstalls.
+
+Archives exclude **nested** `build/`, `.luamake/`, `.xmake/`, `__pycache__`
+and `*.pyc`/`*.pyo` path components (including `apps/*/build`), so packaging
+after a local build does not ship generated artifacts. `tools/dist.lua
+install` and `uninstall` validate manifest paths and install/upgrade only
+touch files within the prefix; see [SECURITY_BOUNDARIES.md](SECURITY_BOUNDARIES.md).
+Both Lua source and native C installers are transactional with crash recovery;
+see the section above and [SECURITY_BOUNDARIES.md](SECURITY_BOUNDARIES.md).
+
 ## Distribution candidates (`tools/dist.lua`)
 
 The source candidates are built reproducibly (sorted members, zero
@@ -102,7 +134,36 @@ lua tools/dist.lua package            # build/dist/termlib-0.5.0-dev.tar.gz
 lua tools/dist.lua verify DIR         # check an unpacked tree against MANIFEST.sha256
 lua tools/dist.lua install PREFIX      # luamake: PREFIX/bin/luamake + PREFIX/luamake + PREFIX/shared
 lua tools/dist.lua uninstall PREFIX    # removes exactly the installed files and empty dirs
+lua tools/dist.lua recover PREFIX      # recover an interrupted install/uninstall transaction
 ```
+
+### Transactional/recoverable Lua installer
+
+`tools/dist.lua install/uninstall` (backed by `tools/dist_install.lua`) is
+transactional on POSIX:
+
+- new files are copied into `PREFIX/.luamake-install.stage` while the old
+  installation remains live;
+- the old manifest and files are moved into
+  `PREFIX/.luamake-install.rollback` (atomic renames on the same filesystem)
+  with a journal (`old.manifest`, `new.manifest`, `phase`);
+- staged files are moved into place and the new manifest is written
+  atomically; the rollback tree is then deleted and empty directories pruned;
+- uninstall uses the same journal: files are moved into rollback, the commit
+  phase is recorded, then the rollback tree is deleted. A crash during
+  `uninstall_committed` is finished by the next operation;
+- the next `install`, `uninstall` or `recover` rolls back an interrupted
+  `moving_old`/`placing_new`/`uninstall_moving` transaction, or finishes a
+  committed one. Unmanaged user files are preserved and restored on rollback;
+- `.luamake-install.lock` serializes concurrent operations on one prefix;
+  `package` serializes concurrent packaging runs on `build/dist/.package-lock`
+  so stage/archive bytes never race.
+
+The C native installer (`tools/native_install.c`) has the equivalent
+journaled recovery, transactional uninstall, stale-owner lock handling and
+`recover PREFIX` command. It is covered by `tests/native_install_check.py`
+(journal states, failed-upgrade rollback, unsafe manifest, concurrent
+installs, normal uninstall) and the existing native distribution check.
 
 The luamake distribution is portable: the launcher resolves its root as
 `bin/..`, so the installed tree runs from any directory without the

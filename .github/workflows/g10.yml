@@ -92,6 +92,7 @@ jobs:
       - uses: leafo/gh-actions-lua@v11
         with:
           luaVersion: "5.4"
+      - run: sudo apt-get update && sudo apt-get install -y python3 gcc
       - name: Build the 0.5.0-dev candidates (reproducible across umask)
         run: |
           set -eu
@@ -126,6 +127,14 @@ jobs:
           ./build/bin/hello
           ( cd "$work/luamake/luamake-0.5.0-dev" && lua tools/dist.lua uninstall "$prefix" )
           test -z "$(find "$prefix" -mindepth 1 -print -quit)"
+      - name: Product onboarding smoke (reproducible archives, upgrade, relocation)
+        run: python3 tests/dist_product.py
+      - name: Reference applications (TermLib + LuaMake workflow)
+        run: python3 tests/reference_apps.py
+      - name: Native installer recovery and concurrency checks
+        run: python3 tests/native_install_check.py
+      - name: Product performance and size budgets
+        run: python3 tools/check_product_budgets.py --repeat 2
       - name: Upload the conventional candidates
         uses: actions/upload-artifact@v4
         with:

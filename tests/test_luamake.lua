@@ -156,6 +156,34 @@ t.describe("luamake cache hash", function()
       t.ok(cache.hash(sample):match("^%x%x%x%x%x%x%x%x$"), "length " .. #sample)
     end
   end)
+
+  local lanes = {
+    { prime = 16777619, offset = 2166136261 },
+    { prime = 2246822519, offset = 3735928559 },
+    { prime = 3266489917, offset = 305419896 },
+    { prime = 668265263, offset = 2712847316 },
+  }
+  local function reference_digest(s)
+    local out = {}
+    for index, lane in ipairs(lanes) do
+      local h = lane.offset
+      for i = 1, #s do
+        h = (mul32(h, lane.prime) + s:byte(i)) % 4294967296
+      end
+      out[index] = string.format("%08x", h)
+    end
+    return table.concat(out)
+  end
+
+  t.it("computes the 128-bit digest and combined hashes identically", function()
+    for _, sample in ipairs(samples) do
+      local h, d = cache.hashes(sample)
+      t.eq(h, cache.hash(sample), "hash length " .. #sample)
+      t.eq(d, reference_digest(sample), "digest length " .. #sample)
+      t.eq(cache.digest128(sample), reference_digest(sample), "single digest length " .. #sample)
+    end
+    t.eq(cache.digest128("abc"), "13a1f4292cea9d8bfdacdcfe18d572ce")
+  end)
 end)
 
 t.describe("luamake glob", function()
@@ -1028,5 +1056,148 @@ t.describe("luamake lock", function()
     -- orphaned holder can stay a zombie, which process_alive treats as dead.
     t.ok(elapsed >= 0.3, "did not wait for the holder: " .. string.format("%.2f s", elapsed))
     release()
+  end)
+end)
+
+t.describe("luamake product workflow", function()
+  local tasks = require("luamake.tasks")
+  local inspect = require("luamake.inspect")
+  local json = require("luamake.json")
+
+  t.it("writes useful bytes only when content changes", function()
+    local root = fixture_dir("changed")
+    util.remove_all(root, ROOT)
+    local path = util.join(root, "out.txt")
+    t.eq(util.write_file_if_changed(path, "one\n"), true)
+    t.eq(util.write_file_if_changed(path, "one\n"), false)
+    t.eq(util.write_file_atomic_if_changed(path, "two\n"), true)
+    t.eq(util.read_file(path), "two\n")
+    t.eq(util.write_file_atomic_if_changed(path, "two\n"), false)
+  end)
+
+  t.it("init creates a conventional Lua project with a test target", function()
+    local root = fixture_dir("init-lua")
+    util.remove_all(root, ROOT)
+    tasks.init({ "init", root }, { name = "demo" })
+    t.ok(util.exists(util.join(root, "xmake.lua")))
+    t.ok(util.exists(util.join(root, "main.lua")))
+    t.ok(util.exists(util.join(root, "src/demo.lua")))
+    t.ok(util.exists(util.join(root, "tests/run.lua")))
+    local project = Project.new(root, "xmake.lua"):load()
+    t.eq(project.name, "demo")
+    t.eq(#project.targets, 2)
+    t.eq(inspect.default_run(project), "demo")
+    t.contains(util.read_file(util.join(root, "xmake.lua")), 'add_files("main.lua", "src/demo.lua")')
+  end)
+
+  t.it("init rejects a non-empty directory and invalid template", function()
+    local root = fixture_dir("init-nonempty")
+    util.remove_all(root, ROOT)
+    util.write_file(util.join(root, "keep.txt"), "x")
+    t.error_matches(function() tasks.init({ "init", root }, { name = "x" }) end, "not empty")
+    t.error_matches(function()
+      tasks.init({ "init", fixture_dir("init-bad") }, { template = "nope" })
+    end, "unknown init template")
+    t.eq(util.read_file(util.join(root, "keep.txt")), "x")
+  end)
+
+  t.it("default_run chooses a binary, not a library or test", function()
+    local root = fixture_dir("run-target")
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("lib")
+  set_kind("bundle")
+  set_basedir("src")
+  set_entrymodule("lib")
+  add_files("src/**.lua")
+target("checks")
+  set_kind("test")
+  add_files("tests/run.lua")
+target("tool")
+  set_kind("binary")
+  add_files("main.lua")
+]])
+    write(root, "src/lib.lua", "return 1\n")
+    write(root, "tests/run.lua", "return true\n")
+    write(root, "main.lua", "print('ok')\n")
+    local project = Project.new(root, "xmake.lua"):load()
+    t.eq(inspect.default_run(project), "tool")
+  end)
+
+  t.it("list/graph JSON is machine readable and deterministic", function()
+    local root = fixture_dir("json")
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+target("core")
+  set_kind("static")
+  add_files("core.c")
+target("app")
+  set_kind("binary")
+  add_files("app.c")
+  add_deps("core")
+]])
+    write(root, "core.c", "int c(void) { return 1; }\n")
+    write(root, "app.c", "int c(void); int main(void) { return c(); }\n")
+    local project = Project.new(root, "xmake.lua"):load()
+    local captured = {}
+    local old_print = print
+    print = function(line) captured[#captured + 1] = line end
+    local ok, err = pcall(function()
+      tasks.inspect(project, {}, { json = true })
+      tasks.list(project, {}, { json = true })
+      tasks.graph(project, {}, { json = true })
+    end)
+    print = old_print
+    t.ok(ok, tostring(err))
+    local decoded = require("termlib.json")
+    local summary = decoded.decode(captured[1])
+    t.eq(summary.name, nil) -- set_project absent -> null/omitted
+    t.eq(#summary.targets, 2)
+    t.eq(summary.run_target, "app")
+    local listing = decoded.decode(captured[2])
+    t.eq(#listing.targets, 2)
+    local graph = decoded.decode(captured[3])
+    t.eq(#graph.nodes, 2)
+    t.eq(graph.edges[1].from, "app")
+    t.eq(graph.edges[1].to, "core")
+  end)
+
+  t.it("packages a generic project's own files reproducibly", function()
+    local root = fixture_dir("package-generic")
+    util.remove_all(root, ROOT)
+    write(root, "xmake.lua", [[
+set_project("hello")
+set_version("0.2.0")
+target("hello")
+  set_kind("binary")
+  add_files("main.lua", "src/greet.lua")
+]])
+    write(root, "main.lua", "print(require('greet').hi)\n")
+    write(root, "src/greet.lua", "return { hi = 'hi' }\n")
+    write(root, "README.md", "# hello\n")
+    write(root, "build/stale.txt", "do not ship\n")
+    local project = Project.new(root, "xmake.lua"):load()
+    local log = require("luamake.log")
+    local old_step, old_ok, old_info = log.step, log.ok, log.info
+    log.step, log.ok, log.info = function() end, function() end, function() end
+    for _ = 1, 2 do tasks.package(project, {}, {}) end
+    log.step, log.ok, log.info = old_step, old_ok, old_info
+    local archive = util.join(root, "build/hello-0.2.0.tar.gz")
+    t.ok(util.exists(archive), "archive exists")
+    local listing = util.exec_capture("tar -tzf " .. util.shell_quote(archive) .. " | sort")
+    t.contains(listing, "xmake.lua")
+    t.contains(listing, "main.lua")
+    t.contains(listing, "src/greet.lua")
+    t.not_contains(listing, "tests/run.lua")
+    t.not_contains(listing, "stale.txt")
+    t.not_contains(listing, ".luamake")
+    local digest = util.trim(util.exec_capture("sha256sum " .. util.shell_quote(archive) .. " | cut -d' ' -f1"))
+    tasks.package(project, {}, {})
+    local digest2 = util.trim(util.exec_capture("sha256sum " .. util.shell_quote(archive) .. " | cut -d' ' -f1"))
+    t.eq(digest2, digest, "two packages of the same tree are byte-identical")
+  end)
+
+  t.it("exports inspect.project and json encoder", function()
+    t.eq(json.encode({ a = 1, b = json.array({ "x", "y" }) }), '{"a":1,"b":["x","y"]}')
   end)
 end)

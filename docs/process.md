@@ -32,6 +32,15 @@ setsid sh -c 'echo $$ > pid; (CMD); echo $? > status.tmp; mv status.tmp status'
     > stdout 2> stderr < /dev/null &
 ```
 
+One private temporary base directory is created per Lua process with
+`mktemp -d` (0700). All jobs of that process keep their unique `j<N>.pid`,
+`.status`, `.stdout` and `.stderr` files inside it; `Job:cleanup()` removes
+each job's files with `os.remove` (no shell) and the base directory is removed
+when the last active job cleans up. `Manager:poll` also cleans up completed
+jobs automatically. This replaces a `mktemp` + `rm -rf` shell pair per spawned
+process. A job object that is never cleaned up keeps the base directory until
+the process exits (same bounded per-process lifetime, no per-job leak).
+
 - The pid file is written by the wrapper itself. The launching shell's `$!`
   is not necessarily the session leader: `setsid(1)` forks when it is already
   a process-group leader, and relying on `$!` made group cancellation racy.
@@ -68,6 +77,10 @@ appended. This keeps a runaway compiler from exhausting memory.
 
 - No signal handlers can be installed from pure Lua: a Ctrl-C in the parent
   is handled by the host process, not by the engine.
+- The status file is checked before `/proc`; identity is loaded lazily while
+  running, and `_signal` re-reads `/proc` before signalling.
+- Scheduler polling backs off from 5 ms to 50 ms while no job finishes, so a
+  long compile does not spawn a `sleep` shell 50 times a second.
 - Timeouts are measured in poll intervals (`sleep`), because Lua has no
   monotonic clock; they are approximate.
 - Without `/proc`, pid-reuse protection and group detection degrade to

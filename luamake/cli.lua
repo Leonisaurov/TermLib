@@ -14,7 +14,7 @@ luamake ]] .. version .. [[ - a pure-Lua build tool that runs xmake.lua
 usage: luamake [options] [task] [targets...]
 
 tasks:
-  init      write a new project (--template love-native [dir])
+  init      write a new project (--template lua|love-native [dir])
   build     build targets (default)
   run       build and run targets
   test      build and run test targets
@@ -26,8 +26,9 @@ tasks:
   pkg       package manager (list, install, remove, update, clean)
             and authoring (init [dir] [name] [version], bump [manifest] [part])
   love      LOVE Native project check/build/run/package (experimental, opt-in)
-  list      list targets, kinds, deps and files
-  graph     print the dependency graph (--dot for graphviz)
+  inspect   project summary, targets and default run target (--json)
+  list      list targets, kinds, deps and files (--json)
+  graph     print the dependency graph (--dot for graphviz, --json)
   cache     inspect the object cache (stats, list, verify, clean, prune,
             remote-stats, remote-gc)
   help      show this help
@@ -38,10 +39,11 @@ options:
   -v, --verbose       verbose output
   -F, --force         rebuild even when up to date
   -n, --dry-run       only print what would be done
-  -j N                run up to N build processes in parallel
+  -j N, --jobs=N      run up to N build processes in parallel
   -k, --keep-going    keep building independent targets after a failure
   -m, --mode NAME     build mode (debug/release/...)
   --key=value         set a project option (e.g. --mode=debug)
+  --json              machine-readable output for inspect/list/graph
   --offline           never touch the network (package resolution)
   --objcache          enable the content-addressed object cache
   --objcache-portable  reuse artifacts across checkouts of the same project
@@ -87,6 +89,8 @@ function M.parse_args(argv)
       opts.jobs = tonumber(argv[i]) or 1
     elseif a:match("^%-j%d+$") then
       opts.jobs = tonumber(a:sub(3))
+    elseif a:match("^%-%-jobs=") then
+      opts.jobs = tonumber(a:match("=(.*)$")) or 1
     elseif a == "-m" or a == "--mode" then
       i = i + 1
       opts.config = opts.config or {}
@@ -181,6 +185,8 @@ function M.parse_args(argv)
       opts.dry_run = true
     elseif a == "--dot" then
       opts.dot = true
+    elseif a == "--json" then
+      opts.json = true
     elseif a == "-h" or a == "--help" then
       opts.help = true
     elseif a == "--version" then

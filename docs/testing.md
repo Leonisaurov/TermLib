@@ -1,5 +1,31 @@
 # Testing
 
+## Product workflow checks
+
+```sh
+python3 tests/dist_product.py          # reproducible archives, upgrade/repair/relocation, concurrency, manifest safety, size budgets
+python3 tests/native_install_check.py  # C installer recovery/journal/concurrency checks (24 checks)
+python3 tests/reference_apps.py        # greeter + tasks reference projects; optional --luanc PATH
+python3 tests/studio_process_e2e.py    # Studio clipboard, palette test, quit-while-running cleanup
+python3 tools/check_product_budgets.py --repeat 2   # product performance/size budgets
+python3 benchmarks/product_bench.py --repeat 3 --json
+lua5.4 benchmarks/app_workloads.lua    # representative application workloads
+python3 tests/studio_e2e.py            # PTY IDE flow (build/run/diagnostics/LSP/Git)
+python3 tests/studio_love_e2e.py       # PTY LOVE Native palette lifecycle
+lua5.4 bin/luamake -P examples/reference/greeter build
+lua5.4 bin/luamake -P examples/reference/greeter test
+lua5.4 bin/luamake -P examples/reference/tasks test
+```
+
+`tests/dist_product.py` verifies deterministic archives across umasks,
+normalized tar metadata, manifest verification, archives excluding nested
+`build/`/cache/bytecode, installation into a prefix with spaces,
+init/build/run/test/package/relocation, upgrade/orphan/user-file handling,
+tampered-manifest rejection and uninstall/reinstall. It is wired into the
+`g10.yml` distribution job together with `tests/reference_apps.py` and the
+product budget checker. `tools/check_product_budgets.py` enforces the
+explicit budgets in [PRODUCT_BUDGETS.md](PRODUCT_BUDGETS.md).
+
 ## Running the suite
 
 ```sh
@@ -158,3 +184,37 @@ table in [external-projects.md](external-projects.md).
 - The editor stores its text in `document.indexed()` (persistent treap with
   4 KiB pieces and a lazy line index); the measured comparison of line array,
   gap buffer and piece table is in [benchmarks.md](benchmarks.md).
+
+
+## Product-engineering regressions
+
+Targeted tests added across the product-engineering rounds: `luamake init`
+templates, generic reproducible packaging, changed-only file writes,
+toolchain/no-op cache behavior, `inspect`/`list`/`graph` JSON,
+`default_run` selection, Studio conventional default run target,
+Unicode/ASCII fast paths, Screen cell reuse/fill/box/hline rendering,
+linear input parsing and split paste markers, shared process temp cleanup,
+environment-change (`CPATH`) invalidation, and cache hash/digest agreement
+with the original algorithms. Run `lua5.4 tests/run.lua` (781 passed, 0
+failed, 0 skipped) and the compiler suites (100 passed and 2 multistate
+passed). The Studio PTY flows (including `studio_process_e2e.py` clipboard,
+test action and quit-cleanup), distribution smoke, native installer check,
+reference apps and budget checker are part of the mandatory CI jobs; the
+matrix runs Lua 5.1–5.5, LuaJIT, real terminals, ARM64 glibc/Bionic and
+Studio E2E. Transactional installer/journal tests are in
+`tests/test_dist_install.lua` (included in the Lua suite).
+
+
+## Product stabilization round (final integration readiness)
+
+Additional coverage: `tests/test_dist_install.lua` (10 tests for staging
+failure, simulated crashes in staging/moving_old/placing_new/committed/
+uninstall_moving/uninstall_committed, automatic rollback on a real
+filesystem failure, unsafe manifest, unmanaged-file restoration),
+`tests/native_install_check.py` (24 checks including C installer journal
+recovery, failed-upgrade rollback, unsafe manifest, concurrent installs and
+uninstall), `tests/studio_process_e2e.py` (7 checks: OSC 52 copy, palette
+`test`, quit during active long-running target with no leftover process).
+Bounded soaks (`tests/soak.lua 10`, `tests/soak_luamake.lua 10`) pass with no
+heap or orphan regressions. The 45 product budgets remain enforced by
+`tools/check_product_budgets.py`.
