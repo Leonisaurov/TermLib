@@ -148,6 +148,19 @@ for lib in "$OUT"/lib/*; do
   rewrite_deps "$lib"
 done
 
+# install_name_tool invalidates the linker's ad-hoc signature; Apple Silicon
+# requires every loaded Mach-O to carry a valid signature, so re-sign the
+# rewritten executable and dylibs ad hoc.
+if command -v codesign >/dev/null 2>&1; then
+  for f in "$OUT/love" "$OUT"/lib/*; do
+    [ -f "$f" ] || continue
+    if ! codesign --force --sign - "$f" >/dev/null 2>&1; then
+      echo "package: ad-hoc codesign failed for $f" >&2
+      exit 1
+    fi
+  done
+fi
+
 cat > "$OUT/run.sh" <<'EOF'
 #!/bin/sh
 # Portable launcher: the bundled libraries come first; macOS system

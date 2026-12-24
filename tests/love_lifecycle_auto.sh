@@ -201,7 +201,9 @@ if [ "$HOST_OS" = "windows" ]; then
 else
   ( cd "$PKG" && HOME="$HOME_PKG" APPDATA="$HOME_PKG" LOVE_NATIVE_AUTO_FRAMES=90 \
     run_limited 180 ./run.sh ) > "$WORK/pkg-run.out" 2> "$WORK/pkg-run.err" \
-    || { cat "$WORK/pkg-run.out" "$WORK/pkg-run.err" >&2; fail "packaged game failed"; }
+    || { cat "$WORK/pkg-run.out" "$WORK/pkg-run.err" >&2
+         find "$HOME_PKG" -name run.log -exec cat {} \; >&2 2>/dev/null || true
+         fail "packaged game failed"; }
 fi
 PKLOG=$(find "$HOME_PKG" -name run.log | head -1)
 [ -n "$PKLOG" ] || fail "packaged game wrote no run.log"

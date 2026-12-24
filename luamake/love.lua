@@ -784,7 +784,8 @@ function M.stage_assets(plan, opts)
   util.mkdir_p(dest)
   local game = util.absolute(plan.game.dir)
   local prefix = game .. "/"
-  local exclude = { plan.engine, plan.build_dir, util.join(game, ".git") }
+  local exclude = { plan.engine, plan.build_dir, util.join(game, ".git"),
+    util.join(game, ".luamake") }
   local n = 0
   for _, file in ipairs(util.list_files(game)) do
     local abs = util.absolute(file)
