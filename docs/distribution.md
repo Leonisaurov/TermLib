@@ -110,25 +110,26 @@ development checkout. The TermLib distribution contains the framework,
 luamake, Studio, apps, examples, tests, tools and docs; `lua tests/run.lua`
 passes inside it.
 
-## Candidate verification (G14 final / 8cf8ae4: 0.5.0-dev)
+## Candidate verification (G14 final / ba21510: 0.5.0-dev)
 
-At the integrated DYNABI 6 + Interop code candidate `8cf8ae4` (clean
+At the integrated DYNABI 6 + Interop code candidate `ba21510` (clean
 `git archive` extraction, `lua tools/dist.lua package` run twice
 byte-identically):
 
 | Archive | Files | SHA-256 |
 | --- | ---: | --- |
-| `termlib-0.5.0-dev.tar.gz` | 395 | `93ab08af54cc99b33f479106add9394e1ef00ab11542ebdf129b6aa95998b346` |
-| `luamake-0.5.0-dev.tar.gz` | 76 | `163d2e51f4e9436c61179cfcff4228319b7a18c7a9e260fb0dbcd7b8c6efaa4e` |
+| `termlib-0.5.0-dev.tar.gz` | 395 | `9f8b04fe757934a92fa3c079fba4a643aece3efabb78fd82217bf2c5a21d056b` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `cf1903baa14596fdcac172ef2d73ac75be601b23d89ff81c6650e8583908b967` |
 
 `tools/dist.lua install` into a clean prefix and `bin/luamake --version`
 (`luamake 0.5.0-dev`) succeeded; `uninstall` left the prefix empty (0
 entries). The archive includes `docs/`, so
 later documentation commits change these bytes: the hashes belong to the
-`8cf8ae4` extraction, never a later tree. Earlier at `88741fa` the same check produced 393 files `a7d566de...` and 76
-files `a19bf48a...`, and intermediate `6aac559` produced 395 files
-`df844f26...` / 76 files `dc95692e...`; those bytes also belong only to those
-historical extractions. LÖVE Native packages carry their
+`ba21510` extraction, never a later tree. Earlier at `88741fa` the same check produced 393 files `a7d566de...` and 76
+files `a19bf48a...`, intermediate `6aac559` produced 395 files `df844f26...`
+/ 76 files `dc95692e...`, and `8cf8ae4` produced `93ab08af...` /
+`163d2e51...`; those bytes also belong only to those historical
+extractions. LÖVE Native packages carry their
 own `love-native.json` dependency manifest with per-file SHA-256 hashes (see
 `love-native.md`).
 
@@ -235,8 +236,8 @@ the DYNABI 6 product has independent verdict pending/unavailable.
 | **Studio** | the IDE on TermLib + LuaMake | accepted with the documented QA-021 limitation (Q5/Q7 APROBAR CON CONDICIONES; Q9 `2c4f2f8` APROBAR CON CONDICIONES) |
 | **TermLib Native** | the native distribution above (LuaNC-compiled LuaMake and apps) | distribution accepted (Q4/Q7 and Q9 `2c4f2f8` APROBAR); the launcher is RECHAZAR at Q9 (`2c4f2f8`) with QA-020 open and outside the alpha claim |
 | **LuaNC** | the compiler/runtime in `compiler/` | experimental, not accepted: Q9 at `2c4f2f8`/`ab920b2` (DYNABI 4) AOT strict RECHAZAR (9/32) and Native Dynamic RECHAZAR (15/32), QA-003/023/025/026/031/032/033/035/036; independent branch `b29a86f`/`8c9ed1e` DYNABI 5; later DYNABI 5/DYNABI 6 products not independently accepted (DYNABI 6 `5dfe2e7` verdict pending/unavailable) |
-| **Interop SDK** | `compiler/interop/` integrated on DYNABI 6 (`8cf8ae4`) | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 at `2c4f2f8` **NO VERIFICADO**; I5 `9c682b9`/`aa0bc24` has owner CI 51515845512 green (11/11) and is integrated into `8cf8ae4` on DYNABI 6; Q11 focused independent validation requested, not yet verified |
-| **LOVE Native** | opt-in LÖVE engine + AOT registry, LuaMake lifecycle, platform packages | experimental, Q9 **RECHAZAR como experimental** (not accepted; Q11 requested for `8cf8ae4`; owner CI of the integrated lifecycle and platform jobs recorded in `G14_STATE.md` is a candidate signal, not independent acceptance) |
+| **Interop SDK** | `compiler/interop/` integrated on DYNABI 6 (`ba21510`) | accepted only in its own scope (Q4/Q6 APROBAR at `9e300d8`); Q9 at `2c4f2f8` **NO VERIFICADO**; I5 `9c682b9`/`aa0bc24` has owner CI 51515845512 green (11/11) and is integrated into `ba21510` on DYNABI 6; Q11 focused independent validation requested, not yet verified |
+| **LOVE Native** | opt-in LÖVE engine + AOT registry, LuaMake lifecycle, platform packages | experimental, Q9 **RECHAZAR como experimental** (not accepted; Q11 requested for `ba21510`; owner CI of the integrated lifecycle and platform jobs recorded in `G14_STATE.md` is a candidate signal, not independent acceptance) |
 
 The conventional alpha claim is TermLib + LuaMake + Studio. A native or
 experimental component is never presented as part of it, even when its own
