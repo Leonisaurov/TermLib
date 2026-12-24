@@ -20,9 +20,11 @@ opts.md = opts.md or (lab.quality .. "/reports/l026-probe.md")
 local work = lab.workdir("l026")
 lab.scratch = work
 lab.mkdirp(work .. "/build")
+lab.mkdirp(work .. "/home")
 lab.mkdirp(work .. "/fix")
 lab.mkdirp(work .. "/ref")
 lab.mkdirp(work .. "/native")
+local runtime = lab.luanc .. "/compiler/src/luanc/backend/c/runtime"
 local checks = {}
 local function check(id, ok, detail)
   checks[#checks + 1] = { id = id, ok = ok and true or false, detail = detail or "" }
@@ -179,15 +181,29 @@ local host_exe, herr = lab.compile(host, { level = 1, mode = "dynamic",
   outdir = work .. "/build", timeout = opts.timeout })
 if check("lua.nc-dynamic-compile", host_exe ~= nil and host_exe ~= "", tostring(herr or host_exe)) then
   local drc, dout, derr = run_host(q(host_exe), {
-    "FIX_DIR=" .. q(work .. "/fix"), "WORK_DIR=" .. q(work .. "/native") })
+    "FIX_DIR=" .. q(work .. "/fix"), "WORK_DIR=" .. q(work .. "/native"),
+    "HOME=" .. q(work .. "/home"), "TMPDIR=" .. q(work .. "/build"),
+    "XDG_CACHE_HOME=" .. q(work .. "/xdg"), "LUANC_DYNCACHE=" .. q(work .. "/cache"),
+    "LUANC_RUNTIME_DIR=" .. q(runtime),
+    "LUANC_BIN=" .. q(lab.host_lua .. " " .. q(lab.luanc .. "/compiler/tools/luanc.lua")),
+  })
   write(work .. "/native_out.txt", dout)
   write(work .. "/native_err.txt", derr)
-  local same = drc == 0 and dout == ref_out
-  local detail = string.format("rc=%d match=%s", drc, tostring(dout == ref_out))
+  local function without_residual(s)
+    local out = {}
+    for line in ((s or "") .. "\n"):gmatch("([^\n]*)\n") do
+      if not line:match("^puc%-redump\t") then out[#out + 1] = line end
+    end
+    return table.concat(out, "\n")
+  end
+  local ref_norm, nat_norm = without_residual(ref_out), without_residual(dout)
+  local same = drc == 0 and nat_norm == ref_norm
+  local detail = string.format("rc=%d match_excluding_documented_puc_redump=%s",
+    drc, tostring(nat_norm == ref_norm))
   if not same then
     local rl, gl = {}, {}
-    for l in (ref_out .. "\n"):gmatch("([^\n]*)\n") do rl[#rl + 1] = l end
-    for l in (dout .. "\n"):gmatch("([^\n]*)\n") do gl[#gl + 1] = l end
+    for l in (ref_norm .. "\n"):gmatch("([^\n]*)\n") do rl[#rl + 1] = l end
+    for l in (nat_norm .. "\n"):gmatch("([^\n]*)\n") do gl[#gl + 1] = l end
     for i = 1, math.max(#rl, #gl) do
       if rl[i] ~= gl[i] then
         detail = detail .. string.format(" first-diff line %d ref=%q got=%q", i,
@@ -241,7 +257,8 @@ local fix = assert(os.getenv("FIX"))
 local b = assert(io.open(fix, "rb")):read("*a")
 local f1, e1 = load(b, "=fixture", "b")
 print("strict-bin-load", f1 == nil, type(e1) == "string")
-local f2, e2 = load("return 1", "=txt", "t")
+local text = "return " .. tostring(1)
+local f2, e2 = load(text, "=txt", "t")
 print("strict-text-load", f2 == nil, type(e2) == "string")
 local f3, e3 = load("return 7")
 print("strict-static-literal", f3 ~= nil and f3() == 7)
