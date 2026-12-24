@@ -259,6 +259,10 @@ local function cmd_native()
     -- interpreter is still needed to run it; the installed stack has none).
     util.copy_file(util.join(root, "tools/dist.lua"),
       util.join(stage, "share/luamake-native/dist.lua"))
+    -- Its transactional engine is a separate module; ship it at the artifact
+    -- root so `share/luamake-native/dist.lua` can find require("tools.dist_install").
+    util.copy_file(util.join(root, "tools/dist_install.lua"),
+      util.join(stage, "tools/dist_install.lua"))
   end)
 end
 
