@@ -897,7 +897,7 @@ jobs:
       HOST_LUA: lua5.4
       QUALITY_PROFILE: q11
       CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
-      QUALITY_TMP: ${{ runner.temp }}/q11-tmp
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1039,7 +1039,7 @@ jobs:
       HOST_LUA: lua5.4
       QUALITY_PROFILE: q11
       CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
-      QUALITY_TMP: ${{ runner.temp }}/q11-tmp
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1226,7 +1226,7 @@ jobs:
     env:
       LUA: lua5.4
       CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
-      QUALITY_TMP: ${{ runner.temp }}/q11-tmp
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
     steps:
       - uses: actions/checkout@v4
         with:
