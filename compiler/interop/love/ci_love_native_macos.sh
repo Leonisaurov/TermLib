@@ -23,8 +23,11 @@ mkdir -p "$BUILD"
   --out "$BUILD/love_aot.c" --print-meta > "$BUILD/aot-meta.txt"
 
 # 2. Configure and build against the SDK instead of LuaJIT/Lua 5.1.
+# LOVE 11.5 declares cmake_minimum_required(3.1); CMake 4 removed
+# compatibility below 3.5 and its documented policy floor restores it.
 cmake -S "$LOVE_SRC" -B "$BUILD" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_SKIP_RPATH=ON \
   -DLOVE_JIT=OFF \
   -DCMAKE_PREFIX_PATH="$BREW" \
