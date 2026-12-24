@@ -75,7 +75,8 @@ def map_axis(value, lo, hi, size):
 
 
 def send_events(serial, device, lines):
-    payload = "\n".join(lines)
+    # Fail loudly if any sendevent invocation is rejected.
+    payload = "set -e\n" + "\n".join(lines)
     proc = run(serial, ["shell", "sh", "-c", payload], check=False)
     if proc.returncode != 0:
         raise RuntimeError("sendevent failed: %s %s" % (proc.stdout, proc.stderr))
@@ -151,37 +152,61 @@ def main():
     def ev(t, c, v):
         return "sendevent %s %d %d %d" % (d, t, c, v)
 
-    down = [
-        ev(EV_ABS, ABS_MT_SLOT, 0), ev(EV_ABS, ABS_MT_TRACKING_ID, 1001),
+    # One SYN_REPORT frame per pointer transition: the emulator's virtio
+    # InputReader handles single-slot frames deterministically, so both
+    # fingers are seen for down, movement and release.  Slots 1 and 2 are
+    # used (not slot 0) because slot-0 ABS_MT_SLOT updates injected through
+    # evdev are ignored by the Android 14 goldfish/ranchu InputReader.
+    down0 = [
+        ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_TRACKING_ID, 1001),
         ev(EV_ABS, ABS_MT_POSITION_X, x1), ev(EV_ABS, ABS_MT_POSITION_Y, y1),
-        ev(EV_ABS, ABS_MT_PRESSURE, 120),
-        ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_TRACKING_ID, 1002),
-        ev(EV_ABS, ABS_MT_POSITION_X, x2), ev(EV_ABS, ABS_MT_POSITION_Y, y2),
         ev(EV_ABS, ABS_MT_PRESSURE, 120),
         ev(EV_KEY, BTN_TOUCH, 1), ev(EV_SYN, SYN_REPORT, 0),
     ]
+    down1 = [
+        ev(EV_ABS, ABS_MT_SLOT, 2), ev(EV_ABS, ABS_MT_TRACKING_ID, 1002),
+        ev(EV_ABS, ABS_MT_POSITION_X, x2), ev(EV_ABS, ABS_MT_POSITION_Y, y2),
+        ev(EV_ABS, ABS_MT_PRESSURE, 120), ev(EV_SYN, SYN_REPORT, 0),
+    ]
+    move0 = [
+        ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_POSITION_Y, y1m),
+        ev(EV_SYN, SYN_REPORT, 0),
+    ]
     move1 = [
-        ev(EV_ABS, ABS_MT_SLOT, 0), ev(EV_ABS, ABS_MT_POSITION_Y, y1m),
-        ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_POSITION_Y, y2m),
+        ev(EV_ABS, ABS_MT_SLOT, 2), ev(EV_ABS, ABS_MT_POSITION_Y, y2m),
         ev(EV_SYN, SYN_REPORT, 0),
     ]
-    move2 = [
-        ev(EV_ABS, ABS_MT_SLOT, 0), ev(EV_ABS, ABS_MT_POSITION_Y, y1),
-        ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_POSITION_Y, y2),
+    back0 = [
+        ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_POSITION_Y, y1),
         ev(EV_SYN, SYN_REPORT, 0),
     ]
-    up = [
-        ev(EV_ABS, ABS_MT_SLOT, 0), ev(EV_ABS, ABS_MT_TRACKING_ID, -1),
+    back1 = [
+        ev(EV_ABS, ABS_MT_SLOT, 2), ev(EV_ABS, ABS_MT_POSITION_Y, y2),
+        ev(EV_SYN, SYN_REPORT, 0),
+    ]
+    up0 = [
         ev(EV_ABS, ABS_MT_SLOT, 1), ev(EV_ABS, ABS_MT_TRACKING_ID, -1),
+        ev(EV_SYN, SYN_REPORT, 0),
+    ]
+    up1 = [
+        ev(EV_ABS, ABS_MT_SLOT, 2), ev(EV_ABS, ABS_MT_TRACKING_ID, -1),
         ev(EV_KEY, BTN_TOUCH, 0), ev(EV_SYN, SYN_REPORT, 0),
     ]
-    send_events(serial, d, down)
+    send_events(serial, d, down0)
+    time.sleep(0.25)
+    send_events(serial, d, down1)
     time.sleep(0.5)
+    send_events(serial, d, move0)
+    time.sleep(0.2)
     send_events(serial, d, move1)
     time.sleep(0.35)
-    send_events(serial, d, move2)
+    send_events(serial, d, back0)
+    time.sleep(0.2)
+    send_events(serial, d, back1)
     time.sleep(0.35)
-    send_events(serial, d, up)
+    send_events(serial, d, up0)
+    time.sleep(0.2)
+    send_events(serial, d, up1)
     print("multitouch: two-finger down/move/up sent", flush=True)
     return 0
 

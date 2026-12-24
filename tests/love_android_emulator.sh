@@ -293,6 +293,14 @@ done
 [ "${MAX_T:-0}" -ge 2 ] || fail "SD card/Lua did not observe two simultaneous touches (max_touches=${MAX_T:-?})"
 assert_num_gt "$STATE" touches 2
 note "multi-touch observed: max_touches=$MAX_T"
+MULTI_ACTIVE=1
+for _ in $(seq 1 20); do
+  grab
+  MULTI_ACTIVE=$(field "$(latest 'TERMLIB_ANDROID STATE')" active_touches || echo 1)
+  [ "${MULTI_ACTIVE:-1}" = 0 ] && break
+  sleep 0.5
+done
+[ "${MULTI_ACTIVE:-1}" = 0 ] || fail "two-finger touches did not release cleanly (active_touches=${MULTI_ACTIVE:-?})"
 
 note "keyboard input"
 grab; BEFORE_KEY=$(count_re 'EVENT keypressed')
@@ -301,8 +309,8 @@ wait_re 'EVENT keypressed' $((BEFORE_KEY + 1)) 15 "D-pad right keypressed"
 "${ADB[@]}" shell input keyevent KEYCODE_DPAD_LEFT
 wait_re 'EVENT keypressed' $((BEFORE_KEY + 2)) 15 "D-pad left keypressed"
 grab
-grep -q 'keypressed key=right' "$LOG" || fail "LÖVE did not receive the right key"
-grep -q 'keypressed key=left' "$LOG" || fail "LÖVE did not receive the left key"
+grep -q 'EVENT keypressed .*key=right' "$LOG" || fail "LÖVE did not receive the right key"
+grep -q 'EVENT keypressed .*key=left' "$LOG" || fail "LÖVE did not receive the left key"
 
 note "pause/resume: HOME then foreground"
 grab
