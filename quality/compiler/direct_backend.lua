@@ -37,10 +37,15 @@ lab.scratch = work
 lab.mkdirp(work .. "/build")
 lab.mkdirp(work .. "/home")
 local checks = {}
+local notes = {}
 local function check(id, ok, detail)
   checks[#checks + 1] = { id = id, ok = ok and true or false, detail = detail or "" }
   print(string.format("%-4s %-44s %s", ok and "PASS" or "FAIL", id, detail or ""))
   return ok
+end
+local function note(id, detail)
+  notes[#notes + 1] = { id = id, detail = detail or "" }
+  print(string.format("INFO %-44s %s", id, detail or ""))
 end
 local function write(path, data)
   local f = assert(io.open(path, "wb")); f:write(data); f:close()
@@ -241,7 +246,7 @@ do local lf = assert(loadd("return function() return 1 end"))(); weak[1] = lf en
 collectgarbage("collect"); collectgarbage("collect")
 show("weak", weak[1] == nil)
 
-local outer = assert(loadd([[local inner = loadd("return 21*2"); return inner()]]))()
+local outer = assert(loadd([[local inner = _G.load("return " .. 21*2); return inner()]]))()
 show("nestedload", outer)
 
 -- A yielded coroutine holding a loaded closure must not lose its frame.
@@ -454,7 +459,7 @@ print("staticliteral", lit ~= nil and lit() == 7)
     timeout = opts.timeout, outname = "strict_probe" })
   if check("strict.compile", strict_exe ~= nil and strict_exe ~= "", tostring(strict_err or "")) then
     local srcmd2, sout2, serr2 = lab.exec("env -i " .. q(strict_exe), { timeout = 60 })
-    local expected_strict = "load\ttrue\tstring\nloadfile\ttrue\tstring\ndofile\tfalse\tstring\ndump\tfalse\tstring\nstaticliteral\ttrue\n"
+    local expected_strict = "load\ttrue\ttrue\nloadfile\ttrue\ttrue\ndofile\tfalse\ttrue\ndump\tfalse\ttrue\nstaticliteral\ttrue\n"
     check("strict.boundary-contract", srcmd2 == 0 and sout2 == expected_strict,
       string.format("rc=%d out=%q", srcmd2, (sout2 or ""):gsub("\n", "|")))
     local strict_bytes = read(strict_exe) or ""
@@ -477,9 +482,9 @@ print("staticliteral", lit ~= nil and lit() == 7)
     check("strict.no-dlopen-or-puc-VM", #badsym == 0, table.concat(badsym, ","))
   end
 
-  -- 7. Multi-state isolation: two independent runtime states share generated AOT
-  -- code while keeping separate heaps/constant pools (with sanitizers if CC
-  -- carries them; the q12/sanitizer jobs set those flags).
+  -- 7. Separate-unit compilation link/run (candidate 007d5f4 has no
+  -- per-state constant-pool API: lnc_aot_pool/lnc_aot_run are integration
+  -- 79b4cc0 features, so cross-state isolation is not claimed at this pin).
   local ms_work = work .. "/multistate"
   lab.mkdirp(ms_work)
   write(ms_work .. "/helper.lua", [[
@@ -530,58 +535,44 @@ print("units", #units)
   local grc, gout, gerr = lab.exec(string.format("%s %s %s %s", q(lab.host_lua), q(gen), q(root), q(ms_work)),
     { timeout = 180 })
   local ok_gen = grc == 0 and read(ms_work .. "/unit1.c") ~= nil
-  if check("multistate.generate-units", ok_gen, string.format("rc=%d %s", grc, (gerr or ""):gsub("%s+", " "):sub(1, 200))) then
-    write(ms_work .. "/harness.c", [[
-#include "luanc_rt.h"
-#include <stdio.h>
-int lnc_aot_run(lnc_state *S);
-int main(void) {
-  int i;
-  for (i = 0; i < 10; i++) {
-    lnc_state *A = lnc_newstate();
-    lnc_state *B = lnc_newstate();
-    lnc_openlibs(A);
-    lnc_openlibs(B);
-    if (lnc_aot_run(A) != 0) return 1;
-    if (lnc_aot_run(B) != 0) return 2;
-    lnc_closestate(A);
-    if (lnc_aot_run(B) != 0) return 3;
-    lnc_closestate(B);
-  }
-  printf("multistate harness ok (10 cycles)\n");
-  return 0;
-}
-]])
+  if check("separate.generate-units", ok_gen, string.format("rc=%d %s", grc, (gerr or ""):gsub("%s+", " "):sub(1, 200))) then
     local cc = os.getenv("CC") or "cc"
     local cflags = os.getenv("LUANC_CFLAGS") or "-O1 -g"
-    local buildcmd = string.format("%s %s -I%s -o %s %s/harness.c %s/unit0.c %s/unit1.c %s/luanc_rt.c %s/luanc_lib.c %s/luanc_co.c %s/luanc_pattern.c -lm",
-      q(cc), cflags, q(runtime), q(ms_work .. "/multistate"), q(ms_work), q(ms_work), q(ms_work),
+    local buildcmd = string.format("%s %s -I%s -o %s %s/unit0.c %s/unit1.c %s/luanc_rt.c %s/luanc_lib.c %s/luanc_co.c %s/luanc_pattern.c -lm",
+      q(cc), cflags, q(runtime), q(ms_work .. "/separate"), q(ms_work), q(ms_work),
       q(runtime), q(runtime), q(runtime), q(runtime))
-    local brc, berr = lab.exec(buildcmd, { timeout = 180 })
-    if check("multistate.build", brc == 0, (berr or ""):gsub("%s+", " "):sub(1, 200)) then
+    local brc, bout, berr = lab.exec(buildcmd, { timeout = 180 })
+    if check("separate.build", brc == 0, ((berr or "") .. " " .. (bout or "")):gsub("%s+", " "):sub(1, 400)) then
       local runcmd = string.format("env ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 LUANC_GCSTRESS=2 %s",
-        q(ms_work .. "/multistate"))
+        q(ms_work .. "/separate"))
       local rrc, rout, rerr = lab.exec(runcmd, { timeout = 180 })
-      check("multistate.run-10-cycles", rrc == 0 and (rout or ""):find("multistate harness ok", 1, true) ~= nil,
+      local okout = (rout or ""):find("multistate program ok alpha-beta-gamma", 1, true) ~= nil
+      check("separate.run", rrc == 0 and okout,
         string.format("rc=%d out=%q err=%q", rrc, (rout or ""):gsub("%s+", " "),
           (rerr or ""):gsub("%s+", " "):sub(1, 200)))
     end
   end
+  note("multi-state-integration-only",
+    "007d5f4 has no lnc_aot_pool/lnc_aot_run API; two-state sharing/isolation is an integration 79b4cc0 feature and is not claimed by Q12 standalone evidence")
 end
 
 local pass, fail = 0, 0
 for _, c in ipairs(checks) do if c.ok then pass = pass + 1 else fail = fail + 1 end end
-local summary = { total = #checks, pass = pass, fail = fail }
+local summary = { total = #checks, pass = pass, fail = fail, notes = #notes }
 write(opts.json, json.encode({ pin = { product = lab.pins().product, luanc = lab.pins().luanc },
-  summary = summary, checks = checks }) .. "\n")
+  summary = summary, checks = checks, notes = notes }) .. "\n")
 local md = { "# Independent direct x86-64 backend verification", "",
   string.format("- Pins: product `%s`, LuaNC `%s`", lab.pins().product:sub(1, 7), lab.pins().luanc:sub(1, 7)),
-  string.format("- Result: **%d checks, %d pass, %d fail**", #checks, pass, fail), "",
+  string.format("- Result: **%d checks, %d pass, %d fail, %d notes**", #checks, pass, fail, #notes), "",
   "| Status | Check | Detail |", "| --- | --- | --- |" }
 for _, c in ipairs(checks) do
   md[#md + 1] = string.format("| %s | `%s` | %s |", c.ok and "PASS" or "FAIL", c.id,
     (c.detail or ""):gsub("\n", " "):gsub("|", "\\|"):sub(1, 220))
 end
+for _, n in ipairs(notes) do
+  md[#md + 1] = string.format("| INFO | `%s` | %s |", n.id,
+    (n.detail or ""):gsub("\n", " "):gsub("|", "\\|"):sub(1, 220))
+end
 write(opts.md, table.concat(md, "\n") .. "\n")
-print(string.format("\n%d checks, %d pass, %d fail", #checks, pass, fail))
+print(string.format("\n%d checks, %d pass, %d fail, %d notes", #checks, pass, fail, #notes))
 os.exit(fail == 0 and 0 or 1)

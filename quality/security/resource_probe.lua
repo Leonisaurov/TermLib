@@ -61,12 +61,14 @@ local function fdcount()
   return n
 end
 local function anon_rx()
-  local n = 0
+  local bytes = 0
   for line in io.lines("/proc/self/maps") do
-    local perms, rest = line:match("^%x+%-%x+%s+(%S+)%s+%S+%s+%S+%s+%S+%s*(.*)$")
-    if perms == "r-xp" and (rest == "" or rest:match("^%s*$")) then n = n + 1 end
+    local a, b, perms, rest = line:match("^(%x+)%-(%x+)%s+(%S+)%s+%S+%s+%S+%s+%S+%s*(.*)$")
+    if perms == "r-xp" and (rest == "" or rest:match("^%s*$")) then
+      bytes = bytes + (tonumber(b, 16) - tonumber(a, 16))
+    end
   end
-  return n
+  return bytes
 end
 local N = tonumber(os.getenv("RES_N") or "64")
 local mode = os.getenv("RES_MODE") or "release"
@@ -116,8 +118,8 @@ if check("compile", exe ~= nil and exe ~= "", tostring(cerr or "")) then
   local kmode, kn, kfd0, kfd1, krx0, krx1 = (kout or ""):match(
     "RESULT mode=(%S+) n=(%d+) fd_before=(%d+) fd_after=(%d+) rx_before=(%d+) rx_after=(%d+)")
   check("mappings.retained-while-closures-live",
-    krc == 0 and tonumber(krx1) and tonumber(krx0) and tonumber(krx1) >= tonumber(krx0) + keep_n - 1,
-    string.format("rx_before=%s rx_after=%s n=%s", tostring(krx0), tostring(krx1), tostring(kn)))
+    krc == 0 and tonumber(krx1) and tonumber(krx0) and tonumber(krx1) >= tonumber(krx0) + keep_n * 4096,
+    string.format("rx_bytes_before=%s rx_bytes_after=%s n=%s", tostring(krx0), tostring(krx1), tostring(kn)))
   local kfiles, kbytes = dir_stats(work .. "/cache-keep")
 
   -- Cleanup effectiveness.

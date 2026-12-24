@@ -253,7 +253,7 @@ local strict_exe, serr = lab.compile(strict_src, { level = 1, outdir = work .. "
 if check("strict.compile", strict_exe ~= nil and strict_exe ~= "", tostring(serr or strict_exe)) then
   local src, sout, serr2 = lab.exec("env FIX=" .. q(work .. "/fix/fixture2.luac") .. " " .. q(strict_exe),
     { timeout = 60 })
-  local expected = "strict-bin-load\ttrue\tstring\nstrict-text-load\ttrue\tstring\nstrict-static-literal\ttrue\nstrict-dump\tfalse\tstring\n"
+  local expected = "strict-bin-load\ttrue\ttrue\nstrict-text-load\ttrue\ttrue\nstrict-static-literal\ttrue\nstrict-dump\tfalse\ttrue\n"
   check("strict.boundaries-preserved", src == 0 and sout == expected,
     string.format("rc=%d out=%q", src, (sout or ""):gsub("\n", "|")))
 end

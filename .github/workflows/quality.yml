@@ -1599,10 +1599,16 @@ jobs:
           quality/scripts/record-log.sh q12-sanitized-fuzz env TMPDIR="$QUALITY_TMP" \
             lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=24 --binary-count=32 \
             --json="$CI_REPORTS/q12-sanitized-fuzz.json" --md="$CI_REPORTS/q12-sanitized-fuzz.md"
+      - name: Sanitizer triage (direct JIT vs C fallback vs control)
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-triage env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/sanitizer_triage.lua \
+            --json="$CI_REPORTS/q12-sanitized-triage.json" --md="$CI_REPORTS/q12-sanitized-triage.md"
       - name: Q12 sanitizer gate
         run: |
           quality/scripts/q12_gate.sh "$CI_REPORTS" \
-            q12-sanitized-dynamic q12-sanitized-cache q12-sanitized-direct q12-sanitized-fuzz
+            q12-sanitized-dynamic q12-sanitized-cache q12-sanitized-direct \
+            q12-sanitized-fuzz q12-sanitized-triage
       - name: Upload raw Q12 sanitizer evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -1834,11 +1840,17 @@ jobs:
           quality/scripts/record-log.sh security-sanitized-jit env TMPDIR="$QUALITY_TMP" \
             lua5.4 quality/security/jit_audit.lua \
             --json="$CI_REPORTS/security-sanitized-jit.json" --md="$CI_REPORTS/security-sanitized-jit.md"
+      - name: Sanitizer triage (direct JIT vs C fallback vs control)
+        run: |
+          quality/scripts/record-log.sh security-sanitized-triage env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/sanitizer_triage.lua \
+            --json="$CI_REPORTS/security-sanitized-triage.json" --md="$CI_REPORTS/security-sanitized-triage.md"
       - name: Security sanitizer gate
         run: |
           quality/scripts/q12_gate.sh "$CI_REPORTS" \
             security-sanitized-fuzz security-sanitized-dynamic \
-            security-sanitized-cache security-sanitized-jit
+            security-sanitized-cache security-sanitized-jit \
+            security-sanitized-triage
       - name: Upload raw Security sanitizer evidence
         if: always()
         uses: actions/upload-artifact@v4

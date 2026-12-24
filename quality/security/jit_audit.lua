@@ -146,24 +146,27 @@ if check("perm.compile", perm_exe ~= nil and perm_exe ~= "", tostring(perr or ""
   end
   local open = work .. "/open-cache"
   lab.mkdirp(open); lab.exec("chmod 777 " .. q(open))
-  local rc1, out1 = run_perm(open, work .. "/xdg-perm1")
+  local rc1, out1, err1 = run_perm(open, work .. "/xdg-perm1")
   check("cache.world-writable-refused", rc1 == 0 and (out1 or ""):find("load\ttrue\ttrue\ttrue", 1, true) ~= nil,
-    (out1 or ""):gsub("%s+$", ""))
+    string.format("rc=%d out=%q err=%q", rc1, (out1 or ""):gsub("%s+$", ""):sub(1, 120),
+      (err1 or ""):gsub("%s+", " "):sub(1, 160)))
   local link = work .. "/link-cache"
   lab.exec("ln -s " .. q(open) .. " " .. q(link))
-  local rc2, out2 = run_perm(link, work .. "/xdg-perm2")
+  local rc2, out2, err2 = run_perm(link, work .. "/xdg-perm2")
   check("cache.symlink-not-laundered", rc2 == 0 and (out2 or ""):find("load\ttrue\ttrue\ttrue", 1, true) ~= nil,
-    (out2 or ""):gsub("%s+$", ""))
+    string.format("rc=%d out=%q err=%q", rc2, (out2 or ""):gsub("%s+$", ""):sub(1, 120),
+      (err2 or ""):gsub("%s+", " "):sub(1, 160)))
   -- Insecure fastlib directory: must not use it; falls back to C-toolchain path safely.
   local xdg3 = work .. "/xdg-perm3"
   lab.mkdirp(xdg3 .. "/luanc/fastlib")
   lab.exec("chmod 777 " .. q(xdg3 .. "/luanc/fastlib"))
-  local rc3, out3 = run_perm(work .. "/cache-perm3", xdg3)
+  local rc3, out3, err3 = run_perm(work .. "/cache-perm3", xdg3)
   local fastfiles = 0
   local p = io.popen("find " .. q(xdg3 .. "/luanc/fastlib") .. " -type f 2>/dev/null | wc -l")
   if p then fastfiles = tonumber((p:read("*a") or ""):match("%d+") or "0"); p:close() end
   check("fastlib.insecure-dir-not-used", rc3 == 0 and fastfiles == 0,
-    string.format("rc=%d fastlib_files=%d out=%q", rc3, fastfiles, (out3 or ""):gsub("%s+$", ""):sub(1, 120)))
+    string.format("rc=%d fastlib_files=%d out=%q err=%q", rc3, fastfiles,
+      (out3 or ""):gsub("%s+$", ""):sub(1, 120), (err3 or ""):gsub("%s+", " "):sub(1, 160)))
   -- Corrupt cache blob is rejected and rebuilt (no crash).
   local cache4, xdg4 = work .. "/cache-perm4", work .. "/xdg-perm4"
   local good_src = work .. "/good_probe.lua"

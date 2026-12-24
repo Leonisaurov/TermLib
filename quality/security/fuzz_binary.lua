@@ -198,8 +198,9 @@ local function run_fuzz(tag, host_src, dir, n)
   }, " ")
   local rc, out, err = lab.exec("env " .. env .. " timeout -k 5 " .. opts.timeout .. " " .. q(exe),
     { timeout = opts.timeout + 30 })
-  local lastcase = tonumber((out or ""):match("case (%d+)[^\n]*$") or "")
-  local done_line = (out or ""):match("(done [^\n]+)")
+  local lastcase = nil
+  for n in (out or ""):gmatch("case (%d+)[^\n]*") do lastcase = tonumber(n) end
+  local done_line = (out or ""):match("(done[^\n]+)")
   local ok = rc == 0 and done_line ~= nil and done_line:find("done " .. n, 1, true) ~= nil
   if not ok and lastcase then
     local srcfile = string.format("%s/case-%03d.%s", dir, lastcase, tag == "source" and "lua" or "bin")
@@ -208,10 +209,12 @@ local function run_fuzz(tag, host_src, dir, n)
       write(string.format("%s-failure-%s-case-%03d.%s", stem, tag, lastcase, tag == "source" and "lua" or "bin"), data)
     end
   end
+  local out_bytes = #(out or "")
   check(tag .. ".no-crash-or-hang", ok,
-    string.format("rc=%d done=%q last_case=%s err_tail=%q", rc, tostring(done_line),
-      tostring(lastcase), (err or ""):sub(-200)))
-  print(tag .. ": " .. tostring(done_line or "(no done line)"))
+    string.format("rc=%d bytes=%d done=%q last_case=%s out_tail=%q err_tail=%q", rc, out_bytes,
+      tostring(done_line), tostring(lastcase), (out or ""):sub(-160):gsub("\n", "|"),
+      (err or ""):sub(-200):gsub("\n", "|")))
+  print(tag .. ": " .. tostring(done_line or "(no done line)") .. " bytes=" .. out_bytes)
 end
 
 run_fuzz("source", src_host, work .. "/src", opts.source_count)
