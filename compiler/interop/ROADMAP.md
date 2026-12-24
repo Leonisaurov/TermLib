@@ -96,6 +96,6 @@ bytecode is present.
 | I5.3 | Interop and ecosystem | FFI strategy documented (`FFI_STRATEGY.md`); LuaSec, real KFunction continuations, shared native modules and LuaRocks remain |
 | I5.4 | AOT state performance | lazy constant pools (D-016): thread create+join 684 -> 349 us/op median; multistate 2/2 |
 | I5.5 | Multimedia and devices | repeated video playback, a streamed-audio clock and a graphics-resource lifecycle verified; gamepads via SDL's virtual device (a test hook, not hardware); A/V sync needs an output |
-| I5.6 | Native game portability | Linux x86-64, Windows x86-64 (distribution verified end to end in CI) and Linux ARM64 (native runner: L1-L3, grid stress, video, joystick, audit) verified; macOS job added (pending a runner), then the Android APK prototype |
+| I5.6 | Native game portability | Linux x86-64, Windows x86-64 (distribution verified end to end in CI), Linux ARM64 (native runner: L1-L3, stress, video, joystick, audit) and macOS arm64 (engine build, AOT L1 run and Mach-O audit; input covered on Linux/Windows) verified; the Android APK prototype is next |
 | I5.7 | Distribution | portable package: executable, engine library, assets, licenses, `run.sh`; runs outside the development tree |
 | I5.8 | Independent validation | campaign requested from Quality Lab on a pinned checkpoint (`QUALITY_CAMPAIGN_REQUEST.md`) |

@@ -426,16 +426,22 @@ Two Windows-specific causes were found and fixed on the way:
   x86-64 - L1, L2, L3 with the conventional reference agreeing, 20 GC-stress
   L3 runs, video and joystick, and the strict-AOT audit passed on native
   ARM64 (an execution result, not a cross-compile claim).
-- `love-native-macos` on `macos-15`: the engine built from source against
-  the SDK with Homebrew dependencies, the AOT L1 game run with its frame
-  limit and its own log/screenshot checked, and the Mach-O strict-AOT audit
-  (`ci_love_native_macos.sh`).  Synthetic input has no Accessibility-free
-  counterpart there, so input is proven on Linux and Windows and the job
-  says so; a macOS package shape is the step after it builds.  (The job has
-  not had a runner yet: GitHub cancels queued macOS arm64 jobs after ~15 min
-  with "not acquired by Runner of type hosted" when the macOS pool is
-  saturated - a documented incident since Nov 2026; the label is pinned and
-  the fixed CMake 4 policy floor is in place meanwhile.)
+- `love-native-macos` on `macos-15` **verified** in run 51498681792 on
+  `4b4db11`: the authentic engine built from source against the SDK with
+  Homebrew dependencies, the AOT L1 game ran (`reason=frames frames=120
+  elapsed=0.806`), wrote its screenshot (6940 bytes) and exited cleanly, and
+  the Mach-O strict-AOT audit passed (no Lua interpreter, no VM symbols, no
+  bytecode, no game source text) - `LOVE Native macOS: engine, AOT registry,
+  window, rendering and clean exit verified (input covered on
+  Linux/Windows)`.  Synthetic input has no Accessibility-free counterpart on
+  that runner, which the job states; a macOS package shape is the next step.
+  Three fixes the macOS run forced: the AOT registry is compiled into
+  `libliblove.dylib` (macOS refuses a dylib with undefined symbols, as PE
+  refuses unresolved imports), Homebrew keg-only prefixes (`openal-soft`)
+  are in `CMAKE_PREFIX_PATH`, and an unbuilt RPATH needs `DYLD_LIBRARY_PATH`.
+  GitHub's macOS arm64 pool saturates: queued jobs can be cancelled after
+  ~15 min with "not acquired"; the job is pinned to `macos-15`, which took a
+  runner.
 
 ### D-016 under repeated runs
 
