@@ -162,7 +162,10 @@ function Parser:csi(params, final)
   return apply_modifier(key(name), parts[2])
 end
 
+local EMPTY_EVENTS = {}
+
 function Parser:parse(eof)
+  if #self.buf == 0 then return EMPTY_EVENTS end
   local events = {}
   local function push(ev) if ev then events[#events + 1] = ev end end
 
@@ -269,6 +272,7 @@ function Parser:parse(eof)
 end
 
 function Parser:feed(s)
+  if s == nil or s == "" then return EMPTY_EVENTS end
   self.buf = self.buf .. s
   return self:parse(false)
 end

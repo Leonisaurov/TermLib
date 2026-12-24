@@ -23,8 +23,16 @@ local BORDERS = {
 }
 M.borders = BORDERS
 
-local function blank(cell)
+local function blank()
   return { ch = " ", s = "" }
+end
+
+local function clear_cell(cell)
+  cell.ch, cell.s, cell.w, cell.cont = " ", "", nil, nil
+end
+
+local function put_cell(cell, ch, sgr, w, cont)
+  cell.ch, cell.s, cell.w, cell.cont = ch, sgr, w, cont
 end
 
 function Screen.new(w, h)
@@ -96,7 +104,10 @@ function Screen:clear(st)
   local sgr = stylib.sgr(st)
   for y = 1, self.h do
     local row = self.cells[y]
-    for x = 1, self.w do row[x] = { ch = " ", s = sgr } end
+    for x = 1, self.w do
+      local c = row[x]
+      c.ch, c.s, c.w, c.cont = " ", sgr, nil, nil
+    end
   end
 end
 
@@ -107,15 +118,17 @@ function Screen:_clear_covering(x, y)
   if not row or not row[x] then return end
   local c = row[x]
   if c.cont then
-    if x > 1 then row[x - 1] = blank() end
-    row[x] = blank()
+    if x > 1 and row[x - 1] then clear_cell(row[x - 1]) end
+    clear_cell(c)
   elseif c.w == 2 then
-    row[x] = blank()
-    if row[x + 1] then row[x + 1] = blank() end
+    clear_cell(c)
+    if row[x + 1] then clear_cell(row[x + 1]) end
   end
 end
 
 --- Write a single cell. ch is one UTF-8 character, w its display width.
+-- Cells are mutated in place: a full repaint must not allocate one table per
+-- terminal cell, which was the dominant GC cost of headless frames.
 function Screen:set(x, y, ch, st, w)
   if x < 1 or x > self.w or y < 1 or y > self.h then return end
   if self:clipped(x, y) then return end
@@ -123,16 +136,17 @@ function Screen:set(x, y, ch, st, w)
   local sgr = stylib.sgr(st)
   local row = self.cells[y]
   self:_clear_covering(x, y)
+  local cell = row[x]
   if w == 2 then
     if x + 1 > self.w then
-      row[x] = { ch = " ", s = sgr }
+      put_cell(cell, " ", sgr, nil, nil)
       return
     end
     self:_clear_covering(x + 1, y)
-    row[x] = { ch = ch, s = sgr, w = 2 }
-    row[x + 1] = { ch = "", s = sgr, cont = true }
+    put_cell(cell, ch, sgr, 2, nil)
+    put_cell(row[x + 1], "", sgr, nil, true)
   else
-    row[x] = { ch = ch, s = sgr }
+    put_cell(cell, ch, sgr, nil, nil)
   end
 end
 
@@ -146,10 +160,45 @@ end
 -- Returns the x position after the last character.
 function Screen:print(x, y, text, st)
   if text == nil then return x end
+  local text_s = tostring(text)
+  -- Fast path for printable ASCII (labels, numbers, code, 90% of UI text):
+  -- no grapheme iterator, cluster strings or width lookups per cell; the
+  -- SGR sequence is resolved once instead of once per character.
+  if not text_s:find("[%z\1-\31\127-\255]") then
+    local sgr = stylib.sgr(st)
+    local cx, cy = x, y
+    local clip = self._clip
+    local width, height = self.w, self.h
+    local cells = self.cells
+    for i = 1, #text_s do
+      if cx > width then break end
+      if cy >= 1 and cy <= height and cx >= 1 then
+        local visible = true
+        if clip then
+          visible = cx >= clip.x and cx < clip.x + clip.w
+            and cy >= clip.y and cy < clip.y + clip.h
+        end
+        if visible then
+          local row = cells[cy]
+          local cell = row[cx]
+          if cell.cont then
+            if cx > 1 and row[cx - 1] then clear_cell(row[cx - 1]) end
+            clear_cell(cell)
+          elseif cell.w == 2 then
+            clear_cell(cell)
+            if row[cx + 1] then clear_cell(row[cx + 1]) end
+          end
+          cell.ch, cell.s, cell.w, cell.cont = text_s:sub(i, i), sgr, nil, nil
+        end
+      end
+      cx = cx + 1
+    end
+    return cx
+  end
   local cx, cy = x, y
   local start_x = x
   local last_lead = nil
-  for cluster in unicode.clusters(tostring(text)) do
+  for cluster in unicode.clusters(text_s) do
     local first = cluster:byte(1)
     if #cluster == 1 and first and first < 32 then
       if first == 10 then
@@ -255,9 +304,46 @@ end
 -- When regions is given, only those rectangles are scanned for differences.
 function Screen:render(prev, regions)
   if prev and (prev.w ~= self.w or prev.h ~= self.h) then prev = nil end
+  local cells = self.cells
+  local prev_cells = prev and prev.cells
+  local width, height = self.w, self.h
+  local sgr_seq = ansi.sgr
 
   local out = {}
   local function emit(s) out[#out + 1] = s end
+
+  -- Full paint without regions: every row is one cursor move and one linear
+  -- scan; no diff bookkeeping or per-cell closure calls.
+  if not prev and not (regions and #regions > 0) then
+    emit(ansi.home() .. ansi.clear())
+    local cur_s = nil
+    for y = 1, height do
+      emit(ansi.move(1, y))
+      local row = cells[y]
+      local x = 1
+      while x <= width do
+        local c = row[x]
+        if c.cont then
+          x = x + 1
+        else
+          if c.s ~= cur_s then
+            emit(sgr_seq(c.s))
+            cur_s = c.s
+          end
+          emit(c.ch)
+          x = x + (c.w or 1)
+        end
+      end
+    end
+    emit(ansi.reset())
+    if self.cursor.visible then
+      emit(ansi.move(self.cursor.x, self.cursor.y) .. ansi.show_cursor())
+    else
+      emit(ansi.hide_cursor())
+    end
+    return table.concat(out)
+  end
+
   if not prev then emit(ansi.home() .. ansi.clear()) end
 
   local cur_s = nil
@@ -272,54 +358,56 @@ function Screen:render(prev, regions)
 
   local function put(cell)
     if cell.s ~= cur_s then
-      emit(ansi.sgr(cell.s))
+      emit(sgr_seq(cell.s))
       cur_s = cell.s
     end
     emit(cell.ch)
     cx = cx + (cell.w or 1)
   end
 
-  local function changed(x, y)
-    local c = self.cells[y][x]
-    if c.cont then return false end
-    local p = prev.cells[y][x]
-    return c.ch ~= p.ch or c.s ~= p.s
-  end
-
   local function scan(y, x1, x2)
     x1 = math.max(1, x1)
-    x2 = math.min(self.w, x2)
-    while x1 > 1 and self.cells[y][x1] and self.cells[y][x1].cont do x1 = x1 - 1 end
-    -- never split a wide character at the right edge
-    if x2 < self.w and self.cells[y][x2] and self.cells[y][x2].w == 2 then x2 = x2 + 1 end
+    x2 = math.min(width, x2)
+    local row = cells[y]
+    local prow = prev_cells and prev_cells[y]
+    while x1 > 1 and row[x1] and row[x1].cont do x1 = x1 - 1 end
+    if x2 < width and row[x2] and row[x2].w == 2 then x2 = x2 + 1 end
     local x = x1
     while x <= x2 do
       local is_changed
-      if prev then
-        is_changed = changed(x, y)
+      local c = row[x]
+      if prow then
+        if c.cont then
+          is_changed = false
+        else
+          local p = prow[x]
+          is_changed = c.ch ~= p.ch or c.s ~= p.s
+        end
       else
-        is_changed = not self.cells[y][x].cont
+        is_changed = not c.cont
       end
       if is_changed then
         local sx = x
-        while sx > 1 and self.cells[y][sx].cont do sx = sx - 1 end
+        while sx > 1 and row[sx].cont do sx = sx - 1 end
         local ex = x
-        while ex <= x2 and (not prev or changed(ex, y)) do
-          local c = self.cells[y][ex]
-          if c.w == 2 then ex = ex + 1 end
-          if prev and prev.cells[y][ex] and prev.cells[y][ex].w == 2 then ex = ex + 1 end
+        while ex <= x2 do
+          local ce = row[ex]
+          if prow then
+            if ce.cont or ce.ch == prow[ex].ch and ce.s == prow[ex].s then break end
+          end
+          if ce.w == 2 then ex = ex + 1 end
+          if prow and prow[ex] and prow[ex].w == 2 then ex = ex + 1 end
           ex = ex + 1
         end
-        -- Emit the whole run (including unchanged cells inside it).
         local rx = sx
         while rx <= ex - 1 do
-          local c = self.cells[y][rx]
-          if c.cont then
+          local rc = row[rx]
+          if rc.cont then
             rx = rx + 1
           else
             move(rx, y)
-            put(c)
-            rx = rx + (c.w or 1)
+            put(rc)
+            rx = rx + (rc.w or 1)
           end
         end
         x = ex
@@ -332,14 +420,14 @@ function Screen:render(prev, regions)
   if regions and #regions > 0 then
     for _, region in ipairs(regions) do
       local y1 = math.max(1, region.y)
-      local y2 = math.min(self.h, region.y + region.h - 1)
+      local y2 = math.min(height, region.y + region.h - 1)
       for y = y1, y2 do
         scan(y, region.x, region.x + region.w - 1)
       end
     end
   else
-    for y = 1, self.h do
-      scan(y, 1, self.w)
+    for y = 1, height do
+      scan(y, 1, width)
     end
   end
 
@@ -351,13 +439,12 @@ function Screen:render(prev, regions)
   end
   return table.concat(out)
 end
-
 --- Copy a rectangle of cells from another screen (deep copy of cells).
 function Screen:copy_region_from(other, x, y, w, h)
   for yy = math.max(1, y), math.min(self.h, y + h - 1) do
     for xx = math.max(1, x), math.min(self.w, x + w - 1) do
       local c = other.cells[yy][xx]
-      self.cells[yy][xx] = { ch = c.ch, s = c.s, w = c.w, cont = c.cont }
+      put_cell(self.cells[yy][xx], c.ch, c.s, c.w, c.cont)
     end
   end
 end

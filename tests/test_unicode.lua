@@ -100,3 +100,21 @@ t.describe("unicode width", function()
     t.eq(u.slice("日本abc", 2, 3), "本a")
   end)
 end)
+
+t.describe("unicode ASCII fast paths", function()
+  local u = require("termlib.unicode")
+
+  t.it("matches the general path for ASCII clusters and widths", function()
+    local s = "plain ASCII 123"
+    local clusters = {}
+    for c in u.clusters(s) do clusters[#clusters + 1] = c end
+    t.eq(#clusters, #s)
+    t.eq(table.concat(clusters), s)
+    t.eq(u.width("a"), 1)
+    t.eq(u.width(" "), 1)
+    t.eq(u.width("\n"), 0)
+    t.eq(u.width("\27"), 0)
+    t.eq(u.strwidth("abc\ndef\t"), 6)
+    t.eq(u.strwidth(""), 0)
+  end)
+end)

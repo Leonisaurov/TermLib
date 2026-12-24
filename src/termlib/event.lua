@@ -76,11 +76,12 @@ end
 
 --- Fire every timer that is due.
 function Timers:run()
-  local due = {}
+  local due
   for i = #self.heap, 1, -1 do
     local t = self.heap[i]
     if t.due <= self.now then
       table.remove(self.heap, i)
+      due = due or {}
       due[#due + 1] = t
       if t.interval then
         t.due = self.now + t.interval
@@ -88,7 +89,10 @@ function Timers:run()
       end
     end
   end
-  table.sort(due, function(a, b) return a.due < b.due end)
+  if not due then return end
+  if #due > 1 then
+    table.sort(due, function(a, b) return a.due < b.due end)
+  end
   for _, t in ipairs(due) do t.fn() end
 end
 

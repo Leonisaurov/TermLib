@@ -99,7 +99,23 @@ function M.task(dir, action)
   end
   if M.detect(dir) then return "love " .. action end
   if action == "build" then return "build" end
-  if action == "run" then return "run hello" end
+  if action == "run" then
+    -- Ask LuaMake which target is runnable instead of assuming "hello":
+    -- works for any conventional project, and still resolves a lone
+    -- target("hello") fixture.
+    local ok, project = pcall(function()
+      return require("luamake.project").Project.new(dir, "xmake.lua"):load()
+    end)
+    if ok and project then
+      local name = require("luamake.inspect").default_run(project)
+      if name then return "run " .. name end
+    end
+    -- A broken/minimal xmake.lua still gives a useful first target name.
+    local xmake = read(util.join(dir, "xmake.lua"))
+    local first = xmake and xmake:match('target%s*%(%s*["\']([^"\']+)')
+    if first then return "run " .. first end
+    return "run"
+  end
   return nil
 end
 

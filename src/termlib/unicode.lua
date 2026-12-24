@@ -166,6 +166,19 @@ end
 
 --- Iterate grapheme clusters: returns (cluster_string, start_byte, end_byte).
 function M.clusters(s)
+  s = tostring(s)
+  -- Printable ASCII is the overwhelmingly common UI text and every byte is
+  -- one cluster: skip the codepoint table allocations entirely.
+  if not s:find("[%z\1-\31\127-\255]") then
+    local i = 0
+    local n = #s
+    return function()
+      if i >= n then return nil end
+      local start_byte = i + 1
+      i = start_byte
+      return s:sub(start_byte, start_byte), start_byte, start_byte
+    end
+  end
   local cps = decode_all(s)
   local i = 0
   return function()
@@ -219,6 +232,15 @@ local width_cache, width_cache_size = {}, 0
 
 --- Display width of one grapheme cluster under a width policy.
 function M.width(cluster, policy)
+  -- Single-byte ASCII: printable is one column, controls are zero. Avoids
+  -- building a cache key and decoding UTF-8 for every rendered cell.
+  if #cluster == 1 then
+    local b = cluster:byte(1)
+    if b < 128 then
+      if b >= 32 and b < 127 then return 1 end
+      return 0
+    end
+  end
   policy = policy or M.policy
   local key = (policy.ambiguous or "narrow") .. "/" .. (policy.emoji or "wide") .. "\0" .. cluster
   local cached = width_cache[key]
@@ -266,6 +288,15 @@ end
 
 --- Display width of a string, counting whole grapheme clusters.
 function M.strwidth(s, policy)
+  s = tostring(s)
+  if not s:find("[\128-\255]") then
+    local total = 0
+    for i = 1, #s do
+      local b = s:byte(i)
+      if b >= 32 and b < 127 then total = total + 1 end
+    end
+    return total
+  end
   local total = 0
   for cluster in M.clusters(s) do
     total = total + M.width(cluster, policy)
