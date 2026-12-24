@@ -189,7 +189,7 @@ function M.start()
     pss_start = 0,
     peak_rss = 0,
     peak_pss = 0,
-    logic_iters = 20000,
+    logic_iters = 50000,
     logic_total_ms = 0,
     logic_ops_total = 0,
     physics_steps = 0,
@@ -272,7 +272,7 @@ local function finish()
     "gc_start_kb=%d gc_peak_kb=%d gc_end_kb=%d cleanup_gc_kb=%d " ..
     "cpu_ms=%.3f cpu_ms_per_frame=%.3f cpu_equiv_fps=%.2f " ..
     "pss_kb=%d rss_kb=%d peak_pss_kb=%d peak_rss_kb=%d " ..
-    "lua_logic_ms=%.3f lua_logic_ops_s=%.1f " ..
+    "lua_logic_ms=%.6f lua_logic_ops_s=%.1f " ..
     "physics_steps=%d physics_bodies=%d save_writes=%d save_reads=%d save_bytes=%d save_ms=%.3f " ..
     "coroutine_pool=%d coroutine_yields=%d coroutine_done=%d " ..
     "music_tell=%.3f cleanup_ms=%.3f",

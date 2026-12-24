@@ -1,18 +1,19 @@
 # Native LÖVE on Android (experimental, opt-in)
 
 Status: **experimental, opt-in Android track implemented and
-emulator-validated in CI on the isolated branch `feat/love-android-native`**
-(code commit `aa51255`, workflow run `51664101263`).  This track builds the
-authentic upstream LÖVE 11.5 Android engine with the LuaNC Native
-runtime/SDK and an AOT-compiled game inside a real signed APK.  The native
-x86_64 APK passed the full API 34 emulator harness, the conventional LÖVE
-11.5 (LuaJIT) reference APK passed the same harness, and a metrics
-comparison was produced; the ARM64 APK is built and natively audited but has
-not been executed on a physical device.  It is an explicit
-experimental/opt-in capability: it does not change the validated desktop
-checkpoint `eb797c0` (integration `79b4cc0`), does not merge to `main`,
-creates no tag/publication, preserves historical Q9/Q11 verdicts, and is
-not an independent Quality Lab acceptance.
+emulator-validated in CI on the isolated branch `feat/love-android-native`**.
+This track builds the authentic upstream LÖVE 11.5 Android engine with the
+LuaNC Native runtime/SDK and an AOT-compiled game inside a real signed APK.
+The native x86_64 APK passes the API 34 x86_64 emulator functional/lifecycle
+harness (including the focused coroutine/JNI probe), the conventional LÖVE
+11.5 (LuaJIT) reference APK passes the same harness, and repeated alternating
+benchmark evidence is produced by `benchmark-x86_64`; the ARM64 APK is
+built/audited for physical-device testing but no physical-device execution
+is claimed without a device log.  It is an explicit experimental/opt-in
+capability: it does not change the validated desktop checkpoint `eb797c0`
+(integration `79b4cc0`), does not merge to `main`, creates no
+tag/publication, preserves historical Q9/Q11/Q12 verdicts and SEC-007/SEC-008
+status, and is not an independent Quality Lab acceptance.
 
 ## Architecture: upstream love-android, minimal LuaNC adaptation
 
@@ -61,6 +62,26 @@ conf/main boot).  The Android-specific patch adds:
   outside the calling pthread's bounds with `StackOverflowError`.  The
   shared patch also loads a compiled `conf.lua` from the AOT
   `package.preload` registry when no `conf.lua` file exists in assets.
+- `src/common/android_luanc.cpp` (new, built by the `src/common/*.cpp`
+  wildcard) + the SDK trampoline hook `lnc_set_c_call_bridge` in
+  `compiler/interop/src/lnc_api.c`: a general coroutine→host-stack C-call
+  bridge.  Every Lua C function (`lua_CFunction` closure from the SDK
+  trampoline, including all LÖVE API wrappers and native C modules) runs
+  through the hook.  On Android, if the current C stack is a LuaNC mmap
+  coroutine stack, the hook switches only the C stack to a bridge area
+  inside the calling pthread's own stack mapping (below the active host
+  frames, above the stack guard, verified against `pthread_getattr_np`
+  bounds), calls the function, and restores the coroutine stack; the Lua
+  value stack lives on the heap so no Lua value moves.  `coroutine.resume`,
+  `coroutine.wrap` and `coroutine.close` are wrapped to record a live host
+  frame anchor on entry (nested coroutine resumes keep an outer host anchor,
+  or a nested bridge stack when entered through a bridge), and worker
+  `LuaThread` states install the same guards.  Host calls are direct with no
+  stack switch; Lua errors/longjmps unwind normally on the coroutine stack.
+  This fixes game-created coroutines calling JNI-backed LÖVE APIs without
+  changing DYNABI 6, any runtime source (`luanc_rt.c`/`luanc_lib.c`/
+  `luanc_co.c`/`luanc_pattern.c`), the runtime signature
+  `e15efcb726b4e995` or the header identity `ce4f032c1d64eb6c`.
 - `0002-love-android-project.patch` keeps `GameActivity` across all common
   configuration changes (`uiMode`, `density`, `locale`, `colorMode`,
   `mcc`/`mnc`, …) so late-boot system configuration updates do not recreate
@@ -130,12 +151,32 @@ The emulator test then executes the game and verifies observable behavior
 ## Test game
 
 `compiler/interop/examples/love_native_android/` is a compact real LÖVE
-game with a required native module (`logic.lua`), `conf.lua`, two generated
-PNG assets, two WAV assets (effect + streaming music), images/quads/fonts/
-canvas/shader, touch press/move/release and multiple simultaneous touches,
-keyboard, mouse, audio/music clock, persistent save file, focus/visible,
-resize/orientation, `lowmemory`, clean quit and machine-readable
-`TERMLIB_ANDROID` markers.
+game with a required native module (`logic.lua`), a focused coroutine/JNI
+probe (`coroutine_probe.lua`), a benchmark workload module
+(`android_bench.lua`), `conf.lua`, two generated PNG assets, two WAV assets
+(effect + streaming music), images/quads/fonts/canvas/shader, touch
+press/move/release and multiple simultaneous touches, keyboard, mouse,
+audio/music clock, persistent save file, focus/visible, resize/orientation,
+`lowmemory`, clean quit and machine-readable `TERMLIB_ANDROID` markers.
+
+`coroutine_probe.lua` runs in normal mode and logs
+`TERMLIB_ANDROID COROUTINE` markers for: create/resume/yield argument
+transfer, nested coroutine resume, error propagation and dead-coroutine
+re-resume, `coroutine.close` (when provided by the runtime; LuaJIT lacks it
+and logs `close=skipped`), `coroutine.wrap` success/error propagation, and a
+coroutine lifecycle resumed across three engine frames.  Every coroutine
+phase calls JNI-backed LÖVE APIs (`love.window.setTitle`,
+`love.window.getSafeArea`, `love.system.hasBackgroundMusic`,
+`love.system.vibrate`, `love.system.setClipboardText/getClipboardText`), so
+failing the stack bridge aborts the native app with ART
+`JNI ... StackOverflowError` instead of passing silently.
+
+`android_bench.lua` activates only when `bench.mode` exists in the app save
+directory (written by `tests/android_bench.py` via `run-as`).  It exercises
+sprites/batches, canvas+shader, streaming audio, Box2D physics,
+filesystem/save, coroutines/callbacks (including JNI-backed calls), an
+independent pure-Lua logic loop and cleanup; see
+[ANDROID_BENCHMARKS.md](ANDROID_BENCHMARKS.md).
 
 ## Emulator automation
 
@@ -150,26 +191,34 @@ asserts:
    durations > 0); startup `am start -W` time; app-focus check;
 2. rendering evidence via host screenshot and the engine's own
    `captureScreenshot` PNG (non-blank by unique-color count);
-3. streaming music clock advances; blip plays on touch;
-4. single tap + swipe touch events (calibrating LÖVE density-scaled logical
+3. focused coroutine/JNI probe: basic, nested, error, close (native; explicit
+   skipped marker on LuaJIT), wrap, summary `fail=0`, and lifecycle `start` →
+   `ok steps=3` across engine frames; probe failure markers fail the run;
+4. streaming music clock advances; blip plays on touch;
+5. single tap + swipe touch events (calibrating LÖVE density-scaled logical
    coordinates to physical screen pixels using an observed center tap; real
    density 440 dpi = 2.75 scale); two simultaneous touches via protocol-B
    evdev `sendevent` on the primary `virtio_input_multi_touch_1` device
    (root adb), one frame per finger transition on slots 1/2, reaching SDL/
-   LÖVE with `max_touches=2` and clean release (`active_touches=0`);
-5. D-pad right/left keyboard events (`key=right`, `key=left`);
-6. HOME pause → focus lost + process alive → foreground resume → frames
+   LÖVE with `max_touches=2` and clean release (`active_touches=0`).  On a
+   physical device `--physical`/`--allow-no-root` skips only this root-only
+   evdev block and records `multitouch_injected=false`; manual two-finger
+   verification is required and stated in the result;
+6. D-pad right/left keyboard events (`key=right`, `key=left`);
+7. HOME pause → focus lost + process alive → foreground resume → frames
    advance + focus regained;
-7. emulator rotation → LÖVE `resize` event and changed window dimensions
+8. emulator rotation → LÖVE `resize` event and changed window dimensions
    (`392x777` → `801x344` in the recorded run), re-calibrating physical screen
    coordinates from the rotated screenshot;
-8. QUIT button hit-tested in screen coordinates → FINAL `reason=quit-button`
+9. QUIT button hit-tested in screen coordinates → FINAL `reason=quit-button`
    + clean exit;
-9. save file content equals final score; cold restart loads `loaded_score`;
-10. Android BACK (LÖVE key `escape`) ends the activity cleanly with no crash
+10. save file content equals final score; cold restart loads `loaded_score`;
+11. Android BACK (LÖVE key `escape`) ends the activity cleanly with no crash
     signature;
-11. resource metrics: APK/installed bytes, startup/restart time,
-    frames/elapsed/frame cost, GC KB, PSS, CPU%, touches, score.
+12. resource metrics: APK/installed bytes, startup/restart time,
+    frames/elapsed/frame cost, GC KB, PSS, CPU%, touches, score, plus
+    `device_kind` (`emulator`/`physical`) and `multitouch_injected` flags.
+    File pulls use `run-as` first with root fallback for physical devices.
 
 The harness also fixes two Lua 5.4/LuaNC vs LuaJIT differences in the test
 game: `love.graphics.setScissor` receives integer coordinates (LuaJIT
@@ -179,7 +228,11 @@ checks), and the fixture uses only the public LÖVE API on both engines.
 Screenshots, logcat, `metrics.json`, audit logs and build logs are CI
 artifacts (no APK or emulator image is committed).
 
-## Verified CI evidence (commit `aa51255`, run `51664101263`)
+## Latest coroutine/JNI bridge + repeated benchmark validation
+
+<!-- LATEST_EVIDENCE_PLACEHOLDER -->
+
+## Historical Android CI evidence (commit `aa51255`, run `51664101263`)
 
 Workflow `love-android` run
 [`51664101263`](https://github.com/Leonisaurov/TermLib/actions/runs/51664101263)
@@ -259,15 +312,52 @@ in the artifact is authoritative):
 
 ## Physical Android device testing package
 
-The ARM64 debug APK is an installable APK for an ARM64 Android 13 device
-(Samsung SM-G781U or equivalent); Android 13 is API 33 and the APK's
-`minSdk` is 21, `targetSdk` 34.  The workflow uploads the exact APK
-(`android-game/build/love/android/arm64-v8a/love_native_android-arm64-v8a-debug.apk`),
-its SHA-256 and `love-android.json` in the `love-android-apks` artifact.
-For commit `aa51255` / run `51664101263` the ARM64 APK is 8980558 bytes with
-SHA-256 `016de48187f047f9f7132fd373f08e62326befb814c26697deff6440c29447f7`
-(debug-signed; use the `love-android.json` of the exact artifact you
-download).  User procedure:
+The ARM64 debug APK (`arm64-v8a`) is an installable debug-signed APK for an
+ARM64 Android device (Android 13/API 33 or newer; minSdk 21, targetSdk 34);
+conventional ARM64 reference and benchmark builds use the same fixture and
+produce `love_native_android-arm64-v8a-conventional-debug.apk`.  The
+`love-android-apks` CI artifact contains the exact native APKs, their
+SHA-256 and `love-android.json` (authoritative for that build; debug keystore
+is regenerated per CI machine, so APK bytes differ across builds even with
+identical inputs).  The exact hashes for the latest CI run are recorded in
+the latest-evidence section above.
+
+### Automated physical-device run
+
+`tests/love_android_device.sh` is the physical-device handoff script; it
+collects `provenance.txt` (APK SHA-256/size, copied `love-android.json`,
+device model/ABI/build fingerprint, Android SDK, screen/density), runs the
+functional/lifecycle harness in `--physical` mode (root-only evdev
+two-finger injection is skipped and recorded as `multitouch_injected=false`;
+manual two-finger verification is still required), and then runs the
+repeated benchmark unless `--no-benchmark` is passed:
+
+```sh
+# USB debugging authorized; debug-signed APKs (run-as works):
+tests/love_android_device.sh \
+  /path/love_native_android-arm64-v8a-debug.apk /path/device-native \
+  --label native --runs 3 --seconds 15
+
+# Conventional reference on the same device:
+tests/love_android_device.sh \
+  /path/love_native_android-arm64-v8a-conventional-debug.apk \
+  /path/device-conventional --label conventional --runs 3 --seconds 15
+
+# Repeated alternating native-vs-conventional benchmark on one device:
+python3 tests/android_bench.py \
+  --apk native=/path/love_native_android-arm64-v8a-debug.apk \
+  --apk conventional=/path/love_native_android-arm64-v8a-conventional-debug.apk \
+  --workdir /path/device-bench --runs 3 --warmups 1 --seconds 15
+```
+
+The script does not pretend an emulator run is physical: `provenance.txt`
+and `metrics.json`/`benchmark.json` record the detected `device_kind`
+(`emulator` or `physical`) from device properties.  Attach the complete
+`device-*/` directory (functional `metrics.json`, logcat files, screenshots,
+`bench/benchmark.json`, `benchmark.md`, `provenance.json`, per-run logcat/
+JSON and `love-android.json`) with any physical-device result.
+
+### Manual device procedure
 
 ```sh
 # Enable USB debugging; connect/authorize the device, then:
@@ -276,61 +366,94 @@ adb logcat -c
 adb shell am start -n org.termlib.love_android_test/org.love2d.android.GameActivity
 adb logcat -s SDL/APP:* | grep -E 'TERMLIB_ANDROID'
 # expected: TERMLIB_ANDROID READY ... image=32x32 ... canvas=true ...
+#           TERMLIB_ANDROID COROUTINE summary ... fail=0 close_api=true
+#           TERMLIB_ANDROID COROUTINE lifecycle=ok steps=3
 #           canvas/shader/audio display, touch circles, QUIT button
 ```
 Touch and drag the screen; the HUD score/keys increase, a green circle
-follows each finger (two fingers simultaneously shows two circles), sound
-and music play.  Tap **QUIT** (red button top-right of the virtual
-640x480 viewport) and expect `TERMLIB_ANDROID FINAL reason=quit-button`
-and exit.  Re-launch and verify `loaded_score` matches the saved score.
-Press HOME and return to verify pause/resume; rotate the device (the test
-manifest uses `fullSensor`) to verify resize; press BACK to verify clean
-termination.  Collect logs with `adb logcat -d -v time > device.logcat.txt`
-and save data with `adb shell run-as org.termlib.love_android_test ls -l
+follows each finger (two fingers simultaneously shows two circles); state
+explicitly whether two-finger multitouch was checked manually since unrooted
+physical devices cannot use the emulator's evdev injection.  Sound and music
+play.  Tap **QUIT** (red button top-right of the virtual 640x480 viewport)
+and expect `TERMLIB_ANDROID FINAL reason=quit-button` and exit.  Re-launch
+and verify `loaded_score` matches the saved score.  Press HOME and return to
+verify pause/resume; rotate the device (the manifest uses `fullSensor`) to
+verify resize; press BACK to verify clean termination.  Collect logs with
+`adb logcat -d -v time > device.logcat.txt` and save data with
+`adb shell run-as org.termlib.love_android_test ls -l
 files/save/termlib_love_android_test`.  Uninstall with
 `adb uninstall org.termlib.love_android_test`.
 
-**Physical-device execution has not yet been performed by CI or by the
-agent; no physical-device result is claimed until a run log is provided.**
+**Physical-device execution has not been performed by CI or by the agent;
+no physical-device result is claimed until a physical-device log/provenance
+bucket is attached.**  Emulator validation is explicitly x86_64 API 34
+software-GL evidence and is separate from physical ARM64 evidence.
 
-## Provenance and distribution
+## Provenance, trust boundaries and distribution status
 
 - Engine: LÖVE 11.5 `6eb8d546736d5915a8b5af30b2cf33456dfdcb1a` (zlib).
 - Android project: love-android 11.5
   `7a32a370f9446581678dc2e7fbc4af3aac4643e6`, tarball SHA-256
   `d75018e3dda128db41cfa89f9f71786d87f3a8a17c02f0fd6952d0c550a2e687`.
 - LuaNC Native: integrated DYNABI 6 (`luanc-dynamic-6`) runtime signature
-  `e15efcb726b4e995`, ABI 1.
+  `e15efcb726b4e995`, header identity `ce4f032c1d64eb6c`, ABI 1.  The
+  coroutine→host-stack bridge adds an SDK trampoline hook in
+  `compiler/interop/src/lnc_api.c` and an Android engine file; it does not
+  edit DYNABI runtime sources or change the runtime signature.
 - Build: NDK 25.2.9519653 (recorded actual revision), Gradle 8.1, AGP
   8.1.1, compile/target SDK 34, build-tools 34.0.0, minSdk 21.
 - The Android track is an **experimental/opt-in** extension of the six
   existing distribution tracks; conventional TermLib/LuaMake artifacts are
-  not mixed into it and existing hashes stay unchanged.  APK/debug signing
-  is not byte-reproducible across machines because the debug keystore is
-  generated locally; metadata records the exact inputs and hashes, and the
-  build is deterministic up to signing.  A release policy with a controlled
-  keystore is required before publication.
-- Verified evidence reference: code commit `aa51255`, workflow
-  `love-android` run `51664101263` (native + conventional emulator + compare),
-  repository `matrix` run `51664101285` (success).  This documented status
-  commit changes documentation only and does not alter code, APK inputs, or
-  the validated desktop checkpoint (`integration/g10-luanc` `79b4cc0`,
-  product `eb797c0`).
-- Known limits / next concrete steps:
-  - Physical ARM64 device execution and independent Quality Lab acceptance
-    are not claimed; the physical-device procedure and exact ARM64 artifact
-    above are the handoff.  A physical device run log (logcat, screenshots,
-    save file, `dumpsys meminfo`) is the next evidence to attach.
-  - An ARM64 emulator run is not claimed (emulator validation is API 34
-    x86_64); ARM64 is built/audited only.
-  - LÖVE's Android boot runs on the SDL pthread stack so JNI calls are inside
-    the thread bounds.  Game-created Lua coroutines that call JNI-backed
-    LÖVE APIs from LuaNC's separately allocated coroutine C stack have not
-    been covered by this fixture; a coroutine probe is the next test to add
-    before claiming full coroutine-plus-engine API compatibility.
-  - The conventional LÖVE comparison is emulator-only, single-run, noisy
-    (SwiftShader software GLES, `-no-audio`) and not a performance claim.
-  - Debug-signed APKs only; a controlled release keystore policy is required
-    before publication.  No APK, release tag or publication was created by
-    this track; independent validation and Q9/Q11 historical verdicts remain
-    separate.
+  not mixed into it and existing hashes stay unchanged.  `love-android.json`
+  records exact pins/version/library hashes/APK SHA-256; APK/debug signing is
+  not byte-reproducible across machines because the debug keystore is
+  generated locally.
+- **No production signing key is used or committed and nothing is
+  published.**  Debug-signed APKs are development artifacts; the controlled
+  release-signing gate (external secret-store keystore, release-only fail-
+  closed build, certificate fingerprint in provenance, debuggable=false,
+  physical/release rehearsal and explicit owner authorization) is evaluated
+  in [ANDROID_SIGNING.md](ANDROID_SIGNING.md) and has not been executed.
+- **Trust boundaries**: upstream Java/SDL2/LÖVE engine runs in the APK; APK
+  assets are data processed by LÖVE/PhysFS; the game Lua is compiled AOT
+  native code in `liblove.so` (no Lua interpreter/VM/bytecode/source); the
+  fixture declares no runtime permissions; Android manifest config-change
+  handling keeps the GameActivity/SDL native thread alive.  Debug builds and
+  `run-as`/ADB access are validation mechanisms, not a hardened production
+  trust model.  See `compiler/interop/love/android/README.md`.
+- **Other-front security status preserved**: SEC-007 (High) and SEC-008
+  (Medium) are CONFIRMED open in the independent Quality/Security Lab
+  assessment of the standalone LuaNC direct-JIT/close candidate (`007d5f4`,
+  Q12/Security Lab); this branch does not modify LuaNC runtime sources,
+  DYNABI 6 or the runtime signature and does not claim to remediate or close
+  SEC-007/SEC-008.  SEC-001/002/003/006 and SEC-005 workflow hardening items
+  remain outside this Android portability branch.  Strict LuaNC AOT and
+  Native Dynamic remain rejected; this branch is not Quality Lab acceptance.
+- Workflow evidence: historical validated checkpoint `aa51255` / run
+  `51664101263` (native + conventional emulator + single-run compare) and
+  `51664101285` (matrix) are preserved below.  The latest coroutine/JNI +
+  repeated benchmark run details, proposed hashes and artifact names are in
+  the latest-evidence section above; matrix run results are recorded there
+  when complete.  No APK, tag, release, merge to `main`, or publication has
+  been performed by this track.
+- Known limits / next evidence:
+  - Physical ARM64 execution (including manual two-finger multitouch), a
+    controlled release-signing rehearsal, and independent Quality Lab
+    acceptance are not claimed.  Attach a physical `device-*` result bundle
+    from `tests/love_android_device.sh` and physical benchmark logs before
+    making physical-device claims.
+  - ARM64 emulator execution is not claimed; ARM64 APKs are built/audited
+    only.  Emulator validation is API 34 x86_64 SwiftShader/software-GL
+    (`-no-audio`) and is labelled `device_kind=emulator`; single-run
+    functional metrics are not performance claims.  Repeated methodology,
+    workload definitions and raw artifacts are in
+    [ANDROID_BENCHMARKS.md](ANDROID_BENCHMARKS.md).
+  - The host/workload bridge uses a bounded area inside the calling pthread
+    stack (Android process stack), preserving Lua value/heap state; it does
+    not change coroutine semantics.  A bridge-depth/stack-bound failure logs
+    `LuaNC Android` diagnostics; physical ARM64 stress/long-run evidence is
+    still needed to characterize device-specific stack margins.
+  - Debug-signed APKs only; release signing gate and publication require the
+    external-key, owner-authorized process in [ANDROID_SIGNING.md](ANDROID_SIGNING.md).
+  - Historical Q9/Q11/Q12 verdicts and SEC-007/SEC-008 status are untouched;
+    independent validation remains separate from owner CI green status.

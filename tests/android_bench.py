@@ -147,10 +147,14 @@ def parse_am_start(output):
         m = re.search(r"^\s*%s:\s*([^\r\n]+)" % key, output, re.M)
         if m:
             result[key.lower()] = m.group(1).strip()
-    for key in ("TotalTime", "ThisTime", "WaitTime"):
+    for key, slug in (("TotalTime", "total_time"), ("ThisTime", "this_time"),
+                      ("WaitTime", "wait_time")):
+        m = re.search(r"^\s*%s:\s*([^\r\n]+)" % key, output, re.M)
+        if m:
+            result[slug] = m.group(1).strip()
         m = re.search(r"^\s*%s:\s*(\d+)" % key, output, re.M)
         if m:
-            result[key.lower() + "_ms"] = int(m.group(1))
+            result[slug + "_ms"] = int(m.group(1))
     return result
 
 
@@ -502,6 +506,11 @@ def summarize_runs(all_runs):
                 summary[label]["median"][field] = statistics.median(vals)
                 summary[label]["min"][field] = min(vals)
                 summary[label]["max"][field] = max(vals)
+        vals = [r.get("installed_size_kb", 0) for r in measured if r.get("installed_size_kb")]
+        if vals:
+            summary[label]["median"]["installed_size_kb"] = statistics.median(vals)
+            summary[label]["min"]["installed_size_kb"] = min(vals)
+            summary[label]["max"]["installed_size_kb"] = max(vals)
         # External memory values too.
         for key in ("meminfo_total_pss_kb", "meminfo_total_rss_kb"):
             vals = [r.get("meminfo", {}).get(key, 0) for r in measured if r.get("meminfo", {}).get(key, 0)]
@@ -536,33 +545,33 @@ def render_markdown(meta, summary):
     ]
     labels = list(summary.keys())
     rows = [
-        ("APK bytes", None, "bytes"),
-        ("Installed app KiB", None, "KiB"),
-        ("Cold start (am TotalTime)", "cold_start_ms", "ms"),
-        ("Warm HOME resume (am TotalTime)", "warm_resume_ms", "ms"),
+        ("APK bytes", None, " B"),
+        ("Installed app KiB", None, " KiB"),
+        ("Cold start (am TotalTime)", "cold_start_ms", " ms"),
+        ("Warm HOME resume (am TotalTime)", "warm_resume_ms", " ms"),
         ("Frames", "frames", ""),
         ("FPS (measured window)", "fps", ""),
-        ("Average frame", "avg_ms", "ms"),
-        ("Median frame", "median_ms", "ms"),
-        ("p95 frame", "p95_ms", "ms"),
-        ("p99 frame", "p99_ms", "ms"),
-        ("Max frame", "max_ms", "ms"),
-        ("CPU total in window", "cpu_ms", "ms"),
-        ("CPU / frame", "cpu_ms_per_frame", "ms"),
+        ("Average frame", "avg_ms", " ms"),
+        ("Median frame", "median_ms", " ms"),
+        ("p95 frame", "p95_ms", " ms"),
+        ("p99 frame", "p99_ms", " ms"),
+        ("Max frame", "max_ms", " ms"),
+        ("CPU total in window", "cpu_ms", " ms"),
+        ("CPU / frame", "cpu_ms_per_frame", " ms"),
         ("Equivalent CPU-only FPS", "cpu_equiv_fps", ""),
-        ("Pure Lua logic", "lua_logic_ops_s", "ops/s"),
-        ("GC start", "gc_start_kb", "KiB"),
-        ("GC peak", "gc_peak_kb", "KiB"),
-        ("GC end", "gc_end_kb", "KiB"),
-        ("PSS (app /proc)", "pss_kb", "KiB"),
-        ("RSS (app /proc)", "rss_kb", "KiB"),
-        ("PSS (dumpsys meminfo)", "meminfo_total_pss_kb", "KiB"),
-        ("RSS (dumpsys meminfo)", "meminfo_total_rss_kb", "KiB"),
+        ("Pure Lua logic", "lua_logic_ops_s", " ops/s"),
+        ("GC start", "gc_start_kb", " KiB"),
+        ("GC peak", "gc_peak_kb", " KiB"),
+        ("GC end", "gc_end_kb", " KiB"),
+        ("PSS (app /proc)", "pss_kb", " KiB"),
+        ("RSS (app /proc)", "rss_kb", " KiB"),
+        ("PSS (dumpsys meminfo)", "meminfo_total_pss_kb", " KiB"),
+        ("RSS (dumpsys meminfo)", "meminfo_total_rss_kb", " KiB"),
         ("Physics steps", "physics_steps", ""),
         ("Save reads", "save_reads", ""),
         ("Coroutine yields", "coroutine_yields", ""),
-        ("Cleanup GC after release", "cleanup_gc_kb", "KiB"),
-        ("Cleanup time", "cleanup_ms", "ms"),
+        ("Cleanup GC after release", "cleanup_gc_kb", " KiB"),
+        ("Cleanup time", "cleanup_ms", " ms"),
     ]
     for label, key, unit in rows:
         cells = []
@@ -576,7 +585,10 @@ def render_markdown(meta, summary):
             else:
                 val = summary[name]["median"].get(key, "?")
             if isinstance(val, float):
-                cells.append("%.3f%s" % (val, unit))
+                if abs(val - round(val)) < 1e-9:
+                    cells.append("%d%s" % (int(round(val)), unit))
+                else:
+                    cells.append("%.3f%s" % (val, unit))
             else:
                 cells.append("%s%s" % (val, unit))
         lines.append("| %s | %s |" % (label, " | ".join(cells)))
