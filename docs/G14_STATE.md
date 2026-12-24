@@ -68,7 +68,9 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   (standalone `9ba5959` runtime `f68ff7301de03aae`); every DYNABI 5 cache and
   module is invalidated by identity. Product `5dfe2e7` is the distinct
   DYNABI 6 integration checkpoint, not Q9-tested; its independent Quality
-  Lab verdict is pending/unavailable. Local evidence: suite 744/744, Studio
+  Lab verdict is pending/unavailable. After the Interop I5 migration the
+  integrated candidate `6aac559` has runtime signature
+  `e15efcb726b4e995` and header `ce4f032c1d64eb6c` (same DYNABI 6). Local evidence: suite 744/744, Studio
   E2E 19/19, `luanc_rt.c`/`luanc_lib.c`/`luanc_co.c` compile with
   `cc -fsyntax-only`. Integration CI at the merged head `5dfe2e7`:
   G10 integration 51510395940 **success** (four modalities 22/22, launcher

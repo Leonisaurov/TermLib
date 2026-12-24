@@ -43,7 +43,7 @@ workflow run) is not independent acceptance.
 | QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Focused independent validation with the server exported on PATH (no active Q10) |
 | Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) plus LOVE create/configure/check/build/run/package actions and palette PTY E2E (`78933ed`/`6aac559`) | `test_studio` and `test_love` green in suite 751/751; Studio E2E 19/19 (exit 0) at `465793b`; LOVE palette helpers unit-tested | Focused independent validation (Q11 requested for `6aac559`) |
 | LOVE Native lifecycle through LuaMake (`6aac559`) | `init --template love-native` → `love check` (all-diagnostics validation, DYNABI/ABI identity) → `build` → `run` → `package` for starter and real L2 game; unit suite 751/751, compiler 100/100, multistate 2/2, Interop 25/25 locally; CI jobs `love-native-luamake`, Linux x86-64/ARM64 lifecycle, macOS/Windows portable lifecycle, 100 L3 stress runs under GC stress | Q11 independent validation; CI runs at `6aac559` recorded in `G14_STATE.md`; Android NativeActivity prototype executed in a local Android 14 x86_64 emulator (`docs/ANDROID_PROTOTYPE.md`; physical devices not available) |
-| Integrated compiler: DYNABI 6 (`9ba5959` merged as `21b013f`; integration product `5dfe2e7`) | compiler checkpoint green (own CI): `luanc` 51501693144 + `matrix` 51501693145 at `9ba5959`; merged cleanly (3 integration patches kept), suite 744/744, Studio E2E 19/19, runtime signature `b6fdf0f1a7763e4b`; integration CI at `5dfe2e7`: G10 integration 51510395940 success (22/22 ×4, probe + override, distribution), matrix 51510400289 + 51510395853 success, Quality lab 51510400321 success (CI workflow), luanc 51510400279 all success including six native apps PTY except a runner-cancelled macOS (re-run requested). Q9 evaluated the earlier **DYNABI 4** product `2c4f2f8` (subtree `d560842` based on `ab920b2`), not `978df44`/DYNABI 5 or DYNABI 6 | Independent Quality Lab verdict pending/unavailable; `5dfe2e7` incorporates validated compiler checkpoint `9ba5959`, so a focused-validation trigger exists at that exact product commit (no active Q10 campaign) |
+| Integrated compiler: DYNABI 6 (`9ba5959` merged as `21b013f`; historical integration product `5dfe2e7`) | compiler checkpoint green (own CI): `luanc` 51501693144 + `matrix` 51501693145 at `9ba5959`; merged cleanly (3 integration patches kept), suite 744/744, Studio E2E 19/19, runtime signature `b6fdf0f1a7763e4b` (historical `5dfe2e7`; current integrated candidate `6aac559` uses `e15efcb726b4e995` / header `ce4f032c1d64eb6c`); integration CI at `5dfe2e7`: G10 integration 51510395940 success (22/22 ×4, probe + override, distribution), matrix 51510400289 + 51510395853 success, Quality lab 51510400321 success (CI workflow), luanc 51510400279 all success including six native apps PTY except a runner-cancelled macOS (re-run requested). Q9 evaluated the earlier **DYNABI 4** product `2c4f2f8` (subtree `d560842` based on `ab920b2`), not `978df44`/DYNABI 5 or DYNABI 6 | Independent Quality Lab verdict pending/unavailable; `5dfe2e7` incorporates validated compiler checkpoint `9ba5959`, so a focused-validation trigger exists at that exact product commit (no active Q10 campaign; Q11 requested on `6aac559`) |
 | Corpus union 25/30 (`raylib-xmake-starter` equivalent after the xcbgen image fix) | selective run 51473377279 at `397bd48` | next full campaign when convenient (not a release gate) |
 
 ## 3. Experimental (not approved; outside any alpha claim)
@@ -69,6 +69,15 @@ workflow run) is not independent acceptance.
   g11 step (`GITHUB_PATH` is not applied inside the running step). The
   regression test is kept; the E2E now names the condition.
 - **Native launcher / LuaNC / LÖVE Native**: see experimental table.
+- **LuaNC documented limitations** (`compiler/docs/limitations.md`):
+  L-026 (strict AOT has no bytecode loader for `load(string.dump(f))`),
+  L-038 (the high-volume `constructs` workload still exceeds the 900 s
+  official timeout because every distinct `load()` chunk requires external
+  native C compilation; no interpreter or bytecode VM is introduced to
+  evade this), L-011 (debug locals/C-stack temporary differences) and
+  L-023 (GC semantic differences) remain documented.
+  QA-003, QA-023, QA-026, QA-035 and QA-036 are **not independently
+  closed**; Quality Lab Q9 remains closed and no Q10 campaign is active.
 - A lone ESC in Studio is resolved after the terminal read timeout; key
   sequences closer than that can merge (documented in `pending.md`; tested
   interval in the E2E).

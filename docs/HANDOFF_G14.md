@@ -196,12 +196,20 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
   integrated LuaNC `ab920b2`, subtree `d560842`, **DYNABI 4**: AOT strict
   9/32, Native Dynamic 15/32, both RECHAZAR; QA-003/023/025/026/031/032/033/
   035/036), LÖVE Native (Q9 RECHAZAR como experimental), Interop SDK (Q9 NO
-  VERIFICADO; approved only in its own scope at `9e300d8` in Q4/Q6; current
-  I5 checkpoint `9c682b9` has owner CI run 51511073378 green but is not
-  independently verified and is still DYNABI 4). Independent LuaNC
-  `b29a86f`/`8c9ed1e` used DYNABI 5; the intermediate `978df44` (DYNABI 5)
-  and DYNABI 6 product `5dfe2e7` have no independent verdict
-  (pending/unavailable for `5dfe2e7`).
+  VERIFICADO; approved only in its own scope at `9e300d8` in Q4/Q6). The
+  source I5 branch checkpoint `9c682b9` was DYNABI 4; it was migrated onto
+  DYNABI 6 and integrated at `6aac559` (runtime `e15efcb726b4e995`, header
+  `ce4f032c1d64eb6c`), with Q11 independent validation requested and
+  pending. Independent LuaNC `b29a86f`/`8c9ed1e` used DYNABI 5; the
+  intermediate `978df44` (DYNABI 5), DYNABI 6 product `5dfe2e7` and the
+  integrated candidate `6aac559` have no independent verdict.
+- **LuaNC documented limitations** (`compiler/docs/limitations.md`):
+  L-026 (strict AOT has no bytecode loader for `load(string.dump(f))`),
+  L-038 (high-volume `constructs` exceeds the 900 s official timeout because
+  each distinct `load()` chunk needs external native C compilation; no
+  interpreter or bytecode VM is introduced to evade this), L-011 (debug
+  locals/C-stack temporary differences) and L-023 (GC semantic differences).
+  QA-003, QA-023, QA-026, QA-035 and QA-036 are **not independently closed**.
 - LOCAL heavy builds are not allowed: the native contract/distribution
   builds run in GitHub Actions (the local memory guard kills them).
 - The queue on GitHub Actions was slow in this round; a queued run is not a

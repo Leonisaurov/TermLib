@@ -1,5 +1,9 @@
 # LuaNC Interop roadmap
 
+Integration note: I5 was migrated onto DYNABI 6 and integrated into
+`integration/g10-luanc` at `6aac559` (runtime signature
+`e15efcb726b4e995`, header `ce4f032c1d64eb6c`).
+
 Priorities are ordered; the number of rounds never stops the work, but each
 phase is only claimed when its evidence exists.
 

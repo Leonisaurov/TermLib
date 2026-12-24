@@ -13,6 +13,12 @@ a small, reviewable, guarded addition.
 - No existing struct field is added, removed, reordered or resized.  The
   extension adds new tags (as macros), one new GC object type, one new
   struct (`lnc_udata`) and new functions.
+  - Integration note (DYNABI 6, `integration/g10-luanc` `6aac559`): the
+    merged runtime adds the public `gcstop` field and the per-state AOT
+    pools (`aot_pools`/`aot_npools`, D-017).  The integrated runtime
+    signature is `e15efcb726b4e995` and header identity `ce4f032c1d64eb6c`;
+    DYNABI stays `luanc-dynamic-6`, and modules are never shared across
+    trees.
 - The adapter (`compiler/interop/src/lnc_api.c`, `lnc_aux.c`) lives outside
   the runtime directory.  It includes `luanc_rt.h` because it is the bridge;
   modules never do.
