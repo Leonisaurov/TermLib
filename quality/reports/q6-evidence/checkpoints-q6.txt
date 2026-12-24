@@ -1,0 +1,38 @@
+# Q6.0 checkpoints - observed 2026-12-22 (UTC), commands and their output
+
+## G13 dede078: own CI
+50988885936	luanc	completed	failure
+50988885895	matrix	completed	success
+50988877856	G10 integration	completed	success
+50988877858	matrix	completed	success
+
+## G9 592640c: git log (docs-only over 57b5bb5)
+592640c docs(luanc): G9 consolidation - conformance block, status and handoff
+ compiler/HANDOFF.md          | 19 +++++++++++++++++++
+ compiler/STATUS.md           | 10 ++++++++++
+ compiler/docs/CONFORMANCE.md | 28 ++++++++++++++++++++++++++++
+ 3 files changed, 57 insertions(+)
+
+## G9 code run 50996388576 at 57b5bb5
+headSha=57b5bb5 conclusion=success
+
+## G9 592640c own runs
+51000412526	matrix	in_progress	
+51000412515	luanc	completed	cancelled
+
+## Interop 249a03a own runs
+50991667654	matrix	completed	failure
+50991667443	luanc-interop	completed	failure
+
+## G9 592640c matrix run 51000412526 (completed after the pin was written)
+conclusion=success
+ARM64 Linux glibc (QEMU)	success
+Studio end-to-end (real PTY)	success
+Lua 5.5	success
+ARM64 Android Bionic (Termux, QEMU)	success
+Lua 5.2	success
+Real terminals (tmux, kitty, foot)	success
+Lua 5.1	success
+Lua luajit	success
+Lua 5.4	success
+Lua 5.3	success

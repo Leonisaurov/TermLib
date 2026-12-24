@@ -1,0 +1,8 @@
+PASS random-bytes.no-error-valid-events               cases=300 chunks=34742 events=36548 errors=0 elapsed=0.076s
+PASS paste.bytewise-exact-one-event                   events=1 len=2000 match=true
+PASS plain-180KB.complete-no-loss                     bytes=180000 events=180000 elapsed=0.058s
+PASS paste-256KB.chunk-split-exact                    found_len=262144 elapsed=0.000s events=1
+PASS utf8-and-csi.split-preserved                     utf8=1/日 csi=1/up
+PASS malformed-large-numbers.no-error                 ok=true events=800
+
+6 checks, 6 pass, 0 fail

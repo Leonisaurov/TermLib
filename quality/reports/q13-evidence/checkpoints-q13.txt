@@ -1,0 +1,39 @@
+Q13 final run: 51672185994 (event workflow_dispatch) at lab 164ede7
+Workflow: Quality lab; profile q13; pin quality/pins/q13.pin
+Pin SHA256: a1de2b4f8a8f7634dcaf03503329cddb9712909c4159aea2853ec116307107ce
+Pins: PRODUCT_REF=133a110d97256a5e2ebfbedde653c1997c54fa4d
+      LUANC_REF=b9ef8926becccf5e8e9d69d3ce7264ff8eb2c55a
+      REQUEST_DOCS_REF=a067f4f881982a76f0e9851b8a529e495a0414e8
+      PREV_LUANC_REF=007d5f4eba1b0d510a12458a1b365374541eb3b0
+      INTEGRATION_REF=79b4cc0f843703625baf041d4576785b3799e7db
+      EXPECTED_DYNABI=luanc-dynamic-6
+      EXPECTED_RUNTIME_SIG=e6489cbde9343099
+      EXPECTED_HEADER_SIG=14a3c3488b6d6ac6
+      PREV_RUNTIME_SIG=a709aa68cb8224ec
+      PREV_HEADER_SIG=a92937fb809c3c75
+Job 159727028427 Q13 compiler core: SUCCESS
+  q13-abi=0; q13-test-inventory=0; q13-compiler-tests=0; q13-differential-gcc=0;
+  q13-differential-clang=0; q13-dynamic-tests=0; q13-dynamic-cache-tests=0;
+  q13-project-tests=0; q13-dist-tests=0; q13-aot-audit=0; q13-jit-x64=0;
+  q13-jit-arm64=0; q13-runtime-matrix=0; q13-l026=0
+Job 159727028350 Q13 long probes: SUCCESS
+  q13-errors-oracle=0; q13-official-dynamic=0; q13-l038=0
+Job 159727028255 Q13 findings stress: FAILURE
+  q13-findings-stress=1 (QA-036 calls dynamic 15 runs, 11 timeouts rc=124; QA-003 18 clean; QA-035 15/15 each clean; 13/14 checks pass)
+Job 159727028459 Q13 performance methodology: SUCCESS (q13-perf=0)
+Job 159727028353 Q13 product engineering independent audit: SUCCESS
+  q13-product-boundary=0; q13-product-pty=0; q13-product-input=0;
+  q13-product-toolchain=0; q13-product-termlib=0; q13-product-dist=0;
+  q13-product-reference=0; q13-product-budgets=0; q13-product-studio-e2e=0;
+  q13-product-studio-love=0
+Job 159727028414 Q13 native distribution: SUCCESS (q13-product-native=0)
+Job 159727028357 Q13 sanitizers (clang): FAILURE (SEC-007 fixed; SEC-008 open)
+  q13-clang-sanitized-dynamic=0; q13-clang-sanitized-jit-harness=0;
+  q13-clang-sanitized-cache=1; q13-clang-sanitized-fuzz=1;
+  q13-clang-sanitized-jit-audit=1; q13-clang-sanitized-runtime=1;
+  q13-clang-sanitized-triage=1
+Job 159727028000 Q13 sanitizers (gcc): FAILURE (SEC-007 fixed; SEC-008 open)
+  q13-gcc-sanitized-dynamic=0; q13-gcc-sanitized-jit-harness=0;
+  q13-gcc-sanitized-cache=1; q13-gcc-sanitized-fuzz=1;
+  q13-gcc-sanitized-jit-audit=1; q13-gcc-sanitized-runtime=1;
+  q13-gcc-sanitized-triage=1

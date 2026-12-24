@@ -1,0 +1,75 @@
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+/home/runner/work/TermLib/TermLib/quality/.work/product/compiler/interop/tests/../../src/luanc/backend/c/runtime/luanc_rt.c:2443:1: warning: non-void function does not return a value in all control paths [-Wreturn-type]
+ 2443 | }
+      | ^
+1 warning generated.
+ok   hello_native builds
+ok   hello_native runs
+ok   apitest builds
+ok   apitest checks
+ok   cpptest builds
+ok   cpptest checks
+ok   lfs builds
+ok   lfs suite
+ok   host embedding compiles
+ok   host embedding runs
+ok   bindings builds
+ok   bindings match math
+ok   lpeg builds
+ok   lpeg authentic suite
+ok   luasocket builds
+ok   luasocket tcp/udp/timeout
+ok   serpent builds
+ok   serpent suite
+ok   lume builds
+ok   lume suite
+ok   gcstress builds
+ok   getinfo under GC stress
+ok   hello_native GC stress
+ok   native package builds and verifies
+ok   native package detects corruption
+
+25 passed, 0 failed

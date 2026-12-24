@@ -1,0 +1,10 @@
+PASS emit.lua declares the expected ABI — line 12: luanc-dynamic-6
+PASS luanc_rt.c declares the expected ABI — line 2940: luanc-dynamic-6
+PASS emit and runtime ABI strings agree — luanc-dynamic-6 vs luanc-dynamic-6
+PASS integrated runtime signature matches the pin — e15efcb726b4e995 expected e15efcb726b4e995
+PASS integrated header signature matches the pin — ce4f032c1d64eb6c expected ce4f032c1d64eb6c
+PASS integrated tree differs from standalone LuaNC 9ba5959 signatures — integrated e15efcb726b4e995/ce4f032c1d64eb6c
+PASS Interop AOT registry uses the compiler DYNABI contract — love_aot.lua references emit.DYNABI
+PASS LuaNC CLI version path prints the same ABI contract — cli.lua references emit.DYNABI
+PASS Interop SDK declares a stable ABI version — LNC_ABI_VERSION=1 at line 27
+DYNABI=luanc-dynamic-6 runtime_sig=e15efcb726b4e995 header_sig=ce4f032c1d64eb6c

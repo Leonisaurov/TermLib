@@ -1,0 +1,17 @@
+Q12 focused final dispatch (2026-12-24)
+run 51653597309, branch feat/quality-lab, head f5c2402
+pin quality/pins/q12.pin sha256 d7bc6605559a76f628741077b95714504c77bf378849ba3002e3628d93185ed4
+candidate 007d5f4eba1b0d510a12458a1b365374541eb3b0; product e56c1ec5d51e65ecf9ad07fe724aa3e66c8debc9; prev LuaNC 0fec9bd56d95ba2342f5cb929f6867fe497a0aed
+jobs:
+  Q12 compiler core ... 159665479584 success
+  Q12 long probes ... 159665479857 success
+  Q12 performance ... 159665479862 success
+  Q12 sanitizers ... 159665479944 failure (SEC-007/SEC-008)
+  Q12 findings ... 159665479955 failure (QA-036 15/15 dynamic timeouts)
+artifacts:
+  q12-core-51653597309 17795812959
+  q12-long-51653597309 17795478999
+  q12-findings-51653597309 17799101158
+  q12-perf-51653597309 17794159722
+  q12-sanitizers-51653597309 17797426339
+superseded ladder: 51644287760/51650322598/51650482209/51651525868 (lab harness fixes only; candidate snapshot always 007d5f4)

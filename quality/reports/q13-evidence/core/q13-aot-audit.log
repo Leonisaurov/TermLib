@@ -1,0 +1,26 @@
+[ok]   reference interpreter runs the project
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150278-712610-10321/unit1.c: In function ‘lnc_fn1’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150278-712610-10321/unit1.c:44:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   44 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150278-712610-10321/unit2.c: In function ‘lnc_fn3’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150278-712610-10321/unit2.c:70:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   70 |     nc->localnames = lnc_ln4; nc->nslots = 3;
+      |                    ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150278-712610-10321/unit2.c:83:17: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   83 |     nc->upnames = lnc_upn5;
+      |                 ^
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798150278-712610-10321/unit2.c:84:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   84 |     nc->localnames = lnc_ln5; nc->nslots = 3;
+      |                    ^
+[ok]   multi-module project compiles to an executable
+[ok]   no Lua library in ldd
+[ok]   only system libraries linked
+[ok]   no Lua VM or C-API symbols
+[ok]   compiled functions are real C functions
+[ok]   generated C has no opcode dispatch
+[ok]   source comment marker absent from the binary
+[ok]   runs with an empty environment and correct output
+[ok]   disassembly contains the compiled functions as code
+
+strict-AOT audit passed

@@ -1,0 +1,82 @@
+compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from compiler/src/luanc/backend/c/runtime/luanc_rt.h:24,
+                 from compiler/src/luanc/backend/c/runtime/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at compiler/src/luanc/backend/c/runtime/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+ok   cold run compiles both chunks
+ok   warm run reuses the cache
+ok   changed compiler content invalidates the cache
+ok   ... and the new identity is cached
+ok   corrupted module rejected and rebuilt once
+ok   module without checksum rejected and rebuilt
+ok   interrupted compilation is killed
+ok   ... and the next run works
+ok   ... and the cache is consistent afterwards
+ok   concurrent builds all succeed
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c: In function ‘lnc_load_dynamic’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.h:24,
+                 from /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c: In function ‘lnc_load_dynamic’:
+/home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/runtime-b/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+luanc: wrote /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-dyncache-1798120596-92641/host-runtime-b
+ok   ... and every published module has its checksum
+ok   ... and the cache is reusable afterwards
+ok   insecure cache directory refused
+ok   cache path with spaces and quotes
+ok   runtime mismatch rejected with a clear error
+ok   reverse runtime mismatch rejected with a clear error
+ok   ABI mismatch rejected with a clear error
+
+17 passed, 0 failed

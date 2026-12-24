@@ -1,0 +1,12 @@
+# Committed binary objects in the pinned trees (Q4)
+# Method (from the repository root): git archive <commit> | tar -x -C DIR, then
+#   find DIR -type f -exec file {} + | grep ELF
+# and: find DIR -type f -name '*.so*'
+# LuaNC ff212b4 - ELF files (3) and shared objects (0):
+examples/extensions/rust-c/build/bin/obj/app/src_main_c-1fd009.o
+examples/extensions/rust-c/build/bin/app
+compiler/tests/manifests/app/manifest_app
+# Product 53d9671 - ELF files (3) and shared objects (0):
+examples/extensions/rust-c/build/bin/obj/app/src_main_c-1fd009.o
+examples/extensions/rust-c/build/bin/app
+compiler/tests/manifests/app/manifest_app

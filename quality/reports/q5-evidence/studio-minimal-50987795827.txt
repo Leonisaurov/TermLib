@@ -1,0 +1,11 @@
+# Studio E2E, minimal job - Quality Lab run 50987795827 (product 53d9671)
+# Mirrors the owner's matrix job: gh-actions-lua 5.4, lua-language-server
+# 3.19.4, clangd, a real git checkout, no preceding steps. Extracted from
+# the GitHub Actions job log.
+^[[36;1m  echo "studio e2e attempt $attempt: exit $code"^[[0m
+PASS clean exit (Ctrl-Q)
+studio e2e attempt 1: exit 0
+PASS clean exit (Ctrl-Q)
+studio e2e attempt 2: exit 0
+PASS clean exit (Ctrl-Q)
+studio e2e attempt 3: exit 0

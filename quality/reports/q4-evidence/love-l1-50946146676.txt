@@ -1,0 +1,5 @@
+# LOVE Native L1 failure - Quality Lab run 50946146676 (Interop 83f0636)
+# Extracted from the GitHub Actions job log.
+LOVE Native (authentic engine, L1 + L2 + package)	Build the engine, run L1 + L2 and the native audit	2026-12-22T01:41:42.2428355Z executable: /home/runner/work/_temp/love-build/build/love
+LOVE Native (authentic engine, L1 + L2 + package)	Build the engine, run L1 + L2 and the native audit	2026-12-22T01:43:14.6086085Z the game window never appeared (after 235s)
+LOVE Native (authentic engine, L1 + L2 + package)	Build the engine, run L1 + L2 and the native audit	2026-12-22T01:43:14.6114226Z      0x40000e "Untitled": ("love" "love")  800x600+0+0  +0+0

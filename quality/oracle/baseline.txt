@@ -1,0 +1,31 @@
+# Known results of the official Lua 5.4.9 suite at the pinned LuaNC revision.
+# Format: file<TAB>status<TAB>signature. Signature is a short cause token.
+# A listed result is KNOWN; a listed file that passes is XPASS; anything
+# else that is not PASS is NEW. Regenerate with --baseline-from=REPORT.json
+# after re-verifying, never to make a red run green.
+bitwise	COMPILE_ERROR	module:bit32
+calls	FAIL	fail:calls:80
+# closure (QA-023) and nextvar (QA-032) pass at G11 8c9ed1e (Q8 deep run
+# 51402348472, XPASS) after executed revalidation: promoted to mandatory, a
+# regression reopens them.
+constructs	FAIL	fail:constructs:75
+coroutine	FAIL	fail:coroutine:238
+cstack	FAIL	fail:cstack:24
+db	FAIL	fail:db:16
+errors	FAIL	fail:errors:20
+gc	FAIL	fail:gc:122
+goto	FAIL	fail:goto:8
+literals	FAIL	fail:literals:9
+locals	FAIL	fail:locals:74
+math	FAIL	fail:math:288
+pm	FAIL	fail:pm:211
+sort	FAIL	fail:sort:16
+# Strict AOT boundary: strings.lua:201 loads a chunk built at run time, which
+# the strict contract refuses (load returns nil). Native Dynamic has its own
+# baseline file (baseline-dynamic.txt) and is the comparison.
+strings	FAIL	fail:strings:201
+# utf8: QA-029's stack smash is corrected at G9 (Q6 deep run 51002685106);
+# utf8.lua:32 loads a chunk built at run time, so strict now stops at the same
+# AOT contract boundary as strings (dynamic runs it and fails later, at :178).
+utf8	FAIL	fail:utf8:32
+verybig	FAIL	fail:exit 1: lua: dynamic code loading is not available

@@ -1,0 +1,25 @@
+{
+  "product_root": "/home/runner/work/TermLib/TermLib/quality/.work/product",
+  "summary": {
+    "total": 3,
+    "pass": 3,
+    "fail": 0
+  },
+  "checks": [
+    {
+      "id": "clipboard.default-deny-no-osc52",
+      "ok": true,
+      "detail": "exit=0 bytes=2450 osc52=False"
+    },
+    {
+      "id": "clipboard.opt-in-emits-osc52",
+      "ok": true,
+      "detail": "exit=0 bytes=2489 osc52=True encoded=True"
+    },
+    {
+      "id": "quit.cancels-running-child",
+      "ok": true,
+      "detail": "pid=3644 alive_before=True alive_after=False studio_exit=0"
+    }
+  ]
+}

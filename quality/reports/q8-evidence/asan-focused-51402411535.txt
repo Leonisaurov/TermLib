@@ -1,0 +1,15 @@
+Q8 ASan/UBSan focused - run 51402411535 (profile asan, LuaNC 8c9ed1e)
+
+Files: coroutine, calls, pm, nextvar (strict, -O1), under
+-fsanitize=address,undefined with halt_on_error=1.
+
+Result: 4 files, 2 pass, 0 skip, 2 known, 0 NEW, 2 XPASS
+  coroutine  XPASS  PASS  (baseline had FAIL :238)
+  nextvar    XPASS  PASS  (baseline had FAIL :8)
+  calls      KNOWN  FAIL  :80  attempt to call a nil value (global 'load')
+  pm         KNOWN  FAIL  :211 attempt to call a nil value (global 'load')
+
+No sanitizer error was reported. QA-031 and QA-032 stay UBSan-clean (source
+fixes); QA-031's exact path is still not re-executed (pm stops at :211 before
+it). QA-035 (coroutine) does not crash in this run either - one clean
+campaign does not close an intermittent crash.

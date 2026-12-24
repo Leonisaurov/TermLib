@@ -1,0 +1,69 @@
+compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from compiler/src/luanc/backend/c/runtime/luanc_rt.h:24,
+                 from compiler/src/luanc/backend/c/runtime/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at compiler/src/luanc/backend/c/runtime/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+ok   dynamic loads match the interpreter
+ok   cold run compiled 12 chunks
+ok   warm run reuses the cache (no compilation)
+compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:42: warning: ‘.err’ directive output may be truncated writing 4 bytes into a region of size between 1 and 1200 [-Wformat-truncation=]
+ 3474 |     snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      |                                          ^~~~
+In file included from /usr/include/stdio.h:974,
+                 from compiler/src/luanc/backend/c/runtime/luanc_rt.h:24,
+                 from compiler/src/luanc/backend/c/runtime/luanc_rt.c:9:
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at compiler/src/luanc/backend/c/runtime/luanc_rt.c:3474:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 5 and 1204 bytes into a destination of size 1200
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+compiler/src/luanc/backend/c/runtime/luanc_rt.c: In function ‘lnc_load_dynamic’:
+compiler/src/luanc/backend/c/runtime/luanc_rt.c:3489:84: warning: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size between 1220 and 4532 [-Wformat-truncation=]
+ 3489 |       "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
+      |                                                                                    ^~
+ 3490 |       compiler, qsrc, optflag, qname, qout, qerr);
+      |                                       ~~~~                                          
+In function ‘snprintf’,
+    inlined from ‘lnc_load_dynamic’ at compiler/src/luanc/backend/c/runtime/luanc_rt.c:3488:5:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 73 and 6183 bytes into a destination of size 4600
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+ok   corrupted module rejected and rebuilt once
+ok   a loaded module costs 0.0 KB heap, 42.2 KB RSS (never unloaded)
+
+5 passed, 0 failed

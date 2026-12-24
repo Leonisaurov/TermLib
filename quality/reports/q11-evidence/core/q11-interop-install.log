@@ -1,0 +1,12 @@
+installed LuaNC Native SDK 0.1.0 (ABI 1) in /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-install-1798121015-904281/prefix
+luanc: wrote hello_native
+luanc: wrote hello_native (cached)
+ok   the SDK installs into a prefix
+ok   the prefix declares its version
+ok   the example is copied outside the repository
+ok   an external project builds against the installed SDK
+ok   the installed-SDK program runs
+ok   the prefix moves as a directory
+ok   the relocated SDK still builds the project
+ok   the installed tools are present
+8 passed, 0 failed

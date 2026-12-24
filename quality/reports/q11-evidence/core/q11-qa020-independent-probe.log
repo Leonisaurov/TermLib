@@ -1,0 +1,3 @@
+PASS default launch with interpreters masked and LUA unset: launcher-ok
+PASS explicit LUA=lua5.4 override invokes the requested interpreter (exit 99)
+QA-020 independent launcher probe PASS

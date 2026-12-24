@@ -1,0 +1,25 @@
+# Known results of the official Lua 5.4.9 suite in Native Dynamic mode.
+# Regenerated from the pinned all-5 report (LuaNC b712999) with
+# --baseline-from=REPORT.json --mode=dynamic, then re-verified by hand.
+# Native Dynamic is a separate mode with its own failures: a dynamic result is
+# never hidden behind the strict baseline. A CRASH is never listed (QA-029,
+# utf8, stays blocking). A TIMEOUT here can be the per-chunk compiler cost
+# rather than a hang: the owner decides, it is still a failing class.
+# Q6 (deep run 51002685106 at G9 592640c): dynamic:goto and dynamic:pm now
+# pass (XPASS) and are promoted to mandatory - a regression reopens them.
+dynamic:calls	FAIL	fail:calls:162
+# dynamic:closure (QA-023) and dynamic:nextvar (QA-032) pass at G11 8c9ed1e
+# (Q8 deep run 51402348472, XPASS): promoted to mandatory, a regression
+# reopens them.
+dynamic:constructs	TIMEOUT	timeout
+dynamic:coroutine	FAIL	fail:coroutine:238
+dynamic:cstack	FAIL	fail:cstack:24
+dynamic:db	FAIL	fail:db:16
+dynamic:errors	FAIL	fail:exit 1: lua: [string "tostring()"]:1: assertion fa
+dynamic:gc	TIMEOUT	timeout
+dynamic:literals	FAIL	fail:literals:83
+dynamic:locals	FAIL	fail:locals:74
+dynamic:math	FAIL	fail:math:47
+dynamic:sort	FAIL	fail:sort:16
+dynamic:strings	FAIL	fail:strings:15
+dynamic:verybig	FAIL	registers

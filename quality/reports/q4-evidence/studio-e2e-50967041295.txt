@@ -1,0 +1,63 @@
+# Studio E2E - Quality Lab run 50967041295 (product 53d9671), three synchronized attempts
+# Extracted from the GitHub Actions job log: every PASS/FAIL line of the three
+# attempts, the completion stage message and each attempt's exit.
+stage completion: 'Completion (' never appeared in 15.0s
+PASS git panel shows branch and files
+PASS diff dialog shows a hunk
+PASS multi-cursor typed on both lines
+PASS undoing both typed characters restored the file
+FAIL completion dialog opened
+PASS completion inserted text into the buffer
+PASS global search ran
+PASS targets dialog opened
+PASS dependency graph opened
+PASS broken source really contained the error
+PASS broken build produced a hello.c diagnostic
+PASS fixed source is exactly the original
+PASS rebuild after the fix succeeded
+PASS diagnostics dialog opened
+PASS editor accepted input while the run was active
+PASS run printed its result and finished
+PASS second run was cancelled
+PASS clean exit (Ctrl-Q)
+studio e2e attempt 1: exit 1
+stage completion: 'Completion (' never appeared in 15.0s
+PASS git panel shows branch and files
+PASS diff dialog shows a hunk
+PASS multi-cursor typed on both lines
+PASS undoing both typed characters restored the file
+FAIL completion dialog opened
+PASS completion inserted text into the buffer
+PASS global search ran
+PASS targets dialog opened
+PASS dependency graph opened
+PASS broken source really contained the error
+PASS broken build produced a hello.c diagnostic
+PASS fixed source is exactly the original
+PASS rebuild after the fix succeeded
+PASS diagnostics dialog opened
+PASS editor accepted input while the run was active
+PASS run printed its result and finished
+PASS second run was cancelled
+PASS clean exit (Ctrl-Q)
+studio e2e attempt 2: exit 1
+stage completion: 'Completion (' never appeared in 15.0s
+PASS git panel shows branch and files
+PASS diff dialog shows a hunk
+PASS multi-cursor typed on both lines
+PASS undoing both typed characters restored the file
+FAIL completion dialog opened
+PASS completion inserted text into the buffer
+PASS global search ran
+PASS targets dialog opened
+PASS dependency graph opened
+PASS broken source really contained the error
+PASS broken build produced a hello.c diagnostic
+PASS fixed source is exactly the original
+PASS rebuild after the fix succeeded
+PASS diagnostics dialog opened
+PASS editor accepted input while the run was active
+PASS run printed its result and finished
+PASS second run was cancelled
+PASS clean exit (Ctrl-Q)
+studio e2e attempt 3: exit 1

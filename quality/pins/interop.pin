@@ -1,0 +1,9 @@
+# Interop campaign pin (SDK, LuaFileSystem, LPeg, LuaSocket, LOVE Native).
+# Last green checkpoint: 9e300d8 (the first fully green luanc-interop run,
+# 50963497801). Q9.0: the candidate is 610c40a (feat/luanc-interop) and its
+# luanc-interop/matrix runs are RED (51435812952, 51435813002) - no campaign
+# starts until the mandatory CI is green, then this pin is updated by commit.
+# No interop test runs in the standard/deep/g11 profiles; the value is recorded.
+PRODUCT_REF=2c4f2f8cb4fb903bd4c922a3cf81c177c1b53ec1
+LUANC_REF=ab920b225b352d25dc08bc844cc4325cb02cf3d1
+INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

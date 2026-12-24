@@ -1,0 +1,16 @@
+# Focused ASan/UBSan run of the official coroutine.lua - Quality Lab run 51008222593
+# (job 157477661457, product 6af2efc, LuaNC 592640c, strict, -O1, LUANC_CFLAGS=-fsanitize=address,undefined)
+
+# Official Lua 5.4.9 suite adapted to LuaNC
+
+- Pins: product `6af2efc`, LuaNC `592640c`; oracle `lua5.4`; level -O1; mode strict
+- Suite: `lua-5.4.9-tests` (MIT, fetched, hash-verified, never edited)
+- Result: **1 files, 0 pass, 0 skip, 1 known, 0 NEW, 0 XPASS**
+- By category: semantics=1
+
+| Verdict | Status | Category | File | Detail |
+| --- | --- | --- | --- | --- |
+| KNOWN | FAIL | semantics | `coroutine` | exit 1: lua: /home/runner/work/TermLib/TermLib/quality/.work/official/lua-5.4.9-tests/coroutine.lua:238: attempt to index a nil value |
+
+# The G13 campaign (run 51002739077) reported instead: CRASH signal 11 (Segmentation fault).
+# ASan changes the allocator and timing, so the crash is not reproduced there; the site is not named.

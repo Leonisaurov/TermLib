@@ -1,0 +1,9 @@
+PASS which.skips-directory-candidate              /home/runner/work/TermLib/TermLib/quality/.work/tmp/toolchain-probe/bin1/dir-tool
+PASS which.finds-executable-on-path               /home/runner/work/TermLib/TermLib/quality/.work/tmp/toolchain-probe/bin1/probe-gcc
+PASS which.missing-bare-name-is-nil               nil
+PASS cross.resolves-prefixed-toolchain            /home/runner/work/TermLib/TermLib/quality/.work/tmp/toolchain-probe/bin1/probe-gcc
+PASS host.os-reported                             linux
+PASS host.arch-reported                           x86_64
+PASS resolve.returns-toolchain-spec               gcc
+
+7 checks, 7 pass, 0 fail

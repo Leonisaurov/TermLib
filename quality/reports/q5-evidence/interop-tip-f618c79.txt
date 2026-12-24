@@ -1,0 +1,6 @@
+# Interop tip f618c79 - own-CI evidence
+# git ls-tree f618c79 compiler/interop/love/love_native_build.sh:
+100644 blob 1f616dabff5c716f73cfd68681439fd0c9430cd5	compiler/interop/love/love_native_build.sh
+# From the LOVE job log (run 50974525321):
+compiler/interop/love/ci_love_native.sh: line 52: /home/runner/work/TermLib/TermLib/compiler/interop/love/love_native_build.sh: Permission denied
+##[error]Process completed with exit code 126.

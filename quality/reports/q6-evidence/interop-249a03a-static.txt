@@ -1,0 +1,29 @@
+# Interop 249a03a - static check of QA-033 and QA-034 (no campaign run)
+
+## QA-034: the exec bit
+$ git ls-tree 249a03a compiler/interop/love/love_native_build.sh
+100755 blob ae3ff510372165bf97fc2b7ebe93b4e77b6e01cf	compiler/interop/love/love_native_build.sh
+$ git log --oneline -1 05a3ff6
+05a3ff6 fix(love): the build script is executable, and CI invokes it through bash
+
+## QA-033: the ASan job at 249a03a (run 50991667443)
+LOVE Native (authentic engine + LuaNC, Linux x86-64)	failure
+Windows (MinGW, compile only)	success
+Android NDK (compile only)	success
+interop (Linux x86-64, gcc)	success
+interop (Linux x86-64, clang)	success
+cross aarch64 (QEMU user)	success
+ASan + UBSan + GC stress	success
+macOS (clang)	success
+
+## The runtime fix touching luanc_rt.c since f618c79
+$ git diff --stat f618c79 249a03a -- compiler/src/luanc/backend/c/runtime/luanc_rt.c
+ compiler/src/luanc/backend/c/runtime/luanc_rt.c | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+7c5a79e fix(luanc): root the values of a C-array call, and getinfo's fresh strings
+
+## LOVE Native at 249a03a (job 157444725124, run 50991667443)
+[ok]   no game source text (marker: LOVE Native L1 fixture: a small but comp...)
+LOVE Native L1: window, rendering, input, update and clean exit verified
+L3 FAIL: native run 2 did not exit cleanly
+##[error]Process completed with exit code 1.

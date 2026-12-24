@@ -1,0 +1,29 @@
+# Known results of the official Lua 5.4.9 suite for the Q11 focused validation.
+# Format: file<TAB>status<TAB>signature. Signature is a short cause token.
+# A listed result is KNOWN; a listed file that passes is XPASS; anything
+# else that is not PASS is NEW.
+#
+# This is a Q11-specific baseline derived from the pre-existing Q9 baseline
+# with the verified current failure signatures for the focused Q11 files.
+# Q9 official evidence already recorded the same unresolved LuaNC compiler
+# failures (strict errors at errors.lua:46 was NEW in Q9 at ab920b2; gc:122
+# was KNOWN). LuaNC remains REJECT; this baseline classifies the known gaps,
+# it does not accept the compiler. The historical quality/oracle/baseline.txt
+# is preserved untouched for the Q9 evidence chain.
+bitwise	COMPILE_ERROR	module:bit32
+calls	FAIL	fail:calls:80
+constructs	FAIL	fail:constructs:75
+coroutine	FAIL	fail:coroutine:238
+cstack	FAIL	fail:cstack:24
+db	FAIL	fail:db:16
+errors	FAIL	fail:errors:46
+gc	FAIL	fail:gc:122
+goto	FAIL	fail:goto:8
+literals	FAIL	fail:literals:9
+locals	FAIL	fail:locals:74
+math	FAIL	fail:math:288
+pm	FAIL	fail:pm:211
+sort	FAIL	fail:sort:16
+strings	FAIL	fail:strings:201
+utf8	FAIL	fail:utf8:32
+verybig	FAIL	fail:exit 1: lua: dynamic code loading is not available

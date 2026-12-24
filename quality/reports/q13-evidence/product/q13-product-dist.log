@@ -1,0 +1,42 @@
+PASS package creates termlib and luamake archives
+PASS repeat package is byte-identical across umasks
+PASS SHA256SUMS matches the archive digests
+PASS termlib archive members are sorted
+PASS termlib archive metadata is normalized
+PASS termlib archive modes are umask-independent
+PASS termlib archive paths stay inside the archive
+PASS termlib archive excludes build/cache artifacts
+PASS luamake archive members are sorted
+PASS luamake archive metadata is normalized
+PASS luamake archive modes are umask-independent
+PASS luamake archive paths stay inside the archive
+PASS luamake archive excludes build/cache artifacts
+PASS termlib archive stays within the distribution budget
+PASS luamake archive stays within the distribution budget
+PASS unpacked luamake layout
+PASS luamake archive MANIFEST.sha256 verifies
+PASS termlib archive MANIFEST.sha256 verifies
+PASS termlib archive loads the framework
+PASS verify rejects unsafe manifest paths
+PASS installed luamake reports version
+PASS install populated prefix
+PASS install manifest has no duplicates or unsafe paths
+PASS init created project
+PASS run prints greeting
+PASS test target passes
+PASS package archive created
+PASS relocated package builds and runs
+PASS package has no build/cache outputs
+PASS inspect --json works
+PASS upgrade replaces changed files
+PASS upgrade adds new files
+PASS upgrade removes orphaned files
+PASS upgrade preserves user files
+PASS upgraded luamake still runs
+PASS reinstall repairs the previous version
+PASS uninstall rejects unsafe manifest paths
+PASS unsafe manifest leaves outside files untouched
+PASS unsafe manifest leaves installed files in place
+PASS uninstall leaves only user files
+PASS uninstalled prefix is empty
+PASS reinstall after uninstall works

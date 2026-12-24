@@ -1,0 +1,21 @@
+/tmp/luanc-1798149600-371874-71365/unit1.c: In function ‘lnc_fn1’:
+/tmp/luanc-1798149600-371874-71365/unit1.c:50:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   50 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/tmp/luanc-1798149605-650731-250174/unit1.c: In function ‘lnc_fn1’:
+/tmp/luanc-1798149605-650731-250174/unit1.c:50:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   50 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/tmp/luanc-1798149608-927991-301326/unit1.c: In function ‘lnc_fn1’:
+/tmp/luanc-1798149608-927991-301326/unit1.c:50:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   50 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/tmp/luanc-1798149610-67250-351242/unit1.c: In function ‘lnc_fn1’:
+/tmp/luanc-1798149610-67250-351242/unit1.c:50:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   50 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+/tmp/luanc-1798149612-236710-400609/unit1.c: In function ‘lnc_fn1’:
+/tmp/luanc-1798149612-236710-400609/unit1.c:50:20: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   50 |     nc->localnames = lnc_ln2; nc->nslots = 3;
+      |                    ^
+98 passed, 0 failed

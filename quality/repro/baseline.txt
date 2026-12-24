@@ -1,0 +1,16 @@
+# Known statuses of the inherited findings at the pinned LuaNC revision.
+# Format: QA-ID<TAB>level<TAB>status. Explicit levels only (no wildcard).
+# An entry that passes is reported as XPASS and must be triaged.
+# A NEW (unlisted) failure is a regression; a listed case that passes is an
+# improvement and is reported as such. Update only after re-verifying.
+# QA-003 stays listed until its 50x-per-level flake rate is zero: it is
+# nondeterministic, so one green run is not a fix. Run 50941121718 saw it fail
+# again at O1/O2/gc50 after a green run.
+QA-003	0	STDOUT_DIFF
+QA-003	1	STDOUT_DIFF
+QA-003	2	STDOUT_DIFF
+# QA-004, QA-007 and QA-022 passed at every level at b712999 (run
+# 50938705768) and are mandatory now: a regression is NEW again.
+# QA-028 passed at every level at ff212b4 (standard run 50964060392, both the
+# repro and 14_tables in the corpus): the ipairs/__index fix is verified and
+# QA-028 is mandatory now.

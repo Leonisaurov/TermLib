@@ -1,0 +1,6 @@
+ok   arm64 direct execution (23 programs)
+ok   arm64 malformed blobs rejected (15 mutations)
+ok   arm64 multiple states isolated
+ok   arm64 GC/reopen lifecycle
+
+4 passed, 0 failed

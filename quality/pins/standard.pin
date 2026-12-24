@@ -1,0 +1,7 @@
+# Q9 standard campaign pin (G14 integrated product).
+# See deep.pin for the checkpoint evidence: product G14 2c4f2f8 (own CI
+# green), LuaNC integrated ab920b2 (G11 consolidated, DYNABI 4), Interop
+# recorded at the last green checkpoint 9e300d8 (610c40a has red CI).
+PRODUCT_REF=2c4f2f8cb4fb903bd4c922a3cf81c177c1b53ec1
+LUANC_REF=ab920b225b352d25dc08bc844cc4325cb02cf3d1
+INTEROP_REF=9e300d8f235bf69b44361da041a958d80f0a1d7e

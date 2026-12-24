@@ -1,0 +1,1567 @@
+﻿2026-12-24T13:47:45.0654691Z Current runner version: '2.338.2'
+2026-12-24T13:47:45.0681362Z ##[group]Runner Image Provisioner
+2026-12-24T13:47:45.0682264Z Hosted Compute Agent
+2026-12-24T13:47:45.0682978Z Version: 20261207.648
+2026-12-24T13:47:45.0683686Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-24T13:47:45.0684474Z Build Date: 2026-12-07T12:11:09Z
+2026-12-24T13:47:45.0685314Z Worker ID: {ea23052b-e5ef-48cb-b258-d8106c16f28b}
+2026-12-24T13:47:45.0686046Z Region: westus
+2026-12-24T13:47:45.0686679Z Cloud: Azure
+2026-12-24T13:47:45.0687262Z ##[endgroup]
+2026-12-24T13:47:45.0688732Z ##[group]Operating System
+2026-12-24T13:47:45.0689869Z Ubuntu
+2026-12-24T13:47:45.0690430Z 22.04.5
+2026-12-24T13:47:45.0690966Z LTS
+2026-12-24T13:47:45.0691603Z ##[endgroup]
+2026-12-24T13:47:45.0692183Z ##[group]Runner Image
+2026-12-24T13:47:45.0692954Z Image: ubuntu-22.04
+2026-12-24T13:47:45.0693552Z Version: 20261213.390.1
+2026-12-24T13:47:45.0694942Z Included Software: https://github.com/actions/runner-images/blob/ubuntu22/20261213.390/images/ubuntu/Ubuntu2204-Readme.md
+2026-12-24T13:47:45.0696540Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu22%2F20261213.390
+2026-12-24T13:47:45.0697609Z ##[endgroup]
+2026-12-24T13:47:45.0698727Z ##[group]GITHUB_TOKEN Permissions
+2026-12-24T13:47:45.0701535Z Contents: read
+2026-12-24T13:47:45.0702169Z Metadata: read
+2026-12-24T13:47:45.0702758Z ##[endgroup]
+2026-12-24T13:47:45.0705043Z Secret source: Actions
+2026-12-24T13:47:45.0706037Z Cache mode: write
+2026-12-24T13:47:45.0706910Z Prepare workflow directory
+2026-12-24T13:47:45.1180943Z Prepare all required actions
+2026-12-24T13:47:45.1250762Z Getting action download info
+2026-12-24T13:47:45.5550822Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-24T13:47:45.6640719Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-24T13:47:45.8854012Z Complete job name: LOVE Native (authentic engine, L1 + L2 + package)
+2026-12-24T13:47:45.9755042Z ##[group]Run actions/checkout@v4
+2026-12-24T13:47:45.9755936Z with:
+2026-12-24T13:47:45.9756360Z   fetch-depth: 0
+2026-12-24T13:47:45.9756835Z   repository: Leonisaurov/TermLib
+2026-12-24T13:47:45.9761241Z   token: ***
+2026-12-24T13:47:45.9761699Z   ssh-strict: true
+2026-12-24T13:47:45.9762129Z   ssh-user: git
+2026-12-24T13:47:45.9762575Z   persist-credentials: true
+2026-12-24T13:47:45.9763065Z   clean: true
+2026-12-24T13:47:45.9763510Z   sparse-checkout-cone-mode: true
+2026-12-24T13:47:45.9764033Z   fetch-tags: false
+2026-12-24T13:47:45.9764474Z   show-progress: true
+2026-12-24T13:47:45.9764927Z   lfs: false
+2026-12-24T13:47:45.9765345Z   submodules: false
+2026-12-24T13:47:45.9765793Z   set-safe-directory: true
+2026-12-24T13:47:45.9766304Z   allow-unsafe-pr-checkout: false
+2026-12-24T13:47:45.9767136Z env:
+2026-12-24T13:47:45.9767631Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T13:47:45.9768236Z   LUA: lua5.4
+2026-12-24T13:47:45.9768652Z ##[endgroup]
+2026-12-24T13:47:46.0902085Z Syncing repository: Leonisaurov/TermLib
+2026-12-24T13:47:46.0905158Z ##[group]Getting Git version info
+2026-12-24T13:47:46.0906309Z Working directory is '/home/runner/work/TermLib/TermLib'
+2026-12-24T13:47:46.0907932Z [command]/usr/bin/git version
+2026-12-24T13:47:46.1016172Z git version 2.56.1
+2026-12-24T13:47:46.1038630Z ##[endgroup]
+2026-12-24T13:47:46.1054638Z Temporarily overriding HOME='/home/runner/work/_temp/333a72fd-0a12-45c0-b4d8-7dbf063ab5af' before making global git config changes
+2026-12-24T13:47:46.1057043Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-24T13:47:46.1060214Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/TermLib/TermLib
+2026-12-24T13:47:46.1116787Z Deleting the contents of '/home/runner/work/TermLib/TermLib'
+2026-12-24T13:47:46.1121376Z ##[group]Initializing the repository
+2026-12-24T13:47:46.1125599Z [command]/usr/bin/git init /home/runner/work/TermLib/TermLib
+2026-12-24T13:47:46.1283939Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-24T13:47:46.1286379Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-24T13:47:46.1287890Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-24T13:47:46.1289350Z hint: call:
+2026-12-24T13:47:46.1290023Z hint:
+2026-12-24T13:47:46.1290918Z hint: 	git config --global init.defaultBranch <name>
+2026-12-24T13:47:46.1292028Z hint:
+2026-12-24T13:47:46.1293088Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-24T13:47:46.1294843Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-24T13:47:46.1296158Z hint:
+2026-12-24T13:47:46.1297002Z hint: 	git branch -m <name>
+2026-12-24T13:47:46.1297850Z hint:
+2026-12-24T13:47:46.1298949Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-24T13:47:46.1304659Z Initialized empty Git repository in /home/runner/work/TermLib/TermLib/.git/
+2026-12-24T13:47:46.1310045Z [command]/usr/bin/git remote add origin https://github.com/Leonisaurov/TermLib
+2026-12-24T13:47:46.1360019Z ##[endgroup]
+2026-12-24T13:47:46.1361808Z ##[group]Disabling automatic garbage collection
+2026-12-24T13:47:46.1364721Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-24T13:47:46.1416692Z ##[endgroup]
+2026-12-24T13:47:46.1418296Z ##[group]Setting up auth
+2026-12-24T13:47:46.1421733Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-24T13:47:46.1465056Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-24T13:47:46.2124466Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-24T13:47:46.2170780Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-24T13:47:46.2432446Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-24T13:47:46.2474249Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-24T13:47:46.2738271Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-24T13:47:46.2788006Z ##[endgroup]
+2026-12-24T13:47:46.2788826Z ##[group]Fetching the repository
+2026-12-24T13:47:46.2798373Z [command]/usr/bin/git -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-24T13:47:47.8437731Z From https://github.com/Leonisaurov/TermLib
+2026-12-24T13:47:47.8440501Z  * [new branch]      feat/lua-native-compiler -> origin/feat/lua-native-compiler
+2026-12-24T13:47:47.8443028Z  * [new branch]      feat/luanc-interop    -> origin/feat/luanc-interop
+2026-12-24T13:47:47.8445245Z  * [new branch]      feat/quality-lab      -> origin/feat/quality-lab
+2026-12-24T13:47:47.8447456Z  * [new branch]      integration/g10-luanc -> origin/integration/g10-luanc
+2026-12-24T13:47:47.8449625Z  * [new branch]      main                  -> origin/main
+2026-12-24T13:47:47.8451669Z  * [new tag]         quality-all-1         -> quality-all-1
+2026-12-24T13:47:47.8453742Z  * [new tag]         quality-all-10        -> quality-all-10
+2026-12-24T13:47:47.8455798Z  * [new tag]         quality-all-2         -> quality-all-2
+2026-12-24T13:47:47.8457847Z  * [new tag]         quality-all-3         -> quality-all-3
+2026-12-24T13:47:47.8460110Z  * [new tag]         quality-all-4         -> quality-all-4
+2026-12-24T13:47:47.8462193Z  * [new tag]         quality-all-5         -> quality-all-5
+2026-12-24T13:47:47.8464731Z  * [new tag]         quality-all-6         -> quality-all-6
+2026-12-24T13:47:47.8467022Z  * [new tag]         quality-all-8         -> quality-all-8
+2026-12-24T13:47:47.8470018Z  * [new tag]         quality-all-9         -> quality-all-9
+2026-12-24T13:47:47.8472297Z  * [new tag]         quality-deep-1        -> quality-deep-1
+2026-12-24T13:47:47.8474474Z  * [new tag]         quality-deep-2        -> quality-deep-2
+2026-12-24T13:47:47.8476610Z  * [new tag]         quality-deep-3        -> quality-deep-3
+2026-12-24T13:47:47.8478719Z  * [new tag]         quality-deep-4        -> quality-deep-4
+2026-12-24T13:47:47.8480954Z  * [new tag]         quality-deep-5        -> quality-deep-5
+2026-12-24T13:47:47.8482351Z  * [new tag]         quality-g11-1         -> quality-g11-1
+2026-12-24T13:47:47.8483785Z  * [new tag]         quality-g11-2         -> quality-g11-2
+2026-12-24T13:47:47.8485479Z  * [new tag]         quality-g11-3         -> quality-g11-3
+2026-12-24T13:47:47.8487162Z  * [new tag]         quality-g11-4         -> quality-g11-4
+2026-12-24T13:47:47.8488871Z  * [new tag]         quality-g11-5         -> quality-g11-5
+2026-12-24T13:47:47.8491100Z  * [new tag]         quality-g11-6         -> quality-g11-6
+2026-12-24T13:47:47.8493361Z  * [new tag]         quality-g11-9         -> quality-g11-9
+2026-12-24T13:47:47.8495428Z  * [new tag]         quality-interop-1     -> quality-interop-1
+2026-12-24T13:47:47.8497429Z  * [new tag]         quality-interop-2     -> quality-interop-2
+2026-12-24T13:47:47.8499777Z  * [new tag]         quality-interop-3     -> quality-interop-3
+2026-12-24T13:47:47.8502175Z  * [new tag]         quality-interop-4     -> quality-interop-4
+2026-12-24T13:47:47.8504221Z  * [new tag]         quality-interop-5     -> quality-interop-5
+2026-12-24T13:47:47.8506247Z  * [new tag]         quality-interop-6     -> quality-interop-6
+2026-12-24T13:47:47.8510452Z [command]/usr/bin/git branch --list --remote origin/feat/quality-lab
+2026-12-24T13:47:47.8512423Z   origin/feat/quality-lab
+2026-12-24T13:47:47.8515729Z [command]/usr/bin/git rev-parse refs/remotes/origin/feat/quality-lab
+2026-12-24T13:47:47.9566954Z ebbf958a5d0e6c82083128e3fc2eb7718b0a4313
+2026-12-24T13:47:47.9597125Z ##[endgroup]
+2026-12-24T13:47:47.9599884Z ##[group]Determining the checkout info
+2026-12-24T13:47:47.9602296Z ##[endgroup]
+2026-12-24T13:47:47.9603484Z [command]/usr/bin/git sparse-checkout disable
+2026-12-24T13:47:48.1196267Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-24T13:47:48.1599068Z ##[group]Checking out the ref
+2026-12-24T13:47:48.1600239Z [command]/usr/bin/git checkout --progress --force -B feat/quality-lab refs/remotes/origin/feat/quality-lab
+2026-12-24T13:47:48.3833564Z Switched to a new branch 'feat/quality-lab'
+2026-12-24T13:47:48.3841964Z branch 'feat/quality-lab' set up to track 'origin/feat/quality-lab'.
+2026-12-24T13:47:48.3855757Z ##[endgroup]
+2026-12-24T13:47:48.3905145Z [command]/usr/bin/git log -1 --format=%H
+2026-12-24T13:47:48.3938120Z ebbf958a5d0e6c82083128e3fc2eb7718b0a4313
+2026-12-24T13:47:48.4179581Z ##[group]Run sudo apt-get update
+2026-12-24T13:47:48.4180054Z [36;1msudo apt-get update[0m
+2026-12-24T13:47:48.4180519Z [36;1msudo apt-get install --assume-yes build-essential git make cmake \[0m
+2026-12-24T13:47:48.4181094Z [36;1m  lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \[0m
+2026-12-24T13:47:48.4181657Z [36;1m  libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \[0m
+2026-12-24T13:47:48.4182203Z [36;1m  libmpg123-dev xvfb x11-utils xdotool imagemagick mesa-utils \[0m
+2026-12-24T13:47:48.4182716Z [36;1m  libgl1-mesa-dri openbox patchelf love[0m
+2026-12-24T13:47:48.8106375Z shell: /usr/bin/bash -e {0}
+2026-12-24T13:47:48.8106708Z env:
+2026-12-24T13:47:48.8107011Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T13:47:48.8107383Z   LUA: lua5.4
+2026-12-24T13:47:48.8107615Z ##[endgroup]
+2026-12-24T13:47:49.0172292Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-24T13:47:49.0522893Z Hit:2 http://azure.archive.ubuntu.com/ubuntu jammy InRelease
+2026-12-24T13:47:49.0553242Z Get:3 http://azure.archive.ubuntu.com/ubuntu jammy-updates InRelease [128 kB]
+2026-12-24T13:47:49.0611749Z Get:4 http://azure.archive.ubuntu.com/ubuntu jammy-backports InRelease [127 kB]
+2026-12-24T13:47:49.0622841Z Get:6 https://packages.microsoft.com/ubuntu/22.04/prod jammy InRelease [3632 B]
+2026-12-24T13:47:49.0641939Z Get:5 http://azure.archive.ubuntu.com/ubuntu jammy-security InRelease [129 kB]
+2026-12-24T13:47:49.2661343Z Get:7 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages [4134 kB]
+2026-12-24T13:47:49.2991322Z Get:8 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main Translation-en [605 kB]
+2026-12-24T13:47:49.3030158Z Get:9 http://azure.archive.ubuntu.com/ubuntu jammy-updates/restricted amd64 Packages [7116 kB]
+2026-12-24T13:47:49.3383107Z Get:10 http://azure.archive.ubuntu.com/ubuntu jammy-updates/restricted Translation-en [1363 kB]
+2026-12-24T13:47:49.3461989Z Get:11 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 Packages [1330 kB]
+2026-12-24T13:47:49.3552042Z Get:12 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe Translation-en [342 kB]
+2026-12-24T13:47:49.3740709Z Get:13 http://azure.archive.ubuntu.com/ubuntu jammy-backports/main amd64 Packages [95.1 kB]
+2026-12-24T13:47:49.3756331Z Get:14 http://azure.archive.ubuntu.com/ubuntu jammy-backports/universe amd64 Packages [33.6 kB]
+2026-12-24T13:47:49.4271095Z Get:15 https://packages.microsoft.com/ubuntu/22.04/prod jammy/main amd64 Packages [1326 kB]
+2026-12-24T13:47:49.4400372Z Get:16 https://packages.microsoft.com/ubuntu/22.04/prod jammy/main arm64 Packages [1027 kB]
+2026-12-24T13:47:49.5101657Z Get:17 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 Packages [3855 kB]
+2026-12-24T13:47:49.5265619Z Get:18 http://azure.archive.ubuntu.com/ubuntu jammy-security/main Translation-en [537 kB]
+2026-12-24T13:47:49.5721771Z Get:19 http://azure.archive.ubuntu.com/ubuntu jammy-security/restricted amd64 Packages [6826 kB]
+2026-12-24T13:47:49.6011150Z Get:20 http://azure.archive.ubuntu.com/ubuntu jammy-security/restricted Translation-en [1308 kB]
+2026-12-24T13:47:49.6080094Z Get:21 http://azure.archive.ubuntu.com/ubuntu jammy-security/universe amd64 Packages [1100 kB]
+2026-12-24T13:47:49.6126590Z Get:22 http://azure.archive.ubuntu.com/ubuntu jammy-security/universe Translation-en [256 kB]
+2026-12-24T13:47:57.2981188Z Fetched 31.6 MB in 3s (9133 kB/s)
+2026-12-24T13:47:59.5266736Z Reading package lists...
+2026-12-24T13:47:59.5996089Z Reading package lists...
+2026-12-24T13:47:59.9800519Z Building dependency tree...
+2026-12-24T13:47:59.9812195Z Reading state information...
+2026-12-24T13:48:00.1663739Z build-essential is already the newest version (12.9ubuntu3).
+2026-12-24T13:48:00.1664463Z build-essential set to manually installed.
+2026-12-24T13:48:00.1665028Z make is already the newest version (4.3-4.1build1).
+2026-12-24T13:48:00.1665747Z patchelf is already the newest version (0.14.3-1).
+2026-12-24T13:48:00.1667159Z libfreetype6-dev is already the newest version (2.11.1+dfsg-1ubuntu0.4).
+2026-12-24T13:48:00.1667898Z libfreetype6-dev set to manually installed.
+2026-12-24T13:48:00.1668710Z libgl1-mesa-dri is already the newest version (23.2.1-1ubuntu3.1~22.04.4).
+2026-12-24T13:48:00.1669789Z libgl1-mesa-dri set to manually installed.
+2026-12-24T13:48:00.1670569Z zlib1g-dev is already the newest version (1:1.2.11.dfsg-2ubuntu9.2).
+2026-12-24T13:48:00.1671436Z imagemagick is already the newest version (8:6.9.11.60+dfsg-1.3ubuntu0.22.04.5).
+2026-12-24T13:48:00.1672253Z xvfb is already the newest version (2:21.1.4-2ubuntu1.7~22.04.16).
+2026-12-24T13:48:00.1672948Z git is already the newest version (1:2.56.1-0ppa1~ubuntu22.04.1).
+2026-12-24T13:48:00.1673639Z The following additional packages will be installed:
+2026-12-24T13:48:00.1674356Z   cmake-data dh-elpa-helper gir1.2-ibus-1.0 libasound2-dev libasyncns0
+2026-12-24T13:48:00.1675139Z   libdbus-1-dev libdecor-0-0 libdecor-0-dev libdecor-0-plugin-1-cairo
+2026-12-24T13:48:00.1676039Z   libdrm-dev libegl-dev libegl-mesa0 libegl1 libegl1-mesa-dev libflac8
+2026-12-24T13:48:00.1676920Z   libgl-dev libgles-dev libgles1 libgles2 libglu1-mesa libglu1-mesa-dev
+2026-12-24T13:48:00.1678522Z   libglvnd-core-dev libglvnd-dev libglx-dev libibus-1.0-5 libibus-1.0-dev
+2026-12-24T13:48:00.1682306Z   libid3tag0 libimlib2 libjsoncpp25 libluajit-5.1-2 libluajit-5.1-common
+2026-12-24T13:48:00.1682867Z   libmodplug1 libmpg123-0 libobrender32v5 libobt2v5 libopenal-data libopenal1
+2026-12-24T13:48:00.1683362Z   libopengl-dev libopengl0 libopus0 libout123-0 libpango-1.0-0
+2026-12-24T13:48:00.1683820Z   libpangocairo-1.0-0 libpangoft2-1.0-0 libpangoxft-1.0-0 libpciaccess-dev
+2026-12-24T13:48:00.1684317Z   libpulse-dev libpulse-mainloop-glib0 libpulse0 librhash0 libsdl2-2.0-0
+2026-12-24T13:48:00.1762389Z   libsndfile1 libsndio-dev libsndio7.0 libstartup-notification0 libsyn123-0
+2026-12-24T13:48:00.1763375Z   libtheora0 libudev-dev libvorbisenc2 libwayland-bin libwayland-dev
+2026-12-24T13:48:00.1764512Z   libxcb-shape0 libxcb-util1 libxcursor-dev libxdo3 libxfixes-dev libxi-dev
+2026-12-24T13:48:00.1765407Z   libxinerama-dev libxkbcommon-dev libxrandr-dev libxss-dev libxv-dev libxv1
+2026-12-24T13:48:00.1766188Z   libxxf86dga1 libxxf86vm-dev mesa-utils-bin obconf scrot
+2026-12-24T13:48:00.1766669Z Suggested packages:
+2026-12-24T13:48:00.1767338Z   cmake-doc ninja-build cmake-format libasound2-doc libportaudio2 opus-tools
+2026-12-24T13:48:00.1768064Z   pulseaudio sndiod libwayland-doc tint2 openbox-gnome-session
+2026-12-24T13:48:00.1768617Z   openbox-kde-session
+2026-12-24T13:48:00.2165027Z The following packages will be REMOVED:
+2026-12-24T13:48:00.2167115Z   pkgconf r-base-dev
+2026-12-24T13:48:00.2167567Z The following NEW packages will be installed:
+2026-12-24T13:48:00.2168946Z   cmake cmake-data dh-elpa-helper gir1.2-ibus-1.0 libasound2-dev libasyncns0
+2026-12-24T13:48:00.2170382Z   libdbus-1-dev libdecor-0-0 libdecor-0-dev libdecor-0-plugin-1-cairo
+2026-12-24T13:48:00.2171542Z   libdrm-dev libegl-dev libegl-mesa0 libegl1 libegl1-mesa-dev libflac8
+2026-12-24T13:48:00.2172552Z   libgl-dev libgles-dev libgles1 libgles2 libglu1-mesa libglu1-mesa-dev
+2026-12-24T13:48:00.2173727Z   libglvnd-core-dev libglvnd-dev libglx-dev libibus-1.0-5 libibus-1.0-dev
+2026-12-24T13:48:00.2174826Z   libid3tag0 libimlib2 libjsoncpp25 libluajit-5.1-2 libluajit-5.1-common
+2026-12-24T13:48:00.2175580Z   libmodplug-dev libmodplug1 libmpg123-0 libmpg123-dev libobrender32v5
+2026-12-24T13:48:00.2176224Z   libobt2v5 libogg-dev libopenal-data libopenal-dev libopenal1 libopengl-dev
+2026-12-24T13:48:00.2176839Z   libopengl0 libopus0 libout123-0 libpangoxft-1.0-0 libpciaccess-dev
+2026-12-24T13:48:00.2177541Z   libpulse-dev libpulse-mainloop-glib0 libpulse0 librhash0 libsdl2-2.0-0
+2026-12-24T13:48:00.2178170Z   libsdl2-dev libsndfile1 libsndio-dev libsndio7.0 libstartup-notification0
+2026-12-24T13:48:00.2178810Z   libsyn123-0 libtheora-dev libtheora0 libudev-dev libvorbis-dev libvorbisenc2
+2026-12-24T13:48:00.2180031Z   libwayland-bin libwayland-dev libxcb-shape0 libxcb-util1 libxcursor-dev
+2026-12-24T13:48:00.2180679Z   libxdo3 libxfixes-dev libxi-dev libxinerama-dev libxkbcommon-dev
+2026-12-24T13:48:00.2181277Z   libxrandr-dev libxss-dev libxv-dev libxv1 libxxf86dga1 libxxf86vm-dev love
+2026-12-24T13:48:00.2181903Z   lua5.4 mesa-utils mesa-utils-bin obconf openbox pkg-config scrot x11-utils
+2026-12-24T13:48:00.2182357Z   xdotool
+2026-12-24T13:48:00.2185625Z The following packages will be upgraded:
+2026-12-24T13:48:00.2191357Z   libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0
+2026-12-24T13:48:00.2392384Z 3 upgraded, 90 newly installed, 2 to remove and 137 not upgraded.
+2026-12-24T13:48:00.2393106Z Need to get 19.7 MB of archives.
+2026-12-24T13:48:00.2393743Z After this operation, 81.4 MB of additional disk space will be used.
+2026-12-24T13:48:00.2394563Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-24T13:48:00.3989711Z Get:2 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 pkg-config amd64 0.29.2-1ubuntu3 [48.2 kB]
+2026-12-24T13:48:00.4011890Z Get:3 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libjsoncpp25 amd64 1.9.5-3 [80.0 kB]
+2026-12-24T13:48:00.4026990Z Get:4 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 librhash0 amd64 1.4.2-1ubuntu1 [125 kB]
+2026-12-24T13:48:00.4061367Z Get:5 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 dh-elpa-helper all 2.0.9ubuntu1 [7610 B]
+2026-12-24T13:48:00.4072231Z Get:6 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 cmake-data all 3.22.1-1ubuntu1.22.04.2 [1913 kB]
+2026-12-24T13:48:00.4337121Z Get:7 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 cmake amd64 3.22.1-1ubuntu1.22.04.2 [5010 kB]
+2026-12-24T13:48:00.5318920Z Get:8 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libibus-1.0-5 amd64 1.5.26-4 [183 kB]
+2026-12-24T13:48:00.5383775Z Get:9 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 gir1.2-ibus-1.0 amd64 1.5.26-4 [88.3 kB]
+2026-12-24T13:48:00.5421718Z Get:10 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libasound2-dev amd64 1.2.6.1-1ubuntu1.4 [110 kB]
+2026-12-24T13:48:00.5452236Z Get:11 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libasyncns0 amd64 0.8-6build2 [12.8 kB]
+2026-12-24T13:48:00.5462941Z Get:12 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libdbus-1-dev amd64 1.12.20-2ubuntu4.3 [188 kB]
+2026-12-24T13:48:00.5502835Z Get:13 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libdecor-0-0 amd64 0.1.0-3build1 [15.1 kB]
+2026-12-24T13:48:00.5512228Z Get:14 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libwayland-bin amd64 1.20.0-1ubuntu0.1 [20.4 kB]
+2026-12-24T13:48:00.5522569Z Get:15 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libwayland-dev amd64 1.20.0-1ubuntu0.1 [69.5 kB]
+2026-12-24T13:48:00.5538067Z Get:16 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libdecor-0-dev amd64 0.1.0-3build1 [5544 B]
+2026-12-24T13:48:00.5547043Z Get:17 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpango-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [230 kB]
+2026-12-24T13:48:00.5605986Z Get:18 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpangocairo-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [39.8 kB]
+2026-12-24T13:48:00.5622091Z Get:19 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpangoft2-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [54.0 kB]
+2026-12-24T13:48:00.6041306Z Get:20 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libdecor-0-plugin-1-cairo amd64 0.1.0-3build1 [20.4 kB]
+2026-12-24T13:48:00.6050655Z Get:21 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libpciaccess-dev amd64 0.16-3 [21.9 kB]
+2026-12-24T13:48:00.6061429Z Get:22 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libdrm-dev amd64 2.4.113-2~ubuntu0.22.04.1 [292 kB]
+2026-12-24T13:48:00.6139578Z Get:23 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libegl-mesa0 amd64 23.2.1-1ubuntu3.1~22.04.4 [118 kB]
+2026-12-24T13:48:00.6175211Z Get:24 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libegl1 amd64 1.4.0-1 [28.6 kB]
+2026-12-24T13:48:00.6188275Z Get:25 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libglx-dev amd64 1.4.0-1 [14.1 kB]
+2026-12-24T13:48:00.6197889Z Get:26 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libgl-dev amd64 1.4.0-1 [101 kB]
+2026-12-24T13:48:00.6227953Z Get:27 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libegl-dev amd64 1.4.0-1 [18.0 kB]
+2026-12-24T13:48:00.6240858Z Get:28 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libglvnd-core-dev amd64 1.4.0-1 [12.7 kB]
+2026-12-24T13:48:00.6253345Z Get:29 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libgles1 amd64 1.4.0-1 [11.5 kB]
+2026-12-24T13:48:00.6263901Z Get:30 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libgles2 amd64 1.4.0-1 [18.0 kB]
+2026-12-24T13:48:00.6276382Z Get:31 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libgles-dev amd64 1.4.0-1 [49.4 kB]
+2026-12-24T13:48:00.6306951Z Get:32 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libopengl0 amd64 1.4.0-1 [36.5 kB]
+2026-12-24T13:48:00.6331134Z Get:33 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libopengl-dev amd64 1.4.0-1 [3400 B]
+2026-12-24T13:48:00.6341472Z Get:34 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libglvnd-dev amd64 1.4.0-1 [3162 B]
+2026-12-24T13:48:00.6350531Z Get:35 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libegl1-mesa-dev amd64 23.2.1-1ubuntu3.1~22.04.4 [11.3 kB]
+2026-12-24T13:48:00.6363547Z Get:36 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libflac8 amd64 1.3.3-2ubuntu0.2 [111 kB]
+2026-12-24T13:48:00.6401168Z Get:37 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libglu1-mesa amd64 9.0.2-1 [145 kB]
+2026-12-24T13:48:00.6446395Z Get:38 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libglu1-mesa-dev amd64 9.0.2-1 [231 kB]
+2026-12-24T13:48:00.6959661Z Get:39 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libibus-1.0-dev amd64 1.5.26-4 [185 kB]
+2026-12-24T13:48:00.6986053Z Get:40 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libid3tag0 amd64 0.15.1b-14 [31.3 kB]
+2026-12-24T13:48:00.6996918Z Get:41 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libimlib2 amd64 1.7.4-1build1 [195 kB]
+2026-12-24T13:48:00.7043813Z Get:42 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libluajit-5.1-common all 2.1.0~beta3+dfsg-6ubuntu0.1 [46.6 kB]
+2026-12-24T13:48:00.7063370Z Get:43 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libluajit-5.1-2 amd64 2.1.0~beta3+dfsg-6ubuntu0.1 [256 kB]
+2026-12-24T13:48:00.7117883Z Get:44 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libmodplug1 amd64 1:0.8.9.0-3 [153 kB]
+2026-12-24T13:48:00.7148731Z Get:45 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libmodplug-dev amd64 1:0.8.9.0-3 [14.7 kB]
+2026-12-24T13:48:00.7158115Z Get:46 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libmpg123-0 amd64 1.29.3-1ubuntu0.1 [172 kB]
+2026-12-24T13:48:00.7187670Z Get:47 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libout123-0 amd64 1.29.3-1ubuntu0.1 [31.4 kB]
+2026-12-24T13:48:00.7207430Z Get:48 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libsyn123-0 amd64 1.29.3-1ubuntu0.1 [97.2 kB]
+2026-12-24T13:48:00.7240600Z Get:49 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libmpg123-dev amd64 1.29.3-1ubuntu0.1 [53.6 kB]
+2026-12-24T13:48:00.7261831Z Get:50 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libobt2v5 amd64 3.6.1-10 [35.5 kB]
+2026-12-24T13:48:00.7271456Z Get:51 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpangoxft-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [31.0 kB]
+2026-12-24T13:48:00.7280377Z Get:52 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libobrender32v5 amd64 3.6.1-10 [42.4 kB]
+2026-12-24T13:48:00.7296296Z Get:53 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libogg-dev amd64 1.3.5-0ubuntu3 [161 kB]
+2026-12-24T13:48:00.7346072Z Get:54 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libopenal-data all 1:1.19.1-2build3 [164 kB]
+2026-12-24T13:48:00.7375439Z Get:55 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libsndio7.0 amd64 1.8.1-1.1 [29.3 kB]
+2026-12-24T13:48:00.7384446Z Get:56 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libopenal1 amd64 1:1.19.1-2build3 [535 kB]
+2026-12-24T13:48:00.7501897Z Get:57 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libopenal-dev amd64 1:1.19.1-2build3 [22.7 kB]
+2026-12-24T13:48:00.7918297Z Get:58 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libopus0 amd64 1.3.1-0.1build2 [203 kB]
+2026-12-24T13:48:00.7937159Z Get:59 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libvorbisenc2 amd64 1.3.7-1build2 [82.6 kB]
+2026-12-24T13:48:00.7948469Z Get:60 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libsndfile1 amd64 1.0.31-2ubuntu0.4 [196 kB]
+2026-12-24T13:48:00.7971094Z Get:61 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpulse0 amd64 1:15.99.1+dfsg1-1ubuntu2.2 [298 kB]
+2026-12-24T13:48:00.8000172Z Get:62 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpulse-mainloop-glib0 amd64 1:15.99.1+dfsg1-1ubuntu2.2 [12.4 kB]
+2026-12-24T13:48:00.8006744Z Get:63 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpulse-dev amd64 1:15.99.1+dfsg1-1ubuntu2.2 [75.6 kB]
+2026-12-24T13:48:00.8018585Z Get:64 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libsdl2-2.0-0 amd64 2.0.20+dfsg-2ubuntu1.22.04.2 [582 kB]
+2026-12-24T13:48:00.8060333Z Get:65 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libsndio-dev amd64 1.8.1-1.1 [17.8 kB]
+2026-12-24T13:48:00.8067814Z Get:66 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libudev-dev amd64 249.11-0ubuntu3.23 [20.7 kB]
+2026-12-24T13:48:00.8075081Z Get:67 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxfixes-dev amd64 1:6.0.0-1 [12.2 kB]
+2026-12-24T13:48:00.8081748Z Get:68 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxcursor-dev amd64 1:1.2.0-2build4 [28.2 kB]
+2026-12-24T13:48:00.8089695Z Get:69 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libxi-dev amd64 2:1.8-1ubuntu0.2 [194 kB]
+2026-12-24T13:48:00.8107221Z Get:70 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxinerama-dev amd64 2:1.1.4-3 [8104 B]
+2026-12-24T13:48:00.8114381Z Get:71 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxkbcommon-dev amd64 1.4.0-1 [54.9 kB]
+2026-12-24T13:48:00.8122920Z Get:72 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxrandr-dev amd64 2:1.5.2-1build1 [26.7 kB]
+2026-12-24T13:48:00.8129959Z Get:73 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxss-dev amd64 1:1.2.3-1build2 [12.3 kB]
+2026-12-24T13:48:00.8136536Z Get:74 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxv1 amd64 2:1.0.11-1build2 [11.2 kB]
+2026-12-24T13:48:00.8143410Z Get:75 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxv-dev amd64 2:1.0.11-1build2 [33.4 kB]
+2026-12-24T13:48:00.8150966Z Get:76 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxxf86vm-dev amd64 1:1.1.4-1build3 [13.9 kB]
+2026-12-24T13:48:00.8599865Z Get:77 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libsdl2-dev amd64 2.0.20+dfsg-2ubuntu1.22.04.2 [1767 kB]
+2026-12-24T13:48:00.8985042Z Get:78 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxcb-util1 amd64 0.4.0-1build2 [11.4 kB]
+2026-12-24T13:48:00.8993652Z Get:79 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libstartup-notification0 amd64 0.12-6build2 [19.5 kB]
+2026-12-24T13:48:00.9003366Z Get:80 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libtheora0 amd64 1.1.1+dfsg.1-15ubuntu4 [209 kB]
+2026-12-24T13:48:00.9084357Z Get:81 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libtheora-dev amd64 1.1.1+dfsg.1-15ubuntu4 [187 kB]
+2026-12-24T13:48:00.9158661Z Get:82 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libvorbis-dev amd64 1.3.7-1build2 [347 kB]
+2026-12-24T13:48:00.9289465Z Get:83 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxcb-shape0 amd64 1.14-3ubuntu3 [6158 B]
+2026-12-24T13:48:00.9296813Z Get:84 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxxf86dga1 amd64 2:1.1.5-0ubuntu3 [12.6 kB]
+2026-12-24T13:48:00.9317988Z Get:85 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 lua5.4 amd64 5.4.4-1 [163 kB]
+2026-12-24T13:48:00.9378838Z Get:86 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 mesa-utils-bin amd64 8.4.0-1ubuntu1 [53.8 kB]
+2026-12-24T13:48:00.9400233Z Get:87 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 obconf amd64 1:2.0.4+git20150213-2build1 [141 kB]
+2026-12-24T13:48:00.9428855Z Get:88 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 openbox amd64 3.6.1-10 [311 kB]
+2026-12-24T13:48:00.9494248Z Get:89 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 scrot amd64 1.7-1 [60.5 kB]
+2026-12-24T13:48:00.9510438Z Get:90 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 x11-utils amd64 7.7+5build2 [206 kB]
+2026-12-24T13:48:00.9543881Z Get:91 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 libxdo3 amd64 1:3.20160805.1-4 [21.0 kB]
+2026-12-24T13:48:00.9565986Z Get:92 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 love amd64 11.3-1 [1454 kB]
+2026-12-24T13:48:01.0100535Z Get:93 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 mesa-utils amd64 8.4.0-1ubuntu1 [1065 kB]
+2026-12-24T13:48:01.0485344Z Get:94 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 xdotool amd64 1:3.20160805.1-4 [41.5 kB]
+2026-12-24T13:48:01.5862904Z Fetched 19.7 MB in 1s (23.9 MB/s)
+2026-12-24T13:48:01.6431810Z (Reading database ... 
+2026-12-24T13:48:01.6432511Z (Reading database ... 5%
+2026-12-24T13:48:01.6433109Z (Reading database ... 10%
+2026-12-24T13:48:01.6433405Z (Reading database ... 15%
+2026-12-24T13:48:01.6433656Z (Reading database ... 20%
+2026-12-24T13:48:01.6433894Z (Reading database ... 25%
+2026-12-24T13:48:01.6434600Z (Reading database ... 30%
+2026-12-24T13:48:01.6435007Z (Reading database ... 35%
+2026-12-24T13:48:01.6435440Z (Reading database ... 40%
+2026-12-24T13:48:01.6435696Z (Reading database ... 45%
+2026-12-24T13:48:01.6435927Z (Reading database ... 50%
+2026-12-24T13:48:01.6842066Z (Reading database ... 55%
+2026-12-24T13:48:01.7417263Z (Reading database ... 60%
+2026-12-24T13:48:01.8035237Z (Reading database ... 65%
+2026-12-24T13:48:01.8749825Z (Reading database ... 70%
+2026-12-24T13:48:02.0564550Z (Reading database ... 75%
+2026-12-24T13:48:02.2140292Z (Reading database ... 80%
+2026-12-24T13:48:02.3641250Z (Reading database ... 85%
+2026-12-24T13:48:02.6043812Z (Reading database ... 90%
+2026-12-24T13:48:02.8137725Z (Reading database ... 95%
+2026-12-24T13:48:02.8138183Z (Reading database ... 100%
+2026-12-24T13:48:02.8138776Z (Reading database ... 263964 files and directories currently installed.)
+2026-12-24T13:48:02.8193604Z Removing r-base-dev (4.6.2-2.2204.0) ...
+2026-12-24T13:48:02.8662130Z dpkg: pkgconf: dependency problems, but removing anyway as you requested:
+2026-12-24T13:48:02.8662977Z  php8.1-dev depends on pkg-config; however:
+2026-12-24T13:48:02.8663511Z   Package pkg-config is not installed.
+2026-12-24T13:48:02.8664134Z   Package pkgconf which provides pkg-config is to be removed.
+2026-12-24T13:48:02.8664826Z  mono-devel depends on pkg-config; however:
+2026-12-24T13:48:02.8665381Z   Package pkg-config is not installed.
+2026-12-24T13:48:02.8665993Z   Package pkgconf which provides pkg-config is to be removed.
+2026-12-24T13:48:02.8666761Z  libmagickwand-6.q16-dev:amd64 depends on pkg-config; however:
+2026-12-24T13:48:02.8667326Z   Package pkg-config is not installed.
+2026-12-24T13:48:02.8667836Z   Package pkgconf which provides pkg-config is to be removed.
+2026-12-24T13:48:02.8668473Z  libmagickcore-6.q16-dev:amd64 depends on pkg-config; however:
+2026-12-24T13:48:02.8669018Z   Package pkg-config is not installed.
+2026-12-24T13:48:02.8669727Z   Package pkgconf which provides pkg-config is to be removed.
+2026-12-24T13:48:02.8670306Z  libglib2.0-dev:amd64 depends on pkg-config; however:
+2026-12-24T13:48:02.8671091Z   Package pkg-config is not installed.
+2026-12-24T13:48:02.8671618Z   Package pkgconf which provides pkg-config is to be removed.
+2026-12-24T13:48:02.8672256Z  libfontconfig-dev:amd64 depends on pkg-config; however:
+2026-12-24T13:48:02.8672776Z   Package pkg-config is not installed.
+2026-12-24T13:48:02.8673301Z   Package pkgconf which provides pkg-config is to be removed.
+2026-12-24T13:48:02.8673692Z 
+2026-12-24T13:48:02.8721970Z Removing pkgconf (1.8.0-1) ...
+2026-12-24T13:48:02.9419388Z Removing 'diversion of /usr/bin/pkg-config to /usr/bin/pkg-config.real by pkgconf'
+2026-12-24T13:48:02.9558296Z Removing 'diversion of /usr/share/aclocal/pkg.m4 to /usr/share/aclocal/pkg.real.m4 by pkgconf'
+2026-12-24T13:48:02.9692035Z Removing 'diversion of /usr/share/man/man1/pkg-config.1.gz to /usr/share/man/man1/pkg-config.real.1.gz by pkgconf'
+2026-12-24T13:48:02.9828818Z Removing 'diversion of /usr/share/pkg-config-crosswrapper to /usr/share/pkg-config-crosswrapper.real by pkgconf'
+2026-12-24T13:48:03.0417102Z Selecting previously unselected package pkg-config.
+2026-12-24T13:48:03.0498635Z (Reading database ... 
+2026-12-24T13:48:03.0499359Z (Reading database ... 5%
+2026-12-24T13:48:03.0500237Z (Reading database ... 10%
+2026-12-24T13:48:03.0500681Z (Reading database ... 15%
+2026-12-24T13:48:03.0501112Z (Reading database ... 20%
+2026-12-24T13:48:03.0501509Z (Reading database ... 25%
+2026-12-24T13:48:03.0501911Z (Reading database ... 30%
+2026-12-24T13:48:03.0502299Z (Reading database ... 35%
+2026-12-24T13:48:03.0502687Z (Reading database ... 40%
+2026-12-24T13:48:03.0503073Z (Reading database ... 45%
+2026-12-24T13:48:03.0503601Z (Reading database ... 50%
+2026-12-24T13:48:03.0543545Z (Reading database ... 55%
+2026-12-24T13:48:03.0579666Z (Reading database ... 60%
+2026-12-24T13:48:03.0602105Z (Reading database ... 65%
+2026-12-24T13:48:03.0707410Z (Reading database ... 70%
+2026-12-24T13:48:03.0744967Z (Reading database ... 75%
+2026-12-24T13:48:03.0925210Z (Reading database ... 80%
+2026-12-24T13:48:03.0974823Z (Reading database ... 85%
+2026-12-24T13:48:03.1401758Z (Reading database ... 90%
+2026-12-24T13:48:03.1490060Z (Reading database ... 95%
+2026-12-24T13:48:03.1490562Z (Reading database ... 100%
+2026-12-24T13:48:03.1491179Z (Reading database ... 263942 files and directories currently installed.)
+2026-12-24T13:48:03.1541314Z Preparing to unpack .../00-pkg-config_0.29.2-1ubuntu3_amd64.deb ...
+2026-12-24T13:48:03.1551810Z Unpacking pkg-config (0.29.2-1ubuntu3) ...
+2026-12-24T13:48:03.1821738Z Selecting previously unselected package libjsoncpp25:amd64.
+2026-12-24T13:48:03.2019359Z Preparing to unpack .../01-libjsoncpp25_1.9.5-3_amd64.deb ...
+2026-12-24T13:48:03.2040219Z Unpacking libjsoncpp25:amd64 (1.9.5-3) ...
+2026-12-24T13:48:03.2302250Z Selecting previously unselected package librhash0:amd64.
+2026-12-24T13:48:03.2499293Z Preparing to unpack .../02-librhash0_1.4.2-1ubuntu1_amd64.deb ...
+2026-12-24T13:48:03.2508729Z Unpacking librhash0:amd64 (1.4.2-1ubuntu1) ...
+2026-12-24T13:48:03.2741217Z Selecting previously unselected package dh-elpa-helper.
+2026-12-24T13:48:03.2939360Z Preparing to unpack .../03-dh-elpa-helper_2.0.9ubuntu1_all.deb ...
+2026-12-24T13:48:03.2947167Z Unpacking dh-elpa-helper (2.0.9ubuntu1) ...
+2026-12-24T13:48:03.3193659Z Selecting previously unselected package cmake-data.
+2026-12-24T13:48:03.3389078Z Preparing to unpack .../04-cmake-data_3.22.1-1ubuntu1.22.04.2_all.deb ...
+2026-12-24T13:48:03.3497367Z Unpacking cmake-data (3.22.1-1ubuntu1.22.04.2) ...
+2026-12-24T13:48:03.8994543Z Selecting previously unselected package cmake.
+2026-12-24T13:48:03.9209640Z Preparing to unpack .../05-cmake_3.22.1-1ubuntu1.22.04.2_amd64.deb ...
+2026-12-24T13:48:03.9217371Z Unpacking cmake (3.22.1-1ubuntu1.22.04.2) ...
+2026-12-24T13:48:04.0297460Z Selecting previously unselected package libibus-1.0-5:amd64.
+2026-12-24T13:48:04.0501977Z Preparing to unpack .../06-libibus-1.0-5_1.5.26-4_amd64.deb ...
+2026-12-24T13:48:04.0511876Z Unpacking libibus-1.0-5:amd64 (1.5.26-4) ...
+2026-12-24T13:48:04.0772306Z Selecting previously unselected package gir1.2-ibus-1.0:amd64.
+2026-12-24T13:48:04.0976605Z Preparing to unpack .../07-gir1.2-ibus-1.0_1.5.26-4_amd64.deb ...
+2026-12-24T13:48:04.0985521Z Unpacking gir1.2-ibus-1.0:amd64 (1.5.26-4) ...
+2026-12-24T13:48:04.1234682Z Selecting previously unselected package libasound2-dev:amd64.
+2026-12-24T13:48:04.1436836Z Preparing to unpack .../08-libasound2-dev_1.2.6.1-1ubuntu1.4_amd64.deb ...
+2026-12-24T13:48:04.1472197Z Unpacking libasound2-dev:amd64 (1.2.6.1-1ubuntu1.4) ...
+2026-12-24T13:48:04.1863978Z Selecting previously unselected package libasyncns0:amd64.
+2026-12-24T13:48:04.2062776Z Preparing to unpack .../09-libasyncns0_0.8-6build2_amd64.deb ...
+2026-12-24T13:48:04.2072621Z Unpacking libasyncns0:amd64 (0.8-6build2) ...
+2026-12-24T13:48:04.2312923Z Selecting previously unselected package libdbus-1-dev:amd64.
+2026-12-24T13:48:04.2511647Z Preparing to unpack .../10-libdbus-1-dev_1.12.20-2ubuntu4.3_amd64.deb ...
+2026-12-24T13:48:04.2520366Z Unpacking libdbus-1-dev:amd64 (1.12.20-2ubuntu4.3) ...
+2026-12-24T13:48:04.2848284Z Selecting previously unselected package libdecor-0-0:amd64.
+2026-12-24T13:48:04.3049557Z Preparing to unpack .../11-libdecor-0-0_0.1.0-3build1_amd64.deb ...
+2026-12-24T13:48:04.3057378Z Unpacking libdecor-0-0:amd64 (0.1.0-3build1) ...
+2026-12-24T13:48:04.3275593Z Selecting previously unselected package libwayland-bin.
+2026-12-24T13:48:04.3475858Z Preparing to unpack .../12-libwayland-bin_1.20.0-1ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:04.3485887Z Unpacking libwayland-bin (1.20.0-1ubuntu0.1) ...
+2026-12-24T13:48:04.3711913Z Selecting previously unselected package libwayland-dev:amd64.
+2026-12-24T13:48:04.3910392Z Preparing to unpack .../13-libwayland-dev_1.20.0-1ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:04.3918973Z Unpacking libwayland-dev:amd64 (1.20.0-1ubuntu0.1) ...
+2026-12-24T13:48:04.4191781Z Selecting previously unselected package libdecor-0-dev:amd64.
+2026-12-24T13:48:04.4392947Z Preparing to unpack .../14-libdecor-0-dev_0.1.0-3build1_amd64.deb ...
+2026-12-24T13:48:04.4401539Z Unpacking libdecor-0-dev:amd64 (0.1.0-3build1) ...
+2026-12-24T13:48:04.4862832Z Preparing to unpack .../15-libpango-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+2026-12-24T13:48:04.4893879Z Unpacking libpango-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) over (1.50.6+ds-2ubuntu1) ...
+2026-12-24T13:48:04.5384203Z Preparing to unpack .../16-libpangocairo-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+2026-12-24T13:48:04.5417162Z Unpacking libpangocairo-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) over (1.50.6+ds-2ubuntu1) ...
+2026-12-24T13:48:04.5894747Z Preparing to unpack .../17-libpangoft2-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+2026-12-24T13:48:04.5929797Z Unpacking libpangoft2-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) over (1.50.6+ds-2ubuntu1) ...
+2026-12-24T13:48:04.6175719Z Selecting previously unselected package libdecor-0-plugin-1-cairo:amd64.
+2026-12-24T13:48:04.6378402Z Preparing to unpack .../18-libdecor-0-plugin-1-cairo_0.1.0-3build1_amd64.deb ...
+2026-12-24T13:48:04.6391527Z Unpacking libdecor-0-plugin-1-cairo:amd64 (0.1.0-3build1) ...
+2026-12-24T13:48:04.6616582Z Selecting previously unselected package libpciaccess-dev:amd64.
+2026-12-24T13:48:04.6818578Z Preparing to unpack .../19-libpciaccess-dev_0.16-3_amd64.deb ...
+2026-12-24T13:48:04.6829596Z Unpacking libpciaccess-dev:amd64 (0.16-3) ...
+2026-12-24T13:48:04.7059489Z Selecting previously unselected package libdrm-dev:amd64.
+2026-12-24T13:48:04.7261647Z Preparing to unpack .../20-libdrm-dev_2.4.113-2~ubuntu0.22.04.1_amd64.deb ...
+2026-12-24T13:48:04.7270353Z Unpacking libdrm-dev:amd64 (2.4.113-2~ubuntu0.22.04.1) ...
+2026-12-24T13:48:04.7666904Z Selecting previously unselected package libegl-mesa0:amd64.
+2026-12-24T13:48:04.7876398Z Preparing to unpack .../21-libegl-mesa0_23.2.1-1ubuntu3.1~22.04.4_amd64.deb ...
+2026-12-24T13:48:04.7886412Z Unpacking libegl-mesa0:amd64 (23.2.1-1ubuntu3.1~22.04.4) ...
+2026-12-24T13:48:04.8147987Z Selecting previously unselected package libegl1:amd64.
+2026-12-24T13:48:04.8347247Z Preparing to unpack .../22-libegl1_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:04.8356376Z Unpacking libegl1:amd64 (1.4.0-1) ...
+2026-12-24T13:48:04.8582321Z Selecting previously unselected package libglx-dev:amd64.
+2026-12-24T13:48:04.8780753Z Preparing to unpack .../23-libglx-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:04.8788979Z Unpacking libglx-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:04.9025199Z Selecting previously unselected package libgl-dev:amd64.
+2026-12-24T13:48:04.9223015Z Preparing to unpack .../24-libgl-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:04.9232297Z Unpacking libgl-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:04.9502696Z Selecting previously unselected package libegl-dev:amd64.
+2026-12-24T13:48:04.9703808Z Preparing to unpack .../25-libegl-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:04.9716681Z Unpacking libegl-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:04.9947246Z Selecting previously unselected package libglvnd-core-dev:amd64.
+2026-12-24T13:48:05.0146397Z Preparing to unpack .../26-libglvnd-core-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.0155335Z Unpacking libglvnd-core-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.0392831Z Selecting previously unselected package libgles1:amd64.
+2026-12-24T13:48:05.0591953Z Preparing to unpack .../27-libgles1_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.0599916Z Unpacking libgles1:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.0842979Z Selecting previously unselected package libgles2:amd64.
+2026-12-24T13:48:05.1040126Z Preparing to unpack .../28-libgles2_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.1049544Z Unpacking libgles2:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.1300023Z Selecting previously unselected package libgles-dev:amd64.
+2026-12-24T13:48:05.1496656Z Preparing to unpack .../29-libgles-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.1506876Z Unpacking libgles-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.1790800Z Selecting previously unselected package libopengl0:amd64.
+2026-12-24T13:48:05.1990026Z Preparing to unpack .../30-libopengl0_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.2000684Z Unpacking libopengl0:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.2233945Z Selecting previously unselected package libopengl-dev:amd64.
+2026-12-24T13:48:05.2435084Z Preparing to unpack .../31-libopengl-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.2444457Z Unpacking libopengl-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.2664977Z Selecting previously unselected package libglvnd-dev:amd64.
+2026-12-24T13:48:05.2863721Z Preparing to unpack .../32-libglvnd-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:05.2873149Z Unpacking libglvnd-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:05.3095835Z Selecting previously unselected package libegl1-mesa-dev:amd64.
+2026-12-24T13:48:05.3293476Z Preparing to unpack .../33-libegl1-mesa-dev_23.2.1-1ubuntu3.1~22.04.4_amd64.deb ...
+2026-12-24T13:48:05.3300584Z Unpacking libegl1-mesa-dev:amd64 (23.2.1-1ubuntu3.1~22.04.4) ...
+2026-12-24T13:48:05.3545436Z Selecting previously unselected package libflac8:amd64.
+2026-12-24T13:48:05.3742882Z Preparing to unpack .../34-libflac8_1.3.3-2ubuntu0.2_amd64.deb ...
+2026-12-24T13:48:05.3753319Z Unpacking libflac8:amd64 (1.3.3-2ubuntu0.2) ...
+2026-12-24T13:48:05.4001222Z Selecting previously unselected package libglu1-mesa:amd64.
+2026-12-24T13:48:05.4197052Z Preparing to unpack .../35-libglu1-mesa_9.0.2-1_amd64.deb ...
+2026-12-24T13:48:05.4206882Z Unpacking libglu1-mesa:amd64 (9.0.2-1) ...
+2026-12-24T13:48:05.4463776Z Selecting previously unselected package libglu1-mesa-dev:amd64.
+2026-12-24T13:48:05.4662477Z Preparing to unpack .../36-libglu1-mesa-dev_9.0.2-1_amd64.deb ...
+2026-12-24T13:48:05.4670530Z Unpacking libglu1-mesa-dev:amd64 (9.0.2-1) ...
+2026-12-24T13:48:05.4935710Z Selecting previously unselected package libibus-1.0-dev:amd64.
+2026-12-24T13:48:05.5134653Z Preparing to unpack .../37-libibus-1.0-dev_1.5.26-4_amd64.deb ...
+2026-12-24T13:48:05.5142840Z Unpacking libibus-1.0-dev:amd64 (1.5.26-4) ...
+2026-12-24T13:48:05.5595720Z Selecting previously unselected package libid3tag0:amd64.
+2026-12-24T13:48:05.5801955Z Preparing to unpack .../38-libid3tag0_0.15.1b-14_amd64.deb ...
+2026-12-24T13:48:05.5811439Z Unpacking libid3tag0:amd64 (0.15.1b-14) ...
+2026-12-24T13:48:05.6062991Z Selecting previously unselected package libimlib2:amd64.
+2026-12-24T13:48:05.6267329Z Preparing to unpack .../39-libimlib2_1.7.4-1build1_amd64.deb ...
+2026-12-24T13:48:05.6275066Z Unpacking libimlib2:amd64 (1.7.4-1build1) ...
+2026-12-24T13:48:05.6563840Z Selecting previously unselected package libluajit-5.1-common.
+2026-12-24T13:48:05.6765061Z Preparing to unpack .../40-libluajit-5.1-common_2.1.0~beta3+dfsg-6ubuntu0.1_all.deb ...
+2026-12-24T13:48:05.6775297Z Unpacking libluajit-5.1-common (2.1.0~beta3+dfsg-6ubuntu0.1) ...
+2026-12-24T13:48:05.7041734Z Selecting previously unselected package libluajit-5.1-2:amd64.
+2026-12-24T13:48:05.7242721Z Preparing to unpack .../41-libluajit-5.1-2_2.1.0~beta3+dfsg-6ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:05.7251796Z Unpacking libluajit-5.1-2:amd64 (2.1.0~beta3+dfsg-6ubuntu0.1) ...
+2026-12-24T13:48:05.7506774Z Selecting previously unselected package libmodplug1:amd64.
+2026-12-24T13:48:05.7705868Z Preparing to unpack .../42-libmodplug1_1%3a0.8.9.0-3_amd64.deb ...
+2026-12-24T13:48:05.7715058Z Unpacking libmodplug1:amd64 (1:0.8.9.0-3) ...
+2026-12-24T13:48:05.8053964Z Selecting previously unselected package libmodplug-dev:amd64.
+2026-12-24T13:48:05.8252742Z Preparing to unpack .../43-libmodplug-dev_1%3a0.8.9.0-3_amd64.deb ...
+2026-12-24T13:48:05.8262990Z Unpacking libmodplug-dev:amd64 (1:0.8.9.0-3) ...
+2026-12-24T13:48:05.8503857Z Selecting previously unselected package libmpg123-0:amd64.
+2026-12-24T13:48:05.8700212Z Preparing to unpack .../44-libmpg123-0_1.29.3-1ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:05.8709615Z Unpacking libmpg123-0:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:05.8964608Z Selecting previously unselected package libout123-0:amd64.
+2026-12-24T13:48:05.9183519Z Preparing to unpack .../45-libout123-0_1.29.3-1ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:05.9196053Z Unpacking libout123-0:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:05.9433458Z Selecting previously unselected package libsyn123-0:amd64.
+2026-12-24T13:48:05.9633359Z Preparing to unpack .../46-libsyn123-0_1.29.3-1ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:05.9642088Z Unpacking libsyn123-0:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:05.9871773Z Selecting previously unselected package libmpg123-dev:amd64.
+2026-12-24T13:48:06.0066702Z Preparing to unpack .../47-libmpg123-dev_1.29.3-1ubuntu0.1_amd64.deb ...
+2026-12-24T13:48:06.0075230Z Unpacking libmpg123-dev:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:06.0336215Z Selecting previously unselected package libobt2v5.
+2026-12-24T13:48:06.0531643Z Preparing to unpack .../48-libobt2v5_3.6.1-10_amd64.deb ...
+2026-12-24T13:48:06.0539761Z Unpacking libobt2v5 (3.6.1-10) ...
+2026-12-24T13:48:06.0787047Z Selecting previously unselected package libpangoxft-1.0-0:amd64.
+2026-12-24T13:48:06.0984903Z Preparing to unpack .../49-libpangoxft-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+2026-12-24T13:48:06.0994789Z Unpacking libpangoxft-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+2026-12-24T13:48:06.1254363Z Selecting previously unselected package libobrender32v5.
+2026-12-24T13:48:06.1450226Z Preparing to unpack .../50-libobrender32v5_3.6.1-10_amd64.deb ...
+2026-12-24T13:48:06.1458564Z Unpacking libobrender32v5 (3.6.1-10) ...
+2026-12-24T13:48:06.1693316Z Selecting previously unselected package libogg-dev:amd64.
+2026-12-24T13:48:06.1889011Z Preparing to unpack .../51-libogg-dev_1.3.5-0ubuntu3_amd64.deb ...
+2026-12-24T13:48:06.1898905Z Unpacking libogg-dev:amd64 (1.3.5-0ubuntu3) ...
+2026-12-24T13:48:06.2268334Z Selecting previously unselected package libopenal-data.
+2026-12-24T13:48:06.2465798Z Preparing to unpack .../52-libopenal-data_1%3a1.19.1-2build3_all.deb ...
+2026-12-24T13:48:06.2474829Z Unpacking libopenal-data (1:1.19.1-2build3) ...
+2026-12-24T13:48:06.2722716Z Selecting previously unselected package libsndio7.0:amd64.
+2026-12-24T13:48:06.2918081Z Preparing to unpack .../53-libsndio7.0_1.8.1-1.1_amd64.deb ...
+2026-12-24T13:48:06.2927590Z Unpacking libsndio7.0:amd64 (1.8.1-1.1) ...
+2026-12-24T13:48:06.3167187Z Selecting previously unselected package libopenal1:amd64.
+2026-12-24T13:48:06.3363049Z Preparing to unpack .../54-libopenal1_1%3a1.19.1-2build3_amd64.deb ...
+2026-12-24T13:48:06.3374438Z Unpacking libopenal1:amd64 (1:1.19.1-2build3) ...
+2026-12-24T13:48:06.3644155Z Selecting previously unselected package libopenal-dev:amd64.
+2026-12-24T13:48:06.3840146Z Preparing to unpack .../55-libopenal-dev_1%3a1.19.1-2build3_amd64.deb ...
+2026-12-24T13:48:06.3857070Z Unpacking libopenal-dev:amd64 (1:1.19.1-2build3) ...
+2026-12-24T13:48:06.4106370Z Selecting previously unselected package libopus0:amd64.
+2026-12-24T13:48:06.4309456Z Preparing to unpack .../56-libopus0_1.3.1-0.1build2_amd64.deb ...
+2026-12-24T13:48:06.4318350Z Unpacking libopus0:amd64 (1.3.1-0.1build2) ...
+2026-12-24T13:48:06.4628666Z Selecting previously unselected package libvorbisenc2:amd64.
+2026-12-24T13:48:06.4840963Z Preparing to unpack .../57-libvorbisenc2_1.3.7-1build2_amd64.deb ...
+2026-12-24T13:48:06.4851006Z Unpacking libvorbisenc2:amd64 (1.3.7-1build2) ...
+2026-12-24T13:48:06.5100620Z Selecting previously unselected package libsndfile1:amd64.
+2026-12-24T13:48:06.5301099Z Preparing to unpack .../58-libsndfile1_1.0.31-2ubuntu0.4_amd64.deb ...
+2026-12-24T13:48:06.5308408Z Unpacking libsndfile1:amd64 (1.0.31-2ubuntu0.4) ...
+2026-12-24T13:48:06.5602388Z Selecting previously unselected package libpulse0:amd64.
+2026-12-24T13:48:06.5804043Z Preparing to unpack .../59-libpulse0_1%3a15.99.1+dfsg1-1ubuntu2.2_amd64.deb ...
+2026-12-24T13:48:06.5874792Z Unpacking libpulse0:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+2026-12-24T13:48:06.6150549Z Selecting previously unselected package libpulse-mainloop-glib0:amd64.
+2026-12-24T13:48:06.6350938Z Preparing to unpack .../60-libpulse-mainloop-glib0_1%3a15.99.1+dfsg1-1ubuntu2.2_amd64.deb ...
+2026-12-24T13:48:06.6358474Z Unpacking libpulse-mainloop-glib0:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+2026-12-24T13:48:06.6572314Z Selecting previously unselected package libpulse-dev:amd64.
+2026-12-24T13:48:06.6774446Z Preparing to unpack .../61-libpulse-dev_1%3a15.99.1+dfsg1-1ubuntu2.2_amd64.deb ...
+2026-12-24T13:48:06.6782648Z Unpacking libpulse-dev:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+2026-12-24T13:48:06.7093508Z Selecting previously unselected package libsdl2-2.0-0:amd64.
+2026-12-24T13:48:06.7298177Z Preparing to unpack .../62-libsdl2-2.0-0_2.0.20+dfsg-2ubuntu1.22.04.2_amd64.deb ...
+2026-12-24T13:48:06.7306451Z Unpacking libsdl2-2.0-0:amd64 (2.0.20+dfsg-2ubuntu1.22.04.2) ...
+2026-12-24T13:48:06.7600510Z Selecting previously unselected package libsndio-dev:amd64.
+2026-12-24T13:48:06.7805788Z Preparing to unpack .../63-libsndio-dev_1.8.1-1.1_amd64.deb ...
+2026-12-24T13:48:06.7814183Z Unpacking libsndio-dev:amd64 (1.8.1-1.1) ...
+2026-12-24T13:48:06.8084563Z Selecting previously unselected package libudev-dev:amd64.
+2026-12-24T13:48:06.8288523Z Preparing to unpack .../64-libudev-dev_249.11-0ubuntu3.23_amd64.deb ...
+2026-12-24T13:48:06.8295880Z Unpacking libudev-dev:amd64 (249.11-0ubuntu3.23) ...
+2026-12-24T13:48:06.8583619Z Selecting previously unselected package libxfixes-dev:amd64.
+2026-12-24T13:48:06.8786125Z Preparing to unpack .../65-libxfixes-dev_1%3a6.0.0-1_amd64.deb ...
+2026-12-24T13:48:06.8794376Z Unpacking libxfixes-dev:amd64 (1:6.0.0-1) ...
+2026-12-24T13:48:06.9044095Z Selecting previously unselected package libxcursor-dev:amd64.
+2026-12-24T13:48:06.9244089Z Preparing to unpack .../66-libxcursor-dev_1%3a1.2.0-2build4_amd64.deb ...
+2026-12-24T13:48:06.9251783Z Unpacking libxcursor-dev:amd64 (1:1.2.0-2build4) ...
+2026-12-24T13:48:06.9508105Z Selecting previously unselected package libxi-dev:amd64.
+2026-12-24T13:48:06.9709080Z Preparing to unpack .../67-libxi-dev_2%3a1.8-1ubuntu0.2_amd64.deb ...
+2026-12-24T13:48:06.9716232Z Unpacking libxi-dev:amd64 (2:1.8-1ubuntu0.2) ...
+2026-12-24T13:48:07.0081007Z Selecting previously unselected package libxinerama-dev:amd64.
+2026-12-24T13:48:07.0282918Z Preparing to unpack .../68-libxinerama-dev_2%3a1.1.4-3_amd64.deb ...
+2026-12-24T13:48:07.0290349Z Unpacking libxinerama-dev:amd64 (2:1.1.4-3) ...
+2026-12-24T13:48:07.0518645Z Selecting previously unselected package libxkbcommon-dev:amd64.
+2026-12-24T13:48:07.0720707Z Preparing to unpack .../69-libxkbcommon-dev_1.4.0-1_amd64.deb ...
+2026-12-24T13:48:07.0729469Z Unpacking libxkbcommon-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:07.0965409Z Selecting previously unselected package libxrandr-dev:amd64.
+2026-12-24T13:48:07.1166701Z Preparing to unpack .../70-libxrandr-dev_2%3a1.5.2-1build1_amd64.deb ...
+2026-12-24T13:48:07.1175090Z Unpacking libxrandr-dev:amd64 (2:1.5.2-1build1) ...
+2026-12-24T13:48:07.1415291Z Selecting previously unselected package libxss-dev:amd64.
+2026-12-24T13:48:07.1616006Z Preparing to unpack .../71-libxss-dev_1%3a1.2.3-1build2_amd64.deb ...
+2026-12-24T13:48:07.1623612Z Unpacking libxss-dev:amd64 (1:1.2.3-1build2) ...
+2026-12-24T13:48:07.1864244Z Selecting previously unselected package libxv1:amd64.
+2026-12-24T13:48:07.2066106Z Preparing to unpack .../72-libxv1_2%3a1.0.11-1build2_amd64.deb ...
+2026-12-24T13:48:07.2073943Z Unpacking libxv1:amd64 (2:1.0.11-1build2) ...
+2026-12-24T13:48:07.2304332Z Selecting previously unselected package libxv-dev:amd64.
+2026-12-24T13:48:07.2502388Z Preparing to unpack .../73-libxv-dev_2%3a1.0.11-1build2_amd64.deb ...
+2026-12-24T13:48:07.2511446Z Unpacking libxv-dev:amd64 (2:1.0.11-1build2) ...
+2026-12-24T13:48:07.2772562Z Selecting previously unselected package libxxf86vm-dev:amd64.
+2026-12-24T13:48:07.2972053Z Preparing to unpack .../74-libxxf86vm-dev_1%3a1.1.4-1build3_amd64.deb ...
+2026-12-24T13:48:07.2979835Z Unpacking libxxf86vm-dev:amd64 (1:1.1.4-1build3) ...
+2026-12-24T13:48:07.3232325Z Selecting previously unselected package libsdl2-dev:amd64.
+2026-12-24T13:48:07.3430431Z Preparing to unpack .../75-libsdl2-dev_2.0.20+dfsg-2ubuntu1.22.04.2_amd64.deb ...
+2026-12-24T13:48:07.3437868Z Unpacking libsdl2-dev:amd64 (2.0.20+dfsg-2ubuntu1.22.04.2) ...
+2026-12-24T13:48:07.4239364Z Selecting previously unselected package libxcb-util1:amd64.
+2026-12-24T13:48:07.4446858Z Preparing to unpack .../76-libxcb-util1_0.4.0-1build2_amd64.deb ...
+2026-12-24T13:48:07.4456510Z Unpacking libxcb-util1:amd64 (0.4.0-1build2) ...
+2026-12-24T13:48:07.4696729Z Selecting previously unselected package libstartup-notification0:amd64.
+2026-12-24T13:48:07.4901960Z Preparing to unpack .../77-libstartup-notification0_0.12-6build2_amd64.deb ...
+2026-12-24T13:48:07.4909279Z Unpacking libstartup-notification0:amd64 (0.12-6build2) ...
+2026-12-24T13:48:07.5142061Z Selecting previously unselected package libtheora0:amd64.
+2026-12-24T13:48:07.5344908Z Preparing to unpack .../78-libtheora0_1.1.1+dfsg.1-15ubuntu4_amd64.deb ...
+2026-12-24T13:48:07.5353528Z Unpacking libtheora0:amd64 (1.1.1+dfsg.1-15ubuntu4) ...
+2026-12-24T13:48:07.5622690Z Selecting previously unselected package libtheora-dev:amd64.
+2026-12-24T13:48:07.5826197Z Preparing to unpack .../79-libtheora-dev_1.1.1+dfsg.1-15ubuntu4_amd64.deb ...
+2026-12-24T13:48:07.5834062Z Unpacking libtheora-dev:amd64 (1.1.1+dfsg.1-15ubuntu4) ...
+2026-12-24T13:48:07.6099579Z Selecting previously unselected package libvorbis-dev:amd64.
+2026-12-24T13:48:07.6304289Z Preparing to unpack .../80-libvorbis-dev_1.3.7-1build2_amd64.deb ...
+2026-12-24T13:48:07.6571778Z Unpacking libvorbis-dev:amd64 (1.3.7-1build2) ...
+2026-12-24T13:48:07.7100199Z Selecting previously unselected package libxcb-shape0:amd64.
+2026-12-24T13:48:07.7304044Z Preparing to unpack .../81-libxcb-shape0_1.14-3ubuntu3_amd64.deb ...
+2026-12-24T13:48:07.7311530Z Unpacking libxcb-shape0:amd64 (1.14-3ubuntu3) ...
+2026-12-24T13:48:07.7534464Z Selecting previously unselected package libxxf86dga1:amd64.
+2026-12-24T13:48:07.7741023Z Preparing to unpack .../82-libxxf86dga1_2%3a1.1.5-0ubuntu3_amd64.deb ...
+2026-12-24T13:48:07.7748750Z Unpacking libxxf86dga1:amd64 (2:1.1.5-0ubuntu3) ...
+2026-12-24T13:48:07.7976483Z Selecting previously unselected package lua5.4.
+2026-12-24T13:48:07.8179332Z Preparing to unpack .../83-lua5.4_5.4.4-1_amd64.deb ...
+2026-12-24T13:48:07.8188816Z Unpacking lua5.4 (5.4.4-1) ...
+2026-12-24T13:48:07.8438224Z Selecting previously unselected package mesa-utils-bin:amd64.
+2026-12-24T13:48:07.8642888Z Preparing to unpack .../84-mesa-utils-bin_8.4.0-1ubuntu1_amd64.deb ...
+2026-12-24T13:48:07.8648080Z Unpacking mesa-utils-bin:amd64 (8.4.0-1ubuntu1) ...
+2026-12-24T13:48:07.8882225Z Selecting previously unselected package obconf.
+2026-12-24T13:48:07.9081925Z Preparing to unpack .../85-obconf_1%3a2.0.4+git20150213-2build1_amd64.deb ...
+2026-12-24T13:48:07.9088154Z Unpacking obconf (1:2.0.4+git20150213-2build1) ...
+2026-12-24T13:48:07.9643363Z Selecting previously unselected package openbox.
+2026-12-24T13:48:07.9842576Z Preparing to unpack .../86-openbox_3.6.1-10_amd64.deb ...
+2026-12-24T13:48:07.9912056Z Unpacking openbox (3.6.1-10) ...
+2026-12-24T13:48:08.0598923Z Selecting previously unselected package scrot.
+2026-12-24T13:48:08.0801198Z Preparing to unpack .../87-scrot_1.7-1_amd64.deb ...
+2026-12-24T13:48:08.0808751Z Unpacking scrot (1.7-1) ...
+2026-12-24T13:48:08.1064966Z Selecting previously unselected package x11-utils.
+2026-12-24T13:48:08.1264022Z Preparing to unpack .../88-x11-utils_7.7+5build2_amd64.deb ...
+2026-12-24T13:48:08.1272799Z Unpacking x11-utils (7.7+5build2) ...
+2026-12-24T13:48:08.1609953Z Selecting previously unselected package libxdo3:amd64.
+2026-12-24T13:48:08.1809753Z Preparing to unpack .../89-libxdo3_1%3a3.20160805.1-4_amd64.deb ...
+2026-12-24T13:48:08.1819050Z Unpacking libxdo3:amd64 (1:3.20160805.1-4) ...
+2026-12-24T13:48:08.2048339Z Selecting previously unselected package love.
+2026-12-24T13:48:08.2251460Z Preparing to unpack .../90-love_11.3-1_amd64.deb ...
+2026-12-24T13:48:08.2258936Z Unpacking love (11.3-1) ...
+2026-12-24T13:48:08.3506427Z Selecting previously unselected package mesa-utils.
+2026-12-24T13:48:08.3711295Z Preparing to unpack .../91-mesa-utils_8.4.0-1ubuntu1_amd64.deb ...
+2026-12-24T13:48:08.3718088Z Unpacking mesa-utils (8.4.0-1ubuntu1) ...
+2026-12-24T13:48:08.4062135Z Selecting previously unselected package xdotool.
+2026-12-24T13:48:08.4264132Z Preparing to unpack .../92-xdotool_1%3a3.20160805.1-4_amd64.deb ...
+2026-12-24T13:48:08.4271371Z Unpacking xdotool (1:3.20160805.1-4) ...
+2026-12-24T13:48:08.4845322Z Setting up libmodplug1:amd64 (1:0.8.9.0-3) ...
+2026-12-24T13:48:08.4909043Z Setting up lua5.4 (5.4.4-1) ...
+2026-12-24T13:48:08.4983935Z update-alternatives: using /usr/bin/lua5.4 to provide /usr/bin/lua (lua-interpreter) in auto mode
+2026-12-24T13:48:08.5044583Z update-alternatives: using /usr/bin/luac5.4 to provide /usr/bin/luac (lua-compiler) in auto mode
+2026-12-24T13:48:08.5063146Z Setting up libmodplug-dev:amd64 (1:0.8.9.0-3) ...
+2026-12-24T13:48:08.5081132Z Setting up libmpg123-0:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:08.5100854Z Setting up libpciaccess-dev:amd64 (0.16-3) ...
+2026-12-24T13:48:08.5118757Z Setting up libglvnd-core-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.5136276Z Setting up libxxf86vm-dev:amd64 (1:1.1.4-1build3) ...
+2026-12-24T13:48:08.5159678Z Setting up libxkbcommon-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.5178163Z Setting up libpango-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+2026-12-24T13:48:08.5200213Z Setting up libibus-1.0-5:amd64 (1.5.26-4) ...
+2026-12-24T13:48:08.5217816Z Setting up libxcb-shape0:amd64 (1.14-3ubuntu3) ...
+2026-12-24T13:48:08.5235774Z Setting up libxxf86dga1:amd64 (2:1.1.5-0ubuntu3) ...
+2026-12-24T13:48:08.5257535Z Setting up libogg-dev:amd64 (1.3.5-0ubuntu3) ...
+2026-12-24T13:48:08.5274816Z Setting up libxss-dev:amd64 (1:1.2.3-1build2) ...
+2026-12-24T13:48:08.5294682Z Setting up libopengl0:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.5318265Z Setting up libxcb-util1:amd64 (0.4.0-1build2) ...
+2026-12-24T13:48:08.5335095Z Setting up libflac8:amd64 (1.3.3-2ubuntu0.2) ...
+2026-12-24T13:48:08.5358952Z Setting up libout123-0:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:08.5378859Z Setting up libsyn123-0:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:08.5397240Z Setting up libxfixes-dev:amd64 (1:6.0.0-1) ...
+2026-12-24T13:48:08.5417276Z Setting up libxdo3:amd64 (1:3.20160805.1-4) ...
+2026-12-24T13:48:08.5435295Z Setting up libid3tag0:amd64 (0.15.1b-14) ...
+2026-12-24T13:48:08.5483167Z Setting up libwayland-bin (1.20.0-1ubuntu0.1) ...
+2026-12-24T13:48:08.5505779Z Setting up libxrandr-dev:amd64 (2:1.5.2-1build1) ...
+2026-12-24T13:48:08.5524213Z Setting up libegl-mesa0:amd64 (23.2.1-1ubuntu3.1~22.04.4) ...
+2026-12-24T13:48:08.5546348Z Setting up libgles2:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.5565100Z Setting up dh-elpa-helper (2.0.9ubuntu1) ...
+2026-12-24T13:48:08.5585214Z Setting up libgles1:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.5603369Z Setting up libopus0:amd64 (1.3.1-0.1build2) ...
+2026-12-24T13:48:08.5627732Z Setting up libluajit-5.1-common (2.1.0~beta3+dfsg-6ubuntu0.1) ...
+2026-12-24T13:48:08.5645616Z Setting up libxv1:amd64 (2:1.0.11-1build2) ...
+2026-12-24T13:48:08.5664471Z Setting up libobt2v5 (3.6.1-10) ...
+2026-12-24T13:48:08.5687369Z Setting up libjsoncpp25:amd64 (1.9.5-3) ...
+2026-12-24T13:48:08.5706989Z Setting up libimlib2:amd64 (1.7.4-1build1) ...
+2026-12-24T13:48:08.5724496Z Setting up pkg-config (0.29.2-1ubuntu3) ...
+2026-12-24T13:48:08.6070221Z Setting up libudev-dev:amd64 (249.11-0ubuntu3.23) ...
+2026-12-24T13:48:08.6094820Z Setting up libxinerama-dev:amd64 (2:1.1.4-3) ...
+2026-12-24T13:48:08.6112322Z Setting up libsndio7.0:amd64 (1.8.1-1.1) ...
+2026-12-24T13:48:08.6130970Z Setting up libasyncns0:amd64 (0.8-6build2) ...
+2026-12-24T13:48:08.6150115Z Setting up librhash0:amd64 (1.4.2-1ubuntu1) ...
+2026-12-24T13:48:08.6172637Z Setting up libtheora0:amd64 (1.1.1+dfsg.1-15ubuntu4) ...
+2026-12-24T13:48:08.6190733Z Setting up libegl1:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.6208891Z Setting up x11-utils (7.7+5build2) ...
+2026-12-24T13:48:08.6308361Z Setting up libdecor-0-0:amd64 (0.1.0-3build1) ...
+2026-12-24T13:48:08.6327052Z Setting up libglx-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.6347489Z Setting up libopenal-data (1:1.19.1-2build3) ...
+2026-12-24T13:48:08.6373184Z Setting up cmake-data (3.22.1-1ubuntu1.22.04.2) ...
+2026-12-24T13:48:08.6911870Z Setting up libglu1-mesa:amd64 (9.0.2-1) ...
+2026-12-24T13:48:08.6934804Z Setting up libopengl-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.6956815Z Setting up libpangoft2-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+2026-12-24T13:48:08.6974837Z Setting up libxi-dev:amd64 (2:1.8-1ubuntu0.2) ...
+2026-12-24T13:48:08.6992723Z Setting up libasound2-dev:amd64 (1.2.6.1-1ubuntu1.4) ...
+2026-12-24T13:48:08.7013805Z Setting up scrot (1.7-1) ...
+2026-12-24T13:48:08.7035844Z Setting up gir1.2-ibus-1.0:amd64 (1.5.26-4) ...
+2026-12-24T13:48:08.7055929Z Setting up libgl-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.7078273Z Setting up libvorbisenc2:amd64 (1.3.7-1build2) ...
+2026-12-24T13:48:08.7097738Z Setting up libpangocairo-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+2026-12-24T13:48:08.7117897Z Setting up libstartup-notification0:amd64 (0.12-6build2) ...
+2026-12-24T13:48:08.7137735Z Setting up libvorbis-dev:amd64 (1.3.7-1build2) ...
+2026-12-24T13:48:08.7160724Z Setting up libdrm-dev:amd64 (2.4.113-2~ubuntu0.22.04.1) ...
+2026-12-24T13:48:08.7177306Z Setting up libsndio-dev:amd64 (1.8.1-1.1) ...
+2026-12-24T13:48:08.7198725Z Setting up libpangoxft-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+2026-12-24T13:48:08.7219779Z Setting up xdotool (1:3.20160805.1-4) ...
+2026-12-24T13:48:08.7237245Z Setting up libegl-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.7257006Z Setting up libxcursor-dev:amd64 (1:1.2.0-2build4) ...
+2026-12-24T13:48:08.7275690Z Setting up libopenal1:amd64 (1:1.19.1-2build3) ...
+2026-12-24T13:48:08.7295466Z Setting up libwayland-dev:amd64 (1.20.0-1ubuntu0.1) ...
+2026-12-24T13:48:08.7315082Z Setting up libmpg123-dev:amd64 (1.29.3-1ubuntu0.1) ...
+2026-12-24T13:48:08.7332910Z Setting up libluajit-5.1-2:amd64 (2.1.0~beta3+dfsg-6ubuntu0.1) ...
+2026-12-24T13:48:08.7357201Z Setting up libdecor-0-dev:amd64 (0.1.0-3build1) ...
+2026-12-24T13:48:08.7376333Z Setting up libxv-dev:amd64 (2:1.0.11-1build2) ...
+2026-12-24T13:48:08.7394590Z Setting up libtheora-dev:amd64 (1.1.1+dfsg.1-15ubuntu4) ...
+2026-12-24T13:48:08.7414995Z Setting up mesa-utils-bin:amd64 (8.4.0-1ubuntu1) ...
+2026-12-24T13:48:08.7434680Z Setting up libdbus-1-dev:amd64 (1.12.20-2ubuntu4.3) ...
+2026-12-24T13:48:08.7454941Z Setting up libglu1-mesa-dev:amd64 (9.0.2-1) ...
+2026-12-24T13:48:08.7474231Z Setting up libdecor-0-plugin-1-cairo:amd64 (0.1.0-3build1) ...
+2026-12-24T13:48:08.7491766Z Setting up cmake (3.22.1-1ubuntu1.22.04.2) ...
+2026-12-24T13:48:08.7515754Z Setting up libsndfile1:amd64 (1.0.31-2ubuntu0.4) ...
+2026-12-24T13:48:08.7535777Z Setting up libobrender32v5 (3.6.1-10) ...
+2026-12-24T13:48:08.7558863Z Setting up libgles-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.7576677Z Setting up obconf (1:2.0.4+git20150213-2build1) ...
+2026-12-24T13:48:08.7904728Z Setting up libpulse0:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+2026-12-24T13:48:08.7981690Z Setting up libopenal-dev:amd64 (1:1.19.1-2build3) ...
+2026-12-24T13:48:08.8000176Z Setting up libglvnd-dev:amd64 (1.4.0-1) ...
+2026-12-24T13:48:08.8022204Z Setting up libibus-1.0-dev:amd64 (1.5.26-4) ...
+2026-12-24T13:48:08.8040169Z Setting up mesa-utils (8.4.0-1ubuntu1) ...
+2026-12-24T13:48:08.8059362Z Setting up libpulse-mainloop-glib0:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+2026-12-24T13:48:08.8084642Z Setting up openbox (3.6.1-10) ...
+2026-12-24T13:48:08.8202657Z update-alternatives: using /usr/bin/openbox to provide /usr/bin/x-window-manager (x-window-manager) in auto mode
+2026-12-24T13:48:08.8263964Z update-alternatives: using /usr/bin/openbox-session to provide /usr/bin/x-session-manager (x-session-manager) in auto mode
+2026-12-24T13:48:08.8335446Z Setting up libpulse-dev:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+2026-12-24T13:48:08.8356993Z Setting up libsdl2-2.0-0:amd64 (2.0.20+dfsg-2ubuntu1.22.04.2) ...
+2026-12-24T13:48:08.8374397Z Setting up libegl1-mesa-dev:amd64 (23.2.1-1ubuntu3.1~22.04.4) ...
+2026-12-24T13:48:08.8392887Z Setting up love (11.3-1) ...
+2026-12-24T13:48:08.8569409Z Setting up libsdl2-dev:amd64 (2.0.20+dfsg-2ubuntu1.22.04.2) ...
+2026-12-24T13:48:08.8593599Z Processing triggers for man-db (2.10.2-1) ...
+2026-12-24T13:48:08.8620524Z Not building database; man-db/auto-update is not 'true'.
+2026-12-24T13:48:08.8632607Z Processing triggers for shared-mime-info (2.1-2) ...
+2026-12-24T13:48:09.5193679Z Processing triggers for mailcap (3.70+nmu1ubuntu1.22.04.1) ...
+2026-12-24T13:48:09.5496461Z Processing triggers for libc-bin (2.35-0ubuntu3.19) ...
+2026-12-24T13:48:10.2389622Z 
+2026-12-24T13:48:10.2390821Z Running kernel seems to be up-to-date.
+2026-12-24T13:48:10.2391365Z 
+2026-12-24T13:48:10.2391523Z No services need to be restarted.
+2026-12-24T13:48:10.2391813Z 
+2026-12-24T13:48:10.2391970Z No containers need to be restarted.
+2026-12-24T13:48:10.2392264Z 
+2026-12-24T13:48:10.2392456Z No user sessions are running outdated binaries.
+2026-12-24T13:48:10.2392810Z 
+2026-12-24T13:48:10.2393129Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-24T13:48:12.3508945Z ##[group]Run set -eu
+2026-12-24T13:48:12.3509532Z [36;1mset -eu[0m
+2026-12-24T13:48:12.3509775Z [36;1mgit init -q "$RUNNER_TEMP/love"[0m
+2026-12-24T13:48:12.3510305Z [36;1mgit -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"[0m
+2026-12-24T13:48:12.3510880Z [36;1mgit -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD[0m
+2026-12-24T13:48:12.3511290Z [36;1mgit fetch origin '+refs/heads/*:refs/remotes/origin/*'[0m
+2026-12-24T13:48:12.3511640Z [36;1mset -a[0m
+2026-12-24T13:48:12.3511863Z [36;1m. quality/pins/interop.pin[0m
+2026-12-24T13:48:12.3512113Z [36;1mset +a[0m
+2026-12-24T13:48:12.3512352Z [36;1mINTEROP_REF=${INTEROP_INPUT:-$INTEROP_REF}[0m
+2026-12-24T13:48:12.3512772Z [36;1msh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop[0m
+2026-12-24T13:48:12.3513265Z [36;1m# Apply every patch in the Interop tree (engine and virtual joystick[0m
+2026-12-24T13:48:12.3513780Z [36;1m# test hook), from the materialized pinned tree so no uncommitted[0m
+2026-12-24T13:48:12.3514159Z [36;1m# worktree state leaks in.[0m
+2026-12-24T13:48:12.3514565Z [36;1mfor patch in quality/.work/interop/compiler/interop/love/patches/*.patch; do[0m
+2026-12-24T13:48:12.3515038Z [36;1m  git -C "$RUNNER_TEMP/love" apply "$PWD/$patch"[0m
+2026-12-24T13:48:12.3515343Z [36;1mdone[0m
+2026-12-24T13:48:12.3515580Z [36;1mgit -C "$RUNNER_TEMP/love" status --short[0m
+2026-12-24T13:48:12.3551285Z shell: /usr/bin/bash -e {0}
+2026-12-24T13:48:12.3551544Z env:
+2026-12-24T13:48:12.3551790Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T13:48:12.3552108Z   LUA: lua5.4
+2026-12-24T13:48:12.3552375Z   INTEROP_INPUT: eb797c0c8deac30ce35fac7b66d9c657bb580670
+2026-12-24T13:48:12.3552696Z ##[endgroup]
+2026-12-24T13:48:13.9727092Z materialized eb797c0c8deac30ce35fac7b66d9c657bb580670 into quality/.work/interop
+2026-12-24T13:48:14.0344901Z  M CMakeLists.txt
+2026-12-24T13:48:14.0345312Z  M src/common/runtime.cpp
+2026-12-24T13:48:14.0345660Z  M src/love.cpp
+2026-12-24T13:48:14.0345970Z  M src/modules/filesystem/wrap_Filesystem.cpp
+2026-12-24T13:48:14.0346432Z  M src/modules/joystick/sdl/JoystickModule.cpp
+2026-12-24T13:48:14.0346845Z  M src/modules/love/boot.lua
+2026-12-24T13:48:14.0347175Z  M src/modules/thread/LuaThread.cpp
+2026-12-24T13:48:14.0347810Z  M src/modules/thread/wrap_ThreadModule.cpp
+2026-12-24T13:48:14.0387809Z ##[group]Run compiler/interop/love/ci_love_native.sh "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+2026-12-24T13:48:14.0388688Z [36;1mcompiler/interop/love/ci_love_native.sh "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"[0m
+2026-12-24T13:48:14.0423928Z shell: /usr/bin/bash -e {0}
+2026-12-24T13:48:14.0424179Z env:
+2026-12-24T13:48:14.0424432Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T13:48:14.0424746Z   LUA: lua5.4
+2026-12-24T13:48:14.0424939Z ##[endgroup]
+2026-12-24T13:48:14.6491755Z love_aot: wrote /home/runner/work/_temp/love-build/love_aot.c (15 modules, 1 game modules)
+2026-12-24T13:48:14.6616469Z love-native love_native_l1 love=11.5 commit=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a optimize=1 target=linux-x86_64 compiler=0.1.0-alpha.1 abi=luanc-dynamic-6 runtime=e15efcb726b4e995
+2026-12-24T13:48:14.6617685Z module script:boot.lua                          98bd117517a0ac99    10725
+2026-12-24T13:48:14.6618341Z module script:arg.lua                           8fdd06b325690de7     4042
+2026-12-24T13:48:14.6618915Z module script:callbacks.lua                     7a89465af2340789     8726
+2026-12-24T13:48:14.6619774Z module script:jitsetup.lua                      539b399688e9a5b0     2921
+2026-12-24T13:48:14.6620362Z module script:nogame.lua                        1818e392dbee38a7   214415
+2026-12-24T13:48:14.6620931Z module script:wrap_Event.lua                    bad901c42272ff88     1141
+2026-12-24T13:48:14.6621506Z module script:wrap_Math.lua                     f3d4f09d6d000eca     4105
+2026-12-24T13:48:14.6622089Z module script:wrap_Graphics.lua                 c5865be31edd66e6     1762
+2026-12-24T13:48:14.6622687Z module script:wrap_GraphicsShader.lua           433eb997aae84144    16220
+2026-12-24T13:48:14.6623271Z module script:Video.lua                         06dff5dc4700061d     1615
+2026-12-24T13:48:14.6623847Z module script:ImageData.lua                     f187151f6d6338e5    15208
+2026-12-24T13:48:14.6624496Z module script:RandomGenerator.lua               7724af6dd81ad792     3293
+2026-12-24T13:48:14.6625083Z module script:Data.lua                          ebe79e917a5a71bd     1798
+2026-12-24T13:48:14.6625652Z module script:SoundData.lua                     31ff928391ebcde1     5078
+2026-12-24T13:48:14.6626210Z module game:main.lua                            924ac8f50a6dd60c     5048
+2026-12-24T13:48:15.2503157Z love_aot: wrote /home/runner/work/_temp/love-build/love_aot.again.c (15 modules, 1 game modules)
+2026-12-24T13:48:15.2632964Z AOT registry: deterministic for the same manifest and engine
+2026-12-24T13:48:15.2669515Z created /home/runner/work/_temp/love-build/starter: love.project.lua, main.lua, worker.lua, README.md
+2026-12-24T13:48:15.8494913Z love_aot: wrote ./love-registry-check-1798120095.c (16 modules, 2 game modules)
+2026-12-24T13:48:16.4441603Z love_aot: wrote ./love-registry-check-1798120095.c (16 modules, 2 game modules)
+2026-12-24T13:48:16.4589668Z /home/runner/work/_temp/love-build/starter/love.project.lua: manifest valid, registry deterministic (2042774 bytes)
+2026-12-24T13:48:17.0659888Z ok   a minimal manifest is accepted
+2026-12-24T13:48:17.0750951Z ok   typo
+2026-12-24T13:48:17.0836356Z ok   format
+2026-12-24T13:48:17.0946556Z ok   version
+2026-12-24T13:48:17.2708414Z ok   absolute
+2026-12-24T13:48:17.4265639Z ok   missing
+2026-12-24T13:48:17.5876572Z ok   noentry
+2026-12-24T13:48:17.5987187Z ok   dynamic
+2026-12-24T13:48:17.6096770Z ok   enginemismatch
+2026-12-24T13:48:17.6214913Z ok   badsnippet
+2026-12-24T13:48:18.2219527Z ok   the target override reaches the build identity
+2026-12-24T13:48:18.2220013Z manifest checks: all diagnostics as expected
+2026-12-24T13:48:18.8176233Z love_aot: wrote /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c (15 modules, 1 game modules)
+2026-12-24T13:51:10.9754994Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c: In function ‘lnc_fn99’:
+2026-12-24T13:51:10.9768452Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c:26177:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:51:10.9769831Z 26177 | static int lnc_fn99(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:51:10.9770582Z       |            ^~~~~~~~
+2026-12-24T13:51:50.5406804Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c: In function ‘lnc_fn63’:
+2026-12-24T13:51:50.5411543Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c:16179:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:51:50.5413179Z 16179 | static int lnc_fn63(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:51:50.5414035Z       |            ^~~~~~~~
+2026-12-24T13:52:16.4032625Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c: In function ‘lnc_fn140’:
+2026-12-24T13:52:16.4036481Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c:37021:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:52:16.4038401Z 37021 | static int lnc_fn140(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:52:16.4039843Z       |            ^~~~~~~~~
+2026-12-24T13:53:54.1666551Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c: In function ‘lnc_fn5’:
+2026-12-24T13:53:54.1669780Z /home/runner/work/_temp/love-build/aot-smoke/aot_smoke_registry.c:1896:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:53:54.1671650Z  1896 | static int lnc_fn5(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:53:54.1672971Z       |            ^~~~~~~
+2026-12-24T13:54:11.5761239Z =[love "boot.lua"]           status=0 function   
+2026-12-24T13:54:11.5761832Z =[love "arg.lua"]            status=0 function   
+2026-12-24T13:54:11.5762380Z =[love "callbacks.lua"]      status=0 function   
+2026-12-24T13:54:11.5762908Z =[love "jitsetup.lua"]       status=0 function   
+2026-12-24T13:54:11.5763432Z =[love "nogame.lua"]         status=0 function   
+2026-12-24T13:54:11.5763929Z =[love "wrap_Event.lua"]     status=0 function   
+2026-12-24T13:54:11.5764426Z =[love "wrap_Math.lua"]      status=0 function   
+2026-12-24T13:54:11.5764930Z =[love "wrap_Graphics.lua"]  status=0 function   
+2026-12-24T13:54:11.5765432Z =[love "Video.lua"]          status=0 function   
+2026-12-24T13:54:11.5765920Z @main.lua                    status=0 function   
+2026-12-24T13:54:11.5766401Z ImageData.lua                named lookup 
+2026-12-24T13:54:11.5766867Z RandomGenerator.lua          named lookup 
+2026-12-24T13:54:11.5767326Z Data.lua                     named lookup 
+2026-12-24T13:54:11.5767779Z SoundData.lua                named lookup 
+2026-12-24T13:54:11.5768790Z @not_compiled.lua            status=3 unable to load @not_compiled.lua: this LuaNC executable was compiled ahead of time and has no run-time loader 
+2026-12-24T13:54:11.5769990Z aot smoke: 0 failures
+2026-12-24T13:54:12.1878171Z love_aot: wrote /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c (17 modules, 3 game modules)
+2026-12-24T13:57:04.1597373Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c: In function ‘lnc_fn99’:
+2026-12-24T13:57:04.1614151Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c:26179:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:57:04.1615921Z 26179 | static int lnc_fn99(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:57:04.1617009Z       |            ^~~~~~~~
+2026-12-24T13:57:41.6036436Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c: In function ‘lnc_fn63’:
+2026-12-24T13:57:41.6038484Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c:16181:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:57:41.6039964Z 16181 | static int lnc_fn63(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:57:41.6040705Z       |            ^~~~~~~~
+2026-12-24T13:58:08.5261173Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c: In function ‘lnc_fn140’:
+2026-12-24T13:58:08.5265318Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c:37023:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:58:08.5268750Z 37023 | static int lnc_fn140(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:58:08.5269761Z       |            ^~~~~~~~~
+2026-12-24T13:59:47.0796401Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c: In function ‘lnc_fn5’:
+2026-12-24T13:59:47.0798058Z /home/runner/work/_temp/love-build/aot-smoke-l3/aot_smoke_registry.c:1898:12: note: variable tracking size limit exceeded with ‘-fvar-tracking-assignments’, retrying without
+2026-12-24T13:59:47.0799800Z  1898 | static int lnc_fn5(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+2026-12-24T13:59:47.0800545Z       |            ^~~~~~~
+2026-12-24T14:00:04.5554363Z =[love "boot.lua"]           status=0 function   
+2026-12-24T14:00:04.5554771Z =[love "arg.lua"]            status=0 function   
+2026-12-24T14:00:04.5555109Z =[love "callbacks.lua"]      status=0 function   
+2026-12-24T14:00:04.5555422Z =[love "jitsetup.lua"]       status=0 function   
+2026-12-24T14:00:04.5555726Z =[love "nogame.lua"]         status=0 function   
+2026-12-24T14:00:04.5556039Z =[love "wrap_Event.lua"]     status=0 function   
+2026-12-24T14:00:04.5556352Z =[love "wrap_Math.lua"]      status=0 function   
+2026-12-24T14:00:04.5556665Z =[love "wrap_Graphics.lua"]  status=0 function   
+2026-12-24T14:00:04.5556970Z =[love "Video.lua"]          status=0 function   
+2026-12-24T14:00:04.5557305Z @main.lua                    status=0 function   
+2026-12-24T14:00:04.5557608Z ImageData.lua                named lookup 
+2026-12-24T14:00:04.5557915Z RandomGenerator.lua          named lookup 
+2026-12-24T14:00:04.5558185Z Data.lua                     named lookup 
+2026-12-24T14:00:04.5558449Z SoundData.lua                named lookup 
+2026-12-24T14:00:04.5559049Z @not_compiled.lua            status=3 unable to load @not_compiled.lua: this LuaNC executable was compiled ahead of time and has no run-time loader 
+2026-12-24T14:00:04.5559989Z aot smoke: 0 failures
+2026-12-24T14:00:04.6083087Z CMake Deprecation Warning at CMakeLists.txt:26 (cmake_minimum_required):
+2026-12-24T14:00:04.6084321Z   Compatibility with CMake < 3.10 will be removed from a future version of
+2026-12-24T14:00:04.6084859Z   CMake.
+2026-12-24T14:00:04.6085006Z 
+2026-12-24T14:00:04.6085294Z   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+2026-12-24T14:00:04.6086036Z   to tell CMake that the project requires at least <min> but has been updated
+2026-12-24T14:00:04.6086658Z   to work with policies introduced by <max> or earlier.
+2026-12-24T14:00:04.6087000Z 
+2026-12-24T14:00:04.6087005Z 
+2026-12-24T14:00:06.2830699Z In file included from /usr/include/stdio.h:894,
+2026-12-24T14:00:06.2860855Z                  from /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/src/luanc/backend/c/runtime/luanc_rt.h:24,
+2026-12-24T14:00:06.2890568Z                  from /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/src/luanc/backend/c/runtime/luanc_rt.c:9:
+2026-12-24T14:00:06.2910194Z In function ‘fprintf’,
+2026-12-24T14:00:06.2961026Z     inlined from ‘lnc_closestate’ at /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/src/luanc/backend/c/runtime/luanc_rt.c:741:9:
+2026-12-24T14:00:06.2963004Z /usr/include/x86_64-linux-gnu/bits/stdio2.h:105:10: warning: ‘%-8s’ directive argument is null [-Wformat-overflow=]
+2026-12-24T14:00:06.3010612Z   105 |   return __fprintf_chk (__stream, __USE_FORTIFY_LEVEL - 1, __fmt,
+2026-12-24T14:00:06.3039822Z       |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:06.3059669Z   106 |                         __va_arg_pack ());
+2026-12-24T14:00:06.3079893Z       |                         ~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:09.5571189Z In file included from /usr/include/string.h:535,
+2026-12-24T14:00:09.5590832Z                  from /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/src/luanc/backend/c/runtime/luanc_lib.c:19:
+2026-12-24T14:00:09.5620052Z In function ‘memcpy’,
+2026-12-24T14:00:09.5650789Z     inlined from ‘trace_append_n’ at /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/src/luanc/backend/c/runtime/luanc_lib.c:2885:3,
+2026-12-24T14:00:09.5652851Z     inlined from ‘lib_debug_traceback’ at /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/src/luanc/backend/c/runtime/luanc_lib.c:2922:5:
+2026-12-24T14:00:09.5681351Z /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29:10: warning: ‘__builtin_memcpy’ specified bound 18446744073709551615 exceeds maximum object size 9223372036854775807 [-Wstringop-overflow=]
+2026-12-24T14:00:09.5709852Z    29 |   return __builtin___memcpy_chk (__dest, __src, __len,
+2026-12-24T14:00:09.5739857Z       |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:09.5740645Z    30 |                                  __glibc_objsize0 (__dest));
+2026-12-24T14:00:09.5769918Z       |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:14.5641136Z /home/runner/work/_temp/love/src/libraries/luasocket/libluasocket/options.c: In function ‘opt_meth_setoption’:
+2026-12-24T14:00:14.5670994Z /home/runner/work/_temp/love/src/libraries/luasocket/libluasocket/options.c:41:43: warning: ‘%.35s’ directive writing up to 35 bytes into a region of size 25 [-Wformat-overflow=]
+2026-12-24T14:00:14.5699821Z    41 |         sprintf(msg, "unsupported option `%.35s'", name);
+2026-12-24T14:00:14.5729776Z       |                                           ^~~~~
+2026-12-24T14:00:14.5759767Z In file included from /usr/include/stdio.h:894,
+2026-12-24T14:00:14.5790176Z                  from /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/interop/include/luanc/lnc_aux.h:11,
+2026-12-24T14:00:14.5817449Z                  from /home/runner/work/TermLib/TermLib/quality/.work/interop/compiler/interop/include/lauxlib.h:5,
+2026-12-24T14:00:14.5849976Z                  from /home/runner/work/_temp/love/src/libraries/luasocket/libluasocket/options.c:7:
+2026-12-24T14:00:14.5880717Z /usr/include/x86_64-linux-gnu/bits/stdio2.h:38:10: note: ‘__builtin___sprintf_chk’ output between 22 and 57 bytes into a destination of size 45
+2026-12-24T14:00:14.5909795Z    38 |   return __builtin___sprintf_chk (__s, __USE_FORTIFY_LEVEL - 1,
+2026-12-24T14:00:14.5919698Z       |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:14.5939713Z    39 |                                   __glibc_objsize (__s), __fmt,
+2026-12-24T14:00:14.5969722Z       |                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:14.5999701Z    40 |                                   __va_arg_pack ());
+2026-12-24T14:00:14.6029686Z       |                                   ~~~~~~~~~~~~~~~~~
+2026-12-24T14:00:47.2699910Z /home/runner/work/_temp/love/src/modules/filesystem/physfs/Filesystem.cpp: In member function ‘virtual std::string love::filesystem::physfs::Filesystem::getUserDirectory()’:
+2026-12-24T14:00:47.2730933Z /home/runner/work/_temp/love/src/modules/filesystem/physfs/Filesystem.cpp:540:65: warning: ‘const char* PHYSFS_getUserDir()’ is deprecated [-Wdeprecated-declarations]
+2026-12-24T14:00:47.2759935Z   540 |         static std::string userDir = normalize(PHYSFS_getUserDir());
+2026-12-24T14:00:47.2789781Z       |                                                ~~~~~~~~~~~~~~~~~^~
+2026-12-24T14:00:47.2820045Z In file included from /home/runner/work/_temp/love/src/modules/filesystem/physfs/File.h:29,
+2026-12-24T14:00:47.2850358Z                  from /home/runner/work/_temp/love/src/modules/filesystem/physfs/Filesystem.cpp:29:
+2026-12-24T14:00:47.2879951Z /home/runner/work/_temp/love/src/libraries/physfs/physfs.h:822:25: note: declared here
+2026-12-24T14:00:47.2909862Z   822 | PHYSFS_DECL const char *PHYSFS_getUserDir(void) PHYSFS_DEPRECATED;
+2026-12-24T14:00:47.2939634Z       |                         ^~~~~~~~~~~~~~~~~
+2026-12-24T14:01:32.7509763Z executable: /home/runner/work/_temp/love-build/build/love
+2026-12-24T14:01:35.8243114Z window: 6291478
+2026-12-24T14:01:43.3331270Z --- game stdout
+2026-12-24T14:01:43.3344271Z LOVE Native run: reason=escape frames=4693 elapsed=7.602 keys=5 moves=3 bounces=3 ball=521.9,393.7 paddle=439.3 paddle_start=270.0 poison=rejected
+2026-12-24T14:01:43.3344995Z 
+2026-12-24T14:01:43.3345432Z --- game stderr
+2026-12-24T14:01:43.3408375Z --- run.log
+2026-12-24T14:01:43.3420980Z reason=escape frames=4693 elapsed=7.602 keys=5 moves=3 bounces=3 ball=521.9,393.7 paddle=439.3 paddle_start=270.0 poison=rejected
+2026-12-24T14:01:43.3504474Z input: 3 key moves, paddle 270.0 -> 439.3
+2026-12-24T14:01:43.3520600Z strict AOT: love.filesystem.load of an uncompiled module rejected
+2026-12-24T14:01:43.3846894Z capture /home/runner/work/_temp/love-build/home/.local/share/love/gamedata/frame.png: 236 unique colors
+2026-12-24T14:01:43.4194210Z X11 screenshot: 737 unique colors
+2026-12-24T14:01:43.4355736Z [ok]   the executable exists
+2026-12-24T14:01:43.4523011Z [ok]   no Lua library in ldd
+2026-12-24T14:01:43.4569553Z [ok]   the build's own engine library is linked (libliblove.so)
+2026-12-24T14:01:43.5112523Z [ok]   the C API is provided by this build
+2026-12-24T14:01:43.5613420Z [ok]   no PUC Lua VM or LuaJIT symbols in love
+2026-12-24T14:01:43.6262737Z [ok]   no PUC Lua VM or LuaJIT symbols in libliblove.so
+2026-12-24T14:01:43.6328877Z [ok]   no Lua bytecode signature
+2026-12-24T14:01:43.6372002Z [ok]   no game source text (marker: LOVE Native L1 fixture: a small but comp...)
+2026-12-24T14:01:43.8317766Z [ok]   AOT-compiled functions are present as code (13189 references)
+2026-12-24T14:01:43.8356088Z [ok]   the AOT build identity is embedded (love-native love_native_l1 love=11.5)
+2026-12-24T14:01:43.8356831Z --- dynamic dependencies
+2026-12-24T14:01:43.8485508Z 	linux-vdso.so.1 (0x00007ffcf9769000)
+2026-12-24T14:01:43.8486316Z 	libliblove.so => /home/runner/work/_temp/love-build/build/libliblove.so (0x00007fec97a00000)
+2026-12-24T14:01:43.8487291Z 	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007fec97600000)
+2026-12-24T14:01:43.8488062Z 	libSDL2-2.0.so.0 => /lib/x86_64-linux-gnu/libSDL2-2.0.so.0 (0x00007fec97860000)
+2026-12-24T14:01:43.8489038Z 	libfreetype.so.6 => /lib/x86_64-linux-gnu/libfreetype.so.6 (0x00007fec97538000)
+2026-12-24T14:01:43.8490165Z 	libopenal.so.1 => /lib/x86_64-linux-gnu/libopenal.so.1 (0x00007fec97450000)
+2026-12-24T14:01:43.8490992Z 	libmodplug.so.1 => /lib/x86_64-linux-gnu/libmodplug.so.1 (0x00007fec972c0000)
+2026-12-24T14:01:43.8491908Z 	libtheoradec.so.1 => /lib/x86_64-linux-gnu/libtheoradec.so.1 (0x00007fec98006000)
+2026-12-24T14:01:43.8492570Z 	libvorbisfile.so.3 => /lib/x86_64-linux-gnu/libvorbisfile.so.3 (0x00007fec97ffb000)
+2026-12-24T14:01:43.8493123Z 	libogg.so.0 => /lib/x86_64-linux-gnu/libogg.so.0 (0x00007fec97ff0000)
+2026-12-24T14:01:43.8493586Z 	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007fec97fd4000)
+2026-12-24T14:01:43.8494121Z 	libmpg123.so.0 => /lib/x86_64-linux-gnu/libmpg123.so.0 (0x00007fec97264000)
+2026-12-24T14:01:43.8495057Z 	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007fec97000000)
+2026-12-24T14:01:43.8495775Z 	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007fec96f19000)
+2026-12-24T14:01:43.8496246Z 	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007fec97fb2000)
+2026-12-24T14:01:43.8496684Z 	/lib64/ld-linux-x86-64.so.2 (0x00007fec9817c000)
+2026-12-24T14:01:43.8497100Z 	libasound.so.2 => /lib/x86_64-linux-gnu/libasound.so.2 (0x00007fec96e16000)
+2026-12-24T14:01:43.8497866Z 	libpulse.so.0 => /lib/x86_64-linux-gnu/libpulse.so.0 (0x00007fec96dc1000)
+2026-12-24T14:01:43.8498342Z 	libX11.so.6 => /lib/x86_64-linux-gnu/libX11.so.6 (0x00007fec96c81000)
+2026-12-24T14:01:43.8498929Z 	libXext.so.6 => /lib/x86_64-linux-gnu/libXext.so.6 (0x00007fec9784b000)
+2026-12-24T14:01:43.8499649Z 	libXcursor.so.1 => /lib/x86_64-linux-gnu/libXcursor.so.1 (0x00007fec9783f000)
+2026-12-24T14:01:43.8500137Z 	libXinerama.so.1 => /lib/x86_64-linux-gnu/libXinerama.so.1 (0x00007fec97fab000)
+2026-12-24T14:01:43.8500584Z 	libXi.so.6 => /lib/x86_64-linux-gnu/libXi.so.6 (0x00007fec9782b000)
+2026-12-24T14:01:43.8501013Z 	libXfixes.so.3 => /lib/x86_64-linux-gnu/libXfixes.so.3 (0x00007fec9725c000)
+2026-12-24T14:01:43.8501461Z 	libXrandr.so.2 => /lib/x86_64-linux-gnu/libXrandr.so.2 (0x00007fec9724f000)
+2026-12-24T14:01:43.8501897Z 	libXss.so.1 => /lib/x86_64-linux-gnu/libXss.so.1 (0x00007fec9724a000)
+2026-12-24T14:01:43.8502332Z 	libXxf86vm.so.1 => /lib/x86_64-linux-gnu/libXxf86vm.so.1 (0x00007fec97243000)
+2026-12-24T14:01:43.8502776Z 	libdrm.so.2 => /lib/x86_64-linux-gnu/libdrm.so.2 (0x00007fec9722d000)
+2026-12-24T14:01:43.8503184Z 	libgbm.so.1 => /lib/x86_64-linux-gnu/libgbm.so.1 (0x00007fec96c70000)
+2026-12-24T14:01:43.8503660Z 	libwayland-egl.so.1 => /lib/x86_64-linux-gnu/libwayland-egl.so.1 (0x00007fec96c6b000)
+2026-12-24T14:01:43.8504217Z 	libwayland-client.so.0 => /lib/x86_64-linux-gnu/libwayland-client.so.0 (0x00007fec96c5a000)
+2026-12-24T14:01:43.8504788Z 	libwayland-cursor.so.0 => /lib/x86_64-linux-gnu/libwayland-cursor.so.0 (0x00007fec96c50000)
+2026-12-24T14:01:43.8505324Z 	libxkbcommon.so.0 => /lib/x86_64-linux-gnu/libxkbcommon.so.0 (0x00007fec96c09000)
+2026-12-24T14:01:43.8505817Z 	libdecor-0.so.0 => /lib/x86_64-linux-gnu/libdecor-0.so.0 (0x00007fec96bff000)
+2026-12-24T14:01:43.8506282Z 	libpng16.so.16 => /lib/x86_64-linux-gnu/libpng16.so.16 (0x00007fec96bc4000)
+2026-12-24T14:01:43.8506760Z 	libbrotlidec.so.1 => /lib/x86_64-linux-gnu/libbrotlidec.so.1 (0x00007fec96bb6000)
+2026-12-24T14:01:43.8507239Z 	libsndio.so.7 => /lib/x86_64-linux-gnu/libsndio.so.7 (0x00007fec96ba2000)
+2026-12-24T14:01:43.8507678Z 	libcairo.so.2 => /lib/x86_64-linux-gnu/libcairo.so.2 (0x00007fec96a7a000)
+2026-12-24T14:01:43.8508130Z 	libvorbis.so.0 => /lib/x86_64-linux-gnu/libvorbis.so.0 (0x00007fec96a4d000)
+2026-12-24T14:01:43.8508714Z 	libpulsecommon-15.99.so => /usr/lib/x86_64-linux-gnu/pulseaudio/libpulsecommon-15.99.so (0x00007fec969c8000)
+2026-12-24T14:01:43.8509570Z 	libdbus-1.so.3 => /lib/x86_64-linux-gnu/libdbus-1.so.3 (0x00007fec9697a000)
+2026-12-24T14:01:43.8510019Z 	libxcb.so.1 => /lib/x86_64-linux-gnu/libxcb.so.1 (0x00007fec9694e000)
+2026-12-24T14:01:43.8510465Z 	libXrender.so.1 => /lib/x86_64-linux-gnu/libXrender.so.1 (0x00007fec96941000)
+2026-12-24T14:01:43.8510992Z 	libwayland-server.so.0 => /lib/x86_64-linux-gnu/libwayland-server.so.0 (0x00007fec9692b000)
+2026-12-24T14:01:43.8511506Z 	libexpat.so.1 => /lib/x86_64-linux-gnu/libexpat.so.1 (0x00007fec968f8000)
+2026-12-24T14:01:43.8511978Z 	libxcb-randr.so.0 => /lib/x86_64-linux-gnu/libxcb-randr.so.0 (0x00007fec968e5000)
+2026-12-24T14:01:43.8512440Z 	libffi.so.8 => /lib/x86_64-linux-gnu/libffi.so.8 (0x00007fec968d6000)
+2026-12-24T14:01:43.8512923Z 	libbrotlicommon.so.1 => /lib/x86_64-linux-gnu/libbrotlicommon.so.1 (0x00007fec968b3000)
+2026-12-24T14:01:43.8513409Z 	libbsd.so.0 => /lib/x86_64-linux-gnu/libbsd.so.0 (0x00007fec9689b000)
+2026-12-24T14:01:43.8513852Z 	libpixman-1.so.0 => /lib/x86_64-linux-gnu/libpixman-1.so.0 (0x00007fec967f0000)
+2026-12-24T14:01:43.8514350Z 	libfontconfig.so.1 => /lib/x86_64-linux-gnu/libfontconfig.so.1 (0x00007fec967a6000)
+2026-12-24T14:01:43.8514843Z 	libxcb-shm.so.0 => /lib/x86_64-linux-gnu/libxcb-shm.so.0 (0x00007fec9679f000)
+2026-12-24T14:01:43.8515352Z 	libxcb-render.so.0 => /lib/x86_64-linux-gnu/libxcb-render.so.0 (0x00007fec96790000)
+2026-12-24T14:01:43.8515855Z 	libsndfile.so.1 => /lib/x86_64-linux-gnu/libsndfile.so.1 (0x00007fec96711000)
+2026-12-24T14:01:43.8516346Z 	libX11-xcb.so.1 => /lib/x86_64-linux-gnu/libX11-xcb.so.1 (0x00007fec9670c000)
+2026-12-24T14:01:43.8516987Z 	libsystemd.so.0 => /lib/x86_64-linux-gnu/libsystemd.so.0 (0x00007fec96645000)
+2026-12-24T14:01:43.8517476Z 	libasyncns.so.0 => /lib/x86_64-linux-gnu/libasyncns.so.0 (0x00007fec9663d000)
+2026-12-24T14:01:43.8518097Z 	libapparmor.so.1 => /lib/x86_64-linux-gnu/libapparmor.so.1 (0x00007fec96626000)
+2026-12-24T14:01:43.8518563Z 	libXau.so.6 => /lib/x86_64-linux-gnu/libXau.so.6 (0x00007fec96620000)
+2026-12-24T14:01:43.8519000Z 	libXdmcp.so.6 => /lib/x86_64-linux-gnu/libXdmcp.so.6 (0x00007fec96618000)
+2026-12-24T14:01:43.8519635Z 	libmd.so.0 => /lib/x86_64-linux-gnu/libmd.so.0 (0x00007fec9660b000)
+2026-12-24T14:01:43.8520071Z 	libuuid.so.1 => /lib/x86_64-linux-gnu/libuuid.so.1 (0x00007fec96602000)
+2026-12-24T14:01:43.8520771Z 	libFLAC.so.8 => /lib/x86_64-linux-gnu/libFLAC.so.8 (0x00007fec965c4000)
+2026-12-24T14:01:43.8530726Z 	libvorbisenc.so.2 => /lib/x86_64-linux-gnu/libvorbisenc.so.2 (0x00007fec96519000)
+2026-12-24T14:01:43.8531657Z 	libopus.so.0 => /lib/x86_64-linux-gnu/libopus.so.0 (0x00007fec964bb000)
+2026-12-24T14:01:43.8532335Z 	liblzma.so.5 => /lib/x86_64-linux-gnu/liblzma.so.5 (0x00007fec96490000)
+2026-12-24T14:01:43.8533102Z 	libzstd.so.1 => /lib/x86_64-linux-gnu/libzstd.so.1 (0x00007fec963c1000)
+2026-12-24T14:01:43.8533786Z 	liblz4.so.1 => /lib/x86_64-linux-gnu/liblz4.so.1 (0x00007fec963a1000)
+2026-12-24T14:01:43.8534451Z 	libcap.so.2 => /lib/x86_64-linux-gnu/libcap.so.2 (0x00007fec96394000)
+2026-12-24T14:01:43.8535116Z 	libgcrypt.so.20 => /lib/x86_64-linux-gnu/libgcrypt.so.20 (0x00007fec96254000)
+2026-12-24T14:01:43.8535660Z 	libgpg-error.so.0 => /lib/x86_64-linux-gnu/libgpg-error.so.0 (0x00007fec9622e000)
+2026-12-24T14:01:43.8536233Z love-native audit: passed
+2026-12-24T14:01:43.8543254Z LOVE Native L1: window, rendering, input, update and clean exit verified
+2026-12-24T14:01:44.6157397Z love_aot: wrote /home/runner/work/_temp/love-build/l2/love_aot_l2.c (15 modules, 1 game modules)
+2026-12-24T14:01:44.6191632Z love-native love_native_l2 love=11.5 commit=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a optimize=1 target=linux-x86_64 compiler=0.1.0-alpha.1 abi=luanc-dynamic-6 runtime=e15efcb726b4e995
+2026-12-24T14:01:44.6192765Z module script:boot.lua                          98bd117517a0ac99    10725
+2026-12-24T14:01:44.6193349Z module script:arg.lua                           8fdd06b325690de7     4042
+2026-12-24T14:01:44.6193903Z module script:callbacks.lua                     7a89465af2340789     8726
+2026-12-24T14:01:44.6194448Z module script:jitsetup.lua                      539b399688e9a5b0     2921
+2026-12-24T14:01:44.6194994Z module script:nogame.lua                        1818e392dbee38a7   214415
+2026-12-24T14:01:44.6195542Z module script:wrap_Event.lua                    bad901c42272ff88     1141
+2026-12-24T14:01:44.6196100Z module script:wrap_Math.lua                     f3d4f09d6d000eca     4105
+2026-12-24T14:01:44.6196670Z module script:wrap_Graphics.lua                 c5865be31edd66e6     1762
+2026-12-24T14:01:44.6197240Z module script:wrap_GraphicsShader.lua           433eb997aae84144    16220
+2026-12-24T14:01:44.6197791Z module script:Video.lua                         06dff5dc4700061d     1615
+2026-12-24T14:01:44.6198319Z module script:ImageData.lua                     f187151f6d6338e5    15208
+2026-12-24T14:01:44.6198877Z module script:RandomGenerator.lua               7724af6dd81ad792     3293
+2026-12-24T14:01:44.6199803Z module script:Data.lua                          ebe79e917a5a71bd     1798
+2026-12-24T14:01:44.6200367Z module script:SoundData.lua                     31ff928391ebcde1     5078
+2026-12-24T14:01:44.6200849Z module game:main.lua                            fa31da09dca0bd59    14239
+2026-12-24T14:01:44.6201290Z asset  assets/blip.wav                          d082c167611bb7ef     5336
+2026-12-24T14:01:44.6201741Z asset  assets/music.wav                         3d88c0a1fd258624   176444
+2026-12-24T14:01:44.6202192Z asset  assets/sheet.png                         b21c07e119b3161c     4180
+2026-12-24T14:01:44.6202656Z asset  assets/sprites.png                       f15019cb51efceee     4196
+2026-12-24T14:01:44.6255546Z CMake Deprecation Warning at CMakeLists.txt:26 (cmake_minimum_required):
+2026-12-24T14:01:44.6256142Z   Compatibility with CMake < 3.10 will be removed from a future version of
+2026-12-24T14:01:44.6256695Z   CMake.
+2026-12-24T14:01:44.6256806Z 
+2026-12-24T14:01:44.6257020Z   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+2026-12-24T14:01:44.6257541Z   to tell CMake that the project requires at least <min> but has been updated
+2026-12-24T14:01:44.6257989Z   to work with policies introduced by <max> or earlier.
+2026-12-24T14:01:44.6258231Z 
+2026-12-24T14:01:44.6258235Z 
+2026-12-24T14:01:44.8316327Z [  0%] Built target love_3p_ddsparse
+2026-12-24T14:01:44.8317205Z [  0%] Built target love_3p_lodepng
+2026-12-24T14:01:44.8379374Z [  2%] Built target luanc
+2026-12-24T14:01:44.8444105Z [  2%] Built target love_3p_noise1234
+2026-12-24T14:01:44.8444918Z [  3%] Built target love_3p_lz4
+2026-12-24T14:01:44.8577499Z [  4%] Built target love_3p_wuff
+2026-12-24T14:01:44.8587369Z [  5%] Built target love_3p_xxhash
+2026-12-24T14:01:44.8626872Z [ 11%] Built target love_3p_physfs
+2026-12-24T14:01:44.8730003Z [ 12%] Built target love_3p_glad
+2026-12-24T14:01:44.8774794Z [ 24%] Built target love_3p_box2d
+2026-12-24T14:01:44.8797843Z [ 27%] Built target love_3p_enet
+2026-12-24T14:01:44.8865714Z [ 28%] Built target love_3p_lua53
+2026-12-24T14:01:44.8917944Z [ 33%] Built target love_3p_luasocket
+2026-12-24T14:01:44.9246231Z [ 41%] Built target love_3p_glslang
+2026-12-24T14:01:45.1749770Z [ 99%] Built target liblove
+2026-12-24T14:01:45.1877692Z [ 99%] Building C object CMakeFiles/love.dir/home/runner/work/_temp/love-build/l2/love_aot_l2.c.o
+2026-12-24T14:01:56.8471114Z [ 99%] Linking CXX executable love
+2026-12-24T14:01:56.9667199Z [100%] Built target love
+2026-12-24T14:01:57.0436807Z assets: blip.wav music.wav sheet.png sprites.png match their generator
+2026-12-24T14:01:58.0848341Z startup native:    1.03 s to window
+2026-12-24T14:02:08.0509536Z startup native:    1.02 s to window
+2026-12-24T14:02:16.9985959Z persistence: score 25 saved by run 1, loaded by run 2 (25)
+2026-12-24T14:02:19.1141137Z package: 28M portable tree, runs from its own directory
+2026-12-24T14:02:20.1476938Z startup reference: 1.02 s to window
+2026-12-24T14:02:29.0178538Z reason=escape frames=2243 elapsed=8.968 score=21 collected=21 spawned=55 contacts=181 anim_frames=73 image=32x32 sheet_frames=4 quad_viewport=16x16 canvas=true canvas_pixels=376 shader=true shader_uniform=true font_sizes=2 text_width=87 audio_blips=21 music=true music_tell=1.64 resources_released=true physics_bodies=59 keys=7 mouse_moves=1 clicks=1 resizes=1 resize_last=800x600 highscore_loaded=0 ship=405,440 saved=true
+2026-12-24T14:02:29.0799043Z reference comparison: the same capabilities are exercised under LÖVE LOVE 11.3 (Mysterious Mysteries)
+2026-12-24T14:02:29.0860554Z frame cost native      2234 frames in  8.972 s =   4.02 ms/frame
+2026-12-24T14:02:29.0923764Z frame cost reference   2243 frames in  8.968 s =   4.00 ms/frame
+2026-12-24T14:02:29.1322537Z capture /home/runner/work/_temp/love-build/l2/native1.screen.png: 2440 unique colors
+2026-12-24T14:02:29.1708718Z capture /home/runner/work/_temp/love-build/l2/native1.frame.png: 2096 unique colors
+2026-12-24T14:02:29.2095730Z capture /home/runner/work/_temp/love-build/l2/reference.screen.png: 2576 unique colors
+2026-12-24T14:02:29.2260795Z [ok]   the executable exists
+2026-12-24T14:02:29.2411434Z [ok]   no Lua library in ldd
+2026-12-24T14:02:29.2456784Z [ok]   the build's own engine library is linked (libliblove.so)
+2026-12-24T14:02:29.2990403Z [ok]   the C API is provided by this build
+2026-12-24T14:02:29.3460224Z [ok]   no PUC Lua VM or LuaJIT symbols in love
+2026-12-24T14:02:29.4093184Z [ok]   no PUC Lua VM or LuaJIT symbols in libliblove.so
+2026-12-24T14:02:29.4158977Z [ok]   no Lua bytecode signature
+2026-12-24T14:02:29.4202433Z [ok]   no game source text (marker: LOVE Native L2 fixture: a second, playab...)
+2026-12-24T14:02:29.6308182Z [ok]   AOT-compiled functions are present as code (14141 references)
+2026-12-24T14:02:29.6346398Z [ok]   the AOT build identity is embedded (love-native love_native_l2 love=11.5)
+2026-12-24T14:02:29.6347962Z --- dynamic dependencies
+2026-12-24T14:02:29.6475926Z 	linux-vdso.so.1 (0x00007ffde23fd000)
+2026-12-24T14:02:29.6476782Z 	libliblove.so => /home/runner/work/_temp/love-build/build/libliblove.so (0x00007f9afa400000)
+2026-12-24T14:02:29.6477627Z 	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f9afa000000)
+2026-12-24T14:02:29.6478106Z 	libSDL2-2.0.so.0 => /lib/x86_64-linux-gnu/libSDL2-2.0.so.0 (0x00007f9afa260000)
+2026-12-24T14:02:29.6478617Z 	libfreetype.so.6 => /lib/x86_64-linux-gnu/libfreetype.so.6 (0x00007f9afaa58000)
+2026-12-24T14:02:29.6479281Z 	libopenal.so.1 => /lib/x86_64-linux-gnu/libopenal.so.1 (0x00007f9af9f18000)
+2026-12-24T14:02:29.6479850Z 	libmodplug.so.1 => /lib/x86_64-linux-gnu/libmodplug.so.1 (0x00007f9af9d88000)
+2026-12-24T14:02:29.6480344Z 	libtheoradec.so.1 => /lib/x86_64-linux-gnu/libtheoradec.so.1 (0x00007f9afaa38000)
+2026-12-24T14:02:29.6480868Z 	libvorbisfile.so.3 => /lib/x86_64-linux-gnu/libvorbisfile.so.3 (0x00007f9afaa2d000)
+2026-12-24T14:02:29.6481356Z 	libogg.so.0 => /lib/x86_64-linux-gnu/libogg.so.0 (0x00007f9afaa22000)
+2026-12-24T14:02:29.6482039Z 	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f9afaa06000)
+2026-12-24T14:02:29.6482781Z 	libmpg123.so.0 => /lib/x86_64-linux-gnu/libmpg123.so.0 (0x00007f9afa9aa000)
+2026-12-24T14:02:29.6483575Z 	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f9af9a00000)
+2026-12-24T14:02:29.6484302Z 	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f9af9ca1000)
+2026-12-24T14:02:29.6485010Z 	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f9afa240000)
+2026-12-24T14:02:29.6485673Z 	/lib64/ld-linux-x86-64.so.2 (0x00007f9afac91000)
+2026-12-24T14:02:29.6486198Z 	libasound.so.2 => /lib/x86_64-linux-gnu/libasound.so.2 (0x00007f9af98fd000)
+2026-12-24T14:02:29.6486653Z 	libpulse.so.0 => /lib/x86_64-linux-gnu/libpulse.so.0 (0x00007f9af9c4c000)
+2026-12-24T14:02:29.6487087Z 	libX11.so.6 => /lib/x86_64-linux-gnu/libX11.so.6 (0x00007f9af97bd000)
+2026-12-24T14:02:29.6487510Z 	libXext.so.6 => /lib/x86_64-linux-gnu/libXext.so.6 (0x00007f9afa229000)
+2026-12-24T14:02:29.6487979Z 	libXcursor.so.1 => /lib/x86_64-linux-gnu/libXcursor.so.1 (0x00007f9af9c40000)
+2026-12-24T14:02:29.6488480Z 	libXinerama.so.1 => /lib/x86_64-linux-gnu/libXinerama.so.1 (0x00007f9af9c3b000)
+2026-12-24T14:02:29.6488935Z 	libXi.so.6 => /lib/x86_64-linux-gnu/libXi.so.6 (0x00007f9af97a9000)
+2026-12-24T14:02:29.6489802Z 	libXfixes.so.3 => /lib/x86_64-linux-gnu/libXfixes.so.3 (0x00007f9af9c33000)
+2026-12-24T14:02:29.6490355Z 	libXrandr.so.2 => /lib/x86_64-linux-gnu/libXrandr.so.2 (0x00007f9af979c000)
+2026-12-24T14:02:29.6490831Z 	libXss.so.1 => /lib/x86_64-linux-gnu/libXss.so.1 (0x00007f9af9c2c000)
+2026-12-24T14:02:29.6491297Z 	libXxf86vm.so.1 => /lib/x86_64-linux-gnu/libXxf86vm.so.1 (0x00007f9af9795000)
+2026-12-24T14:02:29.6491752Z 	libdrm.so.2 => /lib/x86_64-linux-gnu/libdrm.so.2 (0x00007f9af977f000)
+2026-12-24T14:02:29.6492171Z 	libgbm.so.1 => /lib/x86_64-linux-gnu/libgbm.so.1 (0x00007f9af976e000)
+2026-12-24T14:02:29.6492650Z 	libwayland-egl.so.1 => /lib/x86_64-linux-gnu/libwayland-egl.so.1 (0x00007f9af9769000)
+2026-12-24T14:02:29.6493218Z 	libwayland-client.so.0 => /lib/x86_64-linux-gnu/libwayland-client.so.0 (0x00007f9af9758000)
+2026-12-24T14:02:29.6493796Z 	libwayland-cursor.so.0 => /lib/x86_64-linux-gnu/libwayland-cursor.so.0 (0x00007f9af974c000)
+2026-12-24T14:02:29.6494338Z 	libxkbcommon.so.0 => /lib/x86_64-linux-gnu/libxkbcommon.so.0 (0x00007f9af9705000)
+2026-12-24T14:02:29.6494842Z 	libdecor-0.so.0 => /lib/x86_64-linux-gnu/libdecor-0.so.0 (0x00007f9af96fb000)
+2026-12-24T14:02:29.6495311Z 	libpng16.so.16 => /lib/x86_64-linux-gnu/libpng16.so.16 (0x00007f9af96c0000)
+2026-12-24T14:02:29.6495794Z 	libbrotlidec.so.1 => /lib/x86_64-linux-gnu/libbrotlidec.so.1 (0x00007f9af96b2000)
+2026-12-24T14:02:29.6496271Z 	libsndio.so.7 => /lib/x86_64-linux-gnu/libsndio.so.7 (0x00007f9af969c000)
+2026-12-24T14:02:29.6496933Z 	libcairo.so.2 => /lib/x86_64-linux-gnu/libcairo.so.2 (0x00007f9af9574000)
+2026-12-24T14:02:29.6497388Z 	libvorbis.so.0 => /lib/x86_64-linux-gnu/libvorbis.so.0 (0x00007f9af9547000)
+2026-12-24T14:02:29.6498110Z 	libpulsecommon-15.99.so => /usr/lib/x86_64-linux-gnu/pulseaudio/libpulsecommon-15.99.so (0x00007f9af94c2000)
+2026-12-24T14:02:29.6498703Z 	libdbus-1.so.3 => /lib/x86_64-linux-gnu/libdbus-1.so.3 (0x00007f9af9474000)
+2026-12-24T14:02:29.6499356Z 	libxcb.so.1 => /lib/x86_64-linux-gnu/libxcb.so.1 (0x00007f9af9448000)
+2026-12-24T14:02:29.6499834Z 	libXrender.so.1 => /lib/x86_64-linux-gnu/libXrender.so.1 (0x00007f9af943b000)
+2026-12-24T14:02:29.6500370Z 	libwayland-server.so.0 => /lib/x86_64-linux-gnu/libwayland-server.so.0 (0x00007f9af9425000)
+2026-12-24T14:02:29.6500885Z 	libexpat.so.1 => /lib/x86_64-linux-gnu/libexpat.so.1 (0x00007f9af93f2000)
+2026-12-24T14:02:29.6501354Z 	libxcb-randr.so.0 => /lib/x86_64-linux-gnu/libxcb-randr.so.0 (0x00007f9af93df000)
+2026-12-24T14:02:29.6501812Z 	libffi.so.8 => /lib/x86_64-linux-gnu/libffi.so.8 (0x00007f9af93d0000)
+2026-12-24T14:02:29.6502296Z 	libbrotlicommon.so.1 => /lib/x86_64-linux-gnu/libbrotlicommon.so.1 (0x00007f9af93ad000)
+2026-12-24T14:02:29.6502806Z 	libbsd.so.0 => /lib/x86_64-linux-gnu/libbsd.so.0 (0x00007f9af9395000)
+2026-12-24T14:02:29.6503259Z 	libpixman-1.so.0 => /lib/x86_64-linux-gnu/libpixman-1.so.0 (0x00007f9af92ea000)
+2026-12-24T14:02:29.6503774Z 	libfontconfig.so.1 => /lib/x86_64-linux-gnu/libfontconfig.so.1 (0x00007f9af92a0000)
+2026-12-24T14:02:29.6504284Z 	libxcb-shm.so.0 => /lib/x86_64-linux-gnu/libxcb-shm.so.0 (0x00007f9af9299000)
+2026-12-24T14:02:29.6504787Z 	libxcb-render.so.0 => /lib/x86_64-linux-gnu/libxcb-render.so.0 (0x00007f9af928a000)
+2026-12-24T14:02:29.6505297Z 	libsndfile.so.1 => /lib/x86_64-linux-gnu/libsndfile.so.1 (0x00007f9af920b000)
+2026-12-24T14:02:29.6505770Z 	libX11-xcb.so.1 => /lib/x86_64-linux-gnu/libX11-xcb.so.1 (0x00007f9af9206000)
+2026-12-24T14:02:29.6506235Z 	libsystemd.so.0 => /lib/x86_64-linux-gnu/libsystemd.so.0 (0x00007f9af913f000)
+2026-12-24T14:02:29.6506706Z 	libasyncns.so.0 => /lib/x86_64-linux-gnu/libasyncns.so.0 (0x00007f9af9137000)
+2026-12-24T14:02:29.6507192Z 	libapparmor.so.1 => /lib/x86_64-linux-gnu/libapparmor.so.1 (0x00007f9af9120000)
+2026-12-24T14:02:29.6507653Z 	libXau.so.6 => /lib/x86_64-linux-gnu/libXau.so.6 (0x00007f9af911a000)
+2026-12-24T14:02:29.6508083Z 	libXdmcp.so.6 => /lib/x86_64-linux-gnu/libXdmcp.so.6 (0x00007f9af9112000)
+2026-12-24T14:02:29.6508514Z 	libmd.so.0 => /lib/x86_64-linux-gnu/libmd.so.0 (0x00007f9af9105000)
+2026-12-24T14:02:29.6508931Z 	libuuid.so.1 => /lib/x86_64-linux-gnu/libuuid.so.1 (0x00007f9af90fc000)
+2026-12-24T14:02:29.6509577Z 	libFLAC.so.8 => /lib/x86_64-linux-gnu/libFLAC.so.8 (0x00007f9af90be000)
+2026-12-24T14:02:29.6510039Z 	libvorbisenc.so.2 => /lib/x86_64-linux-gnu/libvorbisenc.so.2 (0x00007f9af9013000)
+2026-12-24T14:02:29.6510502Z 	libopus.so.0 => /lib/x86_64-linux-gnu/libopus.so.0 (0x00007f9af8fb5000)
+2026-12-24T14:02:29.6510917Z 	liblzma.so.5 => /lib/x86_64-linux-gnu/liblzma.so.5 (0x00007f9af8f8a000)
+2026-12-24T14:02:29.6511344Z 	libzstd.so.1 => /lib/x86_64-linux-gnu/libzstd.so.1 (0x00007f9af8ebb000)
+2026-12-24T14:02:29.6511762Z 	liblz4.so.1 => /lib/x86_64-linux-gnu/liblz4.so.1 (0x00007f9af8e9b000)
+2026-12-24T14:02:29.6512174Z 	libcap.so.2 => /lib/x86_64-linux-gnu/libcap.so.2 (0x00007f9af8e8e000)
+2026-12-24T14:02:29.6512617Z 	libgcrypt.so.20 => /lib/x86_64-linux-gnu/libgcrypt.so.20 (0x00007f9af8d4e000)
+2026-12-24T14:02:29.6513106Z 	libgpg-error.so.0 => /lib/x86_64-linux-gnu/libgpg-error.so.0 (0x00007f9af8d28000)
+2026-12-24T14:02:29.6513510Z love-native audit: passed
+2026-12-24T14:02:29.6532073Z LOVE Native L2: graphics, audio, physics, input, resize and persistence verified
+2026-12-24T14:02:30.2586373Z love_aot: wrote /home/runner/work/_temp/love-build/l3/love_aot_l3.c (17 modules, 3 game modules)
+2026-12-24T14:02:30.2665334Z love-native love_native_l3 love=11.5 commit=6eb8d546736d5915a8b5af30b2cf33456dfdcb1a optimize=1 target=linux-x86_64 compiler=0.1.0-alpha.1 abi=luanc-dynamic-6 runtime=e15efcb726b4e995
+2026-12-24T14:02:30.2667008Z module script:boot.lua                          98bd117517a0ac99    10725
+2026-12-24T14:02:30.2667899Z module script:arg.lua                           8fdd06b325690de7     4042
+2026-12-24T14:02:30.2668583Z module script:callbacks.lua                     7a89465af2340789     8726
+2026-12-24T14:02:30.2669492Z module script:jitsetup.lua                      539b399688e9a5b0     2921
+2026-12-24T14:02:30.2670192Z module script:nogame.lua                        1818e392dbee38a7   214415
+2026-12-24T14:02:30.2670872Z module script:wrap_Event.lua                    bad901c42272ff88     1141
+2026-12-24T14:02:30.2671562Z module script:wrap_Math.lua                     f3d4f09d6d000eca     4105
+2026-12-24T14:02:30.2672266Z module script:wrap_Graphics.lua                 c5865be31edd66e6     1762
+2026-12-24T14:02:30.2673055Z module script:wrap_GraphicsShader.lua           433eb997aae84144    16220
+2026-12-24T14:02:30.2673813Z module script:Video.lua                         06dff5dc4700061d     1615
+2026-12-24T14:02:30.2674533Z module script:ImageData.lua                     f187151f6d6338e5    15208
+2026-12-24T14:02:30.2675293Z module script:RandomGenerator.lua               7724af6dd81ad792     3293
+2026-12-24T14:02:30.2676046Z module script:Data.lua                          ebe79e917a5a71bd     1798
+2026-12-24T14:02:30.2676744Z module script:SoundData.lua                     31ff928391ebcde1     5078
+2026-12-24T14:02:30.2677479Z module game:failing.lua                         59e0523879e4c6c3      104
+2026-12-24T14:02:30.2678186Z module game:main.lua                            48b642a92c4b7c0a     5490
+2026-12-24T14:02:30.2678889Z module game:worker.lua                          814297a39e3ed87c      391
+2026-12-24T14:02:30.2729524Z CMake Deprecation Warning at CMakeLists.txt:26 (cmake_minimum_required):
+2026-12-24T14:02:30.2730454Z   Compatibility with CMake < 3.10 will be removed from a future version of
+2026-12-24T14:02:30.2731110Z   CMake.
+2026-12-24T14:02:30.2731293Z 
+2026-12-24T14:02:30.2731659Z   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+2026-12-24T14:02:30.2732549Z   to tell CMake that the project requires at least <min> but has been updated
+2026-12-24T14:02:30.2733328Z   to work with policies introduced by <max> or earlier.
+2026-12-24T14:02:30.2733740Z 
+2026-12-24T14:02:30.2733747Z 
+2026-12-24T14:02:30.4822890Z [  0%] Built target love_3p_ddsparse
+2026-12-24T14:02:30.4825913Z [  0%] Built target love_3p_lodepng
+2026-12-24T14:02:30.4900498Z [  2%] Built target luanc
+2026-12-24T14:02:30.4961634Z [  2%] Built target love_3p_noise1234
+2026-12-24T14:02:30.4989842Z [  3%] Built target love_3p_lz4
+2026-12-24T14:02:30.5099955Z [  4%] Built target love_3p_xxhash
+2026-12-24T14:02:30.5110958Z [  5%] Built target love_3p_wuff
+2026-12-24T14:02:30.5123265Z [ 11%] Built target love_3p_physfs
+2026-12-24T14:02:30.5282250Z [ 12%] Built target love_3p_glad
+2026-12-24T14:02:30.5304546Z [ 24%] Built target love_3p_box2d
+2026-12-24T14:02:30.5342272Z [ 27%] Built target love_3p_enet
+2026-12-24T14:02:30.5422699Z [ 28%] Built target love_3p_lua53
+2026-12-24T14:02:30.5443214Z [ 33%] Built target love_3p_luasocket
+2026-12-24T14:02:30.5787304Z [ 41%] Built target love_3p_glslang
+2026-12-24T14:02:30.8298914Z [ 99%] Built target liblove
+2026-12-24T14:02:30.8426990Z [ 99%] Building C object CMakeFiles/love.dir/home/runner/work/_temp/love-build/l3/love_aot_l3.c.o
+2026-12-24T14:02:41.2678318Z [ 99%] Linking CXX executable love
+2026-12-24T14:02:41.3872989Z [100%] Built target love
+2026-12-24T14:02:51.8103037Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=first_boot frames=5
+2026-12-24T14:02:51.8106159Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=second_boot frames=5
+2026-12-24T14:02:51.8306631Z native run 1: checksum=38024 named=98 error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing threaderror_callback=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing
+2026-12-24T14:03:02.2206077Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=first_boot frames=5
+2026-12-24T14:03:02.2209652Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=second_boot frames=5
+2026-12-24T14:03:02.2408966Z native run 2: checksum=38024 named=98 error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing threaderror_callback=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing
+2026-12-24T14:03:12.6435215Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=first_boot frames=5
+2026-12-24T14:03:12.6437648Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=second_boot frames=5
+2026-12-24T14:03:12.6637147Z native run 3: checksum=38024 named=98 error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing threaderror_callback=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing
+2026-12-24T14:03:23.0427229Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=first_boot frames=5
+2026-12-24T14:03:23.0433016Z reason=auto workers=4 jobs=48 results=48 checksum=38024 sequential=38024 equal=true named=98 named_ok=true stopped=4 error_seen=true error_message=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing callback_error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing restart=second_boot frames=5
+2026-12-24T14:03:23.0631062Z reference: checksum=38024 named=98 error=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing threaderror_callback=failing.lua:2:_worker_exploded_stack_traceback:_[C]:_in_function_'error'_failing
+2026-12-24T14:03:23.0750545Z reference comparison: threads, channels, errors and restart under LOVE LOVE 11.3 (Mysterious Mysteries)
+2026-12-24T14:03:23.0906452Z [ok]   the executable exists
+2026-12-24T14:03:23.1053569Z [ok]   no Lua library in ldd
+2026-12-24T14:03:23.1098452Z [ok]   the build's own engine library is linked (libliblove.so)
+2026-12-24T14:03:23.1634790Z [ok]   the C API is provided by this build
+2026-12-24T14:03:23.2112056Z [ok]   no PUC Lua VM or LuaJIT symbols in love
+2026-12-24T14:03:23.2744985Z [ok]   no PUC Lua VM or LuaJIT symbols in libliblove.so
+2026-12-24T14:03:23.2810214Z [ok]   no Lua bytecode signature
+2026-12-24T14:03:23.2852384Z [ok]   no game source text (marker: LOVE Native L3 fixture: threads.  An ori...)
+2026-12-24T14:03:23.4756895Z [ok]   AOT-compiled functions are present as code (13148 references)
+2026-12-24T14:03:23.4794481Z [ok]   the AOT build identity is embedded (love-native love_native_l3 love=11.5)
+2026-12-24T14:03:23.4794924Z --- dynamic dependencies
+2026-12-24T14:03:23.4922699Z 	linux-vdso.so.1 (0x00007ffeccde3000)
+2026-12-24T14:03:23.4923345Z 	libliblove.so => /home/runner/work/_temp/love-build/build/libliblove.so (0x00007f1836c00000)
+2026-12-24T14:03:23.4923978Z 	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f1836800000)
+2026-12-24T14:03:23.4924806Z 	libSDL2-2.0.so.0 => /lib/x86_64-linux-gnu/libSDL2-2.0.so.0 (0x00007f1836a60000)
+2026-12-24T14:03:23.4925827Z 	libfreetype.so.6 => /lib/x86_64-linux-gnu/libfreetype.so.6 (0x00007f1836738000)
+2026-12-24T14:03:23.4926915Z 	libopenal.so.1 => /lib/x86_64-linux-gnu/libopenal.so.1 (0x00007f1836650000)
+2026-12-24T14:03:23.4927752Z 	libmodplug.so.1 => /lib/x86_64-linux-gnu/libmodplug.so.1 (0x00007f18364c0000)
+2026-12-24T14:03:23.4928544Z 	libtheoradec.so.1 => /lib/x86_64-linux-gnu/libtheoradec.so.1 (0x00007f1836a42000)
+2026-12-24T14:03:23.4929478Z 	libvorbisfile.so.3 => /lib/x86_64-linux-gnu/libvorbisfile.so.3 (0x00007f18371b3000)
+2026-12-24T14:03:23.4930115Z 	libogg.so.0 => /lib/x86_64-linux-gnu/libogg.so.0 (0x00007f18371a8000)
+2026-12-24T14:03:23.4930598Z 	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f18364a4000)
+2026-12-24T14:03:23.4931105Z 	libmpg123.so.0 => /lib/x86_64-linux-gnu/libmpg123.so.0 (0x00007f1836448000)
+2026-12-24T14:03:23.4931650Z 	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f1836200000)
+2026-12-24T14:03:23.4932142Z 	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f1836119000)
+2026-12-24T14:03:23.4932568Z 	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f18360f9000)
+2026-12-24T14:03:23.4932962Z 	/lib64/ld-linux-x86-64.so.2 (0x00007f1837315000)
+2026-12-24T14:03:23.4933347Z 	libasound.so.2 => /lib/x86_64-linux-gnu/libasound.so.2 (0x00007f1835ff6000)
+2026-12-24T14:03:23.4933792Z 	libpulse.so.0 => /lib/x86_64-linux-gnu/libpulse.so.0 (0x00007f1835fa1000)
+2026-12-24T14:03:23.4934207Z 	libX11.so.6 => /lib/x86_64-linux-gnu/libX11.so.6 (0x00007f1835e61000)
+2026-12-24T14:03:23.4934615Z 	libXext.so.6 => /lib/x86_64-linux-gnu/libXext.so.6 (0x00007f1836a29000)
+2026-12-24T14:03:23.4935059Z 	libXcursor.so.1 => /lib/x86_64-linux-gnu/libXcursor.so.1 (0x00007f183643c000)
+2026-12-24T14:03:23.4935568Z 	libXinerama.so.1 => /lib/x86_64-linux-gnu/libXinerama.so.1 (0x00007f1836437000)
+2026-12-24T14:03:23.4936028Z 	libXi.so.6 => /lib/x86_64-linux-gnu/libXi.so.6 (0x00007f1835e4d000)
+2026-12-24T14:03:23.4936469Z 	libXfixes.so.3 => /lib/x86_64-linux-gnu/libXfixes.so.3 (0x00007f183642f000)
+2026-12-24T14:03:23.4936931Z 	libXrandr.so.2 => /lib/x86_64-linux-gnu/libXrandr.so.2 (0x00007f1835e40000)
+2026-12-24T14:03:23.4937371Z 	libXss.so.1 => /lib/x86_64-linux-gnu/libXss.so.1 (0x00007f1835e3b000)
+2026-12-24T14:03:23.4937812Z 	libXxf86vm.so.1 => /lib/x86_64-linux-gnu/libXxf86vm.so.1 (0x00007f1835e34000)
+2026-12-24T14:03:23.4938256Z 	libdrm.so.2 => /lib/x86_64-linux-gnu/libdrm.so.2 (0x00007f1835e1e000)
+2026-12-24T14:03:23.4938653Z 	libgbm.so.1 => /lib/x86_64-linux-gnu/libgbm.so.1 (0x00007f1835e0d000)
+2026-12-24T14:03:23.4939304Z 	libwayland-egl.so.1 => /lib/x86_64-linux-gnu/libwayland-egl.so.1 (0x00007f1835e08000)
+2026-12-24T14:03:23.4939909Z 	libwayland-client.so.0 => /lib/x86_64-linux-gnu/libwayland-client.so.0 (0x00007f1835df7000)
+2026-12-24T14:03:23.4940494Z 	libwayland-cursor.so.0 => /lib/x86_64-linux-gnu/libwayland-cursor.so.0 (0x00007f1835deb000)
+2026-12-24T14:03:23.4941039Z 	libxkbcommon.so.0 => /lib/x86_64-linux-gnu/libxkbcommon.so.0 (0x00007f1835da4000)
+2026-12-24T14:03:23.4941551Z 	libdecor-0.so.0 => /lib/x86_64-linux-gnu/libdecor-0.so.0 (0x00007f1835d9a000)
+2026-12-24T14:03:23.4942242Z 	libpng16.so.16 => /lib/x86_64-linux-gnu/libpng16.so.16 (0x00007f1835d5f000)
+2026-12-24T14:03:23.4942725Z 	libbrotlidec.so.1 => /lib/x86_64-linux-gnu/libbrotlidec.so.1 (0x00007f1835d51000)
+2026-12-24T14:03:23.4943328Z 	libsndio.so.7 => /lib/x86_64-linux-gnu/libsndio.so.7 (0x00007f1835d3b000)
+2026-12-24T14:03:23.4943765Z 	libcairo.so.2 => /lib/x86_64-linux-gnu/libcairo.so.2 (0x00007f1835c13000)
+2026-12-24T14:03:23.4944206Z 	libvorbis.so.0 => /lib/x86_64-linux-gnu/libvorbis.so.0 (0x00007f1835be6000)
+2026-12-24T14:03:23.4944790Z 	libpulsecommon-15.99.so => /usr/lib/x86_64-linux-gnu/pulseaudio/libpulsecommon-15.99.so (0x00007f1835b61000)
+2026-12-24T14:03:23.4945364Z 	libdbus-1.so.3 => /lib/x86_64-linux-gnu/libdbus-1.so.3 (0x00007f1835b13000)
+2026-12-24T14:03:23.4945781Z 	libxcb.so.1 => /lib/x86_64-linux-gnu/libxcb.so.1 (0x00007f1835ae7000)
+2026-12-24T14:03:23.4946214Z 	libXrender.so.1 => /lib/x86_64-linux-gnu/libXrender.so.1 (0x00007f1835ada000)
+2026-12-24T14:03:23.4946730Z 	libwayland-server.so.0 => /lib/x86_64-linux-gnu/libwayland-server.so.0 (0x00007f1835ac4000)
+2026-12-24T14:03:23.4947252Z 	libexpat.so.1 => /lib/x86_64-linux-gnu/libexpat.so.1 (0x00007f1835a91000)
+2026-12-24T14:03:23.4947717Z 	libxcb-randr.so.0 => /lib/x86_64-linux-gnu/libxcb-randr.so.0 (0x00007f1835a7e000)
+2026-12-24T14:03:23.4948160Z 	libffi.so.8 => /lib/x86_64-linux-gnu/libffi.so.8 (0x00007f1835a6f000)
+2026-12-24T14:03:23.4948646Z 	libbrotlicommon.so.1 => /lib/x86_64-linux-gnu/libbrotlicommon.so.1 (0x00007f1835a4c000)
+2026-12-24T14:03:23.4949320Z 	libbsd.so.0 => /lib/x86_64-linux-gnu/libbsd.so.0 (0x00007f1835a34000)
+2026-12-24T14:03:23.4949788Z 	libpixman-1.so.0 => /lib/x86_64-linux-gnu/libpixman-1.so.0 (0x00007f1835989000)
+2026-12-24T14:03:23.4950288Z 	libfontconfig.so.1 => /lib/x86_64-linux-gnu/libfontconfig.so.1 (0x00007f183593f000)
+2026-12-24T14:03:23.4950782Z 	libxcb-shm.so.0 => /lib/x86_64-linux-gnu/libxcb-shm.so.0 (0x00007f1835938000)
+2026-12-24T14:03:23.4951271Z 	libxcb-render.so.0 => /lib/x86_64-linux-gnu/libxcb-render.so.0 (0x00007f1835929000)
+2026-12-24T14:03:23.4951764Z 	libsndfile.so.1 => /lib/x86_64-linux-gnu/libsndfile.so.1 (0x00007f18358aa000)
+2026-12-24T14:03:23.4952221Z 	libX11-xcb.so.1 => /lib/x86_64-linux-gnu/libX11-xcb.so.1 (0x00007f18358a5000)
+2026-12-24T14:03:23.4952681Z 	libsystemd.so.0 => /lib/x86_64-linux-gnu/libsystemd.so.0 (0x00007f18357de000)
+2026-12-24T14:03:23.4953133Z 	libasyncns.so.0 => /lib/x86_64-linux-gnu/libasyncns.so.0 (0x00007f18357d6000)
+2026-12-24T14:03:23.4953613Z 	libapparmor.so.1 => /lib/x86_64-linux-gnu/libapparmor.so.1 (0x00007f18357bf000)
+2026-12-24T14:03:23.4954059Z 	libXau.so.6 => /lib/x86_64-linux-gnu/libXau.so.6 (0x00007f18357b9000)
+2026-12-24T14:03:23.4954481Z 	libXdmcp.so.6 => /lib/x86_64-linux-gnu/libXdmcp.so.6 (0x00007f18357b1000)
+2026-12-24T14:03:23.4954897Z 	libmd.so.0 => /lib/x86_64-linux-gnu/libmd.so.0 (0x00007f18357a4000)
+2026-12-24T14:03:23.4955306Z 	libuuid.so.1 => /lib/x86_64-linux-gnu/libuuid.so.1 (0x00007f183579b000)
+2026-12-24T14:03:23.4955721Z 	libFLAC.so.8 => /lib/x86_64-linux-gnu/libFLAC.so.8 (0x00007f183575d000)
+2026-12-24T14:03:23.4956179Z 	libvorbisenc.so.2 => /lib/x86_64-linux-gnu/libvorbisenc.so.2 (0x00007f18356b2000)
+2026-12-24T14:03:23.4956675Z 	libopus.so.0 => /lib/x86_64-linux-gnu/libopus.so.0 (0x00007f1835654000)
+2026-12-24T14:03:23.4957093Z 	liblzma.so.5 => /lib/x86_64-linux-gnu/liblzma.so.5 (0x00007f1835629000)
+2026-12-24T14:03:23.4957500Z 	libzstd.so.1 => /lib/x86_64-linux-gnu/libzstd.so.1 (0x00007f183555a000)
+2026-12-24T14:03:23.4957907Z 	liblz4.so.1 => /lib/x86_64-linux-gnu/liblz4.so.1 (0x00007f183553a000)
+2026-12-24T14:03:23.4958307Z 	libcap.so.2 => /lib/x86_64-linux-gnu/libcap.so.2 (0x00007f183552d000)
+2026-12-24T14:03:23.4958740Z 	libgcrypt.so.20 => /lib/x86_64-linux-gnu/libgcrypt.so.20 (0x00007f18353ed000)
+2026-12-24T14:03:23.4959447Z 	libgpg-error.so.0 => /lib/x86_64-linux-gnu/libgpg-error.so.0 (0x00007f18353c7000)
+2026-12-24T14:03:23.4959854Z love-native audit: passed
+2026-12-24T14:03:23.4973219Z LOVE Native L3: threads, channels, thread errors and restart verified
+2026-12-24T14:03:24.1010683Z love_aot: wrote /home/runner/work/_temp/love-build/video/aot.c (15 modules, 1 game modules)
+2026-12-24T14:03:24.1149721Z CMake Deprecation Warning at CMakeLists.txt:26 (cmake_minimum_required):
+2026-12-24T14:03:24.1150657Z   Compatibility with CMake < 3.10 will be removed from a future version of
+2026-12-24T14:03:24.1151314Z   CMake.
+2026-12-24T14:03:24.1151505Z 
+2026-12-24T14:03:24.1151849Z   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+2026-12-24T14:03:24.1152716Z   to tell CMake that the project requires at least <min> but has been updated
+2026-12-24T14:03:24.1153492Z   to work with policies introduced by <max> or earlier.
+2026-12-24T14:03:24.1153897Z 
+2026-12-24T14:03:24.1153903Z 
+2026-12-24T14:03:45.6082658Z video=yes stream=true playing=true tell=10.32 nonblank=true replay=true tell_before=0.18 tell_after=0.01 frames=6000 error=none
+2026-12-24T14:03:56.3730659Z video=yes stream=true playing=true tell=10.28 nonblank=true replay=true tell_before=0.21 tell_after=0.01 frames=6000 error=none
+2026-12-24T14:03:56.4026706Z reference comparison: theora decoding under LOVE LOVE 11.3 (Mysterious Mysteries)
+2026-12-24T14:03:56.4027644Z LOVE Native video: theora stream decoded, drawn and advancing
+2026-12-24T14:03:56.9911730Z love_aot: wrote /home/runner/work/_temp/love-build/joystick/aot.c (15 modules, 1 game modules)
+2026-12-24T14:03:57.0004858Z CMake Deprecation Warning at CMakeLists.txt:26 (cmake_minimum_required):
+2026-12-24T14:03:57.0005923Z   Compatibility with CMake < 3.10 will be removed from a future version of
+2026-12-24T14:03:57.0006413Z   CMake.
+2026-12-24T14:03:57.0006566Z 
+2026-12-24T14:03:57.0006853Z   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+2026-12-24T14:03:57.0007562Z   to tell CMake that the project requires at least <min> but has been updated
+2026-12-24T14:03:57.0008175Z   to work with policies introduced by <max> or earlier.
+2026-12-24T14:03:57.0008506Z 
+2026-12-24T14:03:57.0008511Z 
+2026-12-24T14:04:07.6653471Z joysticks=1 added=1 name=Virtual_Joystick gamepad=true
+2026-12-24T14:04:07.6685572Z the virtual joystick is visible: this is SDL's virtual device, not hardware
+2026-12-24T14:04:07.9470311Z joysticks=0 added=0 name=none gamepad=false
+2026-12-24T14:04:07.9487449Z reference comparison: conventional LOVE (no hook) sees no joystick
+2026-12-24T14:04:07.9488256Z LOVE Native joystick: virtual device events reach the game
+2026-12-24T14:04:07.9544284Z ##[group]Run set -eu
+2026-12-24T14:04:07.9544721Z [36;1mset -eu[0m
+2026-12-24T14:04:07.9545233Z [36;1m# ci_love_native.sh ends with the joystick fixture, which rebuilds[0m
+2026-12-24T14:04:07.9546079Z [36;1m# build/love with the joystick AOT registry. Rebuild the target with[0m
+2026-12-24T14:04:07.9546903Z [36;1m# the L1 manifest so the package carries the L1 game it is tested[0m
+2026-12-24T14:04:07.9547672Z [36;1m# with (same engine build path as the L1 run, incremental rebuild).[0m
+2026-12-24T14:04:07.9548387Z [36;1mlua5.4 compiler/interop/tools/love_aot.lua \[0m
+2026-12-24T14:04:07.9548902Z [36;1m  --love "$RUNNER_TEMP/love" \[0m
+2026-12-24T14:04:07.9549894Z [36;1m  --manifest compiler/interop/examples/love_native/love.project.lua \[0m
+2026-12-24T14:04:07.9550646Z [36;1m  --out "$RUNNER_TEMP/l1-package-aot.c"[0m
+2026-12-24T14:04:07.9551208Z [36;1mcompiler/interop/love/love_native_build.sh \[0m
+2026-12-24T14:04:07.9551883Z [36;1m  "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build/build" \[0m
+2026-12-24T14:04:07.9552560Z [36;1m  "$RUNNER_TEMP/l1-package-aot.c" "$PWD/compiler/interop"[0m
+2026-12-24T14:04:07.9588674Z shell: /usr/bin/bash -e {0}
+2026-12-24T14:04:07.9588933Z env:
+2026-12-24T14:04:07.9589376Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T14:04:07.9589691Z   LUA: lua5.4
+2026-12-24T14:04:07.9589885Z ##[endgroup]
+2026-12-24T14:04:08.5721453Z love_aot: wrote /home/runner/work/_temp/l1-package-aot.c (15 modules, 1 game modules)
+2026-12-24T14:04:08.5945538Z CMake Deprecation Warning at CMakeLists.txt:26 (cmake_minimum_required):
+2026-12-24T14:04:08.5946162Z   Compatibility with CMake < 3.10 will be removed from a future version of
+2026-12-24T14:04:08.5946589Z   CMake.
+2026-12-24T14:04:08.5947019Z 
+2026-12-24T14:04:08.5947249Z   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+2026-12-24T14:04:08.5947812Z   to tell CMake that the project requires at least <min> but has been updated
+2026-12-24T14:04:08.5948311Z   to work with policies introduced by <max> or earlier.
+2026-12-24T14:04:08.5948588Z 
+2026-12-24T14:04:08.5948593Z 
+2026-12-24T14:04:08.6063269Z -- LuaJIT: Disabled
+2026-12-24T14:04:08.6063673Z -- Target platform: x64
+2026-12-24T14:04:08.6491626Z -- Configuring done (0.1s)
+2026-12-24T14:04:08.7471790Z -- Generating done (0.1s)
+2026-12-24T14:04:08.7477445Z -- Build files have been written to: /home/runner/work/_temp/love-build/build
+2026-12-24T14:04:08.7979852Z [  0%] Built target love_3p_ddsparse
+2026-12-24T14:04:08.7990483Z [  0%] Built target love_3p_lodepng
+2026-12-24T14:04:08.8036268Z [  2%] Built target luanc
+2026-12-24T14:04:08.8099817Z [  3%] Built target love_3p_lz4
+2026-12-24T14:04:08.8129826Z [  3%] Built target love_3p_noise1234
+2026-12-24T14:04:08.8236696Z [  4%] Built target love_3p_wuff
+2026-12-24T14:04:08.8244869Z [  5%] Built target love_3p_xxhash
+2026-12-24T14:04:08.8266261Z [ 11%] Built target love_3p_physfs
+2026-12-24T14:04:08.8370712Z [ 12%] Built target love_3p_glad
+2026-12-24T14:04:08.8440263Z [ 15%] Built target love_3p_enet
+2026-12-24T14:04:08.8459951Z [ 27%] Built target love_3p_box2d
+2026-12-24T14:04:08.8519705Z [ 28%] Built target love_3p_lua53
+2026-12-24T14:04:08.8529923Z [ 33%] Built target love_3p_luasocket
+2026-12-24T14:04:08.8884071Z [ 41%] Built target love_3p_glslang
+2026-12-24T14:04:09.1364307Z [ 99%] Built target liblove
+2026-12-24T14:04:09.1486059Z [ 99%] Building C object CMakeFiles/love.dir/home/runner/work/_temp/l1-package-aot.c.o
+2026-12-24T14:04:19.4776262Z [ 99%] Linking CXX executable love
+2026-12-24T14:04:19.5914725Z [100%] Built target love
+2026-12-24T14:04:19.6034334Z executable: /home/runner/work/_temp/love-build/build/love
+2026-12-24T14:04:19.6074246Z ##[group]Run set -eu
+2026-12-24T14:04:19.6074570Z [36;1mset -eu[0m
+2026-12-24T14:04:19.6074810Z [36;1mBIN="$RUNNER_TEMP/love-build/build/love"[0m
+2026-12-24T14:04:19.6075211Z [36;1m[ -x "$BIN" ] || { echo "no love executable to package" >&2; exit 1; }[0m
+2026-12-24T14:04:19.6075690Z [36;1m# The build has no build-tree RPATH; resolve libliblove.so for ldd[0m
+2026-12-24T14:04:19.6076179Z [36;1m# while packaging, and run the packaged binary with its own lib dir.[0m
+2026-12-24T14:04:19.6076693Z [36;1mexport LD_LIBRARY_PATH="$RUNNER_TEMP/love-build/build:${LD_LIBRARY_PATH:-}"[0m
+2026-12-24T14:04:19.6077206Z [36;1mcompiler/interop/love/package_love_native.sh portable "$BIN" \[0m
+2026-12-24T14:04:19.6077677Z [36;1m  "$RUNNER_TEMP/love-build/gamedata" "$RUNNER_TEMP/love-package"[0m
+2026-12-24T14:04:19.6078112Z [36;1m# A distribution must not point back at the build tree.[0m
+2026-12-24T14:04:19.6078623Z [36;1mif readelf -d "$RUNNER_TEMP/love-package/love" | grep -q "$RUNNER_TEMP"; then[0m
+2026-12-24T14:04:19.6079288Z [36;1m  echo "the package keeps a build-tree RUNPATH" >&2[0m
+2026-12-24T14:04:19.6079654Z [36;1m  exit 1[0m
+2026-12-24T14:04:19.6079840Z [36;1mfi[0m
+2026-12-24T14:04:19.6080080Z [36;1m# It runs from its own directory with a fresh HOME.[0m
+2026-12-24T14:04:19.6080431Z [36;1mexport HOME="$RUNNER_TEMP/package-home"[0m
+2026-12-24T14:04:19.6080726Z [36;1mmkdir -p "$HOME"[0m
+2026-12-24T14:04:19.6081121Z [36;1mexport DISPLAY=:98 LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_VIDEODRIVER=x11[0m
+2026-12-24T14:04:19.6081666Z [36;1mXvfb :98 -screen 0 800x600x24 > "$RUNNER_TEMP/package-xvfb.log" 2>&1 &[0m
+2026-12-24T14:04:19.6082039Z [36;1mXVFB=$![0m
+2026-12-24T14:04:19.6082301Z [36;1mopenbox > "$RUNNER_TEMP/package-openbox.log" 2>&1 &[0m
+2026-12-24T14:04:19.6082621Z [36;1mOPENBOX=$![0m
+2026-12-24T14:04:19.6082882Z [36;1mtrap 'kill $XVFB $OPENBOX 2>/dev/null || true' EXIT[0m
+2026-12-24T14:04:19.6083191Z [36;1msleep 2[0m
+2026-12-24T14:04:19.6083408Z [36;1mcd "$RUNNER_TEMP/love-package"[0m
+2026-12-24T14:04:19.6083715Z [36;1m./run.sh > "$RUNNER_TEMP/package.out" 2>&1 &[0m
+2026-12-24T14:04:19.6084184Z [36;1mGAME=$![0m
+2026-12-24T14:04:19.6084369Z [36;1mWID=""[0m
+2026-12-24T14:04:19.6084568Z [36;1mdeadline=$((SECONDS + 90))[0m
+2026-12-24T14:04:19.6084848Z [36;1mwhile [ "$SECONDS" -lt "$deadline" ]; do[0m
+2026-12-24T14:04:19.6085253Z [36;1m  WID=$(xdotool search --name "LOVE Native" 2>/dev/null | head -1) || WID=""[0m
+2026-12-24T14:04:19.6085647Z [36;1m  [ -n "$WID" ] && break[0m
+2026-12-24T14:04:19.6085927Z [36;1m  kill -0 "$GAME" 2>/dev/null || break[0m
+2026-12-24T14:04:19.6086275Z [36;1m  sleep 1[0m
+2026-12-24T14:04:19.6086643Z [36;1mdone[0m
+2026-12-24T14:04:19.6087223Z [36;1m[ -n "$WID" ] || { echo "the packaged game never opened a window" >&2; cat "$RUNNER_TEMP/package.out" >&2; exit 1; }[0m
+2026-12-24T14:04:19.6087824Z [36;1mfocus=0[0m
+2026-12-24T14:04:19.6088252Z [36;1mfor _ in $(seq 1 30); do[0m
+2026-12-24T14:04:19.6088675Z [36;1m  if xdotool windowactivate --sync "$WID" 2>/dev/null \[0m
+2026-12-24T14:04:19.6089872Z [36;1m     || xdotool windowfocus --sync "$WID" 2>/dev/null; then[0m
+2026-12-24T14:04:19.6090384Z [36;1m    focus=1[0m
+2026-12-24T14:04:19.6100874Z [36;1m    break[0m
+2026-12-24T14:04:19.6101244Z [36;1m  fi[0m
+2026-12-24T14:04:19.6101559Z [36;1m  sleep 0.5[0m
+2026-12-24T14:04:19.6101895Z [36;1mdone[0m
+2026-12-24T14:04:19.6102324Z [36;1m[ "$focus" -eq 1 ] || { echo "the packaged game window could not be focused" >&2; exit 1; }[0m
+2026-12-24T14:04:19.6102768Z [36;1msleep 2[0m
+2026-12-24T14:04:19.6103018Z [36;1mxdotool key --clearmodifiers Escape[0m
+2026-12-24T14:04:19.6103310Z [36;1mset +e[0m
+2026-12-24T14:04:19.6103507Z [36;1mwait "$GAME"[0m
+2026-12-24T14:04:19.6103720Z [36;1mrc=$?[0m
+2026-12-24T14:04:19.6103907Z [36;1mset -e[0m
+2026-12-24T14:04:19.6104118Z [36;1mecho "packaged game exit: $rc"[0m
+2026-12-24T14:04:19.6104406Z [36;1mcat "$RUNNER_TEMP/package.out"[0m
+2026-12-24T14:04:19.6105030Z [36;1m[ "$rc" -eq 0 ] || { echo "the packaged game did not exit cleanly" >&2; exit 1; }[0m
+2026-12-24T14:04:19.6138171Z shell: /usr/bin/bash -e {0}
+2026-12-24T14:04:19.6138415Z env:
+2026-12-24T14:04:19.6138652Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T14:04:19.6138962Z   LUA: lua5.4
+2026-12-24T14:04:19.6139432Z ##[endgroup]
+2026-12-24T14:04:25.3937994Z packaged game exit: 0
+2026-12-24T14:04:25.3951717Z LOVE Native run: reason=escape frames=1713 elapsed=2.689 keys=1 moves=0 bounces=1 ball=195.0,175.6 paddle=270.0 paddle_start=270.0 poison=none
+2026-12-24T14:04:25.3952411Z 
+2026-12-24T14:04:25.4047055Z ##[group]Run actions/upload-artifact@v4
+2026-12-24T14:04:25.4047358Z with:
+2026-12-24T14:04:25.4047559Z   name: love-native-51597911609
+2026-12-24T14:04:25.4047807Z   if-no-files-found: warn
+2026-12-24T14:04:25.4048849Z   path: /home/runner/work/_temp/love-build/*.log
+/home/runner/work/_temp/love-build/*.out
+/home/runner/work/_temp/love-build/*.err
+/home/runner/work/_temp/love-build/*.png
+/home/runner/work/_temp/love-build/l2/
+/home/runner/work/_temp/package.out
+/home/runner/work/_temp/package-xvfb.log
+
+2026-12-24T14:04:25.4050297Z   compression-level: 6
+2026-12-24T14:04:25.4050516Z   overwrite: false
+2026-12-24T14:04:25.4050726Z   include-hidden-files: false
+2026-12-24T14:04:25.4050950Z env:
+2026-12-24T14:04:25.4051175Z   LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+2026-12-24T14:04:25.4051470Z   LUA: lua5.4
+2026-12-24T14:04:25.4051652Z ##[endgroup]
+2026-12-24T14:04:25.5750370Z (node:7887) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-24T14:04:25.5751090Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-24T14:04:25.6095964Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-24T14:04:25.6099603Z The least common ancestor is /home/runner/work/_temp. This will be the root directory of the artifact
+2026-12-24T14:04:25.6100729Z With the provided path, there will be 111 files uploaded
+2026-12-24T14:04:25.6102354Z Artifact name is valid!
+2026-12-24T14:04:25.6102933Z Root directory input is valid!
+2026-12-24T14:04:25.9844426Z Beginning upload of artifact content to blob storage
+2026-12-24T14:04:26.6580688Z (node:7887) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-24T14:04:27.5147199Z Uploaded bytes 8388608
+2026-12-24T14:04:27.7079595Z Uploaded bytes 12862298
+2026-12-24T14:04:27.7788116Z Finished uploading artifact content to blob storage!
+2026-12-24T14:04:27.7789734Z SHA256 digest of uploaded artifact zip is 55c6793952e6cf1d663226904c763fadeb12d4b01b4cb67e5ca0ec6fa1156379
+2026-12-24T14:04:27.7792032Z Finalizing artifact upload
+2026-12-24T14:04:28.1847227Z Artifact love-native-51597911609.zip successfully finalized. Artifact ID 17772469855
+2026-12-24T14:04:28.1848761Z Artifact love-native-51597911609 has been successfully uploaded! Final size is 12862298 bytes. Artifact ID is 17772469855
+2026-12-24T14:04:28.1855712Z Artifact download URL: https://github.com/Leonisaurov/TermLib/actions/runs/51597911609/artifacts/17772469855
+2026-12-24T14:04:28.2101321Z Post job cleanup.
+2026-12-24T14:04:28.3071571Z [command]/usr/bin/git version
+2026-12-24T14:04:28.3112368Z git version 2.56.1
+2026-12-24T14:04:28.3157924Z Temporarily overriding HOME='/home/runner/work/_temp/5f8efe41-6b81-4826-b7d4-8800e3c21ea9' before making global git config changes
+2026-12-24T14:04:28.3159791Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-24T14:04:28.3163940Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/TermLib/TermLib
+2026-12-24T14:04:28.3213569Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-24T14:04:28.3261083Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-24T14:04:28.3606305Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-24T14:04:28.3637357Z http.https://github.com/.extraheader
+2026-12-24T14:04:28.3651724Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-24T14:04:28.3705539Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-24T14:04:28.4101355Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-24T14:04:28.4190248Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-24T14:04:28.4655306Z Cleaning up orphan processes
+2026-12-24T14:04:28.5073521Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

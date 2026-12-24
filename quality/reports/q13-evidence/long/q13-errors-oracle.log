@@ -1,0 +1,7 @@
+PASS reference.exit-0-assertions-pass                 rc=0
+PASS candidate.compile                                errors.O1.dynamic
+PASS candidate.exit-0-assertions-pass                 rc=0 timeout=false
+PASS raw-diff-only-implementation-stack-depth         diff_lines=3 first=7 ref="(expected stack overflow after 999962 calls)" got="(expected stack overflow after 9314 calls)"
+PASS normalized-comparison-equal                      rule: both sides substitute exact line '(expected stack overflow after <N> calls)'
+PASS raw-outputs-preserved                            /home/runner/work/TermLib/TermLib/quality/.work/reports/q13-errors-oracle-raw-{ref,luanc}.{stdout,stderr}
+counts: PUC=999962 LuaNC=9314 diff_lines=3 only_stack=true normalized=true

@@ -1,0 +1,2646 @@
+name: Quality lab
+
+# Independent quality gate for TermLib / LuaMake / LuaNC.
+#
+# Profiles:
+#   quick     fast, deterministic gate for pull requests
+#   standard  extended conformance, AOT/security audits, official suite
+#   deep      long campaigns: fuzzing, full official suite, Xmake
+#             differential, benchmarks (tag quality-deep-* or quality-all-*)
+#   g11       integrated-product campaign (tag quality-g11-*): LuaMake four
+#             modalities, native distribution, six apps, Studio E2E, soaks
+#
+# Every build and campaign runs here, never on the developer host. Each step
+# runs with continue-on-error and writes a report; quality/scripts/gate.lua
+# decides acceptance from THIS run's reports only (a missing report fails).
+# Reports, logs and reduced reproductions are uploaded even when a step fails.
+
+on:
+  pull_request:
+    paths:
+      - "quality/**"
+      - "compiler/**"
+      - "luamake/**"
+      - "src/**"
+      - "apps/**"
+      - "tests/**"
+      - ".github/workflows/quality.yml"
+  push:
+    # Q9 is closed. Pushes to feat/quality-lab do not automatically launch
+    # another campaign; focused campaigns are dispatched explicitly with a
+    # committed pin (q11) or via an intentional tag.
+    tags: ["quality-deep-*", "quality-all-*", "quality-g11-*", "quality-interop-*"]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Profile to run"
+        type: choice
+        options: [quick, standard, deep, g11, q11, q12, q13, q13-security, security, studio, love, asan, bench, buildbench]
+        default: deep
+      luanc_ref:
+        description: "LuaNC revision (branch, tag or SHA); empty = origin/feat/lua-native-compiler"
+        default: ""
+      product_ref:
+        description: "TermLib revision to audit; empty = the checked-out tree (g11: integration tip)"
+        default: ""
+      interop_ref:
+        description: "Interop revision to record; empty = none"
+        default: ""
+      fuzz_count:
+        description: "Fuzz programs per mode (deep)"
+        default: "200"
+      fuzz_seed:
+        description: "First fuzz seed (deep)"
+        default: "1"
+      asan_files:
+        description: "Official files under ASan/UBSan (asan profile)"
+        default: "coroutine"
+      luanc_ref_b:
+        description: "Second LuaNC revision for the focused compile-cost probe (bench; empty = only luanc_ref)"
+        default: ""
+      luanc_ref_c:
+        description: "Third LuaNC revision for the focused compile-cost probe (bench; empty = only A and B)"
+        default: ""
+      official_all:
+        description: "Run every file of the official suite (deep)"
+        type: boolean
+        default: false
+      build_targets:
+        description: "LuaMake targets for the integrated build-cache probe (buildbench)"
+        default: "hello"
+      official_exclude:
+        description: "Extra official files to exclude, comma separated (deep; heavy is always excluded)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.profile || 'auto' }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Quality lab
+    # The studio profile runs a single minimal job (see studio-e2e below), the
+    # love profile only the LOVE Native job, asan only the sanitizer job and
+    # bench only the compile-cost probe.
+    if: github.event.inputs.profile != 'studio' && github.event.inputs.profile != 'love' && github.event.inputs.profile != 'asan' && github.event.inputs.profile != 'bench' && github.event.inputs.profile != 'buildbench' && github.event.inputs.profile != 'q11' && github.event.inputs.profile != 'q12' && github.event.inputs.profile != 'q13' && github.event.inputs.profile != 'q13-security' && github.event.inputs.profile != 'security'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      FUZZ_REGRESSIONS_DIR: ${{ github.workspace }}/quality/.work/regressions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit strace curl tar git python3
+          # Product scripts call `lua`: make it the 5.4 interpreter.
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Resolve profile and materialize revisions
+        id: rev
+        env:
+          PROFILE_INPUT: ${{ github.event.inputs.profile }}
+          PRODUCT_INPUT: ${{ github.event.inputs.product_ref }}
+          LUANC_INPUT: ${{ github.event.inputs.luanc_ref }}
+          INTEROP_INPUT: ${{ github.event.inputs.interop_ref }}
+          OFFICIAL_ALL_INPUT: ${{ github.event.inputs.official_all }}
+        run: |
+          set -eu
+          # Tag families select a mode: quality-deep-*, quality-all-* (deep +
+          # every official file), quality-g11-* (integrated product).
+          profile=${PROFILE_INPUT:-}
+          official_all=${OFFICIAL_ALL_INPUT:-}
+          if [ -z "$profile" ]; then
+            if [ "${{ github.event_name }}" = "pull_request" ]; then profile=quick
+            elif [ "${{ github.ref_type }}" = "tag" ]; then
+              case "${{ github.ref_name }}" in
+                quality-g11-*) profile=g11 ;;
+                quality-interop-*) profile=interop ;;
+                quality-all-*) profile=deep; official_all=true ;;
+                *) profile=deep ;;
+              esac
+            else profile=standard; fi
+          fi
+          # The full official campaign only exists in the deep profile.
+          if [ "$profile" != "deep" ] || [ "$official_all" != "true" ]; then
+            official_all=false
+          fi
+          gate_profile=$profile
+          if [ "$profile" = "g11" ] || [ "$profile" = "interop" ]; then gate_profile=standard; fi
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          echo "gate_profile=$gate_profile" >> "$GITHUB_OUTPUT"
+          echo "official_all=$official_all" >> "$GITHUB_OUTPUT"
+          echo "QUALITY_PROFILE=$profile" >> "$GITHUB_ENV"
+          echo "QUALITY_OFFICIAL_ALL=$official_all" >> "$GITHUB_ENV"
+
+          # Pinned campaign revisions: quality/pins/<profile>.pin, committed
+          # with the tag, fixes the exact commits. Without it the run follows
+          # the tips and is exploratory until triaged.
+          pinfile="quality/pins/${profile}.pin"
+          if [ -f "$pinfile" ]; then
+            set -a
+            . "$pinfile"
+            set +a
+            PRODUCT_INPUT=${PRODUCT_REF:-$PRODUCT_INPUT}
+            LUANC_INPUT=${LUANC_REF:-$LUANC_INPUT}
+            INTEROP_INPUT=${INTEROP_REF:-$INTEROP_INPUT}
+            echo "pin_file=$pinfile" >> "$GITHUB_OUTPUT"
+            echo "QUALITY_PIN_FILE=$pinfile" >> "$GITHUB_ENV"
+            echo "QUALITY_PIN_HASH=$(sha256sum "$pinfile" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          fi
+          official_dynamic=false
+          case " ${OFFICIAL_MODES:-} " in *" dynamic "*) official_dynamic=true ;; esac
+          if [ -n "${OFFICIAL_MODES:-}" ]; then
+            echo "QUALITY_OFFICIAL_MODES=$OFFICIAL_MODES" >> "$GITHUB_ENV"
+          fi
+          echo "official_dynamic=$official_dynamic" >> "$GITHUB_OUTPUT"
+
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+
+          # Fresh report directory: a campaign never mixes with committed ones.
+          rm -rf "$CI_REPORTS"
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" "$FUZZ_REGRESSIONS_DIR" "$GITHUB_WORKSPACE/quality/.work/logs"
+
+          # Product tree (always materialized, so every test can use it).
+          product=${PRODUCT_INPUT:-HEAD}
+          if [ "$profile" = "g11" ] && [ -z "${PRODUCT_INPUT:-}" ]; then product=origin/integration/g10-luanc; fi
+          sh quality/scripts/setup.sh "$product" quality/.work/product
+          echo "PRODUCT_ROOT=$GITHUB_WORKSPACE/quality/.work/product" >> "$GITHUB_ENV"
+
+          # LuaNC tree.
+          luanc=${LUANC_INPUT:-origin/feat/lua-native-compiler}
+          sh quality/scripts/setup.sh "$luanc" quality/.work/luanc
+          echo "LUANC_ROOT=$GITHUB_WORKSPACE/quality/.work/luanc" >> "$GITHUB_ENV"
+
+          # Interop tree, recorded when requested (or for the interop profile).
+          interop=${INTEROP_INPUT:-}
+          if [ -z "$interop" ] && [ "$profile" = "interop" ]; then interop=origin/feat/luanc-interop; fi
+          if [ -n "$interop" ]; then
+            sh quality/scripts/setup.sh "$interop" quality/.work/interop
+            echo "INTEROP_ROOT=$GITHUB_WORKSPACE/quality/.work/interop" >> "$GITHUB_ENV"
+          fi
+
+          echo "product=$(cat quality/.work/product/.quality-ref)" >> "$GITHUB_OUTPUT"
+          echo "luanc=$(cat quality/.work/luanc/.quality-ref)" >> "$GITHUB_OUTPUT"
+          echo "lab=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          lua5.4 -v
+
+      - name: Provenance record (lab, TermLib, LuaNC, Interop, platform, tools)
+        run: |
+          lua5.4 quality/scripts/provenance.lua \
+            --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+
+      - name: Official Lua 5.4.9 suite (hash-verified)
+        if: steps.rev.outputs.profile != 'quick'
+        run: sh quality/oracle/fetch_official.sh
+
+      - name: TermLib suite (selected product tree)
+        run: quality/scripts/record.sh termlib-suite lua5.4 "$PRODUCT_ROOT/tests/run.lua"
+
+      - name: Differential corpus (quick)
+        if: steps.rev.outputs.profile == 'quick'
+        run: |
+          lua5.4 quality/harness/run_corpus.lua --levels=1 --gcstress=50 \
+            --json="$CI_REPORTS/corpus-quick.json" --md="$CI_REPORTS/corpus-quick.md"
+
+      - name: Inherited findings (quick)
+        if: steps.rev.outputs.profile == 'quick'
+        run: |
+          lua5.4 quality/repro/run.lua --levels=1 --baseline=quality/repro/baseline.txt \
+            --json="$CI_REPORTS/repro-quick.json" --md="$CI_REPORTS/repro-quick.md"
+
+      - name: "Differential corpus (standard: -O0/-O1/-O2 + GC stress)"
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/harness/run_corpus.lua --levels=0,1,2 --gcstress=50 \
+            --json="$CI_REPORTS/corpus-standard.json" --md="$CI_REPORTS/corpus-standard.md"
+
+      - name: "Inherited findings (standard: every level)"
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/repro/run.lua --levels=0,1,2 --baseline=quality/repro/baseline.txt \
+            --json="$CI_REPORTS/repro-standard.json" --md="$CI_REPORTS/repro-standard.md"
+
+      - name: "QA-003 flake rate (deep: 50 runs per level)"
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/repro/run.lua --only=QA-003 --repeat=50 --levels=0,1,2 \
+            --json="$CI_REPORTS/repro-qa003.json" --md="$CI_REPORTS/repro-qa003.md"
+
+      - name: Differential corpus, Native Dynamic (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/harness/run_corpus.lua --only-dynamic --dynamic --levels=1 \
+            --baseline=quality/baseline-dynamic.txt \
+            --json="$CI_REPORTS/corpus-dynamic.json" --md="$CI_REPORTS/corpus-dynamic.md"
+
+      - name: Native artifact audit (AOT vs Native Dynamic)
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/native/audit.lua \
+            --json="$CI_REPORTS/native-audit.json" --md="$CI_REPORTS/native-audit.md"
+
+      - name: Native Dynamic module cache and ABI (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          TMPDIR="$RUNNER_TEMP" quality/scripts/record.sh luanc-dynamic-cache \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+
+      - name: Security audit
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/security/audit.lua \
+            --json="$CI_REPORTS/security-audit.json" --md="$CI_REPORTS/security-audit.md"
+
+      - name: LuaMake audit (Xmake differential when xmake is on PATH)
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/luamake/audit.lua \
+            --json="$CI_REPORTS/luamake-audit.json" --md="$CI_REPORTS/luamake-audit.md"
+
+      - name: Build the example launcher for the PTY audit
+        if: steps.rev.outputs.profile != 'quick'
+        run: quality/scripts/run-product.sh lua5.4 bin/luamake build hello
+
+      - name: PTY application audit
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          python3 quality/apps/pty_audit.py \
+            --json="$CI_REPORTS/pty-audit.json" --md="$CI_REPORTS/pty-audit.md"
+
+      - name: LuaNC PTY regression, terminal read after timeout (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          quality/scripts/record.sh luanc-pty-timeout python3 "$LUANC_ROOT/compiler/tests/io_timeout.py" --lua lua5.4
+
+      - name: LuaNC PTY suite for the six applications (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps"
+          quality/scripts/record.sh luanc-pty-build python3 "$LUANC_ROOT/compiler/tests/build_apps.py" --out "$RUNNER_TEMP/apps" --lua lua5.4
+          for app in notes files monitor dbexplorer logviewer studio; do
+            quality/scripts/record.sh "luanc-pty-$app" python3 "$LUANC_ROOT/compiler/tests/pty_apps.py" --native "$RUNNER_TEMP/apps" --app "$app"
+          done
+
+      - name: Official suite adapted to LuaNC
+        if: steps.rev.outputs.profile != 'quick'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/oracle/run_official.lua \
+            --json="$CI_REPORTS/official-standard.json" --md="$CI_REPORTS/official-standard.md"
+
+      - name: Official suite, every file (deep/all, every pinned mode)
+        if: steps.rev.outputs.profile == 'deep' && steps.rev.outputs.official_all == 'true'
+        continue-on-error: true
+        timeout-minutes: 240
+        env:
+          # The run-time chunk loader executes the compiler: point it at the
+          # pinned LuaNC CLI so dynamic mode is measured, not a PATH miss.
+          LUANC_BIN: lua5.4 ${{ github.workspace }}/quality/.work/luanc/compiler/tools/luanc.lua
+          OFFICIAL_EXCLUDE: ${{ github.event.inputs.official_exclude }}
+        run: |
+          set +e
+          rc=0
+          exclude="heavy"
+          if [ -n "${OFFICIAL_EXCLUDE:-}" ]; then exclude="$exclude,$OFFICIAL_EXCLUDE"; fi
+          for mode in ${QUALITY_OFFICIAL_MODES:-strict}; do
+            baseline="--baseline=$PWD/quality/oracle/baseline.txt"
+            if [ "$mode" = "dynamic" ]; then baseline="--baseline=$PWD/quality/oracle/baseline-dynamic.txt"; fi
+            lua5.4 quality/oracle/run_official.lua --all --exclude="$exclude" --mode="$mode" $baseline \
+              --json="$CI_REPORTS/official-all-$mode.json" --md="$CI_REPORTS/official-all-$mode.md" || rc=1
+          done
+          exit $rc
+
+      - name: Official matrix (strict AOT and Native Dynamic side by side)
+        if: steps.rev.outputs.profile == 'deep' && steps.rev.outputs.official_all == 'true'
+        continue-on-error: true
+        run: |
+          args=""
+          for mode in ${QUALITY_OFFICIAL_MODES:-strict}; do
+            f="$CI_REPORTS/official-all-$mode.json"
+            [ -f "$f" ] && args="$args $f"
+          done
+          [ -n "$args" ] || exit 0
+          lua5.4 quality/scripts/official_matrix.lua $args --md="$CI_REPORTS/OFFICIAL_MATRIX.md"
+
+      - name: "Official suite under ASan/UBSan (deep: name the crash site)"
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+        run: |
+          # A crash under ASan names the overflow site instead of a bare
+          # stack-smash abort (QA-029). A few representative official files,
+          # strict mode, so the campaign stays short.
+          lua5.4 quality/oracle/run_official.lua --files=utf8,strings,pm,nextvar \
+            --mode=strict --level=1 \
+            --json="$CI_REPORTS/official-sanitized.json" --md="$CI_REPORTS/official-sanitized.md"
+
+      - name: Fuzz, valid programs (deep, seeded, reduced and saved)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        env:
+          FUZZ_COUNT: ${{ github.event.inputs.fuzz_count || '50' }}
+          FUZZ_SEED: ${{ github.event.inputs.fuzz_seed || '1' }}
+        run: |
+          lua5.4 quality/fuzz/run.lua --mode=valid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
+            --levels=0,1,2 --gcstress=50 --reduce --save \
+            --json="$CI_REPORTS/fuzz-valid.json" --md="$CI_REPORTS/fuzz-valid.md"
+
+      - name: Fuzz, invalid inputs (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        env:
+          FUZZ_COUNT: ${{ github.event.inputs.fuzz_count || '50' }}
+          FUZZ_SEED: ${{ github.event.inputs.fuzz_seed || '1' }}
+        run: |
+          lua5.4 quality/fuzz/run.lua --mode=invalid --seed="$FUZZ_SEED" --count="$FUZZ_COUNT" \
+            --json="$CI_REPORTS/fuzz-invalid.json" --md="$CI_REPORTS/fuzz-invalid.md"
+
+      - name: Benchmarks (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          lua5.4 quality/perf/bench.lua --samples="${BENCH_SAMPLES:-7}" \
+            --json="$CI_REPORTS/perf.json" --md="$CI_REPORTS/perf.md"
+
+      - name: Reference Xmake 3.1.3 (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        run: |
+          mkdir -p quality/.work/tools
+          curl -fsSL -o quality/.work/tools/xmake \
+            https://github.com/xmake-io/xmake/releases/download/v3.1.3/xmake-bundle-v3.1.3.linux.x86_64
+          chmod +x quality/.work/tools/xmake
+          echo "$GITHUB_WORKSPACE/quality/.work/tools" >> "$GITHUB_PATH"
+          quality/.work/tools/xmake --version
+
+      - name: LuaMake audit with Xmake (deep)
+        if: steps.rev.outputs.profile == 'deep'
+        continue-on-error: true
+        run: |
+          PATH="$GITHUB_WORKSPACE/quality/.work/tools:$PATH" \
+            lua5.4 quality/luamake/audit.lua \
+              --json="$CI_REPORTS/luamake-deep.json" --md="$CI_REPORTS/luamake-deep.md"
+
+      # --- G11 integrated-product campaign (tag quality-g11-*) -------------
+      - name: G11 corpus against the integrated LuaNC (QA-001 regression)
+        if: steps.rev.outputs.profile == 'g11'
+        continue-on-error: true
+        env:
+          LUANC_ROOT: ${{ github.workspace }}/quality/.work/product
+        run: |
+          lua5.4 quality/harness/run_corpus.lua 04_meta --levels=1 \
+            --json="$CI_REPORTS/corpus-integrated.json" --md="$CI_REPORTS/corpus-integrated.md"
+
+      - name: "G11 native distribution: restore, relocate, use, uninstall"
+        if: steps.rev.outputs.profile == 'g11'
+        run: quality/scripts/record.sh g11-native-distribution quality/scripts/run-product.sh sh tools/dist_native_check.sh
+
+      - name: G11 LuaMake contract, four modalities against a native LuaMake
+        if: steps.rev.outputs.profile == 'g11'
+        run: quality/scripts/record.sh g11-native-contract quality/scripts/run-product.sh lua5.4 tools/g10_native_contract.lua
+
+      - name: G11 LuaNC PTY apps with the product's own harness (QA-026)
+        if: steps.rev.outputs.profile == 'g11'
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps-product"
+          quality/scripts/record.sh g11-pty-build python3 "$PRODUCT_ROOT/compiler/tests/build_apps.py" --out "$RUNNER_TEMP/apps-product" --lua lua5.4
+          for app in notes files monitor dbexplorer logviewer studio; do
+            quality/scripts/record.sh "g11-pty-$app" python3 "$PRODUCT_ROOT/compiler/tests/pty_apps.py" --native "$RUNNER_TEMP/apps-product" --app "$app"
+          done
+
+      - name: G11 Studio end-to-end (real PTY)
+        if: steps.rev.outputs.profile == 'g11'
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          # Studio's C/C++ LSP is clangd, and its git panel needs a repository:
+          # the pinned commit is materialized as a git checkout (read-only
+          # archive snapshots have no .git).
+          sudo apt-get install -y clangd
+          if [ -f "$PRODUCT_ROOT/.quality-ref" ]; then
+            commit=$(cat "$PRODUCT_ROOT/.quality-ref")
+            rm -rf quality/.work/product-git
+            git clone --quiet --shared . quality/.work/product-git
+            git -C quality/.work/product-git checkout --quiet "$commit"
+            PRODUCT_ROOT="$PWD/quality/.work/product-git"
+            export PRODUCT_ROOT
+          fi
+          # Repeated, synchronized attempts: the completion popup is the one
+          # assertion that has been timing-sensitive (QA-021), so one shot is
+          # not evidence. All three must pass for the aggregate status.
+          rc=0
+          for attempt in 1 2 3; do
+            quality/scripts/record.sh "g11-studio-e2e-$attempt" quality/scripts/run-product.sh python3 tests/studio_e2e.py
+            code=$(cat "$CI_REPORTS/g11-studio-e2e-$attempt.status")
+            echo "studio e2e attempt $attempt: exit $code"
+            [ "$code" = 0 ] || rc=1
+          done
+          printf '%d\n' "$rc" > "$CI_REPORTS/g11-studio-e2e.status"
+          echo "studio e2e aggregate (3 attempts): exit $rc"
+      - name: G11 real terminals (tmux, kitty, foot)
+        if: steps.rev.outputs.profile == 'g11'
+        run: |
+          sudo apt-get install -y tmux kitty foot weston xvfb
+          quality/scripts/record.sh g11-terminals quality/scripts/run-product.sh sh tests/terminals.sh
+
+      - name: G11 bounded soaks
+        if: steps.rev.outputs.profile == 'g11'
+        run: |
+          quality/scripts/record.sh g11-soak-luamake quality/scripts/run-product.sh lua5.4 tests/soak_luamake.lua 30
+          quality/scripts/record.sh g11-soak quality/scripts/run-product.sh lua5.4 tests/soak.lua 30
+
+      # --- Interop SDK campaign (tag quality-interop-*) ---------------------
+      - name: Interop SDK suite (LuaFileSystem, bindings, package format)
+        if: steps.rev.outputs.profile == 'interop'
+        run: |
+          quality/scripts/record.sh interop-suite quality/scripts/run-in.sh "$INTEROP_ROOT" \
+            lua compiler/interop/tests/run_interop_tests.lua
+
+      - name: Interop artifact audit (no interpreter, no bytecode)
+        if: steps.rev.outputs.profile == 'interop'
+        run: |
+          quality/scripts/record.sh interop-audit quality/scripts/run-in.sh "$INTEROP_ROOT" \
+            lua compiler/interop/tools/interop_audit.lua
+
+      - name: Interop, no regressions in the existing suite
+        if: steps.rev.outputs.profile == 'interop'
+        run: |
+          quality/scripts/record.sh interop-suite-regressions quality/scripts/run-in.sh "$INTEROP_ROOT" \
+            lua compiler/tests/run_tests.lua
+
+      # --- Acceptance gate ------------------------------------------------
+      - name: Acceptance gate
+        if: always() && steps.rev.outputs.profile != ''
+        run: |
+          extra=""
+          if [ "${{ steps.rev.outputs.official_all }}" = "true" ]; then extra="--official-all"; fi
+          if [ "${{ steps.rev.outputs.official_dynamic }}" = "true" ]; then extra="$extra --official-dynamic"; fi
+          g11=""
+          if [ "${{ steps.rev.outputs.profile }}" = "g11" ]; then g11="--g11"; fi
+          interop=""
+          if [ "${{ steps.rev.outputs.profile }}" = "interop" ]; then interop="--interop"; fi
+          lua5.4 quality/scripts/gate.lua --reports="$CI_REPORTS" \
+            --profile="${{ steps.rev.outputs.gate_profile }}" $extra $g11 $interop
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Quality lab (${{ steps.rev.outputs.profile }})"
+            echo "- lab: \`${{ steps.rev.outputs.lab }}\`"
+            echo "- TermLib: \`${{ steps.rev.outputs.product }}\`"
+            echo "- LuaNC: \`${{ steps.rev.outputs.luanc }}\`"
+            echo "- official full run: ${{ steps.rev.outputs.official_all }}"
+            echo
+            if [ -f "$CI_REPORTS/provenance.md" ]; then cat "$CI_REPORTS/provenance.md"; fi
+            for f in "$CI_REPORTS"/*.md; do
+              [ -f "$f" ] || continue
+              case "$f" in *provenance.md) continue ;; esac
+              echo
+              echo "#### $(basename "$f")"
+              head -10 "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports, logs and reproductions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-${{ steps.rev.outputs.profile }}-${{ github.run_id }}
+          path: |
+            quality/.work/reports/
+            quality/.work/logs/
+            quality/.work/regressions/
+          if-no-files-found: warn
+
+  # Focused Studio comparison (workflow_dispatch profile=studio): mirrors the
+  # owner's matrix job - gh-actions-lua 5.4, the same pinned language server,
+  # clangd, a real git checkout of the pinned product commit - without the g11
+  # job's preceding steps. It separates "the popup assertion depends on the
+  # surrounding job" from "it fails in any lab job". Not part of the gate.
+  studio-e2e:
+    name: Studio end-to-end (minimal job)
+    if: github.event.inputs.profile == 'studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4"
+      - name: Tools (python3, git, clangd) and the pinned language server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 gcc git clangd
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/luals/bin/lua-language-server" --version
+      - name: Product checkout at the pinned commit
+        run: |
+          set -eu
+          . quality/pins/g11.pin
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          rm -rf quality/.work/product-git
+          git clone --quiet --shared . quality/.work/product-git
+          git -C quality/.work/product-git checkout --quiet "$PRODUCT_REF"
+          echo "PRODUCT_ROOT=$PWD/quality/.work/product-git" >> "$GITHUB_ENV"
+      - name: Studio E2E, three attempts (real PTY)
+        run: |
+          set -eu
+          rc=0
+          for attempt in 1 2 3; do
+            if ( cd "$PRODUCT_ROOT" && python3 tests/studio_e2e.py ); then code=0; else code=1; fi
+            echo "studio e2e attempt $attempt: exit $code"
+            [ "$code" = 0 ] || rc=1
+          done
+          exit $rc
+
+  # Experimental component (Interop's LOVE Native). Its own job on the runner
+  # image LOVE's Linux CI uses, with the authentic engine built from a pinned
+  # source: the SDK compiling is not a LÖVE validation. continue-on-error keeps
+  # a documented limitation of this experimental extension from blocking the
+  # SDK/interop gate; the result is reported by itself.
+  love-native:
+    name: LOVE Native (authentic engine, L1 + L2 + package)
+    # The interop tag runs it with the interop campaign; the `love` dispatch
+    # profile runs it alone, against the interop_ref input, to compare this
+    # harness with the owner's job without repeating the whole campaign.
+    if: startsWith(github.ref_name, 'quality-interop-') || github.event.inputs.profile == 'love'
+    continue-on-error: true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    env:
+      LOVE_COMMIT: 6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+      LUA: lua5.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: LOVE 11.5 build dependencies and a virtual X server
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes build-essential git make cmake \
+            lua5.4 pkg-config libsdl2-dev libfreetype6-dev libopenal-dev \
+            libmodplug-dev libtheora-dev libvorbis-dev libogg-dev zlib1g-dev \
+            libmpg123-dev xvfb x11-utils xdotool imagemagick mesa-utils \
+            libgl1-mesa-dri openbox patchelf love
+
+      - name: Pinned LOVE source, LuaNC patch set and the Interop tree
+        env:
+          # A dispatch can name the revision under test (the love profile);
+          # otherwise the interop pin decides.
+          INTEROP_INPUT: ${{ github.event.inputs.interop_ref }}
+        run: |
+          set -eu
+          git init -q "$RUNNER_TEMP/love"
+          git -C "$RUNNER_TEMP/love" fetch -q --depth 1 https://github.com/love2d/love.git "$LOVE_COMMIT"
+          git -C "$RUNNER_TEMP/love" checkout -q FETCH_HEAD
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/interop.pin
+          set +a
+          INTEROP_REF=${INTEROP_INPUT:-$INTEROP_REF}
+          sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
+          # Apply every patch in the Interop tree (engine and virtual joystick
+          # test hook), from the materialized pinned tree so no uncommitted
+          # worktree state leaks in.
+          for patch in quality/.work/interop/compiler/interop/love/patches/*.patch; do
+            git -C "$RUNNER_TEMP/love" apply "$PWD/$patch"
+          done
+          git -C "$RUNNER_TEMP/love" status --short
+
+      - name: Build the engine, run L1 + L2 and the native audit
+        working-directory: quality/.work/interop
+        run: compiler/interop/love/ci_love_native.sh "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build"
+
+      - name: Restore the L1 AOT executable for the package run
+        working-directory: quality/.work/interop
+        run: |
+          set -eu
+          # ci_love_native.sh ends with the joystick fixture, which rebuilds
+          # build/love with the joystick AOT registry. Rebuild the target with
+          # the L1 manifest so the package carries the L1 game it is tested
+          # with (same engine build path as the L1 run, incremental rebuild).
+          lua5.4 compiler/interop/tools/love_aot.lua \
+            --love "$RUNNER_TEMP/love" \
+            --manifest compiler/interop/examples/love_native/love.project.lua \
+            --out "$RUNNER_TEMP/l1-package-aot.c"
+          compiler/interop/love/love_native_build.sh \
+            "$RUNNER_TEMP/love" "$RUNNER_TEMP/love-build/build" \
+            "$RUNNER_TEMP/l1-package-aot.c" "$PWD/compiler/interop"
+
+      - name: Portable package and its own-directory run
+        working-directory: quality/.work/interop
+        run: |
+          set -eu
+          BIN="$RUNNER_TEMP/love-build/build/love"
+          [ -x "$BIN" ] || { echo "no love executable to package" >&2; exit 1; }
+          # The build has no build-tree RPATH; resolve libliblove.so for ldd
+          # while packaging, and run the packaged binary with its own lib dir.
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/love-build/build:${LD_LIBRARY_PATH:-}"
+          compiler/interop/love/package_love_native.sh portable "$BIN" \
+            "$RUNNER_TEMP/love-build/gamedata" "$RUNNER_TEMP/love-package"
+          # A distribution must not point back at the build tree.
+          if readelf -d "$RUNNER_TEMP/love-package/love" | grep -q "$RUNNER_TEMP"; then
+            echo "the package keeps a build-tree RUNPATH" >&2
+            exit 1
+          fi
+          # It runs from its own directory with a fresh HOME.
+          export HOME="$RUNNER_TEMP/package-home"
+          mkdir -p "$HOME"
+          export DISPLAY=:98 LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null SDL_VIDEODRIVER=x11
+          Xvfb :98 -screen 0 800x600x24 > "$RUNNER_TEMP/package-xvfb.log" 2>&1 &
+          XVFB=$!
+          openbox > "$RUNNER_TEMP/package-openbox.log" 2>&1 &
+          OPENBOX=$!
+          trap 'kill $XVFB $OPENBOX 2>/dev/null || true' EXIT
+          sleep 2
+          cd "$RUNNER_TEMP/love-package"
+          ./run.sh > "$RUNNER_TEMP/package.out" 2>&1 &
+          GAME=$!
+          WID=""
+          deadline=$((SECONDS + 90))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            WID=$(xdotool search --name "LOVE Native" 2>/dev/null | head -1) || WID=""
+            [ -n "$WID" ] && break
+            kill -0 "$GAME" 2>/dev/null || break
+            sleep 1
+          done
+          [ -n "$WID" ] || { echo "the packaged game never opened a window" >&2; cat "$RUNNER_TEMP/package.out" >&2; exit 1; }
+          focus=0
+          for _ in $(seq 1 30); do
+            if xdotool windowactivate --sync "$WID" 2>/dev/null \
+               || xdotool windowfocus --sync "$WID" 2>/dev/null; then
+              focus=1
+              break
+            fi
+            sleep 0.5
+          done
+          [ "$focus" -eq 1 ] || { echo "the packaged game window could not be focused" >&2; exit 1; }
+          sleep 2
+          xdotool key --clearmodifiers Escape
+          set +e
+          wait "$GAME"
+          rc=$?
+          set -e
+          echo "packaged game exit: $rc"
+          cat "$RUNNER_TEMP/package.out"
+          [ "$rc" -eq 0 ] || { echo "the packaged game did not exit cleanly" >&2; exit 1; }
+
+      - name: Artifacts (captures, logs, package)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-native-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/love-build/*.log
+            ${{ runner.temp }}/love-build/*.out
+            ${{ runner.temp }}/love-build/*.err
+            ${{ runner.temp }}/love-build/*.png
+            ${{ runner.temp }}/love-build/l2/
+            ${{ runner.temp }}/package.out
+            ${{ runner.temp }}/package-xvfb.log
+
+  # Focused sanitizer run (workflow_dispatch profile=asan): one or more
+  # official files under ASan/UBSan at the pinned LuaNC revision, to name a
+  # crash site (for example the coroutine segfault) without a full campaign.
+  asan-official:
+    name: Official file under ASan/UBSan (focused)
+    if: github.event.inputs.profile == 'asan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+      LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 git curl tar
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the pinned LuaNC revision
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/g11.pin
+          set +a
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          echo "LUANC_ROOT=$GITHUB_WORKSPACE/quality/.work/luanc" >> "$GITHUB_ENV"
+          mkdir -p quality/.work/reports
+
+      - name: Official Lua 5.4.9 suite (hash-verified)
+        run: sh quality/oracle/fetch_official.sh
+
+      - name: ASan/UBSan on the selected official files
+        continue-on-error: true
+        run: |
+          lua5.4 quality/oracle/run_official.lua \
+            --files="${{ github.event.inputs.asan_files || 'coroutine' }}" \
+            --mode=strict --level=1 \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/official-sanitized-focused.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/official-sanitized-focused.md"
+
+      - name: Show the report
+        if: always()
+        run: cat quality/.work/reports/official-sanitized-focused.md || true
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asan-focused-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Focused compile-cost probe (workflow_dispatch profile=bench): wall time and
+  # peak RSS of the LuaNC CLI on the lab corpus at up to three revisions, so
+  # they are compared with the same instrument and runner label.
+  bench:
+    name: Compile-cost probe (focused)
+    if: github.event.inputs.profile == 'bench'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 git curl tar time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the LuaNC revisions under test
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/deep.pin
+          set +a
+          a="${{ github.event.inputs.luanc_ref }}"; a=${a:-$LUANC_REF}
+          b="${{ github.event.inputs.luanc_ref_b }}"
+          c="${{ github.event.inputs.luanc_ref_c }}"
+          sh quality/scripts/setup.sh "$a" quality/.work/luanc-a
+          if [ -n "$b" ]; then sh quality/scripts/setup.sh "$b" quality/.work/luanc-b; fi
+          if [ -n "$c" ]; then sh quality/scripts/setup.sh "$c" quality/.work/luanc-c; fi
+          echo "LUANC_A=$GITHUB_WORKSPACE/quality/.work/luanc-a" >> "$GITHUB_ENV"
+          echo "LUANC_B=$GITHUB_WORKSPACE/quality/.work/luanc-b" >> "$GITHUB_ENV"
+          echo "LUANC_C=$GITHUB_WORKSPACE/quality/.work/luanc-c" >> "$GITHUB_ENV"
+          mkdir -p quality/.work/reports
+
+      - name: Compile-cost probe (A)
+        run: |
+          LUANC_ROOT="$LUANC_A" lua5.4 quality/perf/compile_cost.lua --samples=3 --label=A \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-a.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-a.md"
+
+      - name: Compile-cost probe (B)
+        if: github.event.inputs.luanc_ref_b != ''
+        run: |
+          LUANC_ROOT="$LUANC_B" lua5.4 quality/perf/compile_cost.lua --samples=3 --label=B \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-b.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-b.md"
+
+      - name: Compile-cost probe (C)
+        if: github.event.inputs.luanc_ref_c != ''
+        run: |
+          LUANC_ROOT="$LUANC_C" lua5.4 quality/perf/compile_cost.lua --samples=3 --label=C \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-c.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/compile-cost-c.md"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-cost-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Integrated build-cache probe (workflow_dispatch profile=buildbench): how
+  # much the object cache helps LuaMake on the product tree, with the C
+  # compiler invocations counted. It builds, so it only runs here.
+  buildbench:
+    name: Integrated build-cache probe (focused)
+    if: github.event.inputs.profile == 'buildbench'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 git curl tar time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the product tree
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/deep.pin
+          set +a
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          echo "PRODUCT_ROOT=$GITHUB_WORKSPACE/quality/.work/product" >> "$GITHUB_ENV"
+          mkdir -p quality/.work/reports
+
+      - name: Integrated build-cache probe
+        run: |
+          lua5.4 quality/perf/build_cache.lua \
+            --targets="${{ github.event.inputs.build_targets || 'hello' }}" \
+            --samples=2 \
+            --json="$GITHUB_WORKSPACE/quality/.work/reports/build-cache.json" \
+            --md="$GITHUB_WORKSPACE/quality/.work/reports/build-cache.md"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-cache-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Focused Q11 validation of the integrated DYNABI 6 product + Interop I5
+  # migration. This is a revision-pinned evaluation, not a broad Q10 campaign.
+  q11-core:
+    name: Q11 core (ABI, compiler, corpus, official, Interop, QA-020)
+    if: github.event.inputs.profile == 'q11'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q11
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit strace curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the exact Q11 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q11.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP"
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export INTEROP_ROOT="$GITHUB_WORKSPACE/quality/.work/interop"
+          export QUALITY_PIN_FILE=quality/pins/q11.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q11.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "INTEROP_ROOT=$INTEROP_ROOT"
+            echo "EXPECTED_DYNABI=${EXPECTED_DYNABI}"
+            echo "EXPECTED_RUNTIME_SIG=${EXPECTED_RUNTIME_SIG}"
+            echo "EXPECTED_HEADER_SIG=${EXPECTED_HEADER_SIG}"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua \
+            --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+
+      - name: Official Lua 5.4.9 suite (hash-verified)
+        run: sh quality/oracle/fetch_official.sh
+
+      - name: ABI/identity contract (DYNABI 6, signatures, Interop SDK)
+        run: |
+          quality/scripts/record-log.sh q11-abi lua5.4 quality/scripts/q11_abi.lua \
+            --root="$PRODUCT_ROOT" \
+            --expect-abi="$EXPECTED_DYNABI" \
+            --expect-runtime="$EXPECTED_RUNTIME_SIG" \
+            --expect-header="$EXPECTED_HEADER_SIG" \
+            --json="$CI_REPORTS/q11-abi.json" --md="$CI_REPORTS/q11-abi.md"
+
+      - name: TermLib suite
+        run: quality/scripts/record-log.sh q11-termlib-suite quality/scripts/run-product.sh lua5.4 tests/run.lua
+
+      - name: Compiler tests
+        run: quality/scripts/record-log.sh q11-compiler-tests lua5.4 "$PRODUCT_ROOT/compiler/tests/run_tests.lua"
+
+      - name: Compiler differential (GCC)
+        run: quality/scripts/record-log.sh q11-compiler-differential-gcc quality/scripts/run-product.sh env CC=gcc LUANC_OPTIMIZE=1 TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_differential.lua
+
+      - name: Compiler differential (Clang)
+        run: quality/scripts/record-log.sh q11-compiler-differential-clang quality/scripts/run-product.sh env CC=clang LUANC_OPTIMIZE=1 TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_differential.lua
+
+      - name: Native Dynamic and module cache/ABI tests
+        run: |
+          quality/scripts/record-log.sh q11-dynamic-tests quality/scripts/run-product.sh env TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_dynamic_tests.lua
+          quality/scripts/record-log.sh q11-dynamic-cache-abi quality/scripts/run-product.sh env TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_dynamic_cache_tests.lua
+
+      - name: LuaMake contract regression tests
+        run: quality/scripts/record-log.sh q11-luamake-contract-tests quality/scripts/run-product.sh env TMPDIR="$QUALITY_TMP" lua5.4 compiler/tests/run_luamake_contract_tests.lua
+
+      - name: Interop SDK/module tests (GCC and Clang)
+        run: |
+          quality/scripts/record-log.sh q11-interop-gcc env CC=gcc LUANC_INTEROP_TMP="$QUALITY_TMP" TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/interop/tests/run_interop_tests.lua"
+          quality/scripts/record-log.sh q11-interop-clang env CC=clang LUANC_INTEROP_TMP="$QUALITY_TMP" TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/interop/tests/run_interop_tests.lua"
+
+      - name: Interop SDK install/relocation and artifact audit
+        run: |
+          quality/scripts/record-log.sh q11-interop-install env CC=gcc LUA=lua5.4 TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/interop/tests/run_install_tests.lua"
+          quality/scripts/record-log.sh q11-interop-audit env LUANC_INTEROP_TMP="$QUALITY_TMP" TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/interop/tools/interop_audit.lua"
+
+      - name: QA-020 native contract and independent launcher probe
+        run: |
+          quality/scripts/record-log.sh q11-qa020-native-contract quality/scripts/run-product.sh lua5.4 tools/g10_native_contract.lua
+          quality/scripts/record-log.sh q11-qa020-independent-probe sh quality/scripts/q11_launcher_probe.sh
+
+      - name: Focused official PUC Lua differential (strict and Native Dynamic)
+        run: |
+          quality/scripts/record-log.sh q11-official-strict lua5.4 quality/oracle/run_official.lua \
+            --files=coroutine,errors,closure,gc,nextvar --mode=strict --level=1 \
+            --baseline=quality/oracle/baseline-q11-strict.txt \
+            --json="$CI_REPORTS/q11-official-strict.json" --md="$CI_REPORTS/q11-official-strict.md"
+          quality/scripts/record-log.sh q11-official-dynamic lua5.4 quality/oracle/run_official.lua \
+            --files=coroutine,errors,closure,gc,nextvar --mode=dynamic --level=1 \
+            --baseline=quality/oracle/baseline-q11-dynamic.txt \
+            --json="$CI_REPORTS/q11-official-dynamic.json" --md="$CI_REPORTS/q11-official-dynamic.md"
+
+      - name: Differential corpus, strict and Native Dynamic
+        run: |
+          quality/scripts/record-log.sh q11-corpus-standard lua5.4 quality/harness/run_corpus.lua \
+            --levels=0,1,2 --gcstress=50 --baseline=quality/baseline.txt \
+            --json="$CI_REPORTS/q11-corpus-standard.json" --md="$CI_REPORTS/q11-corpus-standard.md"
+          quality/scripts/record-log.sh q11-corpus-dynamic lua5.4 quality/harness/run_corpus.lua \
+            --only-dynamic --dynamic --levels=1 --baseline=quality/baseline-dynamic.txt \
+            --json="$CI_REPORTS/q11-corpus-dynamic.json" --md="$CI_REPORTS/q11-corpus-dynamic.md"
+
+      - name: Inherited findings revalidation
+        run: quality/scripts/record-log.sh q11-repro-standard lua5.4 quality/repro/run.lua --levels=0,1,2 --baseline=quality/repro/baseline.txt --json="$CI_REPORTS/q11-repro-standard.json" --md="$CI_REPORTS/q11-repro-standard.md"
+
+      - name: Q11 core gate
+        run: |
+          quality/scripts/q11_gate.sh "$CI_REPORTS" \
+            q11-abi q11-termlib-suite q11-compiler-tests \
+            q11-compiler-differential-gcc q11-compiler-differential-clang \
+            q11-dynamic-tests q11-dynamic-cache-abi q11-luamake-contract-tests \
+            q11-interop-gcc q11-interop-clang q11-interop-install q11-interop-audit \
+            q11-qa020-native-contract q11-qa020-independent-probe \
+            q11-official-strict q11-official-dynamic \
+            q11-corpus-standard q11-corpus-dynamic q11-repro-standard
+
+      - name: Upload raw Q11 core evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q11-core-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            quality/.work/reports/
+            quality/pins/q11.pin
+
+  q11-sanitizers:
+    name: Q11 sanitizers and memory management
+    if: github.event.inputs.profile == 'q11'
+    runs-on: ubuntu-latest
+    # -O0 + sanitizers still needs several minutes per interop run; keep room
+    # for the two suites plus the focused official files.
+    timeout-minutes: 300
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q11
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the exact Q11 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q11.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP"
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$INTEROP_REF" quality/.work/interop
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export INTEROP_ROOT="$GITHUB_WORKSPACE/quality/.work/interop"
+          export QUALITY_PIN_FILE=quality/pins/q11.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q11.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "INTEROP_ROOT=$INTEROP_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua \
+            --json="$CI_REPORTS/q11-sanitizers-provenance.json" \
+            --md="$CI_REPORTS/q11-sanitizers-provenance.md"
+          sh quality/oracle/fetch_official.sh
+
+      - name: ASan + UBSan Interop suite (clang)
+        run: |
+          quality/scripts/record-log.sh q11-interop-sanitize-clang env \
+            CC=clang \
+            LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0" \
+            ASAN_OPTIONS="detect_leaks=1" \
+            UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
+            LUANC_TIMEOUT=300 LUANC_INTEROP_TMP="$QUALITY_TMP" TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$PRODUCT_ROOT/compiler/interop/tests/run_interop_tests.lua"
+
+      - name: Same with GC stress
+        run: |
+          quality/scripts/record-log.sh q11-interop-sanitize-clang-gcstress env \
+            CC=clang \
+            LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0" \
+            ASAN_OPTIONS="detect_leaks=1" \
+            UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
+            LUANC_GCSTRESS=50 LUANC_TIMEOUT=600 \
+            LUANC_INTEROP_TMP="$QUALITY_TMP" TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$PRODUCT_ROOT/compiler/interop/tests/run_interop_tests.lua"
+
+      - name: Multistate AOT shared-registry test (ASan/UBSan + GC stress)
+        run: quality/scripts/record-log.sh q11-multistate-aot env CC=clang TMPDIR="$QUALITY_TMP" lua5.4 "$PRODUCT_ROOT/compiler/tests/run_multistate.lua"
+
+      - name: Sanitizers are effective
+        run: |
+          cat > "$RUNNER_TEMP/ub.c" <<'EOF'
+          #include <stdio.h>
+          int main(void) { int x = 2147483647; x += 1; printf("%d\n", x); return 0; }
+          EOF
+          cat > "$RUNNER_TEMP/as.c" <<'EOF'
+          #include <stdlib.h>
+          int main(void) { char *p = malloc(4); p[4] = 1; free(p); return 0; }
+          EOF
+          clang -fsanitize=address,undefined -fno-omit-frame-pointer -g "$RUNNER_TEMP/ub.c" -o "$RUNNER_TEMP/ub"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/ub" 2>&1 | grep -q "runtime error"
+          clang -fsanitize=address -fno-omit-frame-pointer -g "$RUNNER_TEMP/as.c" -o "$RUNNER_TEMP/as"
+          ASAN_OPTIONS=detect_leaks=0 "$RUNNER_TEMP/as" 2>&1 | grep -q "AddressSanitizer"
+          echo "PASS sanitizers catch known-bad programs" | tee "$CI_REPORTS/q11-sanitizers-effective.log"
+
+      - name: Focused official files under ASan/UBSan
+        run: quality/scripts/record-log.sh q11-sanitized-official env CC=clang LUANC_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0" ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" lua5.4 quality/oracle/run_official.lua --files=coroutine,closure,errors --mode=strict --level=1 --baseline=quality/oracle/baseline-q11-strict.txt --json="$CI_REPORTS/q11-sanitized-official.json" --md="$CI_REPORTS/q11-sanitized-official.md"
+
+      - name: Q11 sanitizer gate
+        run: |
+          quality/scripts/q11_gate.sh "$CI_REPORTS" \
+            q11-interop-sanitize-clang q11-interop-sanitize-clang-gcstress \
+            q11-multistate-aot q11-sanitized-official
+
+      - name: Upload raw Q11 sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q11-sanitizers-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q11-studio:
+    name: Q11 Studio with lua-language-server on PATH (QA-021)
+    if: github.event.inputs.profile == 'q11'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LUA: lua5.4
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 gcc git clangd lua5.4 curl tar
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+          mkdir -p "$CI_REPORTS"
+
+      - name: Install pinned lua-language-server
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+
+      - name: Verify language-server environment on PATH
+        run: |
+          quality/scripts/record-log.sh q11-studio-environment sh -c '
+            set -eu
+            command -v lua-language-server
+            lua-language-server --version
+            command -v clangd || true
+          '
+
+      - name: Materialize exact product as a git checkout
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q11.pin
+          set +a
+          rm -rf quality/.work/product-git
+          git clone --quiet --shared . quality/.work/product-git
+          git -C quality/.work/product-git checkout --quiet "$PRODUCT_REF"
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product-git"
+          export QUALITY_PIN_FILE=quality/pins/q11.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q11.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua \
+            --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+
+      - name: Studio E2E with language server on PATH (3 attempts)
+        run: |
+          set -u
+          for attempt in 1 2 3; do
+            quality/scripts/record-log.sh "q11-studio-e2e-$attempt" quality/scripts/run-product.sh python3 tests/studio_e2e.py
+          done
+
+      - name: Q11 Studio gate
+        run: |
+          quality/scripts/q11_gate.sh "$CI_REPORTS" \
+            q11-studio-environment q11-studio-e2e-1 q11-studio-e2e-2 q11-studio-e2e-3
+
+      - name: Upload raw Q11 Studio evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q11-studio-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            quality/.work/reports/
+            quality/.work/product-git/build/studio-e2e.log
+
+  q11-distribution:
+    name: Q11 distribution artifacts and reproducibility
+    if: github.event.inputs.profile == 'q11'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 python3 curl tar git time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Materialize the exact Q11 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q11.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP"
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export QUALITY_PIN_FILE=quality/pins/q11.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q11.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua \
+            --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+
+      - name: Reproducible conventional archives (two builds byte-identical)
+        run: |
+          quality/scripts/record-log.sh q11-distribution-reproducible bash -c '
+            set -euo pipefail
+            cd "$PRODUCT_ROOT"
+            rm -rf build/dist
+            lua5.4 tools/dist.lua package
+            sha256sum build/dist/*.tar.gz | tee "$CI_REPORTS/q11-distribution-run1.sha256"
+            cp build/dist/SHA256SUMS "$CI_REPORTS/q11-distribution-SHA256SUMS"
+            rm -rf build/dist
+            lua5.4 tools/dist.lua package
+            sha256sum build/dist/*.tar.gz | tee "$CI_REPORTS/q11-distribution-run2.sha256"
+            cmp "$CI_REPORTS/q11-distribution-run1.sha256" "$CI_REPORTS/q11-distribution-run2.sha256"
+            echo "PASS archives reproducible across two consecutive builds"
+          '
+
+      - name: Native distribution install/upgrade/rollback/relocate/uninstall
+        run: quality/scripts/record-log.sh q11-native-distribution quality/scripts/run-product.sh sh tools/dist_native_check.sh
+
+      - name: Q11 distribution gate
+        run: |
+          quality/scripts/q11_gate.sh "$CI_REPORTS" \
+            q11-distribution-reproducible q11-native-distribution
+          test -f "$CI_REPORTS/q11-distribution-SHA256SUMS"
+
+      - name: Upload raw Q11 distribution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q11-distribution-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Focused Q12 evaluation of the standalone LuaNC direct x86-64 backend
+  # candidate (pin quality/pins/q12.pin). Q9/Q11 remain closed and untouched.
+  q12-core:
+    name: Q12 compiler core (ABI, tests, differential, direct backend, L-026)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit strace curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP"
+          mkdir -p quality/.work/product quality/.work/luanc quality/.work/luanc-prev
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$PREV_LUANC_REF" quality/.work/luanc-prev
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export PREV_LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc-prev"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "PREV_LUANC_ROOT=$PREV_LUANC_ROOT"
+            echo "EXPECTED_DYNABI=$EXPECTED_DYNABI"
+            echo "EXPECTED_RUNTIME_SIG=$EXPECTED_RUNTIME_SIG"
+            echo "EXPECTED_HEADER_SIG=$EXPECTED_HEADER_SIG"
+            echo "PREV_RUNTIME_SIG=$PREV_RUNTIME_SIG"
+            echo "PREV_HEADER_SIG=$PREV_HEADER_SIG"
+            echo "EXPECTED_UNIT_TESTS=$EXPECTED_UNIT_TESTS"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua \
+            --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: ABI and direct-backend identity
+        run: |
+          quality/scripts/record-log.sh q12-abi lua5.4 quality/compiler/q12_abi.lua \
+            --root="$LUANC_ROOT" --expect-abi="$EXPECTED_DYNABI" \
+            --expect-runtime="$EXPECTED_RUNTIME_SIG" --expect-header="$EXPECTED_HEADER_SIG" \
+            --prev-runtime="$PREV_RUNTIME_SIG" --prev-header="$PREV_HEADER_SIG" \
+            --json="$CI_REPORTS/q12-abi.json" --md="$CI_REPORTS/q12-abi.md"
+      - name: Unit-test inventory reconciliation
+        run: |
+          quality/scripts/record-log.sh q12-test-inventory lua5.4 quality/compiler/test_inventory.lua \
+            --root="$LUANC_ROOT" --expect="$EXPECTED_UNIT_TESTS" \
+            --json="$CI_REPORTS/q12-test-inventory.json" --md="$CI_REPORTS/q12-test-inventory.md"
+      - name: Compiler unit tests
+        run: quality/scripts/record-log.sh q12-compiler-tests lua5.4 "$LUANC_ROOT/compiler/tests/run_tests.lua"
+      - name: Compiler differential (gcc and clang)
+        run: |
+          quality/scripts/record-log.sh q12-differential-gcc env CC=gcc TMPDIR="$QUALITY_TMP" lua5.4 "$LUANC_ROOT/compiler/tests/run_differential.lua"
+          quality/scripts/record-log.sh q12-differential-clang env CC=clang TMPDIR="$QUALITY_TMP" lua5.4 "$LUANC_ROOT/compiler/tests/run_differential.lua"
+      - name: Dynamic, cache and project tests
+        run: |
+          quality/scripts/record-log.sh q12-dynamic-tests env TMPDIR="$QUALITY_TMP" lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh q12-dynamic-cache-tests env TMPDIR="$QUALITY_TMP" lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+          quality/scripts/record-log.sh q12-project-tests env TMPDIR="$QUALITY_TMP" lua5.4 "$LUANC_ROOT/compiler/tests/run_project_tests.lua"
+      - name: Independent direct x86-64 backend verification
+        run: |
+          quality/scripts/record-log.sh q12-direct-backend env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/direct_backend.lua \
+            --json="$CI_REPORTS/q12-direct-backend.json" --md="$CI_REPORTS/q12-direct-backend.md"
+      - name: Independent L-026 binary chunk probe
+        run: |
+          quality/scripts/record-log.sh q12-l026 env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/l026_probe.lua \
+            --json="$CI_REPORTS/q12-l026.json" --md="$CI_REPORTS/q12-l026.md"
+      - name: Q12 core gate
+        run: |
+          quality/scripts/q12_gate.sh "$CI_REPORTS" \
+            q12-abi q12-test-inventory q12-compiler-tests \
+            q12-differential-gcc q12-differential-clang \
+            q12-dynamic-tests q12-dynamic-cache-tests q12-project-tests \
+            q12-direct-backend q12-l026
+      - name: Upload raw Q12 core evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-core-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q12-findings:
+    name: Q12 findings stress (QA-003, QA-035, QA-036)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          echo "PRODUCT_ROOT=$PRODUCT_ROOT" >> "$GITHUB_ENV"
+          echo "LUANC_ROOT=$LUANC_ROOT" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH" >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: Independent QA-003/QA-035/QA-036 stress
+        run: |
+          quality/scripts/record-log.sh q12-findings-stress env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/findings_stress.lua --repeats=5 --rounds=500 \
+            --json="$CI_REPORTS/q12-findings-stress.json" --md="$CI_REPORTS/q12-findings-stress.md"
+      - name: Q12 findings gate
+        run: quality/scripts/q12_gate.sh "$CI_REPORTS" q12-findings-stress
+      - name: Upload raw Q12 findings evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-findings-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q12-long:
+    name: Q12 long probes (errors oracle, L-038 constructs)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          echo "PRODUCT_ROOT=$PRODUCT_ROOT" >> "$GITHUB_ENV"
+          echo "LUANC_ROOT=$LUANC_ROOT" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH" >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: Independent errors.lua oracle investigation
+        run: |
+          quality/scripts/record-log.sh q12-errors-oracle env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/errors_oracle.lua --timeout=900 \
+            --json="$CI_REPORTS/q12-errors-oracle.json" --md="$CI_REPORTS/q12-errors-oracle.md"
+      - name: Independent L-038 constructs run (900 s budget, cold and warm)
+        run: |
+          quality/scripts/record-log.sh q12-l038 env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/l038_probe.lua --timeout=900 --warm=1 \
+            --json="$CI_REPORTS/q12-l038.json" --md="$CI_REPORTS/q12-l038.md"
+      - name: Q12 long gate
+        run: quality/scripts/q12_gate.sh "$CI_REPORTS" q12-errors-oracle q12-l038
+      - name: Upload raw Q12 long evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-long-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q12-sanitizers:
+    name: Q12 sanitizers (ASan/UBSan direct backend, dynamic, cache, fuzz)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+      CC: clang
+      LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          echo "PRODUCT_ROOT=$PRODUCT_ROOT" >> "$GITHUB_ENV"
+          echo "LUANC_ROOT=$LUANC_ROOT" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH" >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: Sanitized dynamic and cache tests
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-dynamic env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh q12-sanitized-cache env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+      - name: Sanitized direct backend and multistate
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-direct env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/direct_backend.lua \
+            --json="$CI_REPORTS/q12-sanitized-direct.json" --md="$CI_REPORTS/q12-sanitized-direct.md"
+      - name: Sanitized bounded malformed-input fuzz
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=24 --binary-count=32 \
+            --json="$CI_REPORTS/q12-sanitized-fuzz.json" --md="$CI_REPORTS/q12-sanitized-fuzz.md"
+      - name: Sanitizer triage (direct JIT vs C fallback vs control)
+        run: |
+          quality/scripts/record-log.sh q12-sanitized-triage env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/sanitizer_triage.lua \
+            --json="$CI_REPORTS/q12-sanitized-triage.json" --md="$CI_REPORTS/q12-sanitized-triage.md"
+      - name: Q12 sanitizer gate
+        run: |
+          quality/scripts/q12_gate.sh "$CI_REPORTS" \
+            q12-sanitized-dynamic q12-sanitized-cache q12-sanitized-direct \
+            q12-sanitized-fuzz q12-sanitized-triage
+      - name: Upload raw Q12 sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-sanitizers-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q12-perf:
+    name: Q12 performance methodology (PUC, LuaJIT, prev, direct)
+    if: github.event.inputs.profile == 'q12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q12
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q12 pin (candidate + previous C backend)
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q12.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc quality/.work/luanc-prev
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$PREV_LUANC_REF" quality/.work/luanc-prev
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export PREV_LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc-prev"
+          export QUALITY_PIN_FILE=quality/pins/q12.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q12.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "PREV_LUANC_ROOT=$PREV_LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Independent performance methodology run
+        run: |
+          quality/scripts/record-log.sh q12-perf env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/perf/backend.lua --samples=3 \
+            --json="$CI_REPORTS/q12-perf.json" --md="$CI_REPORTS/q12-perf.md"
+      - name: Q12 performance gate
+        run: quality/scripts/q12_gate.sh "$CI_REPORTS" q12-perf
+      - name: Upload raw Q12 performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q12-perf-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Dedicated independent Security Lab profile (exact security.pin). Separate
+  # from semantic/performance acceptance; historical Q9/Q11 untouched.
+  security-audit:
+    name: Security Lab audit (JIT, memory policy, fuzz, resources, ecosystem)
+    if: github.event.inputs.profile == 'security'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: security
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit strace curl tar git python3 time binutils file
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Security Lab pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/security.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc quality/.work/interop
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$INTEGRATION_REF" quality/.work/interop
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export INTEROP_ROOT="$GITHUB_WORKSPACE/quality/.work/interop"
+          export QUALITY_PIN_FILE=quality/pins/security.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/security.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "INTEROP_ROOT=$INTEROP_ROOT"
+            echo "EXPECTED_DYNABI=$EXPECTED_DYNABI"
+            echo "EXPECTED_RUNTIME_SIG=$EXPECTED_RUNTIME_SIG"
+            echo "EXPECTED_HEADER_SIG=$EXPECTED_HEADER_SIG"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: ABI/identity contract
+        run: |
+          quality/scripts/record-log.sh security-abi lua5.4 quality/compiler/q12_abi.lua \
+            --root="$LUANC_ROOT" --expect-abi="$EXPECTED_DYNABI" \
+            --expect-runtime="$EXPECTED_RUNTIME_SIG" --expect-header="$EXPECTED_HEADER_SIG" \
+            --prev-runtime="$PREV_RUNTIME_SIG" --prev-header="$PREV_HEADER_SIG" \
+            --json="$CI_REPORTS/security-abi.json" --md="$CI_REPORTS/security-abi.md"
+      - name: JIT executable-memory and cache-permission audit
+        run: |
+          quality/scripts/record-log.sh security-jit-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/jit_audit.lua \
+            --json="$CI_REPORTS/security-jit-audit.json" --md="$CI_REPORTS/security-jit-audit.md"
+      - name: Direct backend execution/lifecycle verification
+        run: |
+          quality/scripts/record-log.sh security-direct-backend env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/direct_backend.lua \
+            --json="$CI_REPORTS/security-direct-backend.json" --md="$CI_REPORTS/security-direct-backend.md"
+      - name: Bounded malformed-input and cache-metadata fuzz
+        run: |
+          quality/scripts/record-log.sh security-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=60 --binary-count=80 \
+            --json="$CI_REPORTS/security-fuzz.json" --md="$CI_REPORTS/security-fuzz.md"
+      - name: Bounded resource-exhaustion probe
+        run: |
+          quality/scripts/record-log.sh security-resources env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/resource_probe.lua --n=64 \
+            --json="$CI_REPORTS/security-resources.json" --md="$CI_REPORTS/security-resources.md"
+      - name: Product/dynamic security audit at pin
+        run: |
+          quality/scripts/record-log.sh security-product-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/audit.lua \
+            --json="$CI_REPORTS/security-product-audit.json" --md="$CI_REPORTS/security-product-audit.md"
+      - name: Strict/native artifact audit
+        run: |
+          quality/scripts/record-log.sh security-native-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/native/audit.lua \
+            --json="$CI_REPORTS/security-native-audit.json" --md="$CI_REPORTS/security-native-audit.md"
+      - name: Static ecosystem/CI/interop review evidence
+        run: |
+          quality/scripts/record-log.sh security-ecosystem sh quality/security/ecosystem_audit.sh \
+            "$INTEROP_ROOT"
+      - name: Security audit gate
+        run: |
+          quality/scripts/q12_gate.sh "$CI_REPORTS" \
+            security-abi security-jit-audit security-direct-backend \
+            security-fuzz security-resources security-product-audit \
+            security-native-audit security-ecosystem
+      - name: Upload raw Security audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  security-sanitizers:
+    name: Security Lab sanitizers (ASan/UBSan fuzz and dynamic tests)
+    if: github.event.inputs.profile == 'security'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: security
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+      CC: clang
+      LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Security Lab pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/security.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/security.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/security.pin | cut -d' ' -f1)"
+          echo "PRODUCT_ROOT=$PRODUCT_ROOT" >> "$GITHUB_ENV"
+          echo "LUANC_ROOT=$LUANC_ROOT" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE" >> "$GITHUB_ENV"
+          echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH" >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Sanitized bounded malformed-input fuzz
+        run: |
+          quality/scripts/record-log.sh security-sanitized-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=24 --binary-count=32 \
+            --json="$CI_REPORTS/security-sanitized-fuzz.json" --md="$CI_REPORTS/security-sanitized-fuzz.md"
+      - name: Sanitized Native Dynamic and cache contract tests
+        run: |
+          quality/scripts/record-log.sh security-sanitized-dynamic env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh security-sanitized-cache env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+      - name: Sanitized JIT memory-policy audit
+        run: |
+          quality/scripts/record-log.sh security-sanitized-jit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/jit_audit.lua \
+            --json="$CI_REPORTS/security-sanitized-jit.json" --md="$CI_REPORTS/security-sanitized-jit.md"
+      - name: Sanitizer triage (direct JIT vs C fallback vs control)
+        run: |
+          quality/scripts/record-log.sh security-sanitized-triage env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/sanitizer_triage.lua \
+            --json="$CI_REPORTS/security-sanitized-triage.json" --md="$CI_REPORTS/security-sanitized-triage.md"
+      - name: Security sanitizer gate
+        run: |
+          quality/scripts/q12_gate.sh "$CI_REPORTS" \
+            security-sanitized-fuzz security-sanitized-dynamic \
+            security-sanitized-cache security-sanitized-jit \
+            security-sanitized-triage
+      - name: Upload raw Security sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-sanitizers-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # ---------------------------------------------------------------------------
+  # Q13 remediation-focused campaign (pin quality/pins/q13.pin).
+  # Evaluates compiler b9ef892 against product-engineering 133a110 on
+  # integration 79b4cc0. Historical Q9/Q11/Q12 pins and evidence are unchanged.
+  # ---------------------------------------------------------------------------
+  q13-core:
+    name: Q13 compiler core (ABI v3, tests, JIT x64/AArch64, runtime matrix)
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools including AArch64 cross + QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit curl tar git python3 time \
+            gcc-aarch64-linux-gnu qemu-user file
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 pin (candidate, product, previous)
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          echo "Q13 request docs ref: $REQUEST_DOCS_REF"
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc quality/.work/luanc-prev
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$PREV_LUANC_REF" quality/.work/luanc-prev
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export PREV_LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc-prev"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "PREV_LUANC_ROOT=$PREV_LUANC_ROOT"
+            echo "EXPECTED_DYNABI=$EXPECTED_DYNABI"
+            echo "EXPECTED_RUNTIME_SIG=$EXPECTED_RUNTIME_SIG"
+            echo "EXPECTED_HEADER_SIG=$EXPECTED_HEADER_SIG"
+            echo "PREV_RUNTIME_SIG=$PREV_RUNTIME_SIG"
+            echo "PREV_HEADER_SIG=$PREV_HEADER_SIG"
+            echo "EXPECTED_UNIT_TESTS=$EXPECTED_UNIT_TESTS"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Q13 ABI v3 and architecture contract
+        run: |
+          quality/scripts/record-log.sh q13-abi lua5.4 quality/compiler/q13_abi.lua \
+            --root="$LUANC_ROOT" --expect-abi="$EXPECTED_DYNABI" \
+            --expect-runtime="$EXPECTED_RUNTIME_SIG" --expect-header="$EXPECTED_HEADER_SIG" \
+            --prev-runtime="$PREV_RUNTIME_SIG" --prev-header="$PREV_HEADER_SIG" \
+            --json="$CI_REPORTS/q13-abi.json" --md="$CI_REPORTS/q13-abi.md"
+      - name: Q13 unit-test inventory
+        run: |
+          quality/scripts/record-log.sh q13-test-inventory lua5.4 quality/compiler/test_inventory.lua \
+            --root="$LUANC_ROOT" --expect="$EXPECTED_UNIT_TESTS" \
+            --json="$CI_REPORTS/q13-test-inventory.json" --md="$CI_REPORTS/q13-test-inventory.md"
+      - name: Q13 compiler unit tests
+        run: quality/scripts/record-log.sh q13-compiler-tests lua5.4 "$LUANC_ROOT/compiler/tests/run_tests.lua"
+      - name: Q13 compiler differential (gcc and clang)
+        run: |
+          quality/scripts/record-log.sh q13-differential-gcc env CC=gcc TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_differential.lua"
+          quality/scripts/record-log.sh q13-differential-clang env CC=clang TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_differential.lua"
+      - name: Q13 dynamic, cache, project, distribution and strict AOT tests
+        run: |
+          quality/scripts/record-log.sh q13-dynamic-tests env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh q13-dynamic-cache-tests env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+          quality/scripts/record-log.sh q13-project-tests env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_project_tests.lua"
+          quality/scripts/record-log.sh q13-dist-tests env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dist_tests.lua"
+          quality/scripts/record-log.sh q13-aot-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tools/aot_audit.lua"
+      - name: Q13 direct backend harness x86-64
+        run: |
+          quality/scripts/record-log.sh q13-jit-x64 env TMPDIR="$QUALITY_TMP" CC=gcc \
+            LUANC_JIT_TARGET=x64 lua5.4 "$LUANC_ROOT/compiler/tests/run_jit_backend_tests.lua"
+      - name: Q13 direct backend harness AArch64 under QEMU
+        run: |
+          quality/scripts/record-log.sh q13-jit-arm64 env TMPDIR="$QUALITY_TMP" \
+            CC=aarch64-linux-gnu-gcc LUANC_JIT_TARGET=arm64 \
+            LUANC_HARNESS_CFLAGS=-static LUANC_HARNESS_STUB_DLOPEN=1 \
+            LUANC_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_jit_backend_tests.lua"
+      - name: Q13 independent runtime matrix
+        run: |
+          quality/scripts/record-log.sh q13-runtime-matrix env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/q13_runtime_matrix.lua \
+            --json="$CI_REPORTS/q13-runtime-matrix.json" --md="$CI_REPORTS/q13-runtime-matrix.md"
+      - name: Q13 independent L-026 binary chunk probe
+        run: |
+          quality/scripts/record-log.sh q13-l026 env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/l026_probe.lua \
+            --json="$CI_REPORTS/q13-l026.json" --md="$CI_REPORTS/q13-l026.md"
+      - name: Q13 core gate
+        run: |
+          quality/scripts/q13_gate.sh "$CI_REPORTS" \
+            q13-abi q13-test-inventory q13-compiler-tests \
+            q13-differential-gcc q13-differential-clang \
+            q13-dynamic-tests q13-dynamic-cache-tests q13-project-tests \
+            q13-dist-tests q13-aot-audit q13-jit-x64 q13-jit-arm64 \
+            q13-runtime-matrix q13-l026
+      - name: Upload raw Q13 core evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-core-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-findings:
+    name: Q13 findings stress (QA-003, QA-035, QA-036)
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 pin and official suite
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: Independent QA-003/QA-035/QA-036 stress
+        run: |
+          quality/scripts/record-log.sh q13-findings-stress env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/findings_stress.lua --repeats=5 --rounds=500 \
+            --json="$CI_REPORTS/q13-findings-stress.json" --md="$CI_REPORTS/q13-findings-stress.md"
+      - name: Q13 findings gate
+        run: quality/scripts/q13_gate.sh "$CI_REPORTS" q13-findings-stress
+      - name: Upload raw Q13 findings evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-findings-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-long:
+    name: Q13 long probes (errors oracle, calls/locals/gc, bounded constructs)
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 pin and official suite
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+          sh quality/oracle/fetch_official.sh
+      - name: Independent errors.lua oracle
+        run: |
+          quality/scripts/record-log.sh q13-errors-oracle env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/errors_oracle.lua --timeout=900 \
+            --json="$CI_REPORTS/q13-errors-oracle.json" --md="$CI_REPORTS/q13-errors-oracle.md"
+      - name: Official calls/locals/gc in Native Dynamic (900 s timeout budget)
+        run: |
+          quality/scripts/record-log.sh q13-official-dynamic env \
+            "TMPDIR=$QUALITY_TMP" \
+            "LUANC_BIN=$LUA $LUANC_ROOT/compiler/tools/luanc.lua" \
+            "LUANC_RUNTIME_DIR=$LUANC_ROOT/compiler/src/luanc/backend/c/runtime" \
+            "CC=cc" \
+            "LUANC_DYNCACHE=$QUALITY_TMP/q13-official-dyncache" \
+            "XDG_CACHE_HOME=$QUALITY_TMP/q13-official-xdg" \
+            lua5.4 quality/oracle/run_official.lua --mode=dynamic \
+            --files=calls,locals,gc --timeout=900 \
+            --baseline=quality/oracle/baseline-dynamic.txt \
+            --json="$CI_REPORTS/q13-official-dynamic.json" --md="$CI_REPORTS/q13-official-dynamic.md"
+      - name: Independent L-038 constructs with 16 MiB cache budget
+        run: |
+          quality/scripts/record-log.sh q13-l038 env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/q13_l038_probe.lua --timeout=900 --warm=1 \
+            --budget=16777216 \
+            --json="$CI_REPORTS/q13-l038.json" --md="$CI_REPORTS/q13-l038.md"
+      - name: Q13 long gate
+        run: |
+          quality/scripts/q13_gate.sh "$CI_REPORTS" \
+            q13-errors-oracle q13-official-dynamic q13-l038
+      - name: Upload raw Q13 long evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-long-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-sanitizers:
+    name: Q13 sanitizers (${{ matrix.cc }})
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [clang, gcc]
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+      CC: ${{ matrix.cc }}
+      LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Sanitized dynamic and cache tests
+        run: |
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-dynamic env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-cache env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+      - name: Sanitized independent runtime matrix
+        run: |
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-runtime env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/q13_runtime_matrix.lua \
+            --json="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-runtime.json" \
+            --md="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-runtime.md"
+      - name: Sanitized bounded malformed-input fuzz
+        run: |
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=24 --binary-count=32 \
+            --json="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-fuzz.json" \
+            --md="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-fuzz.md"
+      - name: Sanitized JIT harness x86-64
+        run: |
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-jit-harness env TMPDIR="$QUALITY_TMP" \
+            CC=${{ matrix.cc }} LUANC_JIT_TARGET=x64 \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_jit_backend_tests.lua"
+      - name: Sanitized JIT/runtime audit
+        run: |
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-jit-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/q13_jit_audit.lua \
+            --json="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-jit-audit.json" \
+            --md="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-jit-audit.md"
+      - name: Sanitizer triage matrix (direct/fallback/cache-refusal/budget/lifecycle/control)
+        run: |
+          quality/scripts/record-log.sh q13-${{ matrix.cc }}-sanitized-triage env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/q13_sanitizer_triage.lua \
+            --json="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-triage.json" \
+            --md="$CI_REPORTS/q13-${{ matrix.cc }}-sanitized-triage.md"
+      - name: Q13 sanitizer gate
+        run: |
+          quality/scripts/q13_gate.sh "$CI_REPORTS" \
+            q13-${{ matrix.cc }}-sanitized-dynamic q13-${{ matrix.cc }}-sanitized-cache \
+            q13-${{ matrix.cc }}-sanitized-runtime q13-${{ matrix.cc }}-sanitized-fuzz \
+            q13-${{ matrix.cc }}-sanitized-jit-harness q13-${{ matrix.cc }}-sanitized-jit-audit \
+            q13-${{ matrix.cc }}-sanitized-triage
+      - name: Upload raw Q13 sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-sanitizers-${{ matrix.cc }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-perf:
+    name: Q13 performance methodology (PUC, LuaJIT, prev, direct)
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 + previous pins
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc quality/.work/luanc-prev
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$PREV_LUANC_REF" quality/.work/luanc-prev
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export PREV_LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc-prev"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "PREV_LUANC_ROOT=$PREV_LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Independent performance methodology run
+        run: |
+          quality/scripts/record-log.sh q13-perf env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/perf/backend.lua --samples=3 \
+            --json="$CI_REPORTS/q13-perf.json" --md="$CI_REPORTS/q13-perf.md"
+      - name: Q13 performance gate
+        run: quality/scripts/q13_gate.sh "$CI_REPORTS" q13-perf
+      - name: Upload raw Q13 performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-perf-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-product:
+    name: Q13 product engineering independent audit
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools and language servers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang clangd lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Install pinned lua-language-server
+        run: |
+          set -eu
+          version=3.19.4
+          curl -fsSL -o luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/$version/lua-language-server-$version-linux-x64.tar.gz"
+          mkdir -p "$HOME/.local/luals"
+          tar -xzf luals.tar.gz -C "$HOME/.local/luals"
+          echo "$HOME/.local/luals/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/luals/bin/lua-language-server" --version
+      - name: Materialize exact Q13 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Independent manifest/installer/process audit
+        run: |
+          quality/scripts/record-log.sh q13-product-boundary python3 quality/product/audit.py \
+            --product-root="$PRODUCT_ROOT" \
+            --json="$CI_REPORTS/q13-product-boundary.json" --md="$CI_REPORTS/q13-product-boundary.md"
+      - name: Independent Studio clipboard/cancellation PTY audit
+        run: |
+          quality/scripts/record-log.sh q13-product-pty python3 quality/product/pty_audit.py \
+            --product-root="$PRODUCT_ROOT" \
+            --json="$CI_REPORTS/q13-product-pty.json" --md="$CI_REPORTS/q13-product-pty.md"
+      - name: Independent terminal input parser fuzz/bounds
+        run: |
+          quality/scripts/record-log.sh q13-product-input env TMPDIR="$QUALITY_TMP" \
+            "LUA_PATH=$PRODUCT_ROOT/src/?.lua;$PRODUCT_ROOT/src/?/init.lua;$PRODUCT_ROOT/?.lua;;" \
+            lua5.4 quality/product/input_fuzz.lua \
+            --json="$CI_REPORTS/q13-product-input.json" --md="$CI_REPORTS/q13-product-input.md"
+      - name: Independent toolchain PATH resolution probe
+        run: |
+          base="$QUALITY_TMP/toolchain-probe"
+          rm -rf "$base"; mkdir -p "$base/bin1" "$base/bin2/dir-tool"
+          quality/scripts/record-log.sh q13-product-toolchain env \
+            "PATH=$base/bin2:$base/bin1:$PATH" \
+            "PROBE_BIN1=$base/bin1" "PROBE_BIN2=$base/bin2" \
+            "LUA_PATH=$PRODUCT_ROOT/?.lua;$PRODUCT_ROOT/?/init.lua;$PRODUCT_ROOT/src/?.lua;$PRODUCT_ROOT/src/?/init.lua;;" \
+            lua5.4 quality/product/toolchain_probe.lua
+      - name: TermLib product suite
+        run: quality/scripts/record-log.sh q13-product-termlib lua5.4 "$PRODUCT_ROOT/tests/run.lua"
+      - name: Distribution product smoke
+        run: quality/scripts/record-log.sh q13-product-dist python3 "$PRODUCT_ROOT/tests/dist_product.py"
+      - name: Reference applications
+        run: quality/scripts/record-log.sh q13-product-reference python3 "$PRODUCT_ROOT/tests/reference_apps.py"
+      - name: Product performance and size budgets
+        run: quality/scripts/record-log.sh q13-product-budgets python3 "$PRODUCT_ROOT/tools/check_product_budgets.py" --repeat 2
+      - name: Studio real-PTY end-to-end
+        run: quality/scripts/record-log.sh q13-product-studio-e2e python3 "$PRODUCT_ROOT/tests/studio_e2e.py"
+      - name: Studio LOVE Native PTY lifecycle
+        run: quality/scripts/record-log.sh q13-product-studio-love python3 "$PRODUCT_ROOT/tests/studio_love_e2e.py"
+      - name: Q13 product gate
+        run: |
+          quality/scripts/q13_gate.sh "$CI_REPORTS" \
+            q13-product-boundary q13-product-pty q13-product-input \
+            q13-product-toolchain q13-product-termlib q13-product-dist \
+            q13-product-reference q13-product-budgets q13-product-studio-e2e \
+            q13-product-studio-love
+      - name: Upload raw Q13 product evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-product-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-product-native:
+    name: Q13 native distribution restore and use
+    if: github.event.inputs.profile == 'q13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q13.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Native distribution restore, apps, upgrade/rollback and masked interpreters
+        run: |
+          quality/scripts/record-log.sh q13-product-native sh -c '
+            cd "$PRODUCT_ROOT" && exec sh tools/dist_native_check.sh
+          '
+      - name: Q13 native product gate
+        run: quality/scripts/q13_gate.sh "$CI_REPORTS" q13-product-native
+      - name: Upload raw Q13 native product evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: q13-product-native-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  # Dedicated Q13 Security Lab profile (pin quality/pins/q13-security.pin).
+  q13-security-audit:
+    name: Q13 Security Lab audit (JIT, runtime, fuzz, resources, product, ecosystem)
+    if: github.event.inputs.profile == 'q13-security'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13-security
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 luajit strace curl tar git python3 time binutils file
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 Security pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13-security.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc quality/.work/interop
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          sh quality/scripts/setup.sh "$INTEGRATION_REF" quality/.work/interop
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export INTEROP_ROOT="$GITHUB_WORKSPACE/quality/.work/interop"
+          export QUALITY_PIN_FILE=quality/pins/q13-security.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13-security.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "INTEROP_ROOT=$INTEROP_ROOT"
+            echo "EXPECTED_DYNABI=$EXPECTED_DYNABI"
+            echo "EXPECTED_RUNTIME_SIG=$EXPECTED_RUNTIME_SIG"
+            echo "EXPECTED_HEADER_SIG=$EXPECTED_HEADER_SIG"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Q13 ABI/identity contract
+        run: |
+          quality/scripts/record-log.sh security-q13-abi lua5.4 quality/compiler/q13_abi.lua \
+            --root="$LUANC_ROOT" --expect-abi="$EXPECTED_DYNABI" \
+            --expect-runtime="$EXPECTED_RUNTIME_SIG" --expect-header="$EXPECTED_HEADER_SIG" \
+            --prev-runtime="$PREV_RUNTIME_SIG" --prev-header="$PREV_HEADER_SIG" \
+            --json="$CI_REPORTS/security-q13-abi.json" --md="$CI_REPORTS/security-q13-abi.md"
+      - name: JIT/runtime policy audit
+        run: |
+          quality/scripts/record-log.sh security-q13-jit-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/q13_jit_audit.lua \
+            --json="$CI_REPORTS/security-q13-jit-audit.json" --md="$CI_REPORTS/security-q13-jit-audit.md"
+      - name: Independent runtime cache/lifecycle matrix
+        run: |
+          quality/scripts/record-log.sh security-q13-runtime env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/q13_runtime_matrix.lua \
+            --json="$CI_REPORTS/security-q13-runtime.json" --md="$CI_REPORTS/security-q13-runtime.md"
+      - name: Independent direct backend verification
+        run: |
+          quality/scripts/record-log.sh security-q13-direct env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/direct_backend.lua \
+            --json="$CI_REPORTS/security-q13-direct.json" --md="$CI_REPORTS/security-q13-direct.md"
+      - name: Bounded malformed-input and cache-metadata fuzz
+        run: |
+          quality/scripts/record-log.sh security-q13-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=60 --binary-count=80 \
+            --json="$CI_REPORTS/security-q13-fuzz.json" --md="$CI_REPORTS/security-q13-fuzz.md"
+      - name: Bounded resource probe
+        run: |
+          quality/scripts/record-log.sh security-q13-resources env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/resource_probe.lua --n=64 \
+            --json="$CI_REPORTS/security-q13-resources.json" --md="$CI_REPORTS/security-q13-resources.md"
+      - name: Product/dynamic security audit
+        run: |
+          quality/scripts/record-log.sh security-q13-product-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/audit.lua \
+            --json="$CI_REPORTS/security-q13-product-audit.json" --md="$CI_REPORTS/security-q13-product-audit.md"
+      - name: Independent product boundary audit
+        run: |
+          quality/scripts/record-log.sh security-q13-product-boundary python3 quality/product/audit.py \
+            --product-root="$PRODUCT_ROOT" \
+            --json="$CI_REPORTS/security-q13-product-boundary.json" --md="$CI_REPORTS/security-q13-product-boundary.md"
+      - name: Strict/native artifact audit
+        run: |
+          quality/scripts/record-log.sh security-q13-native-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/native/audit.lua \
+            --json="$CI_REPORTS/security-q13-native-audit.json" --md="$CI_REPORTS/security-q13-native-audit.md"
+      - name: Static ecosystem/CI/interop review
+        run: |
+          quality/scripts/record-log.sh security-q13-ecosystem sh quality/security/ecosystem_audit.sh "$INTEROP_ROOT"
+      - name: Q13 Security audit gate
+        run: |
+          quality/scripts/q13_gate.sh "$CI_REPORTS" \
+            security-q13-abi security-q13-jit-audit security-q13-runtime \
+            security-q13-direct security-q13-fuzz security-q13-resources \
+            security-q13-product-audit security-q13-product-boundary \
+            security-q13-native-audit security-q13-ecosystem
+      - name: Upload raw Q13 Security audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-q13-audit-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/
+
+  q13-security-sanitizers:
+    name: Q13 Security Lab sanitizers (${{ matrix.cc }})
+    if: github.event.inputs.profile == 'q13-security'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [clang, gcc]
+    env:
+      LUA: lua5.4
+      HOST_LUA: lua5.4
+      QUALITY_PROFILE: q13-security
+      CI_REPORTS: ${{ github.workspace }}/quality/.work/reports
+      QUALITY_TMP: ${{ github.workspace }}/quality/.work/tmp
+      CC: ${{ matrix.cc }}
+      LUANC_CFLAGS: "-fsanitize=address,undefined -fno-omit-frame-pointer -g -O0"
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lua5.4 curl tar git python3 time
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Materialize exact Q13 Security pin
+        run: |
+          set -eu
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          set -a
+          . quality/pins/q13-security.pin
+          set +a
+          mkdir -p "$CI_REPORTS" "$QUALITY_TMP" quality/.work/product quality/.work/luanc
+          sh quality/scripts/setup.sh "$PRODUCT_REF" quality/.work/product
+          sh quality/scripts/setup.sh "$LUANC_REF" quality/.work/luanc
+          export PRODUCT_ROOT="$GITHUB_WORKSPACE/quality/.work/product"
+          export LUANC_ROOT="$GITHUB_WORKSPACE/quality/.work/luanc"
+          export QUALITY_PIN_FILE=quality/pins/q13-security.pin
+          export QUALITY_PIN_HASH="$(sha256sum quality/pins/q13-security.pin | cut -d' ' -f1)"
+          {
+            echo "PRODUCT_ROOT=$PRODUCT_ROOT"
+            echo "LUANC_ROOT=$LUANC_ROOT"
+            echo "QUALITY_PIN_FILE=$QUALITY_PIN_FILE"
+            echo "QUALITY_PIN_HASH=$QUALITY_PIN_HASH"
+          } >> "$GITHUB_ENV"
+          lua5.4 quality/scripts/provenance.lua --json="$CI_REPORTS/provenance.json" --md="$CI_REPORTS/provenance.md"
+      - name: Sanitized bounded fuzz
+        run: |
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-fuzz env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/fuzz_binary.lua --seed=20261224 --source-count=24 --binary-count=32 \
+            --json="$CI_REPORTS/security-q13-${{ matrix.cc }}-fuzz.json" \
+            --md="$CI_REPORTS/security-q13-${{ matrix.cc }}-fuzz.md"
+      - name: Sanitized dynamic, cache and runtime matrix
+        run: |
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-dynamic env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_tests.lua"
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-cache env TMPDIR="$QUALITY_TMP" \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_dynamic_cache_tests.lua"
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-runtime env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/compiler/q13_runtime_matrix.lua \
+            --json="$CI_REPORTS/security-q13-${{ matrix.cc }}-runtime.json" \
+            --md="$CI_REPORTS/security-q13-${{ matrix.cc }}-runtime.md"
+      - name: Sanitized JIT harness and runtime audit
+        run: |
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-jit-harness env TMPDIR="$QUALITY_TMP" \
+            CC=${{ matrix.cc }} LUANC_JIT_TARGET=x64 \
+            lua5.4 "$LUANC_ROOT/compiler/tests/run_jit_backend_tests.lua"
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-jit-audit env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/q13_jit_audit.lua \
+            --json="$CI_REPORTS/security-q13-${{ matrix.cc }}-jit-audit.json" \
+            --md="$CI_REPORTS/security-q13-${{ matrix.cc }}-jit-audit.md"
+      - name: Sanitizer triage matrix
+        run: |
+          quality/scripts/record-log.sh security-q13-${{ matrix.cc }}-triage env TMPDIR="$QUALITY_TMP" \
+            lua5.4 quality/security/q13_sanitizer_triage.lua \
+            --json="$CI_REPORTS/security-q13-${{ matrix.cc }}-triage.json" \
+            --md="$CI_REPORTS/security-q13-${{ matrix.cc }}-triage.md"
+      - name: Q13 Security sanitizer gate
+        run: |
+          quality/scripts/q13_gate.sh "$CI_REPORTS" \
+            security-q13-${{ matrix.cc }}-fuzz security-q13-${{ matrix.cc }}-dynamic \
+            security-q13-${{ matrix.cc }}-cache security-q13-${{ matrix.cc }}-runtime \
+            security-q13-${{ matrix.cc }}-jit-harness security-q13-${{ matrix.cc }}-jit-audit \
+            security-q13-${{ matrix.cc }}-triage
+      - name: Upload raw Q13 Security sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-q13-sanitizers-${{ matrix.cc }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: quality/.work/reports/

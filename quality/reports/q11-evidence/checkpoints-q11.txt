@@ -1,0 +1,41 @@
+# Q11 focused validation checkpoints
+
+Lab branch/commit: feat/quality-lab ebbf958a5d0e6c82083128e3fc2eb7718b0a4313
+Product pin: integration/g10-luanc eb797c0c8deac30ce35fac7b66d9c657bb580670
+  (final code commit; docs head ad5f2047170e29ede60efb98f35f227c29151ad5;
+   docs-only after eb797c0; tests/love_lifecycle_auto.sh diagnostics and
+   release-package docs do not change the conventional/native runtime)
+Pin file: quality/pins/q11.pin (sha256 e7ab8d5c912c... in run provenance)
+Pin identity: DYNABI luanc-dynamic-6; runtime e15efcb726b4e995; header ce4f032c1d64eb6c
+  (standalone LuaNC 9ba5959: runtime f68ff7301de03aae, header b9d2b8cb53836bab)
+
+Run 51597901696 (workflow_dispatch profile=q11, head ebbf958):
+  https://github.com/Leonisaurov/TermLib/actions/runs/51597901696
+  status: completed success
+  Q11 core (ABI, compiler, corpus, official, Interop, QA-020)
+    159479119002 success 2026-12-24T13:51:41Z..14:06:44Z
+  Q11 sanitizers and memory management
+    159479119080 success 2026-12-24T13:55:31Z..14:02:04Z
+  Q11 Studio with lua-language-server on PATH (QA-021)
+    159479119131 success 2026-12-24T13:53:24Z..13:56:35Z
+  Q11 distribution artifacts and reproducibility
+    159479119182 success 2026-12-24T14:00:16Z..14:13:50Z
+  artifacts: q11-core-51597901696 (17773662483)
+             q11-sanitizers-51597901696 (17772933390)
+             q11-studio-51597901696 (17772748939)
+             q11-distribution-51597901696 (17774053977)
+
+Run 51597911609 (workflow_dispatch profile=love, interop_ref=eb797c0):
+  https://github.com/Leonisaurov/TermLib/actions/runs/51597911609
+  status: completed success
+  LOVE Native (authentic engine, L1 + L2 + package)
+    159479153488 success 2026-12-24T13:47:44Z..14:04:31Z
+  artifact: love-native-51597911609 (17772469855)
+
+Earlier dispatch on 256ff6e (at fcd15c3), superseded before pin advanced:
+  51569505295 q11: core, studio, distribution success; sanitizers failed only
+    on a harness ASan -O1 compile timeout of coroutine (120 s per-file limit);
+  51569515259 love: job failure only in the lab's portable-package step,
+    because it packaged the executable after ci_love_native.sh's final joystick
+    fixture rebuilt it. Harness fixed in ebbf958 (-O0 sanitizer build, restore
+    L1 AOT executable before packaging), re-pinned to eb797c0 and re-run.

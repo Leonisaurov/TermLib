@@ -1,0 +1,14 @@
+PASS greeter builds and runs
+PASS greeter tests pass
+PASS greeter package created
+PASS relocated greeter runs
+PASS relocated greeter tests pass
+PASS tasks tests pass
+PASS tasks CLI adds and lists
+PASS tasks CLI toggles and removes
+PASS tasks TUI renders and quits headless
+PASS tasks package created
+PASS relocated tasks builds and tests
+PASS relocated tasks binary runs
+PASS relocated tasks TUI runs with TERMLIB_SRC
+SKIP LuaNC reference checks (no compiler: pass --luanc PATH or set LUANC)

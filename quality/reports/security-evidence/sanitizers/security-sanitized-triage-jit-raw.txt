@@ -1,0 +1,28 @@
+rc=134
+--stdout--
+step1	1	1
+
+--stderr--
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==4903==ERROR: AddressSanitizer: SEGV on unknown address 0x7f1e4a654ff8 (pc 0x5581069e535f bp 0x7ffda71f2910 sp 0x7ffda71f1ea0 T0)
+==4903==The signal is caused by a READ memory access.
+    #0 0x5581069e535f in lnc_call /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:1499:11
+    #1 0x558106aab64d in lnc_fn0 /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140505-516772-6589/unit0.c:119:14
+    #2 0x5581069e5438 in lnc_call /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:1499:11
+    #3 0x558106a01a00 in lnc_callmain /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:2900:9
+    #4 0x558106ab4a71 in main /home/runner/work/TermLib/TermLib/quality/.work/tmp/luanc-1798140505-516772-6589/unit0.c:314:5
+    #5 0x7f1e4a42a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #6 0x7f1e4a42a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 59404906d6b64e1a5560431434746ec88c2237dc)
+    #7 0x558106897614 in _start (/home/runner/work/TermLib/TermLib/quality/.work/tmp/sanitizer-triage-561d3c617900-1/build/triage_host.O1.dynamic+0xa0614) (BuildId: 88c1f53472550a8589b426cbbdc46390a7b16b01)
+
+==4903==Register values:
+rax = 0x00007f1e4a655000  rbx = 0x00007ffda71f1ea0  rcx = 0x0000000000000001  rdx = 0x0000000000000010  
+rdi = 0x00007b1e4865d0a0  rsi = 0x00007c2e495e11c0  rbp = 0x00007ffda71f2910  rsp = 0x00007ffda71f1ea0  
+ r8 = 0x00000f63c90cba14   r9 = 0x0000000000000001  r10 = 0x0000000000000000  r11 = 0x00000f63c90cba15  
+r12 = 0x00007ffda71f53e8  r13 = 0x0000000000000001  r14 = 0x00007f1e4a859000  r15 = 0x0000558106b05010  
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV /home/runner/work/TermLib/TermLib/quality/.work/luanc/compiler/tools/../src/luanc/backend/c/runtime/luanc_rt.c:1499:11 in lnc_call
+==4903==ABORTING
+Aborted (core dumped)
+

@@ -1,0 +1,72 @@
+{
+ "pin": {
+  "product": "95b15f8cc150e46af6475f92f83bf021e2342513"
+ },
+ "summary": {
+  "total": 12,
+  "pass": 12,
+  "fail": 0
+ },
+ "checks": [
+  {
+   "id": "hello.renders",
+   "ok": true,
+   "detail": "820 bytes"
+  },
+  {
+   "id": "hello.idle.cpu",
+   "ok": true,
+   "detail": "0.00s CPU in 2s idle (limit 0.5)"
+  },
+  {
+   "id": "hello.input.after.timeouts",
+   "ok": true,
+   "detail": "10 bytes after idle"
+  },
+  {
+   "id": "hello.resize.alive",
+   "ok": true,
+   "detail": "poll=None"
+  },
+  {
+   "id": "hello.clean.exit",
+   "ok": true,
+   "detail": "exit=0"
+  },
+  {
+   "id": "hello.termios.restored",
+   "ok": true,
+   "detail": "restored=True"
+  },
+  {
+   "id": "studio.renders",
+   "ok": true,
+   "detail": "1628 bytes"
+  },
+  {
+   "id": "studio.idle.cpu",
+   "ok": true,
+   "detail": "0.03s CPU in 2s idle (limit 1.0)"
+  },
+  {
+   "id": "studio.input.after.timeouts",
+   "ok": true,
+   "detail": "238 bytes after idle"
+  },
+  {
+   "id": "studio.resize.alive",
+   "ok": true,
+   "detail": "poll=None"
+  },
+  {
+   "id": "studio.clean.exit",
+   "ok": true,
+   "detail": "exit=0"
+  },
+  {
+   "id": "studio.termios.restored",
+   "ok": true,
+   "detail": "restored=True"
+  }
+ ]
+}

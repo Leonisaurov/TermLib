@@ -1,0 +1,11 @@
+[ok]   interop example compiles
+[ok]   no Lua library in ldd
+[ok]   no undefined Lua symbols (the SDK provides them)
+[ok]   no PUC internal VM symbols and no LuaJIT
+[ok]   the C API symbols are defined by the artifact
+[ok]   no Lua bytecode signature
+[ok]   no embedded Lua source marker
+[ok]   compiled functions are machine code
+[ok]   runs with an empty environment
+
+interop audit passed

@@ -1,0 +1,45 @@
+# Audited pins
+
+## Q3: pinned campaigns
+
+The authoritative pins of a campaign are `quality/pins/<profile>.pin` (see
+`quality/pins/README.md`): the workflow sources them and the provenance record
+names the file and its sha256. At Q3.0: product `f2c28b7` (G13), LuaNC
+`b712999` (exploratory), Interop `83f0636` (I4). A branch name is never
+evidence: every report records the commits it used.
+
+## Historical pins (Q0-Q2, kept as the record of those reports)
+
+Quality-lab worktree: `../TermLib-quality` (branch `feat/quality-lab`, based on
+TermLib main `2f56c16`). Snapshots are materialized read-only from the object
+database with `quality/scripts/setup.sh REF DIR`; another agent's working tree
+is never audited.
+
+| Product | Ref | Commit | Role |
+| --- | --- | --- | --- |
+| TermLib main | `main` | `e56c1ec` | current main (docs/corpus only since G9-Final) |
+| TermLib G9-Final | checkpoint | `2f56c16` | base of this branch; identical product code |
+| TermLib G11-Final | checkpoint | `5bb169d` | G11 checkpoint (inside the integration branch) |
+| Integration (moving tip) | `integration/g10-luanc` | `5158159` | last observed by a campaign (G11); each report pins its own |
+| LuaNC (moving tip) | `feat/lua-native-compiler` | `b88f697` | last observed by a campaign; each report pins its own |
+| Interop | `feat/luanc-interop` | `8082131` | audited by the interop profile (run 50899681408) |
+| LuaNC G6 | `feat/lua-native-compiler` | `82073ee` | previous revision, local reports |
+| LuaNC G5 | checkpoint | `34a754e` | previous revision, regression comparison |
+| G10 checkpoint | checkpoint | `c9b8338` | historical integration record |
+
+Every report records the commits it actually used: the harness reads
+`.quality-ref` from a materialized snapshot or `git rev-parse HEAD` from a
+worktree (`lab.pins()`), so a branch name is never the evidence.
+
+## Report provenance
+
+- `corpus-g5.*`, `corpus-g6.*`: differential corpus at the two LuaNC revisions
+  (pin lines corrected to the commits actually used).
+- `corpus-standard.*`, `repro-standard.*`, `official-standard.*`,
+  `native-audit.*`, `security-audit.*`, `luamake-audit.*`, `luamake-deep.*`,
+  `pty-audit.*`, `perf.*`, `fuzz-valid.*`, `fuzz-invalid.*`: CI reports of
+  `quality-deep-5` (run 50752531559): product `2f35570`, LuaNC `ec99150`.
+- `official-g6.*`: adapted official Lua 5.4.9 suite at LuaNC G6.
+- `repro-g6.*`, `repro-qa003.*`: minimal reproductions of the inherited
+  findings at G6.
+- `fuzz-valid-10.*`, `fuzz-invalid-100.*`: earlier fuzz campaigns at G5.

@@ -1,0 +1,28 @@
+# Known differential failures at the pinned commits.
+# Format: file<TAB>level<TAB>status[<TAB>signature]. Explicit levels only.
+# A signature (e.g. "signal 6") must appear in the failure detail.
+# Update with --update-baseline after re-verifying.
+# Q3 (run 50938705768 at b712999): 02_strings, 04_meta, 07_weak_finalizers,
+# 18_io and 25_official now pass at every level and were promoted to
+# mandatory. 06_coroutines is QA-003 and stays listed: in the Q6 deep campaign
+# (51002685106, G9 592640c) its 50x repro run was green at every level but the
+# corpus 06_coroutines failed at all four checks - and it had passed in the
+# g11 run of the same pins. Nondeterministic: a green run is not a fix.
+06_coroutines	0	STDOUT_DIFF
+06_coroutines	1	STDOUT_DIFF
+06_coroutines	2	STDOUT_DIFF
+06_coroutines	gc50	STDOUT_DIFF
+# 12_env_load: run-time `load` of a dynamic chunk, refused by the strict AOT
+# contract (the dynamic-mode corpus is the comparison).
+12_env_load	0	STDOUT_DIFF
+12_env_load	1	STDOUT_DIFF
+12_env_load	2	STDOUT_DIFF
+12_env_load	gc50	STDOUT_DIFF
+# 14_tables: QA-028 passed at every level at ff212b4 (standard run
+# 50964060392), promoted to mandatory.
+# 23_stdlib_inventory: package.loadlib and package.searchers, documented
+# gaps (L-007, L-020).
+23_stdlib_inventory	0	STDOUT_DIFF
+23_stdlib_inventory	1	STDOUT_DIFF
+23_stdlib_inventory	2	STDOUT_DIFF
+23_stdlib_inventory	gc50	STDOUT_DIFF

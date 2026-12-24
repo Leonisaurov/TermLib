@@ -1,0 +1,28 @@
+PASS compile.dynamic                              /home/runner/work/TermLib/TermLib/quality/.work/tmp/l038-560bca37d690-1/build/constructs.O1.dynamic
+PASS puc-reference.passes                         rc=0 out_bytes=68
+PASS constructs.completes-under-budget            exit=0 elapsed=336.97s budget=900s maxrss=229552KB wall_ms=336985
+PASS constructs.output-matches-puc                exit=0 ref=0 out="testing syntax\
++\
+testing short-circuit optimizations (1)\
++\
++\
++\
++\
+OK\
+" ref_out="testing syntax\
++\
+testing short-circuit optimizations (1)\
++\
++\
++\
++\
+OK\
+" err_tail=""
+PASS constructs.cache-is-LNCJIT1                  so=205198 LNCJIT1=205198 hash=205198 tmp=0 files=410396 bytes=602958481
+cold: exit=0 elapsed=336.970s user=296.500s sys=37.610s maxrss=229552KB cache=410396 files/602958481 bytes (so=205198 lnc=205198 hash=205198 tmp=0) derived=1.6422ms/blob
+PASS warm.completes-under-budget                  exit=0 elapsed=95.23s maxrss=625932KB files=410396 bytes=602958481
+PASS warm.output-matches-puc                      exit=0 ref=0
+warm: exit=0 elapsed=95.230s maxrss=625932KB cache=410396 files/602958481 bytes
+PASS cache.cleanup-effective                      removed 410414 files/612488769 bytes; remaining=false
+
+8 checks, 8 pass, 0 fail

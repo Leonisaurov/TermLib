@@ -1,0 +1,7 @@
+PASS LOVE Native project detected at startup
+PASS love-check completed with exit code 0
+PASS love-build completed with exit code 0
+PASS love-package completed with exit code 0
+PASS love package wrote love-native.json and the package files
+PASS love build wrote the AOT registry
+PASS clean exit (Ctrl-Q)

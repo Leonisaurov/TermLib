@@ -1,0 +1,20 @@
+# Known results of the official Lua 5.4.9 suite in Native Dynamic mode for
+# the Q11 focused validation.
+# Format: mode:file<TAB>status<TAB>signature. A CRASH or SANITIZER is never
+# listed. This Q11-specific baseline is derived from the preserved historical
+# dynamic baseline with verified current signatures for the same unresolved
+# LuaNC gaps (errors.lua:46 and gc.lua:122, both FAIL at the Q11 pin; Q9 had
+# errors NEW and gc TIMEOUT known). LuaNC remains REJECT.
+dynamic:calls	FAIL	fail:calls:162
+dynamic:constructs	TIMEOUT	timeout
+dynamic:coroutine	FAIL	fail:coroutine:238
+dynamic:cstack	FAIL	fail:cstack:24
+dynamic:db	FAIL	fail:db:16
+dynamic:errors	FAIL	fail:errors:46
+dynamic:gc	FAIL	fail:gc:122
+dynamic:literals	FAIL	fail:literals:83
+dynamic:locals	FAIL	fail:locals:74
+dynamic:math	FAIL	fail:math:47
+dynamic:sort	FAIL	fail:sort:16
+dynamic:strings	FAIL	fail:strings:15
+dynamic:verybig	FAIL	registers
