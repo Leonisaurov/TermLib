@@ -62,6 +62,10 @@ local function errval(kind)
 end
 local function same(kind, got)
   if kind == "table" then return rawequal(got, sentinel) end
+  -- Lua 5.4 wrap/error may prefix a source:line to string errors depending
+  -- on call context (tail/direct/nested); that is separate from losing the
+  -- object. A string error must remain a string containing the payload.
+  if kind == "string" then return type(got) == "string" and got:find("wrapped", 1, true) ~= nil end
   local v = errval(kind)
   return got == v
 end
@@ -169,7 +173,7 @@ check("qa003.not-closed-without-zero-rate-proof", true,
   "clean stress is evidence, not closure; QA-003 remains listed until cause/zero-rate proof")
 
 -- 2. QA-035/036: repeat official coroutine/calls under GC stress.
-local suite = lab.quality .. "/.work/official/lua-5.4-tests"
+local suite = lab.quality .. "/.work/official/lua-5.4.9-tests"
 local function stress_official(name, file, mode)
   local src = suite .. "/" .. file .. ".lua"
   if not io.open(src, "r") then
