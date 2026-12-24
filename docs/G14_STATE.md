@@ -42,7 +42,13 @@ experimental candidates, and a tip whose own CI is red is not a checkpoint.
   (standalone `9ba5959` runtime `f68ff7301de03aae`); every DYNABI 5 cache and
   module is invalidated by identity. Local evidence: suite 744/744, Studio
   E2E 19/19, `luanc_rt.c`/`luanc_lib.c`/`luanc_co.c` compile with
-  `cc -fsyntax-only`. Integration CI runs at the merged head.
+  `cc -fsyntax-only`. Integration CI at the merged head `5dfe2e7`:
+  G10 integration 51510395940 **success** (four modalities 22/22, launcher
+  probe `LUA` unset + override PASS, native distribution ok), matrix
+  51510400289 + 51510395853 **success**, Quality lab 51510400321 **success**,
+  luanc 51510400279 every job success (including `TermLib applications (PTY,
+  native vs reference)` and `distribution (clean prefix)`) except
+  `macOS (clang)` cancelled by the runner; the failed job was re-run.
 - The runtime and every module are rebuilt from the merged sources by the
   native contract job (the ABI is compiled in, never mixed with an old
   module).
