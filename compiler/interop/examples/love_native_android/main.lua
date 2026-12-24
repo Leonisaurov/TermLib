@@ -19,6 +19,7 @@
 
 local logic = require("logic")
 local coroutine_probe = require("coroutine_probe")
+local android_bench = require("android_bench")
 
 local VW, VH = logic.VW, logic.VH
 local SAVE_FILE = "termlib_save.txt"
@@ -184,9 +185,15 @@ function love.load()
   sounds.music:play()
 
   -- Persistence from a previous run.
-  -- Focused coroutine/JNI compatibility fixture: runs before normal play.
-  coroutine_probe.run()
-  coroutine_probe.start_lifecycle()
+  local bench_active = android_bench.start()
+  if bench_active and sounds and sounds.music then
+    sounds.music:stop()
+  end
+  if not bench_active then
+    -- Focused coroutine/JNI compatibility fixture: runs before normal play.
+    coroutine_probe.run()
+    coroutine_probe.start_lifecycle()
+  end
 
   local saved = love.filesystem.read(SAVE_FILE)
   state.loaded_score = tonumber(saved or "") or 0
@@ -197,6 +204,10 @@ function love.load()
 end
 
 function love.update(dt)
+  if android_bench.active then
+    android_bench.update(dt)
+    return
+  end
   coroutine_probe.update_lifecycle()
   state.frames = state.frames + 1
   state.elapsed = state.elapsed + dt
@@ -228,6 +239,10 @@ function love.update(dt)
 end
 
 function love.draw()
+  if android_bench.active then
+    android_bench.draw()
+    return
+  end
   local ww, wh = love.graphics.getDimensions()
   local scale, ox, oy = logic.letterbox(ww, wh)
   love.graphics.clear(0.02, 0.03, 0.06, 1)

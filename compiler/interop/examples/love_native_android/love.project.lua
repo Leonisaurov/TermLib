@@ -9,7 +9,7 @@ return {
   version = 1,
   name = "love_native_android",
   entry = "main.lua",
-  modules = { "main.lua", "conf.lua", "logic.lua", "coroutine_probe.lua" },
+  modules = { "main.lua", "conf.lua", "logic.lua", "coroutine_probe.lua", "android_bench.lua" },
   assets = {
     "assets/blip.wav",
     "assets/music.wav",

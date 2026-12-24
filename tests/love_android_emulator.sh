@@ -10,20 +10,26 @@
 # usage:
 #   tests/love_android_emulator.sh <apk> <workdir> [--label NAME]
 #                                  [--application-id ID] [--serial SERIAL]
+#                                  [--physical | --allow-no-root]
 #
-# Requires an already booted emulator/device (or ANDROID_SERIAL).  The image
-# must be debuggable with root adb for the two-finger evdev injection
-# (google_apis AOSP emulator image).
+# Requires an already booted emulator/device (or ANDROID_SERIAL).  With root
+# adb (google_apis AOSP emulator image) it also injects two-finger evdev
+# events and verifies simultaneous touches.  On a physical device pass
+# --physical (implies --allow-no-root): the same functional/lifecycle checks
+# run, root-only two-finger evdev injection is skipped and recorded as such.
 set -euo pipefail
 
 [ $# -ge 2 ] || { echo "usage: tests/love_android_emulator.sh <apk> <workdir> [options]" >&2; exit 2; }
 APK=$1; WORK=$2; shift 2
 LABEL=native; APP_ID=""; SERIAL=${ANDROID_SERIAL:-}
+PHYSICAL=0; ALLOW_NO_ROOT=0; HAS_ROOT=1; MULTITOUCH_INJECTED=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --label) LABEL=$2; shift 2 ;;
     --application-id) APP_ID=$2; shift 2 ;;
     --serial) SERIAL=$2; shift 2 ;;
+    --physical) PHYSICAL=1; ALLOW_NO_ROOT=1; shift ;;
+    --allow-no-root) ALLOW_NO_ROOT=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -143,19 +149,51 @@ screenshot() {
   python3 "$REPO/tests/png_stats.py" "$WORK/$name" || fail "screenshot $name is blank/unreadable"
 }
 pull_app_file() {
-  local name=$1 dest=$2 path
-  path=$("${ADB[@]}" shell "find /data/data/$APP_ID /data/user/0/$APP_ID -name '$name' 2>/dev/null | head -1" | tr -d '\r' || true)
-  [ -n "$path" ] || fail "app file $name not found under /data/data/$APP_ID"
-  "${ADB[@]}" exec-out cat "$path" > "$dest"
-  [ -s "$dest" ] || fail "app file $name could not be read"
-  echo "$path"
+  local name=$1 dest=$2 spec kind path
+  spec=$(app_find_file "$name")
+  [ -n "$spec" ] || fail "app file $name not found under /data/data/$APP_ID"
+  kind=${spec%%:*}; path=${spec#*:}
+  app_cat_file "$spec" "$dest" || true
+  [ -s "$dest" ] || fail "app file $name could not be read ($spec)"
+  echo "$spec"
+}
+app_find_file() {
+  local name=$1 rel rootpath
+  rel=$("${ADB[@]}" shell "run-as $APP_ID sh -c 'find . -name $name 2>/dev/null | head -1'" 2>/dev/null | tr -d '\r' || true)
+  if [ -n "$rel" ]; then echo "run-as:$rel"; return; fi
+  rootpath=$("${ADB[@]}" shell "find /data/data/$APP_ID /data/user/0/$APP_ID -name '$name' 2>/dev/null | head -1" 2>/dev/null | tr -d '\r' || true)
+  if [ -n "$rootpath" ]; then echo "root:$rootpath"; fi
+}
+app_cat_file() {
+  local spec=$1 dest=$2 kind path
+  kind=${spec%%:*}; path=${spec#*:}
+  case "$kind" in
+    run-as) "${ADB[@]}" exec-out run-as "$APP_ID" cat "$path" > "$dest" 2>/dev/null || true ;;
+    root) "${ADB[@]}" exec-out cat "$path" > "$dest" 2>/dev/null || true ;;
+  esac
 }
 
-note "setup: wait for device, root adb, screen on, animations off"
+note "setup: wait for device, screen on, animations off"
 "${ADB[@]}" wait-for-device
 "${ADB[@]}" root >/dev/null 2>&1 || true
 "${ADB[@]}" wait-for-device
-"${ADB[@]}" shell setenforce 0 >/dev/null 2>&1 || true
+ROOT_UID=$("${ADB[@]}" shell id -u 2>/dev/null | tr -d '\r' | head -1)
+HAS_ROOT=0
+[ "${ROOT_UID:-1}" = 0 ] && HAS_ROOT=1
+if [ "$HAS_ROOT" != 1 ]; then
+  if [ "$ALLOW_NO_ROOT" != 1 ]; then
+    fail "root adb is required for the full emulator harness (pass --physical/--allow-no-root on a physical device)"
+  fi
+  MULTITOUCH_INJECTED=0
+  note "non-root adb: skipping root-only setup and evdev multi-touch injection"
+else
+  "${ADB[@]}" shell setenforce 0 >/dev/null 2>&1 || true
+fi
+PROP_QEMU=$("${ADB[@]}" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r' || true)
+PROP_HW=$("${ADB[@]}" shell getprop ro.hardware 2>/dev/null | tr -d '\r' || true)
+DEVICE_KIND=physical
+case "$PROP_QEMU:$PROP_HW" in *1*|*ranchu*|*goldfish*) DEVICE_KIND=emulator ;; esac
+note "device kind=$DEVICE_KIND root=$HAS_ROOT"
 "${ADB[@]}" shell input keyevent 224 >/dev/null 2>&1 || true
 "${ADB[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 "${ADB[@]}" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
@@ -304,6 +342,7 @@ assert_num_gt "$STATE" score "$BEFORE_SCORE"
 assert_num_gt "$STATE" saves 0
 assert_num_gt "$STATE" blips 0
 
+if [ "$MULTITOUCH_INJECTED" = 1 ]; then
 note "simultaneous two-finger touch (protocol-B evdev injection)"
 grab
 BEFORE_TP=$(count_re 'EVENT touchpressed')
@@ -334,6 +373,11 @@ for _ in $(seq 1 20); do
   sleep 0.5
 done
 [ "${MULTI_ACTIVE:-1}" = 0 ] || fail "two-finger touches did not release cleanly (active_touches=${MULTI_ACTIVE:-?})"
+else
+  grab
+  MAX_T=$(field "$(latest 'TERMLIB_ANDROID STATE')" max_touches || echo 1)
+  note "multi-touch evdev injection skipped (non-root adb); manual two-finger check required; max_touches=$MAX_T"
+fi
 
 note "keyboard input"
 grab; BEFORE_KEY=$(count_re 'EVENT keypressed')
@@ -475,13 +519,18 @@ FRAME_DEST="$WORK/app-frame.png"
 FRAME_PATH=$(pull_app_file termlib_frame.png "$FRAME_DEST")
 note "engine capture: $FRAME_PATH"
 python3 "$REPO/tests/png_stats.py" "$FRAME_DEST" || fail "engine framebuffer capture is blank/unreadable"
-APP_DATA_KB=$("${ADB[@]}" shell "du -sk /data/data/$APP_ID 2>/dev/null | awk '{print \$1}'" | tr -d '\r' || echo 0)
+APP_DATA_KB=$("${ADB[@]}" shell "run-as $APP_ID du -sk . 2>/dev/null" | tr -d '\r' | awk '{print $1}' | head -1 || true)
+if [ -z "$APP_DATA_KB" ]; then
+  APP_DATA_KB=$("${ADB[@]}" shell "du -sk /data/data/$APP_ID 2>/dev/null | awk '{print \$1}'" | tr -d '\r' | head -1 || true)
+fi
 [ -n "$APP_DATA_KB" ] || APP_DATA_KB=0
-SAVE_PATH=$("${ADB[@]}" shell "find /data/data/$APP_ID /data/user/0/$APP_ID -name termlib_save.txt 2>/dev/null | head -1" | tr -d '\r' || true)
-[ -n "$SAVE_PATH" ] || fail "persistent save file not found"
-SAVE_VALUE=$("${ADB[@]}" shell "cat '$SAVE_PATH'" | tr -d '\r' || true)
+SAVE_SPEC=$(app_find_file termlib_save.txt)
+[ -n "$SAVE_SPEC" ] || fail "persistent save file not found"
+SAVE_PATH=${SAVE_SPEC#*:}
+app_cat_file "$SAVE_SPEC" "$WORK/save-value.txt"
+SAVE_VALUE=$(tr -d '\r\n' < "$WORK/save-value.txt")
 [ "$SAVE_VALUE" = "$SAVED_SCORE" ] || fail "save file '$SAVE_VALUE' != FINAL score $SAVED_SCORE"
-note "persistent save file: $SAVE_PATH = $SAVE_VALUE"
+note "persistent save file: $SAVE_SPEC = $SAVE_VALUE"
 "${ADB[@]}" logcat -d -v time > "$WORK/logcat-run1.txt" 2>/dev/null || true
 "${ADB[@]}" shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
 sleep 1
@@ -537,9 +586,10 @@ CPU_PCT=$(awk -v pid="$PID" '
 APK_BYTES=$(wc -c < "$APK" | tr -d ' ')
 python3 - "$METRICS" "$LABEL" "$APK" "$APK_BYTES" "${FIRST_START_MS:-0}" "${FIRST_THIS_MS:-0}" \
   "${SECOND_START_MS:-0}" "$FRAMES" "$ELAPSED" "$GC_KB" "${PSS_KB:-0}" "${CPU_PCT:-0}" \
-  "$MAX_T" "$SAVED_SCORE" "$MUSIC_TELL" "$INSTALLED_APP_KB" "$APP_DATA_KB" <<'PY'
+  "$MAX_T" "$SAVED_SCORE" "$MUSIC_TELL" "$INSTALLED_APP_KB" "$APP_DATA_KB" \
+  "$MULTITOUCH_INJECTED" "$DEVICE_KIND" <<'PY'
 import json, sys
-out, label, apk, apk_bytes, start_ms, this_ms, start2_ms, frames, elapsed, gc_kb, pss_kb, cpu, max_t, score, music, installed_kb, data_kb = sys.argv[1:19]
+out, label, apk, apk_bytes, start_ms, this_ms, start2_ms, frames, elapsed, gc_kb, pss_kb, cpu, max_t, score, music, installed_kb, data_kb, multitouch_injected, device_kind = sys.argv[1:21]
 frames_f = float(frames or 0); elapsed_f = float(elapsed or 0)
 avg_ms = (elapsed_f * 1000.0 / frames_f) if frames_f > 0 else 0.0
 def numeric_or_text(value):
@@ -563,6 +613,8 @@ data = {
     "mem_total_pss_kb": int(pss_kb) if pss_kb.isdigit() else 0,
     "cpu_percent": numeric_or_text(cpu),
     "max_simultaneous_touches": int(max_t),
+    "multitouch_injected": bool(int(multitouch_injected)),
+    "device_kind": device_kind,
     "final_score": int(score),
     "music_tell_s": float(music or 0),
     "screenshots": ["screen-ready.png", "screen-rotated.png", "screen-restarted.png", "app-frame.png"],

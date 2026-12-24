@@ -33,7 +33,23 @@ Patches (in `patches/`, applied only to the Android staging copy):
      (`love._aot_no_coroutine`) instead of LuaNC's separate coroutine C
      stack, so JNI calls from LÖVE engine callbacks stay inside the pthread
      bounds ART requires (a foreign stack makes ART raise
-     `StackOverflowError`).
+     `StackOverflowError`);
+   - `src/common/android_luanc.cpp` (new, automatically compiled by the
+     `src/common/*.cpp` wildcard): general LuaNC coroutine→host-stack bridge.
+     LuaNC runs game coroutines on mmap'ed stacks; every C function called
+     from Lua goes through the SDK trampoline hook
+     `lnc_set_c_call_bridge` (`compiler/interop/src/lnc_api.c`).  On Android
+     the hook detects a foreign coroutine stack, switches only the C stack
+     to a bridge area inside the calling pthread's own stack mapping (the
+     Lua value stack is heap storage), calls the original C function, and
+     restores the coroutine stack.  `coroutine.resume`/`wrap`/`close` are
+     wrapped with host-anchor guards so nested coroutine activity keeps a
+     live host frame as the bridge base.  This is generic for LÖVE APIs and
+     native C closures, covers JNI-backed APIs called after yields, in nested
+     coroutines, after errors and through `coroutine.wrap`/`close`, and does
+     not change DYNABI 6, the runtime sources or runtime signature
+     `e15efcb726b4e995`.  `LuaThread.cpp` installs the same guard on worker
+     Lua states.
 2. `0002-love-android-project.patch` (love-android Gradle/NDK project):
    configurable ABI, min/target/compile SDK, build-tools, NDK path/version
    and ndk-build job count; API 21 / arm64-v8a + x86_64 defaults; the
@@ -140,7 +156,55 @@ the installed APK through cold start, rendering/screenshots, single touch,
 swipe, simultaneous two-finger evdev injection (`tests/android_multitouch.py`),
 keyboard, streaming music evolution, HOME pause/resume, rotation/resize,
 QUIT clean exit, persistent save across restart, Android BACK termination
-and emits `metrics.json`.
+and emits `metrics.json`.  It also asserts the focused
+`coroutine_probe.lua` module (create/resume/yield/error/close/nesting/
+`wrap`/JNI-backed APIs/lifecycle across frames).  On physical devices pass
+`--physical` (implies `--allow-no-root`): root-only evdev multi-touch is
+skipped and recorded; `run-as` reads app files/save data.
+
+Repeated benchmark harness: `tests/android_bench.py` installs each APK,
+writes `bench.mode` via `run-as`, discards warmups, alternates measured runs
+and records frame median/p95/p99, CPU/frame and equivalent CPU FPS, pure Lua
+logic throughput, PSS/RSS/GC, audio/physics/save/coroutines, cleanup, cold
+and warm startup, thermal samples where available, and emulator/physical
+provenance.  The fixture's `android_bench.lua` executes sprites/batches,
+canvas+shader, streaming audio, Box2D physics, save I/O, coroutines/callbacks
+and cleanup.  See `docs/ANDROID_BENCHMARKS.md`.  Physical-device workflow:
+`tests/love_android_device.sh <apk> <workdir>` runs provenance, the
+functional harness in `--physical` mode and the repeated benchmark.
+
+## Security boundaries and signing status (Android track)
+
+- The APK is built from pinned upstream LÖVE 11.5 (`6eb8d546…`) and
+  love-android 11.5 (`7a32a370…` tarball SHA-256 `d75018e3…`) plus the
+  patches in this directory; `love-android.json` records exact engine/NDK/
+  Gradle versions, ABI, runtime/header identities and hashes of the packaged
+  APK/native libraries.  Audit verifies signature, zip integrity, exact ABI,
+  no Lua interpreter/VM/bytecode/source and the game source marker.
+- All current CI APKs are **debug-signed** with a per-build debug keystore;
+  APK bytes are not reproducible across machines/CI runs.  No production
+  signing key is stored or used.  Before any publication a controlled release
+  signing policy is required: release build, keystore supplied from an
+  external secret store (never committed), `apksigner verify --print-certs`
+  and certificate fingerprint recorded in provenance, debuggable must be
+  false, and `love-android.json`/audit updated to identify the release mode.
+  This track does not publish APKs, tags, releases or merge to `main`.
+- Trust model: upstream Java `GameActivity`/`SDLActivity` and SDL2 run the
+  native engine; APK assets are untrusted data (images/audio) processed by
+  LÖVE/PhysFS; the game Lua is AOT-compiled native code in `liblove.so`.
+  Android manifest accepts common configuration changes to keep the
+  GameActivity/SDL thread alive (documented above).  No network/storage
+  permissions are requested by the fixture manifest.  Debug builds are not
+  a hardened production target; `run-as`/ADB access is part of the validation
+  workflow only.
+- Historical/other-front findings: **SEC-007 (High)** and **SEC-008
+  (Medium)** are CONFIRMED open for the standalone LuaNC direct-JIT/close
+  candidate evaluated by Quality/Security Lab (`007d5f4` / Q12); this
+  Android branch does not change LuaNC runtime sources or DYNABI 6
+  (`e15efcb726b4e995`) and does not claim to remediate them.  SEC-001/002/
+  003/006 hardening items likewise remain outside this track.  Strict LuaNC
+  AOT and Native Dynamic remain rejected; this Android APK is an
+  experimental/opt-in portability artifact, not independent acceptance.
 
 ## Platform support and limits (this tree)
 

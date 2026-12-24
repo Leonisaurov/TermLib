@@ -12,6 +12,8 @@ on:
       - "tests/love_android_emulator.sh"
       - "tests/android_multitouch.py"
       - "tests/android_compare_metrics.py"
+      - "tests/android_bench.py"
+      - "tests/love_android_device.sh"
       - "tests/png_stats.py"
       - ".github/workflows/love-android.yml"
   workflow_dispatch:
@@ -37,10 +39,11 @@ jobs:
                    compiler/interop/tools/love_aot.lua; do
             lua5.4 -e "assert(loadfile('$f'))"
           done
-          for f in compiler/interop/love/android/*.sh tests/love_android_emulator.sh; do
+          for f in compiler/interop/love/android/*.sh tests/love_android_emulator.sh \
+                   tests/love_android_device.sh; do
             bash -n "$f"
           done
-          python3 -m py_compile tests/png_stats.py tests/android_multitouch.py
+          python3 -m py_compile tests/png_stats.py tests/android_multitouch.py tests/android_bench.py
           lua5.4 -e 'package.path="./?.lua;./src/?.lua;./src/?/init.lua;./tests/?.lua;./apps/?.lua;./apps/dbexplorer/?.lua;./apps/logviewer/?.lua;"..package.path; local h=require("harness"); h.root="."; require("test_love"); h.report()'
 
   build-android:
@@ -275,3 +278,61 @@ jobs:
           path: |
             ${{ runner.temp }}/android-emulator-conventional/
             ${{ runner.temp }}/android-compare.md
+
+  benchmark-x86_64:
+    name: Android 14 x86_64 emulator repeated benchmark (native + conventional)
+    needs: [build-android, build-conventional]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host test tools
+        run: sudo apt-get update && sudo apt-get install -y python3 unzip
+      - uses: actions/download-artifact@v4
+        with:
+          name: love-android-apks
+          path: artifacts-native
+      - uses: actions/download-artifact@v4
+        with:
+          name: love-android-conventional-apks
+          path: artifacts-conventional
+      - name: Locate benchmark APKs
+        run: |
+          NAPK=$(find artifacts-native -type f -name '*x86_64-debug.apk' | head -1)
+          CAPK=$(find artifacts-conventional -type f -name '*x86_64-*debug.apk' | head -1)
+          [ -n "$NAPK" ] || { echo "native x86_64 APK not found"; find artifacts-native -type f | head -40; exit 1; }
+          [ -n "$CAPK" ] || { echo "conventional x86_64 APK not found"; find artifacts-conventional -type f | head -40; exit 1; }
+          echo "LOVE_APK_NATIVE=$NAPK" >> "$GITHUB_ENV"
+          echo "LOVE_APK_CONVENTIONAL=$CAPK" >> "$GITHUB_ENV"
+          echo "Native APK: $NAPK"
+          echo "Conventional APK: $CAPK"
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run repeated alternating benchmark on API 34 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-snapshot-save
+          script: |
+            python3 tests/android_bench.py \
+              --apk "native=$LOVE_APK_NATIVE" \
+              --apk "conventional=$LOVE_APK_CONVENTIONAL" \
+              --workdir "$RUNNER_TEMP/android-benchmark" \
+              --application-id org.termlib.love_android_test \
+              --runs 3 --warmups 1 --seconds 12 --adb-root
+      - name: Benchmark artifacts (JSON, Markdown, provenance, logcat)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-android-benchmark
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/android-benchmark/
