@@ -56,12 +56,12 @@ fix framework-level problems.
 | F7 | project directory |
 | F8 | cancel the running build |
 | F9 | diagnostics list (Enter opens the file at the line) |
-| Alt-F9 / Alt-Shift-F9 | next / previous diagnostic (wraps, no dialog) |
+| Shift-F9 / Alt-Shift-F9 | next / previous diagnostic (wraps, no dialog) |
 | F10 | LSP hover |
 | F11 | fold / unfold the block at the cursor |
 | F12 / Shift-F12 | LSP definition / references |
 | Ctrl-Space | LSP completion |
-| Ctrl-Shift-O | symbols outline of the current file |
+| Alt-O | symbols outline of the current file |
 | Ctrl-R | restart the language server |
 | Ctrl-F | global search across the project |
 | Ctrl-T | target inspector |

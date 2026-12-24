@@ -343,6 +343,11 @@ def main():
             (21.8, "snap_fixed", snapshot("fixed", "src/hello.c")),
             (22.0, "build_fixed", F3),
             (22.1, "wait_fixed_build", ("wait", r"exit code 0", 40)),
+            # Symbols outline (Alt-O) while the language server is up and no
+            # dialog is open.
+            (23.0, "symbols", b"\x1bo"),
+            (23.3, "close_symbols", {"await": "Symbols (", "send": ESC}),
+            (23.9, "close_symbols2", ESC),
             # First run: completes (the program sleeps 1.5 s).
             (24.5, "run", F4),
             # Second run: edit and save while the external process runs, then
@@ -387,7 +392,8 @@ def main():
         lua_ls = shutil.which("lua-language-server")
         if not lua_ls:
             sys.stderr.write("PRECONDITION: lua-language-server is not on PATH; the "
-                             "completion dialog cannot open (QA-021 environment condition)\n")
+                             "completion dialog and the symbols outline cannot open "
+                             "(QA-021 environment condition)\n")
         checks = [
             ("git panel shows branch and files",
              "Gitstatus(main)" in flat and "scratch.txt" in plain),
@@ -415,6 +421,9 @@ def main():
             ("rebuild after the fix succeeded",
              "luamakebuildfinishedwithexitcode0" in flat),
             ("diagnostics dialog opened", "Diagnostics" in plain),
+            ("symbols outline opened" + ("" if lua_ls else
+                                         " [lua-language-server not on PATH]"),
+             "Symbols (" in plain),
             ("editor accepted input while the run was active",
              "DURING" in saved.get("during_run", "")),
             ("run printed its result and finished",

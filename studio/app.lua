@@ -24,7 +24,7 @@ local HELP = [[
 - **F5** search in the current editor
 - **Ctrl-F** global search across the project (Enter searches, Enter on a result opens it)
 - **Ctrl-P** command palette (every action, including backend, symbols, love-check)
-- **Ctrl-Shift-O** symbols outline of the current file
+- **Alt-O** symbols outline of the current file
 - **Ctrl-T** target inspector
 - **Ctrl-G** dependency graph
 - **Ctrl-K** package manager (lockfile view)
@@ -32,7 +32,7 @@ local HELP = [[
 - **F7** change the project directory
 - **F8** cancel the running build
 - **F9** diagnostics list (Enter opens the file at the line)
-- **Alt-F9 / Alt-Shift-F9** next / previous diagnostic
+- **Shift-F9 / Alt-Shift-F9** next / previous diagnostic
 - **Ctrl-Space** LSP completion
 - **F10** LSP hover
 - **F11** fold / unfold the block at the cursor
@@ -1371,9 +1371,11 @@ function M.run(root_dir, project_dir)
     project = "f7",
     stop = "f8",
     diagnostics = "f9",
-    diagnostic_next = "alt+f9",
+    -- Terminals cannot tell ctrl+shift+letter from ctrl+letter, and alt+F9 is
+    -- not a reliable CSI modifier: use shift+F9 / alt+shift+F9 and alt+O.
+    diagnostic_next = "shift+f9",
     diagnostic_prev = "alt+shift+f9",
-    symbols = "ctrl+shift+o",
+    symbols = "alt+o",
     hover = "f10",
     fold = "f11",
     definition = "f12",

@@ -187,12 +187,16 @@ chart for the 60 s campaign is generated from the CSV samples with
   external-change detection through `editor:changed_on_disk`).
 - No integrated terminal emulator (the output panel is stdout/stderr and is
   presented as such).
-- No clipboard or configurable keybindings yet.
-- `tests/studio_e2e.py` drives the real PTY flow; LSP definition navigation and
-  the symbols outline are exercised manually, not by that script yet. The
-  command palette is not driven by the E2E either, so the LuaNC backend toggle
-  (`luanc-backend`) and the symbols outline (`symbols`) are covered by
-  `tests/test_studio.lua` only.
+- No clipboard integration (pure Lua has no system clipboard). Keybindings
+  are configurable per project in `.luamake/studio.lua` (`keys`).
+- `tests/studio_e2e.py` drives the real PTY flow, including the symbols
+  outline (Alt-O). LSP definition navigation and LSP hover are exercised
+  manually; the command palette is not driven by the E2E, so the LuaNC
+  backend toggle (`luanc-backend`) is covered by `tests/test_studio.lua`
+  only. Building the symbols test showed that a lone ESC is resolved after
+  the terminal read timeout: the E2E must leave at least that interval
+  between an ESC and the next key (the dialog-close stages nearer than that
+  can be merged into one escape sequence).
 
 ## Portability
 
