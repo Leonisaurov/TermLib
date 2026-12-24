@@ -322,13 +322,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-snapshot-save
-          script: |
-            python3 tests/android_bench.py \
-              --apk "native=$LOVE_APK_NATIVE" \
-              --apk "conventional=$LOVE_APK_CONVENTIONAL" \
-              --workdir "$RUNNER_TEMP/android-benchmark" \
-              --application-id org.termlib.love_android_test \
-              --runs 3 --warmups 1 --seconds 12 --adb-root
+          script: python3 tests/android_bench.py --apk "native=$LOVE_APK_NATIVE" --apk "conventional=$LOVE_APK_CONVENTIONAL" --workdir "$RUNNER_TEMP/android-benchmark" --application-id org.termlib.love_android_test --runs 3 --warmups 1 --seconds 12 --adb-root
       - name: Benchmark artifacts (JSON, Markdown, provenance, logcat)
         if: always()
         uses: actions/upload-artifact@v4

@@ -138,18 +138,25 @@ LÖVE substitution is ever used.
   `love-android` 11.5 project (Gradle/GameActivity/SDL2/OpenAL/Oboe/GLES)
   against the LuaNC runtime/SDK and a per-ABI AOT registry, producing signed
   `arm64-v8a` and `x86_64` APKs with no LuaJIT/interpreter/source in the
-  package.  CI run `51664101263` (commit `aa51255`) passed the native APK
-  audits for both ABIs, the full API 34 x86_64 emulator functional harness
-  for the native APK, the conventional LÖVE 11.5 (LuaJIT) reference emulator
-  run, and the native-vs-conventional metrics comparison; the same commit's
-  repository matrix run `51664101285` passed.  The earlier minimal
-  NativeActivity prototype (`compiler/interop/android/`,
-  `docs/ANDROID_PROTOTYPE.md`) remains historical evidence only.  See
-  `docs/ANDROID_NATIVE.md` for architecture, audit, emulator harness,
-  measured metrics, distribution provenance, exact ARM64 artifact and
-  physical-device procedure; physical-device execution and independent
-  Quality Lab acceptance are still pending, and this track is not
-  independently accepted.
+  package.  The engine/SDL Android patches add a per-thread JNIEnv proxy
+  that moves only JNI calls made from LuaNC coroutine stacks onto a bridge
+  inside the calling pthread stack, plus focused `coroutine_probe.lua`
+  coverage (create/resume/yield/error/close/nesting/wrap, JNI-backed LÖVE
+  APIs and lifecycle across frames).  CI includes native APK audits for both
+  ABIs, the API 34 x86_64 emulator functional/lifecycle harness for native
+  and conventional LÖVE references, and repeated alternating benchmark
+  workloads (`tests/android_bench.py`, sprites/batches, canvas/shader,
+  streaming audio, Box2D physics, save I/O, coroutines/callbacks, pure Lua
+  logic and cleanup).  See `docs/ANDROID_NATIVE.md` for architecture/audit/
+  evidence, `docs/ANDROID_BENCHMARKS.md` for methodology and
+  `docs/ANDROID_SIGNING.md` for the release-signing evaluation;
+  `tests/love_android_device.sh` drives the physical-device provenance,
+  functional harness and benchmark.  The earlier minimal NativeActivity
+  prototype (`compiler/interop/android/`, `docs/ANDROID_PROTOTYPE.md`)
+  remains historical evidence only.  Physical ARM64 execution (including
+  manual two-finger verification), controlled release signing and
+  independent Quality Lab acceptance are still pending; this track is
+  experimental/opt-in and not independently accepted.
 
 The package manifest has the form:
 
