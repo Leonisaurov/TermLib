@@ -51,7 +51,7 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
   palette actions, and Linux/macOS/Windows/ARM64 lifecycle jobs. Integrated
   runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`
   (standalone `9ba5959`: `f68ff7301de03aae` / `b9d2b8cb53836bab`). Local
-  evidence at `6aac559`: suite 751/751, compiler tests 100/100, multistate
+  evidence at `6aac559`: suite 752/752, compiler tests 100/100, multistate
   2/2, Interop suite 25/25; CI runs are recorded in `G14_STATE.md`.
   Independent validation is requested in `docs/Q11_INTEROP_REQUEST.md` and
   is pending; Q9 verdicts are unchanged.
@@ -118,7 +118,7 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
   (Linux portable, Windows PE, macOS dylib bundle) with `love-native.json`
   hashes, incremental registry handling, Studio CREATE/configure/check/
   build/run/package palette actions, Linux/ARM64/macOS/Windows lifecycle CI
-  jobs and local tests (suite 751/751, compiler 100/100, multistate 2/2,
+  jobs and local tests (suite 752/752, compiler 100/100, multistate 2/2,
   Interop 25/25). Experimental and opt-in; Q11 validation requested.
 - **Corpus**: `python3-xcbgen` in the corpus image made `raylib-xmake-starter`
   equivalent (run 51473377279); union 25/30; the five remaining inspected
@@ -151,7 +151,7 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
 
 ```sh
 # base checks (light)
-lua5.4 tests/run.lua                         # 751 passed, 0 failed
+lua5.4 tests/run.lua                         # 752 passed, 0 failed
 LUA=lua5.4 python3 tests/studio_e2e.py       # 19 checks, exit 0 (needs lua-language-server + clangd)
 # QA-021 negative reproduction
 PATH=/usr/bin:/bin LUA=/usr/bin/lua5.4 python3 tests/studio_e2e.py

@@ -41,8 +41,8 @@ workflow run) is not independent acceptance.
 | --- | --- | --- |
 | QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0`, `465793b` and `5dfe2e7` | Independent Quality Lab re-execution in a triggered focused campaign (no active Q10) |
 | QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Focused independent validation with the server exported on PATH (no active Q10) |
-| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) plus LOVE create/configure/check/build/run/package actions and palette PTY E2E (`78933ed`/`6aac559`) | `test_studio` and `test_love` green in suite 751/751; Studio E2E 19/19 (exit 0) at `465793b`; LOVE palette helpers unit-tested | Focused independent validation (Q11 requested for `6aac559`) |
-| LOVE Native lifecycle through LuaMake (`6aac559`) | `init --template love-native` → `love check` (all-diagnostics validation, DYNABI/ABI identity) → `build` → `run` → `package` for starter and real L2 game; unit suite 751/751, compiler 100/100, multistate 2/2, Interop 25/25 locally; CI jobs `love-native-luamake`, Linux x86-64/ARM64 lifecycle, macOS/Windows portable lifecycle, 100 L3 stress runs under GC stress | Q11 independent validation; CI runs at `6aac559` recorded in `G14_STATE.md`; Android NativeActivity prototype executed in a local Android 14 x86_64 emulator (`docs/ANDROID_PROTOTYPE.md`; physical devices not available) |
+| Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) plus LOVE create/configure/check/build/run/package actions and palette PTY E2E (`78933ed`/`6aac559`) | `test_studio` and `test_love` green in suite 752/752; Studio E2E 19/19 (exit 0) at `465793b`; LOVE palette helpers unit-tested | Focused independent validation (Q11 requested for `6aac559`) |
+| LOVE Native lifecycle through LuaMake (`6aac559`) | `init --template love-native` → `love check` (all-diagnostics validation, DYNABI/ABI identity) → `build` → `run` → `package` for starter and real L2 game; unit suite 752/752, compiler 100/100, multistate 2/2, Interop 25/25 locally; CI jobs `love-native-luamake`, Linux x86-64/ARM64 lifecycle, macOS/Windows portable lifecycle, 100 L3 stress runs under GC stress | Q11 independent validation; CI runs at `6aac559` recorded in `G14_STATE.md`; Android NativeActivity prototype executed in a local Android 14 x86_64 emulator (`docs/ANDROID_PROTOTYPE.md`; physical devices not available) |
 | Integrated compiler: DYNABI 6 (`9ba5959` merged as `21b013f`; historical integration product `5dfe2e7`) | compiler checkpoint green (own CI): `luanc` 51501693144 + `matrix` 51501693145 at `9ba5959`; merged cleanly (3 integration patches kept), suite 744/744, Studio E2E 19/19, runtime signature `b6fdf0f1a7763e4b` (historical `5dfe2e7`; current integrated candidate `6aac559` uses `e15efcb726b4e995` / header `ce4f032c1d64eb6c`); integration CI at `5dfe2e7`: G10 integration 51510395940 success (22/22 ×4, probe + override, distribution), matrix 51510400289 + 51510395853 success, Quality lab 51510400321 success (CI workflow), luanc 51510400279 all success including six native apps PTY except a runner-cancelled macOS (re-run requested). Q9 evaluated the earlier **DYNABI 4** product `2c4f2f8` (subtree `d560842` based on `ab920b2`), not `978df44`/DYNABI 5 or DYNABI 6 | Independent Quality Lab verdict pending/unavailable; `5dfe2e7` incorporates validated compiler checkpoint `9ba5959`, so a focused-validation trigger exists at that exact product commit (no active Q10 campaign; Q11 requested on `6aac559`) |
 | Corpus union 25/30 (`raylib-xmake-starter` equivalent after the xcbgen image fix) | selective run 51473377279 at `397bd48` | next full campaign when convenient (not a release gate) |
 
@@ -102,11 +102,13 @@ Six tracks, never collapsed into one verdict:
 
 **Distribution hashes**: the archive includes `docs/`, so any documentation
 commit changes the `.tar.gz` bytes. The hashes recorded in `G14_STATE.md`
-were regenerated from a clean `git archive` of `88741fa` (two runs
-byte-identical: TermLib 393 files `a7d566de...`, LuaMake 76 files
-`a19bf48a...`) and belong to that exact tree, not to any later docs commit;
-at a release tag they must be regenerated with `lua tools/dist.lua package`
-and published from that build. No stale hash is reused.
+were regenerated from a clean `git archive` of the final code commit
+`6aac559` (two runs byte-identical: TermLib 395 files `df844f26...`,
+LuaMake 76 files `dc95692e...`; install 33 files, uninstall 0 entries) and
+belong to that exact tree, not to any later docs commit; at a release tag
+they must be regenerated with `lua tools/dist.lua package` and published
+from that build. No stale hash is reused (earlier `88741fa` hashes were 393
+files `a7d566de...` / 76 files `a19bf48a...`).
 
 ## 7. Infrastructure failures (not product failures)
 

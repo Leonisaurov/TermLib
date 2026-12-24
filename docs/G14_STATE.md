@@ -238,21 +238,23 @@ Actions (`workflow_dispatch`, `manifest=corpus/g10_manifest.lua`).
 `docs/distribution.md` separates the six tracks and their guarantees:
 TermLib conventional, LuaMake conventional, TermLib Native, LuaNC, Interop
 SDK and LOVE Native. The conventional candidates were rebuilt from a clean
-`git archive` of `88741fa` with `lua tools/dist.lua package`:
+`git archive` of the final code commit `6aac559` with `lua tools/dist.lua
+package`:
 
 | Archive | Files | SHA-256 |
 | --- | ---: | --- |
-| `termlib-0.5.0-dev.tar.gz` | 393 | `a7d566dee6ca5f5d4b2c92ad360e375cffa3223fc637512e960c83f7876432e1` |
-| `luamake-0.5.0-dev.tar.gz` | 76 | `a19bf48aa97aeacf9066dedf6834cab7bd3073b8c17dc09d27e10d6aa85e1dae` |
+| `termlib-0.5.0-dev.tar.gz` | 395 | `df844f26f7b939395b4134bcf7a11695e3029abe478ebc09127f65173b61dc9a` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `dc95692ed7ec729f6e8cf7f88e36b747f7960e48bcf91cacbaed26e10f6f4a45` |
 
 Two consecutive `lua tools/dist.lua package` runs at that extracted commit
 were byte-identical. `tools/dist.lua install` into a clean prefix, then
-`bin/luamake --version` printed `luamake 0.5.0-dev`; `uninstall` left 0
-entries. The archive includes `docs/`, so any later docs commit changes the
-bytes: these hashes belong to the `88741fa` extraction and are not reused for
-a later tree; the release tag must regenerate them. Nothing is published.
-The native candidate is rebuilt in CI, and one component's approval is never
-the ecosystem's.
+`bin/luamake --version` printed `luamake 0.5.0-dev` (33 files); `uninstall`
+removed 33 files and left 0 entries. Earlier `88741fa` produced 393 files
+`a7d566de...` and 76 files `a19bf48a...`. The archive includes `docs/`, so
+any later docs commit changes the bytes: the hashes belong to the `6aac559`
+extraction and are not reused for a later tree; the release tag must
+regenerate them. Nothing is published. The native candidate is rebuilt in
+CI, and one component's approval is never the ecosystem's.
 
 ## G14.6 - Verification of the checkpoint
 

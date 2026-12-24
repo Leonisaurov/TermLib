@@ -110,22 +110,26 @@ development checkout. The TermLib distribution contains the framework,
 luamake, Studio, apps, examples, tests, tools and docs; `lua tests/run.lua`
 passes inside it.
 
-## Candidate verification (G14 / 88741fa: 0.5.0-dev)
+## Candidate verification (G14 final / 6aac559: 0.5.0-dev)
 
-At the integrated DYNABI 6 + Interop candidate `88741fa` (clean `git archive`
-extraction, `lua tools/dist.lua package` run twice byte-identically):
+At the integrated DYNABI 6 + Interop code candidate `6aac559` (clean
+`git archive` extraction, `lua tools/dist.lua package` run twice
+byte-identically):
 
 | Archive | Files | SHA-256 |
 | --- | ---: | --- |
-| `termlib-0.5.0-dev.tar.gz` | 393 | `a7d566dee6ca5f5d4b2c92ad360e375cffa3223fc637512e960c83f7876432e1` |
-| `luamake-0.5.0-dev.tar.gz` | 76 | `a19bf48aa97aeacf9066dedf6834cab7bd3073b8c17dc09d27e10d6aa85e1dae` |
+| `termlib-0.5.0-dev.tar.gz` | 395 | `df844f26f7b939395b4134bcf7a11695e3029abe478ebc09127f65173b61dc9a` |
+| `luamake-0.5.0-dev.tar.gz` | 76 | `dc95692ed7ec729f6e8cf7f88e36b747f7960e48bcf91cacbaed26e10f6f4a45` |
 
 `tools/dist.lua install` into a clean prefix and `bin/luamake --version`
-(`luamake 0.5.0-dev`) succeeded; `uninstall` left the prefix empty (0
-entries). The archive includes `docs/`, so later documentation commits change
-these bytes: the hashes belong to the `88741fa` extraction, never a later
-tree. LÖVE Native packages carry their own `love-native.json` dependency
-manifest with per-file SHA-256 hashes (see `love-native.md`).
+(`luamake 0.5.0-dev`, 33 files installed) succeeded; `uninstall` removed 33
+files and left the prefix empty (0 entries). The archive includes `docs/`, so
+later documentation commits change these bytes: the hashes belong to the
+`6aac559` extraction, never a later tree. Earlier at `88741fa` the same check
+produced 393 files `a7d566de...` and 76 files `a19bf48a...`; those bytes also
+belong only to that historical extraction. LÖVE Native packages carry their
+own `love-native.json` dependency manifest with per-file SHA-256 hashes (see
+`love-native.md`).
 
 ## Candidate verification (generation 9: 0.5.0-dev, historical)
 
