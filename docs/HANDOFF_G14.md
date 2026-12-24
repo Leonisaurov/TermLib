@@ -16,8 +16,13 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
   success at those heads: G10 integration 51502163337/51489335920, matrix
   51502163309 + 51502169327 / 51489342078 + 51489335919, Quality lab
   51502169272/51489342081, luanc 51502169276/51489342074 (incl. macOS).
-  `465793b` adds the ABI convergence documentation afterwards as docs-only
-  commits.
+- **Compiler convergence**: the standalone LuaNC G12.6 checkpoint `9ba5959`
+  (DYNABI 6, D-016) completed `luanc` 51501693144 and `matrix` 51501693145
+  green and was merged as `21b013f` (conflict-free; the 3 integration
+  patches kept). The merged head awaits its own CI; local evidence: suite
+  744/744, Studio E2E 19/19, C runtime `-fsyntax-only`, integrated runtime
+  signature `b6fdf0f1a7763e4b` (standalone `f68ff7301de03aae`), header
+  `b9d2b8cb53836bab`.
 - After `ab7bb60`, code commits add the G14 Studio round (`8f97f0d`), the
   QA-021 E2E precondition and ledger (`b60823a`), the LOVE toolchain report
   and distribution checks (`51bf851`), and the symbols E2E / terminal-safe
@@ -28,20 +33,22 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 
 | Component | Source branch | Exact commit | Status |
 | --- | --- | --- | --- |
-| TermLib / LuaMake / Studio | `integration/g10-luanc` | `67aa731` and this docs commit (over the validated `465793b`) | **validated checkpoint `465793b`**: every workflow green (G10 integration 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276) |
-| LuaNC compiler | `feat/lua-native-compiler` | head `9ba5959` (G12.6, **DYNABI 6**, D-016; `matrix` 51501693145 green, `luanc` 51501693144 in progress; `ccde4be`'s `luanc` was cancelled; `02223a0` failed 51476303995) | **last verified checkpoint `978df44`** (luanc 51424255080, matrix 51424255103), merged as `4805c45`; no newer green checkpoint |
-| Interop / LÖVE Native | `feat/luanc-interop` | head `abb7337` (matrix 51502732151 failed; `luanc-interop` 51502732241 in progress) | last verified `9e300d8` (SDK approved in its own scope in Q4/Q6); branch still DYNABI 4 -> single migration onto the accepted baseline ABI (DYNABI 5 today, DYNABI 6 if accepted); not merged |
+| TermLib / LuaMake / Studio | `integration/g10-luanc` | `21b013f` (merge of `9ba5959`) + this docs commit | **last fully green checkpoint `465793b`** (G10 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276); `21b013f` awaiting CI |
+| LuaNC compiler | `feat/lua-native-compiler` | `9ba5959` (G12.6, **DYNABI 6**, D-016) | **fully green checkpoint**: luanc 51501693144 + matrix 51501693145; merged as `21b013f`. Previous baseline `978df44` (DYNABI 5) |
+| Interop / LÖVE Native | `feat/luanc-interop` | head `abb7337` (matrix 51502732151 failed; `luanc-interop` queued/in progress) | last verified `9e300d8` (SDK approved in its own scope in Q4/Q6); branch still DYNABI 4 -> single migration directly onto the accepted DYNABI 6 runtime (`9ba5959`); not merged |
 | Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | independent gate; Q10 requested on this checkpoint |
 
 Integration requirements for a compiler checkpoint and for Interop are
 written in `docs/INTEGRATION_LEDGER.md` (ABI, runtime signature, CI, native
 tests, sanitizer tests, LÖVE walkthrough, distribution guarantees).
 
-Integrated compiler subtree = LuaNC `978df44` + 3 integration patches
-(`emit.lua` runtime search, `luanc_rt.c` sibling-compiler lookup,
-`pty_apps.py` torn-path normalization). DYNABI 5; runtime signature
-`a2196fc9fa193f59`, header `e053f7989797ee44` (upstream `978df44` runtime
-signature is `8afbff04b0be6792`; modules are never shared across trees).
+Integrated compiler subtree = LuaNC `9ba5959` (merged as `21b013f`) + the
+same 3 integration patches (`emit.lua` runtime search, `luanc_rt.c`
+sibling-compiler lookup, `pty_apps.py` torn-path normalization). **DYNABI 6**
+(`luanc-dynamic-6`); integrated runtime signature `b6fdf0f1a7763e4b`, header
+`b9d2b8cb53836bab` (standalone `9ba5959` runtime `f68ff7301de03aae`, same
+header; modules are never shared across trees). The previous DYNABI 5
+baseline (`978df44`) was the last one evaluated by Quality Lab (Q9).
 
 ## Completed work (this round)
 

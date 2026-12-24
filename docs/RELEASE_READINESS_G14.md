@@ -27,7 +27,7 @@ the named commit.
 | QA-020 probe fix (`env -u LUA` default, explicit override) | contract probe + override PASS in CI at `d1a13e0` and `465793b` | Quality Lab Q10 re-execution |
 | QA-021 attribution and E2E precondition label | reproduction with the server hidden from PATH matches the g11 signature exactly; 19/19 with the server on PATH | Quality Lab Q10 with the server exported on PATH |
 | Studio G14 round (`buildstate`, diagnostics navigation, search options, Alt-O outline in E2E, 5 s workspace persistence, full key list) | `test_studio` 37/37, `test_love` 11/11, E2E 19/19 (exit 0), suite 744/744, matrix job at `465793b` | Q10 "latest Studio changes" |
-| Integrated DYNABI 5 compiler (`978df44` merge `4805c45`) | `luanc` 51489342074 at `d1a13e0` and 51502169276 at `465793b` (units, differential gcc/clang, ASan+UBSan, macOS, cross aarch64, Bionic, distribution, PTY apps) | Q10 at the exact product commit |
+| Integrated compiler: DYNABI 6 (`9ba5959` merged as `21b013f`; previously validated DYNABI 5 `978df44` merge `4805c45`) | compiler checkpoint green: `luanc` 51501693144 + `matrix` 51501693145 at `9ba5959`; merged cleanly (3 integration patches kept), suite 744/744, Studio E2E 19/19, runtime signature `b6fdf0f1a7763e4b`; integration CI of `21b013f` required | Q10 at the exact product commit after its CI is green |
 | Corpus union 25/30 (`raylib-xmake-starter` equivalent after the xcbgen image fix) | selective run 51473377279 at `397bd48` | next full campaign when convenient (not a release gate) |
 
 ## 3. Experimental (not approved; outside any alpha claim)
@@ -43,8 +43,8 @@ the named commit.
 
 | Component | Blocked on |
 | --- | --- |
-| LuaNC G12.6 / DYNABI 6 (`ccde4be`) | its own `luanc` run 51498835007 was in progress; `02223a0` was red. Requires a fully green checkpoint, review of D-016 (layout/tag changes, signature change) and the coordinated migration described in `INTEGRATION_LEDGER.md`. The baseline stays DYNABI 5 until then. |
-| Interop / LÖVE Native (`4b4db11`) | no green mandatory CI checkpoint (matrix fails Bionic; `luanc-interop` in progress at observation); still DYNABI 4 -> rebase onto the validated baseline and rebuild modules; then the 7 integration requirements in `INTEGRATION_LEDGER.md` |
+| LuaNC G12.6 / DYNABI 6 (`9ba5959`) | validated and merged as `21b013f`; only its integration CI and Quality Lab validation remain. It is the single ABI migration target for Interop. |
+| Interop / LÖVE Native (`abb7337`) | no green mandatory CI checkpoint (matrix 51502732151 fails; `luanc-interop` queued); still DYNABI 4 -> rebase directly onto the accepted DYNABI 6 runtime (`9ba5959`) and rebuild modules; then the 7 integration requirements in `INTEGRATION_LEDGER.md` |
 
 ## 5. Known limitations
 

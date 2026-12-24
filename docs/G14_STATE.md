@@ -34,7 +34,15 @@ experimental candidates, and a tip whose own CI is red is not a checkpoint.
   rejects a module whose ABI string differs.
 - Q9 (Quality Lab `2b18ee9`) measured the G14 candidate at `2c4f2f8` with
   DYNABI 4 and the cache benefit (15.6x `hello`, 13.7x `studio` warm);
-  `4805c45` moves the integrated compiler to DYNABI 5 and its CI decides.
+  `4805c45` moved the integrated compiler to DYNABI 5.
+- **DYNABI 6 merge (G14 final gate)**: `9ba5959` (G12.6, D-016) completed its
+  own `luanc` 51501693144 and `matrix` 51501693145 green and was merged as
+  `21b013f`, conflict-free, keeping the 3 integration patches. Integrated
+  runtime signature `b6fdf0f1a7763e4b`, header `b9d2b8cb53836bab`
+  (standalone `9ba5959` runtime `f68ff7301de03aae`); every DYNABI 5 cache and
+  module is invalidated by identity. Local evidence: suite 744/744, Studio
+  E2E 19/19, `luanc_rt.c`/`luanc_lib.c`/`luanc_co.c` compile with
+  `cc -fsyntax-only`. Integration CI runs at the merged head.
 - The runtime and every module are rebuilt from the merged sources by the
   native contract job (the ABI is compiled in, never mixed with an old
   module).
