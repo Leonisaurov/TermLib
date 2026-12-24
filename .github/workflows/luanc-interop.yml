@@ -285,7 +285,10 @@ jobs:
     # SDK with Homebrew dependencies, the AOT game executed, its own log read.
     # Input automation has no Accessibility-permitted counterpart here, which
     # the job states: input is proven on Linux and Windows.
-    runs-on: macos-latest
+    # A fixed arm64 image label: since Nov 2026 GitHub cancels queued
+    # macos-latest jobs after ~15 min with "runner not acquired" when its
+    # macOS pool is saturated; a fixed label sometimes gets a runner.
+    runs-on: macos-15
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4

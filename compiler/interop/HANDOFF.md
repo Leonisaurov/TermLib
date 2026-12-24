@@ -426,12 +426,16 @@ Two Windows-specific causes were found and fixed on the way:
   x86-64 - L1, L2, L3 with the conventional reference agreeing, 20 GC-stress
   L3 runs, video and joystick, and the strict-AOT audit passed on native
   ARM64 (an execution result, not a cross-compile claim).
-- `love-native-macos` on `macos-latest`: the engine built from source against
+- `love-native-macos` on `macos-15`: the engine built from source against
   the SDK with Homebrew dependencies, the AOT L1 game run with its frame
   limit and its own log/screenshot checked, and the Mach-O strict-AOT audit
   (`ci_love_native_macos.sh`).  Synthetic input has no Accessibility-free
   counterpart there, so input is proven on Linux and Windows and the job
-  says so; a macOS package shape is the step after it builds.
+  says so; a macOS package shape is the step after it builds.  (The job has
+  not had a runner yet: GitHub cancels queued macOS arm64 jobs after ~15 min
+  with "not acquired by Runner of type hosted" when the macOS pool is
+  saturated - a documented incident since Nov 2026; the label is pinned and
+  the fixed CMake 4 policy floor is in place meanwhile.)
 
 ### D-016 under repeated runs
 
