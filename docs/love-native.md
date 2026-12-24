@@ -184,10 +184,10 @@ an external corpus project through the engine scripts.
 
 | Platform | Compile | Link | Run | Package | Independent audit |
 | --- | --- | --- | --- | --- | --- |
-| Linux x86-64 | CI | CI | CI (LuaMake lifecycle + L1-L3/video/joystick/corpus) | CI (portable dir) | Interop I5 11/11; Q11 requested (pending) |
-| Linux ARM64 | CI | CI | CI (native runner; LuaMake lifecycle + L1-L3) | CI (portable dir) | Interop I5 + integration CI; Q11 requested (pending) |
-| Windows x86-64 | CI (MinGW) | CI | CI (package run with Mesa driver, posted input) | CI (PE directory) | Interop I5 + integration CI; Q11 requested (pending) |
-| macOS ARM64 | CI | CI | CI (engine build, AOT L1 run + packaged LuaMake run) | CI (portable directory) | Interop I5; input automation unavailable; Q11 requested (pending) |
+| Linux x86-64 | CI | CI | CI (LuaMake lifecycle + L1-L3/video/joystick/corpus) | CI (portable dir) | Interop I5 11/11; **Q11 independent PASS** at `eb797c0` (authentic engine, L1/L2/L3, video, joystick, portable package; run 51597911609; QA-034 corrected) |
+| Linux ARM64 | CI | CI | CI (native runner; LuaMake lifecycle + L1-L3) | CI (portable dir) | Interop I5 + integration CI (owner CI green at `ad5f204`); not independently lab-executed (lab is x86-64) |
+| Windows x86-64 | CI (MinGW) | CI | CI (package run with Mesa driver, posted input) | CI (PE directory) | Interop I5 + integration CI (owner CI green at `ad5f204`); independent lab is Linux x86-64 |
+| macOS ARM64 | CI | CI | CI (engine build, AOT L1 run + packaged LuaMake run) | CI (portable directory) | Interop I5 + integration CI (owner CI green at `ad5f204`); input automation unavailable; not independently lab-executed |
 | Android | NDK compile-only (LuaNC/SDK/LÖVE jobs) | not claimed | LuaNC NativeActivity prototype executed on local x86_64 AVD; LÖVE not ported | prototype only (debug-signed APK, local) | local emulator log; physical device not available |
 
 Compile-only is never reported as execution. macOS has no Accessibility-free

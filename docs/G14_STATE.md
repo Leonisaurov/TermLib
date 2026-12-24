@@ -43,6 +43,17 @@ checkpoint `9ba5959` (trigger 4), and Interop's I5 checkpoint `9c682b9`
 These justify focused validation requests at those exact commits, without
 launching a broad or repetitive campaign or treating CI as acceptance.
 
+**Q11 focused validation was executed** at product `eb797c0`
+(`feat/quality-lab` pin/workflow `ebbf958`, report `36bd7b5`): runs
+`51597901696` (Q11 core, sanitizers, Studio QA-021 and distribution all
+success) and `51597911609` (independent LÖVE Linux x86-64 job success).
+Report: `../TermLib-quality/quality/reports/Q11_FOCUSED_VALIDATION.md`.
+QA-020, QA-021, QA-033 and QA-034 were corrected in the lab with executed
+evidence; QA-003, QA-035 and QA-036 remain open; Strict LuaNC AOT and Native
+Dynamic remain RECHAZAR (`errors:46`, `gc:122` unresolved). Q11 is focused
+Linux x86-64 validation, not a full ecosystem acceptance; all Q9 verdicts
+and pins remain unchanged.
+
 ## G14.1 - Convergence with LuaNC G12
 
 - Merged first the G11 checkpoint `ab920b2` (as `d560842`; one conflict in
@@ -70,7 +81,10 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   DYNABI 6 integration checkpoint, not Q9-tested; its independent Quality
   Lab verdict is pending/unavailable. After the Interop I5 migration the
   integrated candidate `eb797c0` has runtime signature
-  `e15efcb726b4e995` and header `ce4f032c1d64eb6c` (same DYNABI 6). Local evidence: suite 744/744, Studio
+  `e15efcb726b4e995` and header `ce4f032c1d64eb6c` (same DYNABI 6); the
+  focused Q11 validation at `eb797c0` passed its scripted gates and LÖVE
+  Linux x86-64 job (runs `51597901696`/`51597911609`), without changing Q9
+  or declaring full ecosystem acceptance. Local evidence: suite 752/752, Studio
   E2E 19/19, `luanc_rt.c`/`luanc_lib.c`/`luanc_co.c` compile with
   `cc -fsyntax-only`. Integration CI at the merged head `5dfe2e7`:
   G10 integration 51510395940 **success** (four modalities 22/22, launcher
@@ -132,9 +146,12 @@ launching a broad or repetitive campaign or treating CI as acceptance.
   `ce4f032c1d64eb6c` (standalone LuaNC `9ba5959`: `f68ff7301de03aae` /
   `b9d2b8cb53836bab`; modules are never shared across trees).  LÖVE Native
   stays explicit, experimental and opt-in; it does not affect the
-  conventional alpha.  Independent Quality Lab validation is requested in
-  `docs/Q11_INTEROP_REQUEST.md` (focused campaign, existing Q9 pins and
-  verdicts unchanged); passing CI is not independent acceptance.
+  conventional alpha. Independent Quality Lab focused validation Q11 was
+  completed at `eb797c0` (runs `51597901696` and `51597911609`): the Linux
+  x86-64 engine/L1/L2/L3/video/joystick/portable-package job passed, and QA-034
+  was corrected with executed evidence. Q9 pins and verdicts remain
+  unchanged; Q11 is focused scoped evidence, not full acceptance, and would
+  not make LÖVE Native stable.
 
 ## G14.3 - Studio and the development experience
 
@@ -313,3 +330,47 @@ Local tooling evidence for the new code: `test_studio` 37/37, `test_love`
   Android application packaging/execution of an AOT LuaNC program, not a
   LÖVE Android build and not physical-device coverage; LÖVE Android
   (SDL/GameActivity/EGL/assets) and a CI emulator job remain next steps.
+
+
+## G14.8 - Q11 focused independent validation and final candidate CI
+
+Q11 (Quality Lab `feat/quality-lab` `36bd7b5`, pin/workflow `ebbf958`)
+validated the final code commit `eb797c0` (docs head `ad5f204`):
+
+| Run | Jobs | Result |
+| --- | --- | --- |
+| `51597901696` (`profile=q11`) | Q11 core `159479119002`, sanitizers `159479119080`, Studio QA-021 `159479119131`, distribution `159479119182` | **all success** |
+| `51597911609` (`profile=love`, `interop_ref=eb797c0`) | LOVE Native authentic engine, L1/L2/L3, video, joystick, portable package (`159479153488`) | **job success** |
+
+Executed summary (full evidence `../TermLib-quality/quality/reports/q11-evidence/`):
+ABI 9/9 (`luanc-dynamic-6`, runtime `e15efcb726b4e995`, header
+`ce4f032c1d64eb6c`); TermLib suite 752/752; compiler tests 100/100;
+differential gcc/clang 40/40 each; dynamic 5/5; cache/ABI 17/17; LuaMake
+contract 14/14; Interop gcc/clang 25/25 each; install/relocate 8/8; artifact
+audit pass; four contract modalities 22/22; **QA-020 independent probe PASS**
+(with `env -u LUA` and masked interpreters, override separate); focused
+official strict/dynamic 5 files each: 3 pass (coroutine XPASS), 2 known
+(`errors:46`, `gc:122`), 0 NEW; corpus strict 100 checks (92 ok, 0 new,
+8 known, 4 fixed) and dynamic 8 (7 ok, 0 new, 1 known); inherited findings
+60 checks (57 pass, 3 XPASS QA-003, 0 new); ASan/UBSan Interop 25/25 both
+normal and GC stress 50; multistate 2/2; focused sanitized official 2 pass
+(coroutine XPASS, closure), 1 known (`errors:46`), 0 NEW; **QA-021 Studio
+E2E 3/3, 19/19 checks each** with `lua-language-server 3.19.4` and `clangd`
+on PATH; archives reproducible at the `eb797c0` hashes (TermLib 395
+`41fa3118...`, LuaMake 76 `9c573300...`) and native distribution check
+`native distribution: ok` (uninstall removed 52 files); independent LÖVE
+Linux x86-64 L1/L2/L3/video/joystick/portable package pass.
+QA-020/021/033/034 corrected with executed evidence; QA-003/035/036 remain
+open; `LOVE_NATIVE_STRESS=0` in the lab profile (the 100-run L3 stress is
+owner CI).
+
+Integration CI at the docs head `ad5f204` (docs-only over `eb797c0`;
+workflows exercised the code added through `eb797c0`):
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| G10 integration (push) | `51597178368` | success (4/4: contract, distribution restore/install, native restore/use, Studio E2E repeat) |
+| matrix (push / PR) | `51597178296` / `51597186922` | success (all 10 jobs each: Lua 5.1-5.5/LuaJIT, terminals, ARM64 glibc, ARM64 Android Bionic, Studio E2E) |
+| luanc-interop (push) | `51597178329` | success (12/12: Linux x86-64 gcc/clang, ASan+UBSan+GC stress, Android NDK, Windows compile + Windows LÖVE, Linux x86-64/ARM64 LÖVE, macOS LÖVE, LuaMake lifecycle, cross aarch64, macOS clang) |
+| Quality lab workflow (PR) | `51597186910` | success (CI workflow signal only, not independent acceptance) |
+| luanc (PR) | `51597186915` | success (all 14 executed jobs: Lua 5.1-5.5/LuaJIT units, native differential clang+gcc, ASan+UBSan differential, cross aarch64, macOS clang, Android Bionic, distribution clean prefix, TermLib applications PTY; benchmarks/diagnostics skipped by design) |

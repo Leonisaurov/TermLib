@@ -16,7 +16,11 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
   green but never independently evaluated) to the G12.6 checkpoint `9ba5959`
   (**DYNABI 6**, D-016), merged as `21b013f`; product `5dfe2e7` is the exact
   DYNABI 6 integration checkpoint. Its independent Quality Lab verdict is
-  pending/unavailable and does not inherit Q9 acceptance.
+  pending/unavailable and does not inherit Q9 acceptance. A later focused
+  **Q11** validation at `eb797c0` (product code; docs head `ad5f204`) passed
+  its scripted gates and independent LÖVE Linux x86-64 job (runs
+  `51597901696`/`51597911609`); Q11 is focused, not full ecosystem
+  acceptance, and Q9 remains historical at `2c4f2f8`.
 - **Q9 official verdicts at product `2c4f2f8` (Quality Lab `2b18ee9`) are
   preserved unchanged**: Strict LuaNC AOT **RECHAZAR**; Native Dynamic
   **RECHAZAR**; conventional G14 product **ACCEPT** (TermLib conventional
@@ -30,6 +34,16 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
   LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5 and is not the integrated Q9
   product. Official suite (materialized `ab920b2`): strict 9/32 PASS,
   dynamic 15/32 PASS.
+- **Q11 focused validation (Quality Lab, 2026-12-24)**: at product
+  `eb797c0` (DYNABI 6, runtime `e15efcb726b4e995`, header
+  `ce4f032c1d64eb6c`) all Q11 gates and the Linux x86-64 LÖVE job passed
+  (lab pin/workflow `ebbf958`, report `36bd7b5`; runs `51597901696` and
+  `51597911609`; report `quality/reports/Q11_FOCUSED_VALIDATION.md`).
+  QA-020, QA-021, QA-033 and QA-034 were corrected with executed evidence;
+  QA-003, QA-035 and QA-036 stay open; Strict LuaNC AOT/Native Dynamic stay
+  RECHAZAR (`errors:46`, `gc:122` unresolved); Q9 verdicts/pins are
+  unchanged; Q11 is not full ecosystem acceptance and LÖVE Native remains
+  experimental/opt-in.
 - **Validated checkpoints**: `465793b` (and `d1a13e0` before it, same code
   except docs and the `test_love` fixture) - every required workflow completed
   success at those heads: G10 integration 51502163337/51489335920, matrix
@@ -53,8 +67,14 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
   (standalone `9ba5959`: `f68ff7301de03aae` / `b9d2b8cb53836bab`). Local
   evidence at `eb797c0`: suite 752/752, compiler tests 100/100, multistate
   2/2, Interop suite 25/25; CI runs are recorded in `G14_STATE.md`.
-  Independent validation is requested in `docs/Q11_INTEROP_REQUEST.md` and
-  is pending; Q9 verdicts are unchanged.
+  Focused Q11 independent validation was completed at `eb797c0` (runs
+  `51597901696` and `51597911609`; report
+  `quality/reports/Q11_FOCUSED_VALIDATION.md` on `feat/quality-lab`
+  `36bd7b5`): Q11 core/sanitizers/Studio/distribution gates and the Linux
+  x86-64 LÖVE engine/L1/L2/L3/video/joystick/portable-package job passed;
+  QA-020/021/033/034 corrected with executed evidence; QA-003/035/036 open.
+  Q9 historical verdicts are unchanged; Q11 is focused Linux scope, not full
+  acceptance and LÖVE Native stays experimental.
 - After `ab7bb60`, code commits add the G14 Studio round (`8f97f0d`), the
   QA-021 E2E precondition and ledger (`b60823a`), the LOVE toolchain report
   and distribution checks (`51bf851`), and the symbols E2E / terminal-safe
@@ -65,10 +85,10 @@ the detailed records are `G13_STATE.md`, `G14_STATE.md` and
 
 | Component | Source branch | Exact commit | Status |
 | --- | --- | --- | --- |
-| TermLib / LuaMake / Studio | `integration/g10-luanc` | `eb797c0` (integrated DYNABI 6 + Interop I5 tree) + docs | **last fully green own-CI checkpoint `465793b`** (G10 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276); Q9 independently evaluated product `2c4f2f8` (DYNABI 4); DYNABI 6 + Interop candidate `eb797c0` CI runs recorded in `G14_STATE.md`; independent verdict requested (Q11) and pending |
-| LuaNC compiler | `feat/lua-native-compiler` | `9ba5959` (G12.6, **DYNABI 6**, D-016; branch docs tip `0fec9bd`) | **fully green checkpoint (own CI)**: luanc 51501693144 + matrix 51501693145; merged as `21b013f`, integrated with Interop hooks at `eb797c0`; independent verdict pending. Previous integration checkpoint `978df44` (DYNABI 5, merged `4805c45`) own CI green, no independent verdict. Q9's integrated compiler was `ab920b2`/`d560842` at product `2c4f2f8`, **DYNABI 4**; independent LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5 |
-| Interop / LÖVE Native | `feat/luanc-interop` | `9c682b9` (I5 checkpoint; docs tip `aa0bc24`); owner CI 51515845512 green 11/11 | integrated on **DYNABI 6** into `integration/g10-luanc` by `fd437e8` (path fix `066cb34`, completion `88741fa`, `b5d763c`, `d5debb0`, `78933ed`, `eb797c0`); last independent own-scope approval `9e300d8` (Q4/Q6); Q9 at `2c4f2f8` NO VERIFICADO; integrated runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`; Q11 focused validation requested, pending; Android NativeActivity AOT prototype executed in a local emulator (`docs/ANDROID_PROTOTYPE.md`); LÖVE Android/physical devices next |
-| Quality Lab | `feat/quality-lab` | `2b18ee9` (Q9) | Q9 closed; Q9 verdicts unchanged; **Q11 focused request** for `eb797c0` recorded in `docs/Q11_INTEROP_REQUEST.md`, no verdict yet |
+| TermLib / LuaMake / Studio | `integration/g10-luanc` | `eb797c0` (integrated DYNABI 6 + Interop I5 tree) + docs | **last fully green own-CI checkpoint `465793b`** (G10 51502163337, matrix 51502163309 + 51502169327, Quality lab 51502169272, luanc 51502169276); Q9 independently evaluated product `2c4f2f8` (DYNABI 4); DYNABI 6 + Interop candidate `eb797c0` Q11 focused validation passed on Linux x86-64 (runs `51597901696`/`51597911609`, report `36bd7b5`; QA-020/021/033/034 corrected in lab); integration CI at docs head `ad5f204` recorded in `G14_STATE.md`; Q9 verdicts unchanged, no full ecosystem acceptance |
+| LuaNC compiler | `feat/lua-native-compiler` | `9ba5959` (G12.6, **DYNABI 6**, D-016; branch docs tip `0fec9bd`) | **fully green checkpoint (own CI)**: luanc 51501693144 + matrix 51501693145; merged as `21b013f`, integrated with Interop hooks at `eb797c0`; Q11 focused gates passed at `eb797c0` (strict/native dynamic remain RECHAZAR; `errors:46`/`gc:122` unresolved); no full acceptance. Previous integration checkpoint `978df44` (DYNABI 5, merged `4805c45`) own CI green, no independent verdict. Q9's integrated compiler was `ab920b2`/`d560842` at product `2c4f2f8`, **DYNABI 4**; independent LuaNC `b29a86f`/`8c9ed1e` was DYNABI 5 |
+| Interop / LÖVE Native | `feat/luanc-interop` | `9c682b9` (I5 checkpoint; docs tip `aa0bc24`); owner CI 51515845512 green 11/11 | integrated on **DYNABI 6** into `integration/g10-luanc` by `fd437e8` (path fix `066cb34`, completion `88741fa`, `b5d763c`, `d5debb0`, `78933ed`, `eb797c0`); last independent own-scope approval `9e300d8` (Q4/Q6); Q9 at `2c4f2f8` NO VERIFICADO; integrated runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`; Q11 focused validation passed on Linux x86-64 (Interop 25/25 gcc/clang, ASan/UBSan incl GC stress 50, install 8/8, audit; LÖVE L1/L2/L3/video/joystick/portable package; QA-033/034 corrected); owner CI green at `ad5f204`; LÖVE remains experimental/opt-in; Android NativeActivity AOT prototype executed in a local emulator (`docs/ANDROID_PROTOTYPE.md`); LÖVE Android/physical devices next |
+| Quality Lab | `feat/quality-lab` | `36bd7b5` (Q11 report; pin/workflow `ebbf958`) | Q9 closed at `2b18ee9` and verdicts unchanged; **Q11 focused validation at `eb797c0` passed** (runs `51597901696`/`51597911609`, report `quality/reports/Q11_FOCUSED_VALIDATION.md`); QA-020/021/033/034 corrected, QA-003/035/036 open; no active Q10 campaign; focused Linux x86-64 evidence only |
 
 Integration requirements for a compiler checkpoint and for Interop are
 written in `docs/INTEGRATION_LEDGER.md` (ABI, runtime signature, CI, native
@@ -87,7 +107,10 @@ not `978df44`/DYNABI 5 or `eb797c0`/DYNABI 6. Independent LuaNC
 `b29a86f`/`8c9ed1e` used DYNABI 5. The intermediate DYNABI 5 checkpoint
 `978df44` (merged `4805c45`), the earlier DYNABI 6 product `5dfe2e7` and the
 integrated interop candidate `eb797c0` remain distinct historical
-checkpoints; the latter's independent verdict is requested (Q11) and pending.
+checkpoints; the latter received Q11 focused validation (passed on its
+executed Linux x86-64 scope; report on `feat/quality-lab` `36bd7b5`), while
+Q9 remains historical at `2c4f2f8` and no full ecosystem acceptance is
+declared.
 
 ## Completed work (this round)
 
@@ -119,7 +142,8 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
   hashes, incremental registry handling, Studio CREATE/configure/check/
   build/run/package palette actions, Linux/ARM64/macOS/Windows lifecycle CI
   jobs and local tests (suite 752/752, compiler 100/100, multistate 2/2,
-  Interop 25/25). Experimental and opt-in; Q11 validation requested.
+  Interop 25/25). Experimental and opt-in; Q11 independent Linux x86-64
+  validation passed (runs `51597901696`/`51597911609`); QA-033/034 corrected.
 - **Corpus**: `python3-xcbgen` in the corpus image made `raylib-xmake-starter`
   equivalent (run 51473377279); union 25/30; the five remaining inspected
   statically and classified (benchbox, xmake-template: Xmake internals;
@@ -131,20 +155,25 @@ checkpoints; the latter's independent verdict is requested (Q11) and pending.
 
 ## Pending integrations
 
-- **Quality Lab Q11** focused validation of `eb797c0` (request in
-  `docs/Q11_INTEROP_REQUEST.md`, also posted on PR #2): DYNABI 6 + Interop
-  GC/concurrency, LuaMake/LÖVE lifecycle, platform distribution, Studio.
-  Q9 verdicts and pins are unchanged; QA-021 still needs the luals PATH fix
-  on the lab side. Record the actual verdict when it arrives; never treat
-  CI as independent acceptance.
+- **Remaining after Q11**: QA-003 (nondeterministic), QA-035/036 (open
+  intermittent) and LuaNC official gaps `errors:46`/`gc:122`; Strict LuaNC
+  AOT and Native Dynamic stay RECHAZAR; Q9 remains historical and Q11 is
+  focused Linux x86-64 evidence (independent lab cannot execute macOS,
+  Windows or ARM64); LÖVE Native stays experimental/opt-in; Android/LÖVE
+  Android remains a separate next front.
 - **Android application prototype**: the NativeActivity AOT prototype was
   built and executed in a local Android 14 x86_64 emulator
   (`docs/ANDROID_PROTOTYPE.md`, combined APK sha256 `3eedbc0d...`); NDK
   compile-only is not execution, emulator evidence is not physical-device
   coverage, and LÖVE Android plus a CI emulator job remain next steps.
-- **CI at `eb797c0`**: complete and record the luanc-interop (including
-  `love-native-luamake`, platform lifecycle jobs, sanitizers and 100 L3
-  stress runs), matrix, G10 integration, luanc and quality workflow runs.
+- **CI at `ad5f204` (docs-only over `eb797c0`)**: G10 integration
+  `51597178368` success (4/4), matrix `51597178296` push / `51597186922` PR
+  success (10/10 each), luanc-interop `51597178329` push success (12/12,
+  incl. Linux x86-64/ARM64, Windows, macOS, ASan+GC stress, LuaMake
+  lifecycle), Quality lab workflow PR `51597186910` success (CI workflow,
+  not independent acceptance); luanc PR `51597186915` **success** (all 14 executed jobs incl. macOS clang, six Lua units, native differential clang/gcc, ASan+UBSan differential, cross aarch64, Android Bionic, distribution, TermLib apps PTY; benchmarks/diagnostics skipped by design).
+  The PR-interop run `51597186899` is a queued duplicate of the green push
+  run.
 - No merge into `main`, no release tag, no publication without explicit
   owner authorization.
 
@@ -183,27 +212,40 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
 | `d1a13e0` G10 integration / matrix / Quality lab / luanc | 51489335920 / 51489342078, 51489335919 / 51489342081 / 51489342074 | **all success** (fully green checkpoint) |
 | `51bf851` G10 integration / matrix / Quality lab | 51488217245 / 51488217236, 51488224124 / 51488224054 | success (its `luanc` 51488224034 cancelled by the next push) |
 | Corpus selective raylib | 51473377279 (at `397bd48`) | success, equivalent-build |
+| `ad5f204` (docs over `eb797c0`) G10 integration / matrix / Quality lab | 51597178368 / 51597178296, 51597186922 / 51597186910 | success / success (two events) / success (CI workflow signal, not independent acceptance) |
+| `ad5f204` luanc-interop push | 51597178329 | **success 12/12** (incl. macOS, Windows, Linux ARM64, LÖVE Native jobs, ASan+UBSan+GC stress, LuaMake lifecycle) |
+| `ad5f204` luanc PR | 51597186915 | **success** (all 14 executed jobs incl. macOS clang, six Lua units, native differential clang/gcc, ASan+UBSan differential, cross aarch64, Android Bionic, distribution, TermLib apps PTY; benchmarks/diagnostics skipped by design) |
+| Q11 independent at `eb797c0` | Q11 51597901696, LÖVE 51597911609 | **success** all four Q11 gates and the independent LÖVE Linux x86-64 job; report on `feat/quality-lab` `36bd7b5` |
 
 ## Known failures / limitations
 
 - QA-021 (environment-conditioned lab assertion at Q9 product `2c4f2f8`,
   documented in the alpha claim, regression test kept; attributed to luals
-  missing from PATH in the lab's g11 step). The lab re-execution remains
-  pending; no active Q10 campaign.
-- QA-020: RECHAZAR at Q9 product `2c4f2f8`; the lab must re-execute the fixed
-  probe in a triggered focused campaign, and the native launcher stays
-  outside the alpha claim.
+  missing from PATH in the lab's g11 step). **Q11 at `eb797c0` re-executed
+  QA-021 as PASS 3/3, 19 checks each, with lua-language-server 3.19.4 and
+  clangd verified on PATH**; corrected in the lab. Q9's historical verdict
+  at `2c4f2f8` is unchanged; no active Q10 campaign.
+- QA-020: RECHAZAR at Q9 product `2c4f2f8`; **Q11 at `eb797c0` re-executed
+  the fixed independent probe as PASS** (default with `env -u LUA` and
+  masked interpreters; explicit `LUA=lua5.4` override checked separately,
+  exit 99); corrected in the lab. Q9 historical verdict remains; nothing
+  merges to `main`.
 - Experimental components not approved: LuaNC (Q9 at product `2c4f2f8` /
   integrated LuaNC `ab920b2`, subtree `d560842`, **DYNABI 4**: AOT strict
   9/32, Native Dynamic 15/32, both RECHAZAR; QA-003/023/025/026/031/032/033/
   035/036), LÖVE Native (Q9 RECHAZAR como experimental), Interop SDK (Q9 NO
   VERIFICADO; approved only in its own scope at `9e300d8` in Q4/Q6). The
-  source I5 branch checkpoint `9c682b9` was DYNABI 4; it was migrated onto
-  DYNABI 6 and integrated at `eb797c0` (runtime `e15efcb726b4e995`, header
-  `ce4f032c1d64eb6c`), with Q11 independent validation requested and
-  pending. Independent LuaNC `b29a86f`/`8c9ed1e` used DYNABI 5; the
-  intermediate `978df44` (DYNABI 5), DYNABI 6 product `5dfe2e7` and the
-  integrated candidate `eb797c0` have no independent verdict.
+  I5 `9c682b9` tree was migrated onto DYNABI 6 and integrated at `eb797c0`
+  (runtime `e15efcb726b4e995`, header `ce4f032c1d64eb6c`); Q11 focused
+  validation at `eb797c0` passed (Interop gcc/clang 25/25, ASan/UBSan 25/25
+  with and without GC stress 50, install 8/8, audit, QA-033/034 corrected;
+  independent LÖVE Linux x86-64 L1/L2/L3/video/joystick/package passed).
+  Q9 historical verdicts remain unchanged; Q11 is focused Linux evidence,
+  LÖVE Native stays experimental/opt-in and no full ecosystem acceptance is
+  declared. Independent LuaNC `b29a86f`/`8c9ed1e` used DYNABI 5; the
+  intermediate `978df44` (DYNABI 5) and DYNABI 6 product `5dfe2e7` remain
+  without a full independent verdict; `eb797c0` has Q11 focused validation
+  only.
 - **LuaNC documented limitations** (`compiler/docs/limitations.md`):
   L-026 (strict AOT has no bytecode loader for `load(string.dump(f))`),
   L-038 (high-volume `constructs` exceeds the 900 s official timeout because
@@ -218,24 +260,18 @@ gh workflow run corpus.yml --ref integration/g10-luanc \
 
 ## Recommended next actions
 
-1. Read the final CI of the head that includes this handoff (docs-only over
-   `d1a13e0`); fix nothing unless a job fails.
-2. LuaNC G12.6 `9ba5959` is already merged as `21b013f` (product
-   `5dfe2e7`). Future compiler work waits for the next fully green
-   checkpoint; merge only that checkpoint and re-run the integration CI.
-   Never chase a red tip; request focused lab validation only when a
-   concrete campaign trigger applies.
-3. Interop I5 checkpoint `9c682b9` has owner CI green (run 51511073378)
-   but is still **DYNABI 4**; rebase onto **DYNABI 6** (`9ba5959`/`21b013f`)
-   before G14.2 integration. Campaign trigger 2 exists at `9c682b9` for
-   focused independent validation (no active campaign).
-4. **Quality Lab**: Q9 closed; no active Q10 campaign. A new round only on a
-   concrete trigger; product `5dfe2e7` satisfies trigger 4 (validated
-   compiler checkpoint `9ba5959` incorporated) and Interop `9c682b9`
-   satisfies trigger 2 (owner CI functional matrix green), so focused
-   independent validation is justified at those exact commits. Record any
-   later conclusions in `G14_STATE.md` as a separate historical evaluation
-   without editing Quality Lab pins or verdicts; never launch a broad
-   repetitive campaign.
-5. No merge into `main`, no release, no publish without explicit owner
-   authorization.
+1. Final CI at the docs head `ad5f204` (docs-only over `eb797c0`) is recorded
+   above; the PR-interop duplicate `51597186899` may remain queued/cancelled
+   because the push run `51597178329` already completed green.
+2. Q11 focused validation is complete at `eb797c0`; Q9 is closed and Q11
+   does not rewrite Q9 verdicts. No active Q10 campaign: request a new
+   focused round only on a new concrete trigger (a new consolidated compiler
+   checkpoint, a new integrated candidate fixing a named blocker, or a new
+   Interop checkpoint).
+3. Remaining open work: QA-003 (nondeterministic), QA-035/036 (intermittent
+   crashes), LuaNC official gaps `errors:46`/`gc:122`; Strict LuaNC AOT and
+   Native Dynamic remain RECHAZAR; LÖVE Native stays experimental/opt-in;
+   Android physical/LÖVE Android remains a separate front.
+4. Release work still requires explicit owner authorization: do not merge to
+   `main`, tag or publish without it; regenerate distribution hashes at the
+   release tag and record the final CI/evidence for that exact commit.

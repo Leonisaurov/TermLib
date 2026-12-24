@@ -1,9 +1,16 @@
 # Handoff - LuaNC Interop (I1 -> I2 -> I3)
 
 Integration status: the I5 source tree was migrated onto DYNABI 6 and
-integrated into `integration/g10-luanc` at `6aac559` (runtime signature
-`e15efcb726b4e995`, header `ce4f032c1d64eb6c`).  Statements below about
-DYNABI 4 describe the pre-integration source branch checkpoint.
+integrated into `integration/g10-luanc` (final code commit `eb797c0`;
+runtime signature `e15efcb726b4e995`, header `ce4f032c1d64eb6c`).
+Focused Q11 independent validation by the Quality Lab at `eb797c0`
+(`feat/quality-lab` `36bd7b5`, pin/workflow `ebbf958`; runs `51597901696` and
+`51597911609`) passed: Interop gcc/clang 25/25 each, ASan/UBSan 25/25 with
+and without GC stress 50, install/relocate 8/8, artifact audit, and
+independent LÖVE Linux x86-64 L1/L2/L3/video/joystick/portable-package;
+QA-033 and QA-034 were corrected with executed evidence, QA-003/035/036
+remain open.  Statements below about DYNABI 4 describe the pre-integration
+source branch checkpoint.
 
 Branch `feat/luanc-interop`, worktree `../TermLib-interop`.  I1 was based on
 `origin/feat/lua-native-compiler` at `34a754e` (G5 checkpoint); I2 reconciled

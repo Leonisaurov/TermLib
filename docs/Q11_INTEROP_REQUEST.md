@@ -58,3 +58,44 @@ campaign; it does not change any Quality Lab pin or verdict.
 Expected results: a QR report with per-front verdicts, exact commands and any
 new finding with a reduced reproducer.  `CONFIRMADO` findings return to the
 integration front, not to the Quality Lab tree.
+
+## Q11 response - Quality Lab focused validation (2026-12-24)
+
+Report: `quality/reports/Q11_FOCUSED_VALIDATION.md` on `feat/quality-lab`
+(`36bd7b5`, pin/workflow commit `ebbf958`); raw evidence in
+`quality/reports/q11-evidence/`. Pin: product/LuaNC/Interop `eb797c0`
+(final code commit; docs head `ad5f204`), DYNABI 6
+(`luanc-dynamic-6`), runtime `e15efcb726b4e995`, header
+`ce4f032c1d64eb6c`.
+
+| Run | Scope | Result |
+| --- | --- | --- |
+| `51597901696` (`profile=q11`) | Q11 core (ABI, compiler, corpus, official subset, Interop, QA-020), sanitizers, Studio QA-021, distribution | **success**, all 4 jobs |
+| `51597911609` (`profile=love`, `interop_ref=eb797c0`) | authentic LÖVE engine, L1/L2/L3, video, joystick, portable package | **job success** |
+
+Executed evidence at the pin: ABI contract 9/9; TermLib suite 752/752;
+compiler tests 100/100; differential gcc/clang 40/40 each; dynamic 5/5;
+cache/ABI 17/17; LuaMake contract 14/14; Interop gcc/clang 25/25 each; SDK
+install/relocate 8/8; artifact audit pass; four contract modalities 22/22;
+**QA-020 independent launcher probe PASS** (default with `env -u LUA` and
+interpreters masked; explicit override checked separately); focused official
+strict and dynamic 5 files each: 3 pass (`coroutine` XPASS), 2 known
+(`errors.lua:46`, `gc.lua:122`), 0 NEW; corpus strict 100 checks (92 ok,
+0 new, 8 known, 4 fixed) and dynamic 8 checks (7 ok, 0 new, 1 known);
+inherited findings 60 checks (57 pass, 3 XPASS QA-003, 0 new); ASan/UBSan
+Interop 25/25 with and without GC stress 50; multistate 2/2; focused
+sanitized official 2 pass/1 known/0 NEW; archival reproducibility (TermLib
+395 files `41fa3118...`, LuaMake 76 files `9c573300...`) and native
+distribution check pass; **QA-021 Studio E2E 3/3, 19/19 checks each** with
+`lua-language-server 3.19.4` and `clangd` verified on PATH; independent LÖVE
+Linux x86-64 L1/L2/L3/video/joystick/portable-package run pass.
+
+QA-020, QA-021, QA-033 and QA-034 are corrected in the lab with executed
+evidence; QA-003, QA-035 and QA-036 remain open. Scope limits: the lab runs
+Linux x86-64; Windows/macOS/ARM64 platform evidence is integration CI;
+repeated 100-run L3 GC-stress is owner CI (`LOVE_NATIVE_STRESS=0` in the lab
+profile); Android is out of scope. **Q9 remains historical and unchanged**
+(product `2c4f2f8`, DYNABI 4; all Q9 verdicts/pins preserved). Q11 does not
+declare ecosystem acceptance: Strict LuaNC AOT and Native Dynamic remain
+REJECT (`errors:46`/`gc:122` unresolved), LÖVE Native stays
+experimental/opt-in, and no merge to `main` or release was performed.
