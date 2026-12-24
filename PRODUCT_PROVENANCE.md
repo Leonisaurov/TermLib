@@ -9,7 +9,7 @@ exact for this branch tree.
 ## Candidate identity
 
 - Branch: `feat/product-engineering`
-- Candidate code commit: `9fb3928ea7323195166885f75da09edc7b1b4d1d`
+- Candidate code commit: `7a86ef0`
   (transactional/recoverable installers, concurrency/lifecycle stabilization
   and tests) plus the documentation/request/provenance tree containing this
   file.
@@ -53,8 +53,8 @@ zero mtime/owner, umask-independent modes; excludes nested `build/`,
 
 | Archive | Size (bytes) | Files (listed + MANIFEST) | Tar entries | SHA-256 |
 | --- | ---: | ---: | ---: | --- |
-| `termlib-0.5.0-dev.tar.gz` | 2,432,721 | 420 + 1 | 508 | `738895420136a796e69f05f7d5574bee2667c3e875a61287bf8bc22d95018395` |
-| `luamake-0.5.0-dev.tar.gz` | 186,435 | 79 + 1 | 130 | `aa0155519b633844af9d2d3bae790e029e7c17e24b6952fdeb24bdf2ab51197d` |
+| `termlib-0.5.0-dev.tar.gz` | 2,432,778 | 420 + 1 | 508 | `394355f6d0e1727b1edc14fcc0eb0bcba0e9c7161fa6f3fb6124019afa149f5` |
+| `luamake-0.5.0-dev.tar.gz` | 186,508 | 79 + 1 | 130 | `6412cdd44b9cad41edd240ad2b33afb4bb7792c5f43419f1fd56a8e702f96979` |
 
 `build/dist/SHA256SUMS` carries the same two digests. These hashes are
 byte-identical across repeated packaging and caller umasks; the archives

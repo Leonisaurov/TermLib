@@ -160,7 +160,7 @@ checked against the latest remote state:
 
 ## Round 3 — final stabilization and integration readiness
 
-Candidate code commit: `9fb3928` (on top of `133a110`; the docs/request and
+Candidate code commit: `7a86ef0` (on top of `133a110`; the docs/request and
 `PRODUCT_PROVENANCE.md` commit is the docs head). Integration base remains
 `79b4cc0`; compiler subtree diff vs `79b4cc0` is empty; DYNABI 6
 (`luanc-dynamic-6`), runtime `e15efcb726b4e995`, header
@@ -252,7 +252,7 @@ lua5.4 tests/soak_luamake.lua 10                  # OK, all scenarios/no orphan
   rejected. Do not integrate the compiler candidate or treat green product
   CI as compiler acceptance. QA-003/035/036 and LuaNC `errors:46`/`gc:122`
   remain open from the respective reports.
-- The integrated product candidate (`9fb3928` + docs) does not modify
+- The integrated product candidate (`7a86ef0` + docs) does not modify
   compiler/runtime/ABI or Quality Lab files; Q9/Q11/Q12 evidence preserved.
 - POSIX shell/GNU compatible tar/POSIX rename assumptions remain for LuaMake
   and distribution tooling; Windows is unsupported. Native C installer

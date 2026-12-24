@@ -11,7 +11,7 @@ or historical report, and it does not modify or reinterpret Q9/Q11/Q12.
 
 | Field | Value |
 | --- | --- |
-| Product code commit | `feat/product-engineering` `9fb3928` (transactional recoverable installers, concurrency/lifecycle stabilization and tests; docs-only/request/provenance head after it) |
+| Product code commit | `feat/product-engineering` `7a86ef0` (transactional recoverable installers, concurrency/lifecycle stabilization and tests; docs-only/request/provenance head after it) |
 | Distribution candidate | the tree containing this request (docs head); exact archive hashes/sizes/counts in `PRODUCT_PROVENANCE.md` at the repository root (not shipped inside the archives) |
 | Previous product baseline | `133a110` (validated product candidate); integration base `79b4cc0` / product code `eb797c0` |
 | Integration branch state | `integration/g10-luanc` remains `79b4cc0` (ancestor; no integration drift at request time) |
