@@ -59,6 +59,18 @@ experimental candidates, and a tip whose own CI is red is not a checkpoint.
   compile with LuaNC, link the authentic engine, run from its own distribution
   directory, package assets and dependencies). It stays experimental and
   opt-in until independent validation.
+- Preparation done on this side (`51bf851`): `luamake/love.lua`'s
+  `M.TOOLS`/`M.toolchain(sdk)` report presence of the five Interop tools the
+  lifecycle will call (`tools/love_aot.lua`, `tools/love_native_cli.lua`,
+  `tools/install_sdk.sh`, `love/love_native_build.sh`,
+  `love/package_love_native.sh`); `luamake love check` prints
+  `interop tools: N/5 found`. Verified against the Interop branch's real
+  tree (extracted read-only with `git archive`): `5/5 found`, valid for their
+  `love_native`, `love_native2` and `love_native3` example manifests. No
+  Interop runtime is imported and no compiler/engine tool is reimplemented.
+- The current Interop branch is still DYNABI 4 (`luanc-dynamic-4`), so its
+  rebase onto a DYNABI 5 runtime is a prerequisite as important as its green
+  CI (see `docs/INTEGRATION_LEDGER.md`).
 
 ## G14.3 - Studio and the development experience
 
@@ -66,7 +78,30 @@ Done: persistent conventional/LuaNC backend choice (`18b2ce5`), compiler
 diagnostics with `file:line` (existing), build/run/cancel (existing), symbols
 outline of the current file (`4f1caf6`, palette `symbols`, 4 unit tests),
 LOVE Native project discovery (`d15b7ab`: `love.project.lua` or
-`set_framework("love")` announced at startup, palette `love-check`; 3 tests).
+`set_framework("love")` announced at startup, palette `love-check`; 3 tests),
+then the G14 Studio round (`8f97f0d`):
+
+- `studio/buildstate.lua`: running title with elapsed seconds and line
+  count, a cancelling title, and a finished footer that distinguishes
+  `exit code` from `cancelled` (a cancelled job is never reported as a
+  finished build with code 0); the status bar shows the running task; the
+  output panel is rewritten only when its text changed (a chatty build stays
+  responsive).
+- `studio/diagnostics.lua`: one sorted list from build output and LSP;
+  the diagnostics dialog uses it (`Diagnostics (N)`), and Shift-F9 /
+  Alt-Shift-F9 (palette `diagnostic-next` / `diagnostic-prev`) walk the list
+  without opening it.
+- `studio/search.lua`: the global search dialog shows a live match count
+  in its title, offers an `Ignore case` checkbox (after the result list so
+  Tab still goes query -> results) and keeps the 300-match limit with an
+  explicit "(limit reached)" summary.
+- `Ctrl-Shift-O` was not usable (terminals cannot tell ctrl+shift+letter
+  from ctrl+letter), so the symbol outline is Alt-O; the E2E now drives it
+  (19 checks, exit 0) and showed that a lone ESC resolves after the terminal
+  read timeout (documented in `pending.md`).
+- Workspace state is persisted every 5 s with the drafts, not only on a
+  clean exit.
+- Help (F1) and `docs/studio.md` list every default chord.
 
 QA-020 attribution (Q9): the lab job exports `LUA=lua5.4` globally, and the
 launcher's documented first line honors `$LUA`. The contract probe inherited
@@ -155,5 +190,19 @@ component's approval is never the ecosystem's.
 Local: TermLib suite 733/733; `test_studio` 27/27.
 
 The next commits are the G14 Studio round (build progress/cancel states,
-diagnostics navigation, search options, periodic session save) and its
-documentation; their own CI runs decide the new head.
+diagnostics navigation, search options, periodic session save), the QA-021
+precondition + ledger, the LOVE toolchain report + distribution checks, and
+the symbols E2E, followed by documentation:
+
+| Head | G10 integration | matrix | Quality lab | luanc |
+| --- | --- | --- | --- | --- |
+| `b60823a` | 51487136347 success | 51487136282 success | 51487142983 success | 51487143096 cancelled (superseded by the next push) |
+| `51bf851` (distribution checks, LOVE toolchain) | 51488217245 success | 51488217236 success, 51488224124 success | 51488224054 success | 51488224034 cancelled (superseded by the next push) |
+| **`d1a13e0`** (symbols E2E, terminal-safe chords) | 51489335920 success | 51489342078 success, 51489335919 success | 51489342081 success | 51489342074 success |
+
+`d1a13e0` is a **fully green checkpoint**: every required workflow completed
+success at that exact head (the cancellations on the earlier heads are the
+concurrency cancelling a superseded run, not failures). The compiler code is
+unchanged since `ab7bb60` (`luanc` 51478943475); the `luanc` workflow re-runs
+at each push. Local tooling evidence for the new code: `test_studio` 37/37,
+`test_love` 10/10, suite 743/743, Studio E2E 19/19 (exit 0).
