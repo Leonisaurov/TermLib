@@ -83,6 +83,10 @@ run_limited() {
     waited=$((waited + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
+    ps -p "$pid" -o pid,stat,etime,command >&2 2>/dev/null || true
+    if command -v sample >/dev/null 2>&1; then
+      sample "$pid" 1 2>/dev/null | head -80 >&2 || true
+    fi
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     return 124
@@ -199,8 +203,15 @@ if [ "$HOST_OS" = "windows" ]; then
     run_limited 180 ./love.exe game ) > "$WORK/pkg-run.out" 2> "$WORK/pkg-run.err" \
     || { cat "$WORK/pkg-run.out" "$WORK/pkg-run.err" >&2; fail "packaged game failed"; }
 else
+  PKG_LIMIT=180
+  PKG_DEBUG_ENV=""
+  if [ "$HOST_OS" = "macos" ]; then
+    PKG_LIMIT=60
+    PKG_DEBUG_ENV="DYLD_PRINT_LIBRARIES=1"
+  fi
   ( cd "$PKG" && HOME="$HOME_PKG" APPDATA="$HOME_PKG" LOVE_NATIVE_AUTO_FRAMES=90 \
-    run_limited 180 ./run.sh ) > "$WORK/pkg-run.out" 2> "$WORK/pkg-run.err" \
+    ${PKG_DEBUG_ENV:+env $PKG_DEBUG_ENV} run_limited "$PKG_LIMIT" ./run.sh ) \
+    > "$WORK/pkg-run.out" 2> "$WORK/pkg-run.err" \
     || { cat "$WORK/pkg-run.out" "$WORK/pkg-run.err" >&2
          find "$HOME_PKG" -name run.log -exec cat {} \; >&2 2>/dev/null || true
          fail "packaged game failed"; }
