@@ -28,6 +28,7 @@ local checks = {}
 local function check(id, ok, detail)
   checks[#checks + 1] = { id = id, ok = ok and true or false, detail = detail or "" }
   print(string.format("%-4s %-48s %s", ok and "PASS" or "FAIL", id, detail or ""))
+  return ok and true or false
 end
 local function write(p, d) local f = assert(io.open(p, "wb")); f:write(d); f:close() end
 local function read(p) local f = io.open(p, "rb"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
@@ -37,20 +38,23 @@ local function one(s) return tostring(s or ""):gsub("[\r\n]+", " | "):sub(1, 320
 local src = work .. "/triage_host.lua"
 write(src, [==[
 local loadd = load
-local f, e = loadd("local n = 0; return function() n = n + 1; return n end", "=triage1")
-print("step1", f ~= nil, type(f), type(e)); io.flush()
-assert(f, e)
-local c = f()
-print("step2", type(c)); io.flush()
-print("step3", c(), c()); io.flush()
-local g, ge = loadd("return 42", "=triage2")
-print("step4", type(g), g and g() or ge); io.flush()
+local function run(s, ...)
+  local f, e = loadd(s)
+  if not f then return "err:" .. type(e) end
+  return f(...)
+end
+local g1 = "G = (G or 0) + 1; return G"
+print("step1", run(g1), G); io.flush()
+local counter = run("local n = 0; return function() n = n + 1; return n end")
+print("step2", type(counter)); io.flush()
+print("step3", counter(), counter()); io.flush()
+print("step4", run("return 42")); io.flush()
 ]==])
 local expected = table.concat({
-  "step1\ttrue\tfunction\tnil",
+  "step1\t1\t1",
   "step2\tfunction",
   "step3\t1\t2",
-  "step4\tfunction\t42",
+  "step4\t42",
 }, "\n") .. "\n"
 local runtime = root .. "/compiler/src/luanc/backend/c/runtime"
 local function base_env(cache, xdg)
@@ -99,13 +103,37 @@ local plain_exe, plain_err = lab.compile(src, { level = 1, mode = "dynamic",
   outdir = work .. "/build", timeout = 300,
   env = "-u LUANC_CFLAGS -u ASAN_OPTIONS -u UBSAN_OPTIONS CC=cc" })
 if check("control-unsanitized.compile", plain_exe ~= nil and plain_exe ~= "", one(plain_err or plain_exe)) then
-  local rc, out, err = lab.exec("env -u LUANC_CFLAGS -u ASAN_OPTIONS -u UBSAN_OPTIONS " ..
+  local rc, out, err = lab.exec("env -u LUANC_CFLAGS -u ASAN_OPTIONS -u UBSAN_OPTIONS -u CC " ..
     base_env(work .. "/cache-control", work .. "/xdg-control") ..
     " timeout -k 5 " .. opts.timeout .. " " .. q(plain_exe), { timeout = opts.timeout + 30 })
   write(opts.json:gsub("%.json$", "") .. "-control-raw.txt",
     string.format("rc=%d\n--stdout--\n%s\n--stderr--\n%s\n", rc, out or "", err or ""))
   check("control-unsanitized.expected-output", rc == 0 and out == expected,
     string.format("rc=%d match=%s out=%q err=%q", rc, tostring(out == expected),
+      one(out), one(err)))
+end
+
+-- 4. Sanitized cache-refusal host that never enters the JIT path: isolates a
+--    runtime/state-close issue from JIT code emission/call paths.
+local perm_src = work .. "/triage_perm_host.lua"
+write(perm_src, [==[
+local loadd = load
+local f, e = loadd("return 1", "=triage-perm")
+print("load", f == nil, type(e) == "string")
+io.flush()
+]==])
+local perm_exe, perm_err = lab.compile(perm_src, { level = 1, mode = "dynamic",
+  outdir = work .. "/build", timeout = 300 })
+if check("perm-sanitized.compile", perm_exe ~= nil and perm_exe ~= "", one(perm_err or perm_exe)) then
+  local open_cache = work .. "/open-cache"
+  lab.mkdirp(open_cache)
+  lab.exec("chmod 777 " .. q(open_cache))
+  local rc, out, err = lab.exec("env " .. base_env(open_cache, work .. "/xdg-open") ..
+    " timeout -k 5 60 " .. q(perm_exe), { timeout = 90 })
+  write(opts.json:gsub("%.json$", "") .. "-perm-raw.txt",
+    string.format("rc=%d\n--stdout--\n%s\n--stderr--\n%s\n", rc, out or "", err or ""))
+  check("perm-sanitized.expected-output", rc == 0 and out == "load\ttrue\ttrue\n",
+    string.format("rc=%d match=%s out=%q err=%q", rc, tostring(out == "load\ttrue\ttrue\n"),
       one(out), one(err)))
 end
 
