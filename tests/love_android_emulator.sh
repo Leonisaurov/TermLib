@@ -122,6 +122,13 @@ wait_state_ne() {
 png_size() {
   python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1"
 }
+assert_app_focused() {
+  local focus
+  focus=$("${ADB[@]}" shell dumpsys window 2>/dev/null | tr -d '\r' \
+    | grep -E 'mCurrentFocus=' || true)
+  echo "$focus" | grep -q "$APP_ID" \
+    || fail "app is not the focused window (system dialog or ANR overlay?): ${focus:-unknown}"
+}
 start_app() {
   local out=$1
   "${ADB[@]}" shell am start -W -n "$ACTIVITY" > "$out" 2>&1 || true
@@ -154,7 +161,12 @@ note "setup: wait for device, root adb, screen on, animations off"
 "${ADB[@]}" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 "${ADB[@]}" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 "${ADB[@]}" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put secure anr_show_background 0 >/dev/null 2>&1 || true
+"${ADB[@]}" shell settings put global show_first_crash_dialog 0 >/dev/null 2>&1 || true
 "${ADB[@]}" shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true
+note "waiting 15s for post-boot system services to settle"
+sleep 15
 SCREEN=$("${ADB[@]}" shell wm size | tr -d '\r' | sed -n 's/^Physical size: *//p' | head -1)
 [ -n "$SCREEN" ] || SCREEN=$("${ADB[@]}" shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | head -1)
 W=${SCREEN%x*}; H=${SCREEN#*x}
@@ -208,6 +220,7 @@ wait_re 'TERMLIB_ANDROID READY' 2 30 "READY after 30 frames"
 grab
 STATE=$(latest 'TERMLIB_ANDROID STATE')
 assert_num_gt "$STATE" frames 5
+assert_app_focused
 screenshot screen-ready.png
 # Wait for the streaming music clock to advance.
 AUDIO_OK=0
@@ -221,6 +234,7 @@ for _ in $(seq 1 30); do
 done
 [ "$AUDIO_OK" = 1 ] || fail "streaming music did not advance (music_tell=$T1..$T2)"
 note "music stream advanced ${T1}s -> ${T2}s"
+assert_app_focused
 
 note "single touch tap + swipe (and window/density coordinate calibration)"
 grab
@@ -470,9 +484,9 @@ PSS_KB=$(awk '
   /TOTAL PSS:/ { for (i=1;i<=NF;i++) if ($i=="PSS:") { print $(i+1); exit } }
   /^ *TOTAL +[0-9]+/ { print $2; exit }
 ' "$WORK/meminfo.txt" 2>/dev/null || echo "")
-CPU_PCT=$(awk '
-  /%CPU/ && /TIME\+/ { next }
-  { for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+%$/) { print $i; exit } }
+CPU_PCT=$(awk -v pid="$PID" '
+  !hdr && /%CPU/ { for (i=1;i<=NF;i++) if ($i ~ /%CPU/) col=i; hdr=1; next }
+  hdr && col > 0 && $1 == pid { v=$col; gsub(/%/,"",v); print v; exit }
 ' "$WORK/top.txt" 2>/dev/null || echo "")
 APK_BYTES=$(wc -c < "$APK" | tr -d ' ')
 python3 - "$METRICS" "$LABEL" "$APK" "$APK_BYTES" "${FIRST_START_MS:-0}" "${FIRST_THIS_MS:-0}" \

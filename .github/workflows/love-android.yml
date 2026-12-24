@@ -215,8 +215,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
+          cores: 4
+          ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-snapshot-save
           script: bash tests/love_android_emulator.sh "$LOVE_APK" "$RUNNER_TEMP/android-emulator-x86_64" --label native --application-id org.termlib.love_android_test
       - name: Emulator artifacts (logcat, screenshots, metrics)
         if: always()
@@ -261,8 +263,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
+          cores: 4
+          ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-snapshot-save
           script: bash -c 'bash tests/love_android_emulator.sh "$LOVE_APK_CONVENTIONAL" "$RUNNER_TEMP/android-emulator-conventional" --label conventional --application-id org.termlib.love_android_test && NATIVE_METRICS=$(find native-run -name metrics.json | head -1) && test -n "$NATIVE_METRICS" && python3 tests/android_compare_metrics.py "$NATIVE_METRICS" "$RUNNER_TEMP/android-emulator-conventional/metrics.json" "$RUNNER_TEMP/android-compare.md"'
       - name: Comparison artifacts (conventional evidence + Markdown)
         if: always()
