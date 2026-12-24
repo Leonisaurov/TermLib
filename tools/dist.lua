@@ -5,8 +5,9 @@
 --   lua tools/dist.lua uninstall PREFIX     remove exactly what was installed
 --   lua tools/dist.lua verify DIR          check a tree against its MANIFEST
 --
--- Archives are reproducible (sorted members, zero mtime/owner) and every
--- distribution ships a MANIFEST of per-file SHA-256 plus a SHA256SUMS file.
+-- Archives are reproducible (sorted members, zero mtime/owner, normalized
+-- modes independent of umask) and every distribution ships a MANIFEST of
+-- per-file SHA-256 plus a SHA256SUMS file.
 -- Nothing is published: the output stays under build/dist.
 
 local script = arg[0] or ""
@@ -54,9 +55,13 @@ local function copy_member(stage, rel)
   if util.is_dir(source) then
     for _, file in ipairs(util.list_files(source)) do
       local member = util.relative(root, file)
-      local target = util.join(stage, member)
-      util.copy_file(file, target)
-      copied[#copied + 1] = member
+      -- Never ship local caches/bytecode created by test runs; the archive
+      -- must describe the source tree, not the working directory's history.
+      if not member:match("(^|/)__pycache__/") and not member:match("%.py[co]$") then
+        local target = util.join(stage, member)
+        util.copy_file(file, target)
+        copied[#copied + 1] = member
+      end
     end
   else
     util.copy_file(source, util.join(stage, rel))
@@ -99,6 +104,7 @@ local function package_one(name, members, extra)
   os.remove(archive)
   local ok = util.exec("tar -czf " .. util.shell_quote(archive)
     .. " --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner"
+    .. " --mode=u=rwX,go=rX"
     .. " -C " .. util.shell_quote(util.join(OUT, "stage")) .. " " .. util.shell_quote(name))
   if not ok then error("tar failed for " .. name, 0) end
   local digest = file_sha(archive)

@@ -193,12 +193,12 @@ end
 writefile(stage .. "/share/luanc/MANIFEST", table.concat(manifest, "\n") .. "\n")
 writefile(stage .. "/share/luanc/SHA256SUMS", table.concat(sums, "\n") .. "\n")
 
--- 7. Tarball (deterministic metadata: no timestamps, owner or ordering
--- from this machine).
+-- 7. Tarball (deterministic metadata: no timestamps, owner, ordering from
+-- this machine, or umask-dependent file modes).
 local tarball = string.format("%s/luanc-%s-%s.tar.gz", outdir:gsub("/$", ""), driver.VERSION, platform)
 if not opts.notar then
   run(string.format(
-    "tar -C %s --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -czf %s bin share",
+    "tar -C %s --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' -czf %s bin share",
     shquote(stage), shquote(tarball)), "tar")
   io.write("dist: wrote " .. tarball .. "\n")
 end

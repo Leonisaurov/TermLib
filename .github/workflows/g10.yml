@@ -92,8 +92,15 @@ jobs:
       - uses: leafo/gh-actions-lua@v11
         with:
           luaVersion: "5.4"
-      - name: Build the 0.5.0-dev candidates
-        run: lua tools/dist.lua package
+      - name: Build the 0.5.0-dev candidates (reproducible across umask)
+        run: |
+          set -eu
+          lua tools/dist.lua package
+          cp build/dist/SHA256SUMS "$RUNNER_TEMP/sums-first"
+          (umask 0002; lua tools/dist.lua package)
+          cmp "$RUNNER_TEMP/sums-first" build/dist/SHA256SUMS
+          (umask 0022; lua tools/dist.lua package)
+          cmp "$RUNNER_TEMP/sums-first" build/dist/SHA256SUMS
       - name: Verify and run the TermLib suite from the archive
         run: |
           set -eu
