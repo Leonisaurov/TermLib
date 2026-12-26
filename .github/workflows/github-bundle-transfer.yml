@@ -1,0 +1,99 @@
+name: Temporary Git Bundle Transfer Experiment
+
+on:
+  push:
+    branches:
+      - investigation/github-bundle-main-transfer
+    paths:
+      - .github/workflows/github-bundle-transfer.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/github-bundle-transfer.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    if: github.ref == 'refs/heads/investigation/github-bundle-main-transfer' || github.head_ref == 'investigation/github-bundle-main-transfer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE_SHA: e56c1ec5d51e65ecf9ad07fe724aa3e66c8debc9
+    steps:
+      - name: Check out the inspected main commit
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Fetch only main history and create its local branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --unshallow origin "+refs/heads/main:refs/remotes/origin/main"
+          git cat-file -e "${SOURCE_SHA}^{commit}"
+          git merge-base --is-ancestor "${SOURCE_SHA}" refs/remotes/origin/main
+          git update-ref refs/heads/main "${SOURCE_SHA}"
+          git switch main
+          test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
+          test "$(git symbolic-ref --short HEAD)" = "main"
+          echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SOURCE_TREE=$(git rev-parse HEAD^{tree})" >> "$GITHUB_ENV"
+          echo "REACHABLE_COMMITS=$(git rev-list --count refs/heads/main)" >> "$GITHUB_ENV"
+          echo "GIT_VERSION=$(git --version)" >> "$GITHUB_ENV"
+
+      - name: Create and verify the complete main bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          git bundle create TermLib-main.bundle refs/heads/main
+          git bundle verify TermLib-main.bundle
+          git bundle list-heads TermLib-main.bundle | tee bundle-heads.txt
+          expected="${SOURCE_COMMIT} refs/heads/main"
+          grep -Fx -- "$expected" bundle-heads.txt
+          sha256sum TermLib-main.bundle
+          wc -c < TermLib-main.bundle
+
+      - name: Write machine-readable manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BUNDLE_SHA256="$(sha256sum TermLib-main.bundle | awk '{print $1}')"
+          export BUNDLE_SIZE="$(wc -c < TermLib-main.bundle | tr -d ' ')"
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          manifest = {
+              "repository_full_name": "Leonisaurov/TermLib",
+              "selected_branch": "main",
+              "source_commit_sha": os.environ["SOURCE_COMMIT"],
+              "source_tree_sha": os.environ["SOURCE_TREE"],
+              "bundle_sha256": os.environ["BUNDLE_SHA256"],
+              "bundle_size_bytes": int(os.environ["BUNDLE_SIZE"]),
+              "reachable_commit_count": int(os.environ["REACHABLE_COMMITS"]),
+              "git_version": os.environ["GIT_VERSION"],
+              "included_refs": ["refs/heads/main"],
+              "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+              "bundle_file": "TermLib-main.bundle"
+          }
+          with open("manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, sort_keys=True)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2, sort_keys=True))
+          PY
+
+      - name: Upload Git bundle and manifest
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: termlib-main-git-bundle
+          path: |
+            TermLib-main.bundle
+            manifest.json
+            bundle-heads.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
