@@ -6,18 +6,13 @@ on:
       - investigation/github-bundle-main-transfer
     paths:
       - .github/workflows/github-bundle-transfer.yml
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/github-bundle-transfer.yml
 
 permissions:
   contents: read
 
 jobs:
   bundle:
-    if: github.ref == 'refs/heads/investigation/github-bundle-main-transfer' || github.head_ref == 'investigation/github-bundle-main-transfer'
+    if: github.ref == 'refs/heads/investigation/github-bundle-main-transfer'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
