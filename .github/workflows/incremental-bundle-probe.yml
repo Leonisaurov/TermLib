@@ -1,0 +1,97 @@
+name: Temporary Incremental Git Bundle Probe
+
+on:
+  push:
+    branches:
+      - investigation/incremental-sync-20261226-0603z
+    paths:
+      - .github/workflows/incremental-bundle-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  incremental-bundle:
+    if: github.ref == 'refs/heads/investigation/incremental-sync-20261226-0603z'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_SHA: e56c1ec5d51e65ecf9ad07fe724aa3e66c8debc9
+      BASE_TREE_SHA: 5ac02cd712e8835e5df42808b262b8de9279e55f
+      TARGET_BRANCH: investigation/incremental-sync-20261226-0603z
+    steps:
+      - name: Check out the test branch with full history
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create and verify prerequisite bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}"
+          test "$(git rev-parse "${BASE_SHA}^{tree}")" = "${BASE_TREE_SHA}"
+          git merge-base --is-ancestor "${BASE_SHA}" HEAD
+          git update-ref refs/heads/probe "${GITHUB_SHA}"
+
+          NEW_COMMITS="$(git rev-list --count "${BASE_SHA}..refs/heads/probe")"
+          EXISTING_COMMITS="$(git rev-list --count "${BASE_SHA}")"
+          test "${NEW_COMMITS}" -ge 1
+
+          git bundle create incremental.bundle refs/heads/probe "^${BASE_SHA}"
+          git bundle verify incremental.bundle
+          git bundle list-heads incremental.bundle | tee bundle-heads.txt
+          grep -Fx -- "${GITHUB_SHA} refs/heads/probe" bundle-heads.txt
+
+          git bundle create full-comparison.bundle refs/heads/probe
+          git bundle verify full-comparison.bundle >/dev/null
+
+          export INCREMENTAL_SHA256="$(sha256sum incremental.bundle | awk '{print $1}')"
+          export INCREMENTAL_SIZE="$(wc -c < incremental.bundle | tr -d ' ')"
+          export FULL_SIZE="$(wc -c < full-comparison.bundle | tr -d ' ')"
+          export SOURCE_TREE="$(git rev-parse refs/heads/probe^{tree})"
+          export OBJECT_COUNT="$(git rev-list --objects "${BASE_SHA}..refs/heads/probe" | wc -l | tr -d ' ')"
+          export NEW_COMMITS EXISTING_COMMITS
+          export SOURCE_COMMIT="${GITHUB_SHA}"
+          export GIT_VERSION="$(git --version)"
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          manifest = {
+              "repository_full_name": "Leonisaurov/TermLib",
+              "target_branch": os.environ["TARGET_BRANCH"],
+              "base_commit_sha": os.environ["BASE_SHA"],
+              "base_tree_sha": os.environ["BASE_TREE_SHA"],
+              "source_commit_sha": os.environ["SOURCE_COMMIT"],
+              "source_tree_sha": os.environ["SOURCE_TREE"],
+              "new_commit_count": int(os.environ["NEW_COMMITS"]),
+              "existing_commit_count_reused": int(os.environ["EXISTING_COMMITS"]),
+              "new_reachable_object_count": int(os.environ["OBJECT_COUNT"]),
+              "incremental_bundle_sha256": os.environ["INCREMENTAL_SHA256"],
+              "incremental_bundle_size_bytes": int(os.environ["INCREMENTAL_SIZE"]),
+              "full_bundle_comparison_size_bytes": int(os.environ["FULL_SIZE"]),
+              "git_version": os.environ["GIT_VERSION"],
+              "bundle_file": "incremental.bundle",
+              "included_refs": ["refs/heads/probe"],
+              "prerequisites": [os.environ["BASE_SHA"]],
+              "generated_at_utc": datetime.now(timezone.utc).isoformat()
+          }
+          with open("manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, sort_keys=True)
+              f.write("\\n")
+          print(json.dumps(manifest, indent=2, sort_keys=True))
+          PY
+
+      - name: Upload incremental bundle and manifest
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: termlib-incremental-git-bundle
+          path: |
+            incremental.bundle
+            manifest.json
+            bundle-heads.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
