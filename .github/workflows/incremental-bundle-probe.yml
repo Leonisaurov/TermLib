@@ -80,7 +80,7 @@ jobs:
           }
           with open("manifest.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2, sort_keys=True)
-              f.write("\\n")
+              f.write("\n")
           print(json.dumps(manifest, indent=2, sort_keys=True))
           PY
 
