@@ -144,6 +144,7 @@ t.describe("transactional distribution installer", function()
   t.it("preserves an unmanaged collision that the interrupted install had not reached", function()
     local prefix = fixture("crash-before-unmanaged-collision")
     installer.install(prefix, MANIFEST, stage_builder(V1))
+    util.write_file(util.join(prefix, "user.txt"), "user\n")
     util.write_file(util.join(prefix, "z-user/data.txt"), "user content\n")
     local next_version = {
       ["bin/new-tool"] = "new tool\n",
