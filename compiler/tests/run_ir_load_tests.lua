@@ -67,6 +67,13 @@ assert(oracle_hot() == 42, "PUC Lua 5.4 tiered-JIT oracle mismatch")
 local tiered_loop_source = "local i=0; local sum=0; while i < 64 do i=i+1; if i < 33 then sum=sum+i*3 else sum=sum+i*5 end end; return sum"
 local oracle_loop = assert(load(tiered_loop_source, "=PUC-tiered-loop-oracle", "t", {}))
 assert(oracle_loop() == 9344, "PUC Lua 5.4 tiered-loop oracle mismatch")
+local oracle_vararg_env = { ID = "oracle" }
+local oracle_vararg = assert(load("SEEN = ID; return ID, ...", "=PUC-ir-vararg-oracle", "t", oracle_vararg_env))
+local oracle_vararg_values = table.pack(oracle_vararg(11, nil, 33))
+assert(oracle_vararg_values.n == 4 and oracle_vararg_values[1] == "oracle" and
+  oracle_vararg_values[2] == 11 and oracle_vararg_values[3] == nil and
+  oracle_vararg_values[4] == 33 and oracle_vararg_env.SEEN == "oracle")
+assert(table.pack(oracle_vararg()).n == 1, "PUC Lua 5.4 zero-argument vararg return mismatch")
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -154,6 +161,27 @@ assert(f1, e1)
 assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure")
 local f2, e2 = load(src, "=runtime-ir-two", "t", env2)
 assert(f2, e2)
+local vararg_source = string.sub("xSEEN = ID; return ID, ...", 2)
+local vararg_env1, vararg_env2 = { ID = "one" }, { ID = "two" }
+local vararg1, ve1 = load(vararg_source, "=runtime-ir-vararg-one", "t", vararg_env1)
+local vararg2, ve2 = load(vararg_source, "=runtime-ir-vararg-two", "t", vararg_env2)
+assert(vararg1, ve1); assert(vararg2, ve2)
+assert(debug.getinfo(vararg1).what == "C" and debug.getinfo(vararg2).what == "C")
+assert(debug.getupvalue(vararg1, 5) == nil and debug.getupvalue(vararg2, 5) == nil,
+  "vararg forwarding must stay in the interpreter tier")
+local vv1, vv2 = table.pack(vararg1(11, nil, 33)), table.pack(vararg2(7, nil, false))
+assert(vv1.n == 4 and vv1[1] == "one" and vv1[2] == 11 and vv1[3] == nil and vv1[4] == 33)
+assert(vv2.n == 4 and vv2[1] == "two" and vv2[2] == 7 and vv2[3] == nil and vv2[4] == false)
+assert(vararg_env1.SEEN == "one" and vararg_env2.SEEN == "two")
+local no_prefix = assert(load(string.sub("xreturn ...", 2), "=runtime-ir-vararg-empty", "t", {}))
+assert(table.pack(no_prefix()).n == 0)
+local vv_repeat = table.pack(vararg1("again", nil))
+assert(vv_repeat.n == 3 and vv_repeat[1] == "one" and vv_repeat[2] == "again" and vv_repeat[3] == nil)
+local unsupported_vararg_env = {}
+local unsupported_vararg = load(string.sub("xSIDE = true; local first = ...; return first", 2),
+  "=runtime-ir-vararg-local", "t", unsupported_vararg_env)
+assert(unsupported_vararg == nil and not unsupported_vararg_env.SIDE,
+  "unsupported local vararg use was not rejected before effects")
 local a, b = f1()
 assert(a == 9 and b == -3002399751580331 and env1.ANSWER == 3)
 local c, d = f2()

@@ -7,6 +7,7 @@ local OP = {
   EQ=9, LT=10, LE=11, GETENV=12, SETENV=13, JMP=14,
   JMPIF=15, JMPIFNOT=16, SCRUB=17, RETURN=18, UNM=19,
   NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
+  RETURNVARARGS=26,
 }
 
 local function fail(message)
@@ -70,11 +71,34 @@ function M.serialize(lowered)
   if nregs < 2 or nregs > 4096 then fail("register count is outside supported bounds") end
   if #fn.consts > 4096 then fail("too many constants") end
 
-  local ins, pc_by_block = {}, {}
+  local ins, pc_by_block, return_varargs = {}, {}, {}
+  -- The first variable-result step supports only a top-level open return.
+  -- Fold the adjacent VARARG(-1)/RETURN(-1) pair into one runtime opcode so
+  -- the interpreter can copy the incoming argument window without inventing
+  -- general dynamic-top/register semantics.
   for _, block in ipairs(fn.blocks) do
     if pc_by_block[block.id] ~= nil then fail("duplicate block id") end
+    for at, i in ipairs(block.instrs) do
+      if i.op == "VARARG" then
+        local ret = block.instrs[at + 1]
+        if i.n ~= -1 or not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.dst then
+          fail("varargs are supported only as the final open return")
+        end
+        return_varargs[ret] = i
+      elseif i.op == "RETURN" and i.n == -1 and not return_varargs[i] then
+        local prev = block.instrs[at - 1]
+        if not prev or prev.op ~= "VARARG" or prev.n ~= -1 or prev.dst < i.base then
+          fail("variable-result return must forward the final varargs directly")
+        end
+        return_varargs[i] = prev
+      end
+    end
+  end
+  for _, block in ipairs(fn.blocks) do
     pc_by_block[block.id] = #ins
-    for _, i in ipairs(block.instrs) do ins[#ins + 1] = { ir = i, block = block } end
+    for _, i in ipairs(block.instrs) do
+      if i.op ~= "VARARG" then ins[#ins + 1] = { ir = i, block = block } end
+    end
   end
   if #ins == 0 or #ins > 65535 then fail("instruction count is outside supported bounds") end
 
@@ -132,7 +156,13 @@ function M.serialize(lowered)
       imm = pc_by_block[i.target.id]
       if z == nil then fail("conditional branch has no fallthrough block") end
     elseif op == "SCRUB" then x, imm = i.base, i.count
-    elseif op == "RETURN" then x, imm = i.base, i.n
+    elseif op == "RETURN" then
+      x = i.base
+      if i.n == -1 then
+        local va = return_varargs[i]
+        if not va or va.dst < i.base then fail("invalid open vararg return") end
+        y, op = va.dst - i.base, "RETURNVARARGS"
+      else imm = i.n end
     else fail("unsupported opcode " .. tostring(op)) end
     local opcode = OP[op]
     if not opcode then fail("unsupported opcode " .. tostring(op)) end

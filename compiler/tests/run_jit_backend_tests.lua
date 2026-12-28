@@ -113,6 +113,21 @@ local function run_harness(args, timeout)
 end
 
 local built, buildlog = build_harness()
+if os.getenv("LUANC_IR_VARARG_ONLY") == "1" then
+  if not built then
+    fail("build vararg runtime harness", (buildlog or ""):gsub("\n", " | "))
+  else
+    local code, out, herr = run_harness("--ir-vararg", 10)
+    if code == "0" and out:find("OK LNCIR1 variable%-result argument forwarding in two states") then
+      ok("LNCIR1 variable-result forwarding roots C arguments in two states")
+    else
+      fail("LNCIR1 variable-result forwarding", T.exit_label(code) .. " " .. out .. " " .. herr)
+    end
+  end
+  T.run("rm -rf " .. T.shquote(work))
+  io.write(string.format("\n%d passed, %d failed\n", passed, failed))
+  os.exit(failed == 0 and 0 or 1)
+end
 if not built then
   fail("build harness", (buildlog or ""):gsub("\n", " | "))
 else

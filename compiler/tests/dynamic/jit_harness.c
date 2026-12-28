@@ -42,6 +42,66 @@ static long long result_int(lnc_value v) {
   return 0;
 }
 
+static int result_string_is(lnc_value v, const char *want) {
+  size_t n = strlen(want);
+  return v.tag == LNC_TSTR && ((lnc_str *)v.u.gc)->len == n &&
+    memcmp(((lnc_str *)v.u.gc)->data, want, n) == 0;
+}
+
+static int run_ir_vararg(void) {
+  /* SETENV allocates/looks up the key before RETURNVARARGS forwards args.
+   * Arguments passed through C arrays must stay GC-rooted across that work. */
+  static const unsigned char program[] = {
+    'L','N','C','I','R','1',0,0, 2,0, 2,0, 3,0,0,0,
+    2, 9,0,0,0,0,0,0,0,
+    4, 4,0, 'S','E','E','N',
+    LNC_IR_LOADK, 1,0, 0,0, 0,0, 0,0,
+    LNC_IR_SETENV, 1,0, 0,0, 0,0, 1,0,
+    LNC_IR_RETURNVARARGS, 1,0, 1,0, 0,0, 0,0
+  };
+  lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
+  lnc_value env1 = lnc_newtable(S1), env2 = lnc_newtable(S2);
+  lnc_value err = lnc_nilv(), fn1, fn2, call1[5], call2[5], arg1, arg2;
+  int ok = 1;
+  lnc_pushroot(S1, env1); lnc_pushroot(S2, env2);
+  {
+    unsigned char bad[sizeof program];
+    lnc_value rejected, untouched;
+    memcpy(bad, program, sizeof bad);
+    bad[51] = bad[52] = 0; /* RETURNVARARGS destination register 0 is invalid. */
+    rejected = lnc_ir_new_closure(S1, bad, sizeof bad, env1, &err);
+    untouched = lnc_getfield(S1, env1, lnc_newstr_c(S1, "SEEN"));
+    if (rejected.tag != LNC_TNIL || err.tag != LNC_TSTR || untouched.tag != LNC_TNIL) ok = 0;
+  }
+  fn1 = lnc_ir_new_closure(S1, program, sizeof program, env1, &err);
+  if (fn1.tag == LNC_TFUNC) lnc_pushroot(S1, fn1); else ok = 0;
+  fn2 = lnc_ir_new_closure(S2, program, sizeof program, env2, &err);
+  if (fn2.tag == LNC_TFUNC) lnc_pushroot(S2, fn2); else ok = 0;
+  arg1 = lnc_newstr_c(S1, "state-one-value"); lnc_pushroot(S1, arg1);
+  arg2 = lnc_newstr_c(S2, "state-two-value"); lnc_pushroot(S2, arg2);
+  call1[0] = fn1; call1[1] = arg1; call1[2] = lnc_nilv(); call1[3] = lnc_intv(33);
+  call2[0] = fn2; call2[1] = arg2; call2[2] = lnc_nilv(); call2[3] = lnc_boolv(0);
+  lnc_poproot(S1); lnc_poproot(S2); /* The call window is the only C reference now. */
+  if (ok && (lnc_call(S1, call1, 3, 4) != 4 || lnc_call(S2, call2, 3, 4) != 4 ||
+      call1[0].tag != LNC_TINT || call1[0].u.i != 9 ||
+      !result_string_is(call1[1], "state-one-value") || call1[2].tag != LNC_TNIL ||
+      call1[3].tag != LNC_TINT || call1[3].u.i != 33 ||
+      call2[0].tag != LNC_TINT || call2[0].u.i != 9 ||
+      !result_string_is(call2[1], "state-two-value") || call2[2].tag != LNC_TNIL ||
+      call2[3].tag != LNC_TBOOL || call2[3].u.b)) ok = 0;
+  if (lnc_getfield(S1, env1, lnc_newstr_c(S1, "SEEN")).u.i != 9 ||
+      lnc_getfield(S2, env2, lnc_newstr_c(S2, "SEEN")).u.i != 9) ok = 0;
+  call1[0] = fn1;
+  if (ok && (lnc_call(S1, call1, 0, 4) != 4 || call1[0].tag != LNC_TINT ||
+      call1[0].u.i != 9 || call1[1].tag != LNC_TNIL ||
+      call1[2].tag != LNC_TNIL || call1[3].tag != LNC_TNIL)) ok = 0;
+  if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
+  if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
+  lnc_poproot(S1); lnc_poproot(S2);
+  lnc_closestate(S1); lnc_closestate(S2);
+  return ok;
+}
+
 static int policy_reader_calls;
 static int policy_reader(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   (void)S; (void)args; (void)nargs;
@@ -75,6 +135,12 @@ int main(int argc, char **argv) {
   unsigned char *blob;
   lnc_state *S;
   char errbuf[256];
+  if (argc >= 2 && strcmp(argv[1], "--ir-vararg") == 0) {
+    int ok = run_ir_vararg();
+    puts(ok ? "OK LNCIR1 variable-result argument forwarding in two states" :
+             "FAIL LNCIR1 variable-result argument forwarding in two states");
+    return ok ? 0 : 1;
+  }
   if (argc >= 2 && strcmp(argv[1], "--policy") == 0) {
     lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
     lnc_value err = lnc_nilv(), loaded;
@@ -340,6 +406,39 @@ int main(int argc, char **argv) {
           if (cfn2.tag == LNC_TFUNC) lnc_poproot(S2);
         }
         free(cprog);
+      }
+      {
+        /* LNCIR1 RETURNVARARGS: return one fixed prefix followed by every
+         * incoming argument. The call's input/output window overlaps, so
+         * this also checks the runtime uses overlap-safe movement. */
+        static const unsigned char vararg_program[] = {
+          'L','N','C','I','R','1',0,0, 2,0, 1,0, 2,0,0,0,
+          2, 9,0,0,0,0,0,0,0,
+          LNC_IR_LOADK, 1,0, 0,0, 0,0, 0,0,
+          LNC_IR_RETURNVARARGS, 1,0, 1,0, 0,0, 0,0
+        };
+        lnc_value vf1 = lnc_ir_new_closure(S1, vararg_program, sizeof vararg_program, env1, &err);
+        lnc_value vf2;
+        lnc_value vc1[5], vc2[5];
+        if (vf1.tag == LNC_TFUNC) lnc_pushroot(S1, vf1);
+        vf2 = lnc_ir_new_closure(S2, vararg_program, sizeof vararg_program, env2, &err);
+        if (vf2.tag == LNC_TFUNC) lnc_pushroot(S2, vf2);
+        vc1[0] = vf1; vc1[1] = lnc_intv(11); vc1[2] = lnc_nilv(); vc1[3] = lnc_intv(33);
+        vc2[0] = vf2; vc2[1] = lnc_intv(7); vc2[2] = lnc_nilv(); vc2[3] = lnc_boolv(0);
+        if (vf1.tag != LNC_TFUNC || vf2.tag != LNC_TFUNC ||
+            lnc_call(S1, vc1, 3, 4) != 4 || lnc_call(S2, vc2, 3, 4) != 4 ||
+            vc1[0].tag != LNC_TINT || vc1[0].u.i != 9 ||
+            vc1[1].tag != LNC_TINT || vc1[1].u.i != 11 ||
+            vc1[2].tag != LNC_TNIL || vc1[3].tag != LNC_TINT || vc1[3].u.i != 33 ||
+            vc2[0].tag != LNC_TINT || vc2[0].u.i != 9 ||
+            vc2[1].tag != LNC_TINT || vc2[1].u.i != 7 ||
+            vc2[2].tag != LNC_TNIL || vc2[3].tag != LNC_TBOOL || vc2[3].u.b) ok = 0;
+        vc1[0] = vf1; vc1[1] = lnc_intv(-2);
+        if (lnc_call(S1, vc1, 1, 4) != 4 || vc1[0].tag != LNC_TINT || vc1[0].u.i != 9 ||
+            vc1[1].tag != LNC_TINT || vc1[1].u.i != -2 || vc1[2].tag != LNC_TNIL ||
+            vc1[3].tag != LNC_TNIL) ok = 0;
+        if (vf1.tag == LNC_TFUNC) lnc_poproot(S1);
+        if (vf2.tag == LNC_TFUNC) lnc_poproot(S2);
       }
     }
     if (ok) puts("OK LNCIR1 runtime interpreter");
