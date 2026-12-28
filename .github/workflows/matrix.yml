@@ -2,6 +2,7 @@ name: matrix
 
 on:
   push:
+    branches-ignore: [feat/luanc-bionic-ir-load-validation]
   pull_request:
   workflow_dispatch:
 

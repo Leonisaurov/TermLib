@@ -1,6 +1,8 @@
 name: luanc-ir-bionic
 
 on:
+  push:
+    branches: [feat/luanc-bionic-ir-load-validation]
   workflow_dispatch:
 
 permissions:
