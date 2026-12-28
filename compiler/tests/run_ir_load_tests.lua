@@ -64,6 +64,9 @@ local oracle_find = table.pack(oracle_find_fn())
 assert(oracle_find[1] == 6 and oracle_find[2] == 9)
 local oracle_hot = assert(load("return 19 + 23", "=PUC-tiered-JIT-oracle", "t", {}))
 assert(oracle_hot() == 42, "PUC Lua 5.4 tiered-JIT oracle mismatch")
+local tiered_loop_source = "local i=0; local sum=0; while i < 64 do i=i+1; if i < 33 then sum=sum+i*3 else sum=sum+i*5 end end; return sum"
+local oracle_loop = assert(load(tiered_loop_source, "=PUC-tiered-loop-oracle", "t", {}))
+assert(oracle_loop() == 9344, "PUC Lua 5.4 tiered-loop oracle mismatch")
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -97,9 +100,20 @@ elapsed("embedded fast frontend build", phase)
 
 local source = [[
 if os.getenv("LUANC_TIERED_BENCH") == "1" then
-  local loaded_source = string.sub("xreturn 19 + 23", 2)
+  local scenarios = {
+    tiny = { source = "return 19 + 23", expected = 42 },
+    loop = {
+      source = "local i=0; local sum=0; while i < 64 do i=i+1; if i < 33 then sum=sum+i*3 else sum=sum+i*5 end end; return sum",
+      expected = 9344,
+    },
+  }
+  local scenario_name = os.getenv("LUANC_TIERED_SCENARIO") or "tiny"
+  local scenario = assert(scenarios[scenario_name], "unknown tiered benchmark scenario")
+  -- Keep this dynamic. A literal load() is rewritten by the compiler's
+  -- static-load pass and would skip the runtime policy under measurement.
+  local loaded_source = scenario.source
   local started = os.clock()
-  local fn = assert(load(loaded_source, "=tiered-bench", "t", {}))
+  local fn = assert(load(loaded_source, "=tiered-bench-" .. scenario_name, "t", {}))
   local cold_load = os.clock() - started
   local timings = {}
   local value
@@ -113,12 +127,24 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
   local sum = 0
   for i = 1, iterations do sum = sum + fn() end
   local warm = os.clock() - started
-  assert(value == 42 and sum == 42 * iterations)
+  assert(value == scenario.expected and sum == scenario.expected * iterations)
+  local direct_rate = 0
+  if os.getenv("LUANC_LOAD_POLICY") == "jit" then
+    local tier_name, target = debug.getupvalue(fn, 5)
+    assert(tier_name == "jit" and type(target) == "function",
+      "JIT benchmark did not dispatch through its promoted native target")
+    started = os.clock()
+    local direct_sum = 0
+    for i = 1, iterations do direct_sum = direct_sum + target() end
+    local direct_warm = os.clock() - started
+    assert(direct_sum == scenario.expected * iterations)
+    direct_rate = iterations / math.max(direct_warm, 0.000001)
+  end
   print(string.format(
-    "LUANC_TIERED_BENCH policy=%s cold_load_us=%.3f call1_us=%.3f call2_us=%.3f call3_us=%.3f warm_calls_per_sec=%.3f iterations=%d result=%d",
-    os.getenv("LUANC_LOAD_POLICY") or "native", cold_load * 1000000,
+    "LUANC_TIERED_BENCH scenario=%s policy=%s cold_load_us=%.3f call1_us=%.3f call2_us=%.3f call3_us=%.3f warm_calls_per_sec=%.3f direct_native_calls_per_sec=%.3f iterations=%d result=%d",
+    scenario_name, os.getenv("LUANC_LOAD_POLICY") or "native", cold_load * 1000000,
     timings[1] * 1000000, timings[2] * 1000000, timings[3] * 1000000,
-    iterations / math.max(warm, 0.000001), iterations, value))
+    iterations / math.max(warm, 0.000001), direct_rate, iterations, value))
   return
 end
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
@@ -294,33 +320,37 @@ if passed then
     local bench_trace = work .. "/tiered-bench.trace"
     assert(T.run("mkdir -p " .. T.shquote(bench_chunks)))
     local bench_outputs = {}
-    for _, policy in ipairs({ "interpreter", "jit" }) do
-      for sample = 1, 3 do
-        local bench_out = work .. string.format("/bench-%s-%d.out", policy, sample)
-        local bench_err = work .. string.format("/bench-%s-%d.err", policy, sample)
-        local debug = policy == "jit" and "LUANC_JIT_DEBUG=1 " or ""
-        local command = string.format(
-          "env -u LUANC_GCSTRESS LUANC_TIERED_BENCH=1 LUANC_LOAD_POLICY=%s %sLUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-          policy, debug, T.shquote(fastlib), T.shquote(runtime),
-          T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
-          T.shquote(bench_trace), T.shquote(bench_chunks), T.shquote(host),
-          T.shquote(bench_out), T.shquote(bench_err))
-        local bench_ran, bench_runerr = T.run(command)
-        local measured = T.readfile(bench_out) or ""
-        local stderr = T.readfile(bench_err) or ""
-        local valid = bench_ran and measured:find("LUANC_TIERED_BENCH policy=" .. policy, 1, true) and
-          measured:find("iterations=100000", 1, true) and measured:find("result=42", 1, true)
-        if policy == "jit" then
-          valid = valid and stderr:find("tiered%-jit: promotion=ok") and
-            stderr:find("tiered%-jit: dispatch=native")
+    for _, scenario in ipairs({ "tiny", "loop" }) do
+      for _, policy in ipairs({ "interpreter", "jit" }) do
+        for sample = 1, 3 do
+          local bench_out = work .. string.format("/bench-%s-%s-%d.out", scenario, policy, sample)
+          local bench_err = work .. string.format("/bench-%s-%s-%d.err", scenario, policy, sample)
+          local command = string.format(
+            "env -u LUANC_GCSTRESS -u LUANC_JIT_DEBUG LUANC_TIERED_BENCH=1 LUANC_TIERED_SCENARIO=%s LUANC_LOAD_POLICY=%s LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+            scenario, policy, T.shquote(fastlib), T.shquote(runtime),
+            T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+            T.shquote(bench_trace), T.shquote(bench_chunks), T.shquote(host),
+            T.shquote(bench_out), T.shquote(bench_err))
+          local bench_ran, bench_runerr = T.run(command)
+          local measured = T.readfile(bench_out) or ""
+          local stderr = T.readfile(bench_err) or ""
+          local expected = scenario == "tiny" and 42 or 9344
+          local valid = bench_ran and
+            measured:find("LUANC_TIERED_BENCH scenario=" .. scenario .. " policy=" .. policy, 1, true) and
+            measured:find("iterations=100000", 1, true) and
+            measured:find("result=" .. expected, 1, true)
+          if policy == "jit" then
+            valid = valid and measured:find("direct_native_calls_per_sec=[1-9]", 1)
+          end
+          if not valid then
+            report(false, "same-clock tiered JIT timing sample " .. scenario .. "/" .. policy .. "/" .. sample,
+              tostring(bench_runerr) .. " output=" .. measured .. " stderr=" .. stderr)
+            all_passed = false
+            break
+          end
+          bench_outputs[#bench_outputs + 1] = measured:gsub("%s+$", "")
         end
-        if not valid then
-          report(false, "same-clock tiered JIT timing sample " .. policy .. "/" .. sample,
-            tostring(bench_runerr) .. " output=" .. measured .. " stderr=" .. stderr)
-          all_passed = false
-          break
-        end
-        bench_outputs[#bench_outputs + 1] = measured:gsub("%s+$", "")
+        if not all_passed then break end
       end
       if not all_passed then break end
     end
@@ -329,8 +359,8 @@ if passed then
       " -type f -name '*.so' -print", work .. "/bench-files.out",
       work .. "/bench-files.err", work .. "/bench-files.code") == "0" and
       (T.readfile(work .. "/bench-files.out") or "") == ""
-    local bench_ok = all_passed and #bench_outputs == 6 and trace_empty and no_files
-    report(bench_ok, "same-clock interpreter and tiered JIT timing samples",
+    local bench_ok = all_passed and #bench_outputs == 12 and trace_empty and no_files
+    report(bench_ok, "same-clock interpreter, tiered JIT, and direct-native timing samples",
       not bench_ok and ("trace=" .. tostring(T.readfile(bench_trace)) ..
         " files=" .. tostring(T.readfile(work .. "/bench-files.out"))) or nil)
     for _, measured in ipairs(bench_outputs) do io.write("  " .. measured .. "\n") end
