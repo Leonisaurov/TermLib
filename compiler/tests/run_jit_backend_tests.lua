@@ -10,6 +10,7 @@
 --   CC, LUANC_CFLAGS, LUANC_HARNESS_CFLAGS (e.g. -static for Bionic)
 --   LUANC_HARNESS_STUB_DLOPEN=1 (static libc without dlopen symbols)
 --   LUANC_RUNNER (command prefix for cross/QEMU execution)
+--   LUANC_IR_ONLY=1 (run only the experimental C IR closure fixture)
 --   LUA (reference interpreter for expected outputs)
 
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
@@ -185,22 +186,27 @@ if not built then
 else
   local ir_source = "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
   local ir_path = work .. "/runtime-subset.lncir"
+  local zero_path = work .. "/runtime-zero-div.lncir"
   local ir_ok, ir_msg = pcall(write_ir_fixture, ir_source, ir_path)
   if ir_ok then
+    write_ir_fixture("return 1 // 0", zero_path)
     local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
     local oracle1, oracle1b = assert(load(ir_source, "=runtime_ir_test", "t", env1))()
     local oracle2, oracle2b = assert(load(ir_source, "=runtime_ir_test", "t", env2))()
     local first_ins = ir_msg
     local code, out, herr = run_harness(table.concat({ "--ir-eval", T.shquote(ir_path), "2", "5",
-      tostring(oracle1), tostring(oracle2), tostring(oracle1b), tostring(first_ins) }, " "), 10)
+      tostring(oracle1), tostring(oracle2), tostring(oracle1b), tostring(first_ins), T.shquote(zero_path) }, " "), 10)
     if code == "0" and out:match("OK LNCIR1 runtime interpreter") then
-      ok("experimental C IR interpreter matches PUC Lua 5.4")
+      ok("callable C IR closure matches PUC Lua 5.4")
     else
-      fail("experimental C IR interpreter", T.exit_label(code) .. " " .. out .. " " .. herr)
+      fail("callable C IR closure", T.exit_label(code) .. " " .. out .. " " .. herr)
     end
   else
     fail("experimental C IR interpreter fixture", tostring(ir_msg))
   end
+end
+
+if os.getenv("LUANC_IR_ONLY") ~= "1" then
   local policy_code, policy_out, policy_err = run_harness("--policy", 10)
   if policy_code == "0" and policy_out:match("OK per%-state load policy") then
     ok("per-state load policy fails closed")

@@ -453,6 +453,8 @@ enum {
 int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
                        lnc_value env, lnc_value *out, int outcap, int *outn,
                        lnc_value *err, uint32_t max_steps);
+lnc_value lnc_ir_new_closure(lnc_state *S, const unsigned char *program,
+                             size_t len, lnc_value env);
 #endif
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
 void lnc_setargs(lnc_state *S, int argc, char **argv);

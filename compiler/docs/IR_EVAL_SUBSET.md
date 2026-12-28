@@ -23,6 +23,13 @@ define this macro. The strict AOT build therefore contains no interpreter
 dispatch. This test-only entry point is not connected to `load`, `loadfile`,
 `dofile`, `require`, or `LNC_LOAD_INTERPRETER`.
 
+`lnc_ir_new_closure` copies serialized bytes into a runtime string and captures
+that immutable bytecode and its environment in GC-managed closure upvalues.
+Calling the closure executes the same subset. Protected runtime errors restore
+the VM stack, frame, and root state before being rethrown. This constructor
+accepts serialized bytes only; it is not a source compiler or a usable `load`
+implementation.
+
 The current fixture format has a fixed header (`LNCIR1`, register and constant
 counts, instruction count), tagged constants, then fixed-width instructions.
 The C entry point validates the complete program before execution, including
@@ -39,7 +46,7 @@ native test harness, but dynamic evaluation itself does not invoke a compiler,
 create a shared object, or use a temporary native module.
 
 This is an experimental subset, not a general interpreter, compatibility
-claim, or security sandbox. It does not provide source/binary loading,
-closures, calls, tables beyond environment field access, coroutines, or a
+claim, or security sandbox. It does not provide source/binary loading, Lua
+function calls, tables beyond environment field access, coroutines, or a
 capability/resource policy. `LNC_LOAD_INTERPRETER` remains rejected until a
 separate supported runtime-loading contract is implemented.

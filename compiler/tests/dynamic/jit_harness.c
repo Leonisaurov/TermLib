@@ -140,6 +140,7 @@ int main(int argc, char **argv) {
     lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
     lnc_value env1 = lnc_newtable(S1), env2 = lnc_newtable(S2);
     lnc_value out1[2], out2[2], err = lnc_nilv(), key;
+    lnc_value fn1, fn2, call1[2], call2[2];
     int n1 = 0, n2 = 0;
     int ok = program && argc >= 9;
     int64_t v1 = argc > 3 ? strtoll(argv[3], NULL, 0) : 2;
@@ -153,6 +154,15 @@ int main(int argc, char **argv) {
     lnc_setfield(S1, env1, lnc_newstr_c(S1, "VALUE"), lnc_intv(v1));
     lnc_setfield(S2, env2, lnc_newstr_c(S2, "VALUE"), lnc_intv(v2));
     if (ok) {
+      fn1 = lnc_ir_new_closure(S1, program, nbytes, env1);
+      fn2 = lnc_ir_new_closure(S2, program, nbytes, env2);
+      if (fn1.tag == LNC_TFUNC) lnc_pushroot(S1, fn1);
+      if (fn2.tag == LNC_TFUNC) lnc_pushroot(S2, fn2);
+      call1[0] = fn1; call2[0] = fn2;
+      if (fn1.tag != LNC_TFUNC || fn2.tag != LNC_TFUNC ||
+          lnc_call(S1, call1, 0, 2) != 2 || lnc_call(S2, call2, 0, 2) != 2) ok = 0;
+      out1[0] = call1[0]; out1[1] = call1[1];
+      out2[0] = call2[0]; out2[1] = call2[1];
       int r1 = lnc_ir_eval_subset(S1, program, nbytes, env1, out1, 2, &n1, &err, 10000);
       int r2 = lnc_ir_eval_subset(S2, program, nbytes, env2, out2, 2, &n2, &err, 10000);
       key = lnc_newstr_c(S1, "ANSWER");
@@ -163,6 +173,13 @@ int main(int argc, char **argv) {
         out2[1].tag == LNC_TINT && out2[1].u.i == wantdiv &&
         lnc_getfield(S1, env1, key).u.i == v1 + 1 &&
         lnc_getfield(S2, env2, lnc_newstr_c(S2, "ANSWER")).u.i == v2 + 1;
+      /* Repeated calls use the closure-owned immutable IR and captured env. */
+      call1[0] = fn1; call2[0] = fn2;
+      if (lnc_call(S1, call1, 0, 2) != 2 || lnc_call(S2, call2, 0, 2) != 2 ||
+          call1[0].tag != LNC_TINT || call1[0].u.i != want1 ||
+          call2[0].tag != LNC_TINT || call2[0].u.i != want2) ok = 0;
+      call1[0] = fn1;
+      if (lnc_call(S1, call1, 0, 0) != 0) ok = 0;
       /* Whole-program validation rejects bad opcodes, registers, constants,
        * and both serialized branch targets before executing anything. */
       if (first_ins < nbytes) {
@@ -204,6 +221,22 @@ int main(int argc, char **argv) {
           free(bad);
         }
       } else ok = 0;
+      if (argc > 9) {
+        size_t zlen = 0;
+        unsigned char *zprog = read_all(argv[9], &zlen);
+        if (!zprog) ok = 0;
+        else {
+          lnc_value zfn = lnc_ir_new_closure(S1, zprog, zlen, env1);
+          lnc_value pargs[1], pout[2];
+          int pn;
+          pargs[0] = zfn;
+          pn = lnc_pcall(S1, pargs, 1, pout, 2);
+          if (pn != 2 || pout[0].tag != LNC_TBOOL || pout[0].u.b || pout[1].tag != LNC_TSTR) ok = 0;
+          call1[0] = fn1;
+          if (lnc_call(S1, call1, 0, 2) != 2 || call1[0].tag != LNC_TINT || call1[0].u.i != want1) ok = 0;
+          free(zprog);
+        }
+      }
     }
     if (ok) puts("OK LNCIR1 runtime interpreter");
     else fprintf(stderr, "FAIL LNCIR1 runtime interpreter: %s\n",

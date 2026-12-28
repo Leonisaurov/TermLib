@@ -5206,8 +5206,8 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
   uint16_t nregs, nconst;
   uint32_t nins, pc, steps = 0;
   size_t at = 16, ins_at;
-  unsigned char *ctags = NULL;
-  size_t *cpos = NULL;
+  unsigned char ctags[4096];
+  size_t cpos[4096];
   int savedtop, status = 0;
   lnc_value *regs;
   const char *why = "invalid LNCIR1 program";
@@ -5215,14 +5215,14 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
   if (err) *err = lnc_nilv();
   if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
     goto invalid;
+  if (outcap < 0 || (outcap > 0 && !out)) goto invalid;
   nregs = lnc_ir_u16(program + 8);
   nconst = lnc_ir_u16(program + 10);
   nins = lnc_ir_u32(program + 12);
   if (nregs < 2 || nregs > 4096 || nconst > 4096 || nins == 0 || nins > 100000)
     goto invalid;
-  ctags = (unsigned char *)calloc(nconst ? nconst : 1, 1);
-  cpos = (size_t *)calloc(nconst ? nconst : 1, sizeof(size_t));
-  if (!ctags || !cpos) { why = "out of memory validating LNCIR1"; goto invalid; }
+  memset(ctags, 0, sizeof ctags);
+  memset(cpos, 0, sizeof cpos);
   /* Skip and structurally validate constants without creating GC objects. */
   for (pc = 0; pc < nconst; pc++) {
     unsigned tag;
@@ -5263,7 +5263,7 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
     } else if (op == LNC_IR_SCRUB) {
       if (x == 0 || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_RETURN) {
-      if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs || imm > (uint16_t)(outcap < 0 ? 0 : outcap)) goto invalid;
+      if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_UNM) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
     } else goto invalid;
@@ -5314,7 +5314,7 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
       uint16_t i; for (i = 0; i < imm; i++) regs[x + i] = lnc_nilv();
     } else if (op == LNC_IR_RETURN) {
       uint16_t i;
-      for (i = 0; i < imm; i++) out[i] = regs[x + i];
+      for (i = 0; i < imm && i < outcap; i++) out[i] = regs[x + i];
       if (outn) *outn = imm;
       status = 1; break;
     }
@@ -5322,13 +5322,76 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
   }
   S->stacktop = savedtop;
   lnc_poproot(S);
-  free(ctags); free(cpos);
   if (status == 0) { why = "LNCIR1 fell off end without RETURN"; status = -1; }
   if (status < 0 && err) *err = lnc_newstr_c(S, why);
   return status;
 invalid:
-  free(ctags); free(cpos);
   if (err) *err = lnc_newstr_c(S, why);
   return -1;
+}
+
+static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
+                               lnc_value *args, int nargs,
+                               lnc_value *out, int outcap) {
+  jmp_buf jb;
+  jmp_buf *olderr = S->errjmp;
+  lnc_frame *oldframes = S->frames;
+  int oldtop = S->stacktop;
+  int oldntemp = S->ntemp;
+  int oldnny = S->nny;
+  int oldne = S->errhandling;
+  int oldhooktail = S->hooktail;
+  const char *oldwhere = S->where;
+  lnc_value code = cl->upvals[0]->v;
+  lnc_value env = cl->upvals[1]->v;
+  int n = 0;
+  lnc_value err = lnc_nilv();
+  (void)args; (void)nargs;
+  if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
+    lnc_runtime_error(S, "invalid experimental IR closure state");
+  if (setjmp(jb) == 0) {
+    int status;
+    S->errjmp = &jb;
+    status = lnc_ir_eval_subset(S, (const unsigned char *)lnc_strdata(code),
+                               lnc_strlen(code), env, out, outcap, &n,
+                               &err, 100000);
+    S->errjmp = olderr;
+    S->nny = oldnny;
+    S->where = oldwhere;
+    if (status != 1) lnc_error(S, err);
+    return n;
+  }
+  err = S->error_value;
+  S->frames = oldframes;
+  S->stacktop = oldtop;
+  S->errjmp = olderr;
+  S->ntemp = oldntemp;
+  S->nny = oldnny;
+  S->hooktail = oldhooktail;
+  S->callname = NULL;
+  S->callwhat = NULL;
+  S->calltail = 0;
+  S->where = oldwhere;
+  S->errhandling = oldne;
+  lnc_error(S, err);
+  return 0;
+}
+
+lnc_value lnc_ir_new_closure(lnc_state *S, const unsigned char *program,
+                             size_t len, lnc_value env) {
+  lnc_value code, closure;
+  if (!S || !program || !len || len > (size_t)1024 * 1024)
+    return lnc_nilv();
+  lnc_pushroot(S, env);
+  code = lnc_newstr(S, (const char *)program, len);
+  lnc_pushroot(S, code);
+  closure = lnc_newcclosure_up(S, lnc_ir_closure_call, 2);
+  lnc_pushroot(S, closure);
+  ((lnc_closure *)closure.u.gc)->upvals[0] = lnc_newupval(S, code);
+  ((lnc_closure *)closure.u.gc)->upvals[1] = lnc_newupval(S, env);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  return closure;
 }
 #endif
