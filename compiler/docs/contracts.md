@@ -188,7 +188,7 @@ another mode.
   rejected with controlled errors) and compiled natively. No other PUC
   or LuaJIT binary format is accepted.
 - **ABI.** A module exports `lnc_dynabi()` (version string, currently
-  `luanc-dynamic-6`), `lnc_dynruntime()` (content signature of the
+  `luanc-dynamic-7`), `lnc_dynruntime()` (content signature of the
   runtime it was built with), `lnc_dyninit(lnc_state*)` and
   `lnc_dynopen(lnc_state*, lnc_value env, lnc_value *out)`. The host
   checks the ABI string and the runtime signature before calling (the

@@ -41,6 +41,26 @@ static long long result_int(lnc_value v) {
   return 0;
 }
 
+static int policy_reader_calls;
+static int policy_reader(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  (void)S; (void)args; (void)nargs;
+  policy_reader_calls++;
+  if (outcap > 0) out[0] = lnc_nilv();
+  return outcap > 0 ? 1 : 0;
+}
+
+static int policy_module(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  (void)S; (void)args; (void)nargs;
+  if (outcap > 0) out[0] = lnc_boolv(1);
+  return outcap > 0 ? 1 : 0;
+}
+
+static int is_policy_error(lnc_value v) {
+  const char *msg = "dynamic code loading is disabled by policy";
+  return v.tag == LNC_TSTR && ((lnc_str *)v.u.gc)->len == strlen(msg) &&
+    memcmp(((lnc_str *)v.u.gc)->data, msg, strlen(msg)) == 0;
+}
+
 int main(int argc, char **argv) {
   size_t len = 0;
   unsigned char *blob;
@@ -51,6 +71,8 @@ int main(int argc, char **argv) {
     lnc_value err = lnc_nilv(), loaded;
     lnc_value src = lnc_newstr_c(S1, "return 42");
     lnc_value name = lnc_newstr_c(S1, "=policy-test");
+    lnc_openlibs(S1); lnc_openlibs(S2);
+    int checkbits = 0;
     int ok = lnc_get_load_policy(S1) == LNC_LOAD_NATIVE &&
       lnc_get_load_policy(S2) == LNC_LOAD_NATIVE &&
       lnc_set_load_policy(S1, LNC_LOAD_DISABLED) &&
@@ -65,8 +87,50 @@ int main(int argc, char **argv) {
       ((lnc_str *)err.u.gc)->len == strlen("dynamic code loading is disabled by policy") &&
       memcmp(((lnc_str *)err.u.gc)->data, "dynamic code loading is disabled by policy",
         strlen("dynamic code loading is disabled by policy")) == 0;
+    /* Exercise the user-facing entry points, including paths that must not
+     * invoke a reader or touch a file while policy is disabled. */
+    {
+      lnc_value call[4], out[3], reader, loadfile, dofile, require, pkg, preload;
+      policy_reader_calls = 0;
+      reader = lnc_newcclosure(S1, policy_reader, 0);
+      call[0] = lnc_getglobal(S1, "load"); call[1] = reader;
+      (void)lnc_call(S1, call, 1, 2);
+      ok = ok && call[0].tag == LNC_TNIL && is_policy_error(call[1]) && policy_reader_calls == 0;
+      if (call[0].tag == LNC_TNIL && is_policy_error(call[1]) && policy_reader_calls == 0) checkbits |= 1;
+      {
+        static const char binary[] = "\033Lua\x54\0";
+        call[0] = lnc_getglobal(S1, "load");
+        call[1] = lnc_newstr(S1, binary, sizeof binary - 1);
+        (void)lnc_call(S1, call, 1, 2);
+        ok = ok && call[0].tag == LNC_TNIL && is_policy_error(call[1]);
+        if (call[0].tag == LNC_TNIL && is_policy_error(call[1])) checkbits |= 2;
+      }
+      loadfile = lnc_getglobal(S1, "loadfile");
+      call[0] = loadfile; call[1] = lnc_newstr_c(S1, "/tmp/luanc-policy-no-file");
+      (void)lnc_call(S1, call, 1, 2);
+      ok = ok && call[0].tag == LNC_TNIL && is_policy_error(call[1]);
+      if (call[0].tag == LNC_TNIL && is_policy_error(call[1])) checkbits |= 4;
+      dofile = lnc_getglobal(S1, "dofile");
+      call[0] = lnc_getglobal(S1, "pcall"); call[1] = dofile;
+      call[2] = lnc_newstr_c(S1, "/tmp/luanc-policy-no-file");
+      (void)lnc_pcall(S1, call + 1, 2, out, 2);
+      ok = ok && out[0].tag == LNC_TBOOL && !out[0].u.b && is_policy_error(out[1]);
+      if (out[0].tag == LNC_TBOOL && !out[0].u.b && is_policy_error(out[1])) checkbits |= 8;
+      pkg = lnc_getglobal(S1, "package"); preload = lnc_getfield(S1, pkg, lnc_newstr_c(S1, "preload"));
+      lnc_setfield(S1, preload, lnc_newstr_c(S1, "policy_static"), lnc_newcclosure(S1, policy_module, 0));
+      require = lnc_getglobal(S1, "require"); call[0] = require;
+      call[1] = lnc_newstr_c(S1, "policy_static");
+      (void)lnc_call(S1, call, 1, 1);
+      ok = ok && call[0].tag == LNC_TBOOL && call[0].u.b;
+      if (call[0].tag == LNC_TBOOL && call[0].u.b) checkbits |= 16;
+    }
+    S2->load_policy = 99;
+    loaded = lnc_load_dynamic(S2, src, name, lnc_tablev(S2->globals), &err);
+    ok = ok && loaded.tag == LNC_TNIL && err.tag == LNC_TSTR &&
+      strstr(((lnc_str *)err.u.gc)->data, "invalid dynamic code loading policy") != NULL;
+    if (loaded.tag == LNC_TNIL && err.tag == LNC_TSTR && strstr(((lnc_str *)err.u.gc)->data, "invalid dynamic code loading policy")) checkbits |= 32;
     lnc_closestate(S1); lnc_closestate(S2);
-    puts(ok ? "OK per-state load policy" : "FAIL per-state load policy");
+    printf("%s per-state load policy bits=%d\n", ok ? "OK" : "FAIL", checkbits);
     return ok ? 0 : 1;
   }
   if (argc < 3) { fprintf(stderr, "usage: harness <blob> <expect> [args...]\n"); return 2; }

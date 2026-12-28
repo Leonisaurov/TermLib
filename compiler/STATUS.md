@@ -27,9 +27,11 @@ on the random printed `_ENV.GLOB1` value). A follow-up fastlib fix makes
 run-time `load` reject a leading `#` (not a shebang; `literals.lua`
 PASSes locally). Binary chunk compatibility (LNCBIN1 and PUC 5.4 bytecode, metadata/stripped/env/
 varargs/reader/mode/malformed) matches PUC stdout in a differential
-fixture.  `DYNABI` remains `luanc-dynamic-6` (public layouts/tags
-unchanged; additive `lnc_jit_fn_lastline`; runtime signature changed, so
-rebuild dynamic modules/fastlibs; LNCJIT1 blob version 3).  Verified
+fixture. `DYNABI` is now `luanc-dynamic-7` for the per-state runtime
+load-policy field; rebuild dynamic modules/fastlibs (LNCJIT1 blob version 3).
+Native Dynamic remains the default; Disabled guards `load`/`loadfile`/`dofile`
+and filesystem `require` before reading source, while preloaded modules remain
+available. Interpreter selection is rejected. Verified
 locally: unit 98/98, differential 40/40, project 2/2, dynamic 7/7
 (7/7 under LUANC_GCSTRESS=200), dynamic cache 19/19 (budget tests
 included), distribution 12/12, JIT harness x64 4/4 and arm64/QEMU 4/4,

@@ -26,7 +26,7 @@ Owners:
   `lnc_register_module`.
 - Userdata: `lnc_file` (`FILE*`) is the only userdata type today, with a
   metatable for its methods and `__gc`/`__close`.
-- Native Dynamic ABI (`luanc-dynamic-6`): a shared module exports
+- Native Dynamic ABI (`luanc-dynamic-7`): a shared module exports
   `lnc_dynabi()`, `lnc_dynruntime()`, `lnc_dyninit()` and `lnc_dynopen()`;
   the host executable exports the runtime symbols. Modules are linked with
   `-Bsymbolic`.  On Linux x86-64 dynamic chunks use the in-process fast
@@ -101,7 +101,7 @@ Rules agreed for these:
   Lua module is the `lnc_dyn*` interface. Static libraries are the same
   objects linked into the executable (D-015).
 
-### Runtime compatibility and artifact invalidation (DYNABI 6)
+### Runtime compatibility and artifact invalidation (DYNABI 7)
 
 The runtime has exactly **one implementation**:
 `compiler/src/luanc/backend/c/runtime/*.c|h` in this branch. Every
@@ -114,7 +114,7 @@ Two strings identify a build:
 
 | String | Where | What it covers |
 | --- | --- | --- |
-| `DYNABI` (`luanc-dynamic-6`) | `emit.lua` and `luanc_rt.c` | the frozen ABI: `lnc_value` layout, tag values, `lnc_cfn` signature, `lnc_state`/`lnc_frame` layout |
+| `DYNABI` (`luanc-dynamic-7`) | `emit.lua` and `luanc_rt.c` | the frozen ABI: `lnc_value` layout, tag values, `lnc_cfn` signature, `lnc_state`/`lnc_frame` layout |
 | `LNC_RUNTIME_SIG` | generated from the runtime exports | every `lnc_*` symbol and prototype a module may call |
 
 A host and a module are compatible only when **both** match. The check is

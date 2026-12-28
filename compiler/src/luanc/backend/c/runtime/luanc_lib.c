@@ -2186,6 +2186,23 @@ static lnc_value lnc_load_mode_error(lnc_state *S, lnc_value mode, lnc_value chu
   return result;
 }
 
+/* Policy preflight for Lua entry points.  Keep this before reader callbacks,
+ * filesystem probes, or file reads.  Strict AOT retains its historical loader
+ * diagnostic from lnc_load_dynamic. */
+static lnc_value lnc_load_policy_error(lnc_state *S) {
+#ifdef LNC_DYNAMIC
+  if (S->load_policy == LNC_LOAD_NATIVE) return lnc_nilv();
+  if (S->load_policy == LNC_LOAD_DISABLED)
+    return lnc_newstr_c(S, "dynamic code loading is disabled by policy");
+  if (S->load_policy == LNC_LOAD_INTERPRETER)
+    return lnc_newstr_c(S, "interpreter loading is not implemented");
+  return lnc_newstr_c(S, "invalid dynamic code loading policy");
+#else
+  (void)S;
+  return lnc_nilv();
+#endif
+}
+
 static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
 {
   lnc_value chunk = lnc_arg(args, nargs, 1);
@@ -2193,6 +2210,11 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value mode = lnc_arg(args, nargs, 3);
   lnc_value env = lnc_arg(args, nargs, 4);
   lnc_value vals[2], err = lnc_nilv();
+  err = lnc_load_policy_error(S);
+  if (err.tag != LNC_TNIL) {
+    vals[0] = lnc_nilv(); vals[1] = err;
+    return lnc_return(out, outcap, vals, 2);
+  }
   /* An omitted env argument uses the globals table; an explicit nil is
    * kept as nil (the reference distinguishes the two). */
   if (nargs < 4) env = lnc_tablev(S->globals);
@@ -2290,6 +2312,11 @@ static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   lnc_value mode = lnc_arg(args, nargs, 2);
   lnc_value env = lnc_arg(args, nargs, 3);
   lnc_value vals[2], err = lnc_nilv();
+  err = lnc_load_policy_error(S);
+  if (err.tag != LNC_TNIL) {
+    vals[0] = lnc_nilv(); vals[1] = err;
+    return lnc_return(out, outcap, vals, 2);
+  }
   if (nargs < 3) env = lnc_tablev(S->globals);
   if (path.tag != LNC_TSTR && path.tag != LNC_TNIL) {
     vals[0] = lnc_nilv();
@@ -2339,6 +2366,8 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
   lnc_value env = lnc_arg(args, nargs, 2);
   lnc_value err = lnc_nilv();
   lnc_value src;
+  err = lnc_load_policy_error(S);
+  if (err.tag != LNC_TNIL) lnc_error(S, err);
   if (nargs < 2) env = lnc_tablev(S->globals);
   src = lnc_readsource(S, path);
   lnc_value f;
@@ -4036,6 +4065,10 @@ static int searcher_lua(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
   if (name.tag != LNC_TSTR)
     lnc_runtime_error(S, "bad argument #1 to 'searcher_lua' (string expected, got %s)", lnc_objtypename(S, name));
 #ifdef LNC_DYNAMIC
+  {
+    lnc_value policy_err = lnc_load_policy_error(S);
+    if (policy_err.tag != LNC_TNIL) lnc_error(S, policy_err);
+  }
   lnc_value pkg = lnc_getglobal(S, "package");
   lnc_value path = pkg.tag == LNC_TTABLE ? lnc_getfield(S, pkg, lnc_newstr_c(S, "path")) : lnc_nilv();
   const char *modname = lnc_strdata(name), *p;

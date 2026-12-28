@@ -3032,8 +3032,7 @@ typedef struct lnc_dynmod {
 
 /* O(1) lookup for installed JIT programs by content key and for JIT
  * function addresses (closure release and string.dump metadata).  Kept
- * private behind a registry light userdata so the public lnc_state layout
- * (DYNABI 6) is unchanged. */
+ * private behind a registry light userdata. */
 #define LNC_JIT_BUCKETS 8192
 struct lnc_jitfn {
   const void *addr;
@@ -4758,12 +4757,13 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   *err = lnc_newstr_c(S, "dynamic code loading is not available in strict AOT mode");
   return lnc_nilv();
 #else
-  if (S->load_policy == LNC_LOAD_INTERPRETER) {
-    *err = lnc_newstr_c(S, "interpreter loading is not implemented");
-    return lnc_nilv();
-  }
-  if (S->load_policy == LNC_LOAD_DISABLED) {
-    *err = lnc_newstr_c(S, "dynamic code loading is disabled by policy");
+  if (S->load_policy != LNC_LOAD_NATIVE) {
+    const char *msg = S->load_policy == LNC_LOAD_DISABLED
+      ? "dynamic code loading is disabled by policy"
+      : (S->load_policy == LNC_LOAD_INTERPRETER
+        ? "interpreter loading is not implemented"
+        : "invalid dynamic code loading policy");
+    *err = lnc_newstr_c(S, msg);
     return lnc_nilv();
   }
   lnc_str *src = (lnc_str *)chunk.u.gc;

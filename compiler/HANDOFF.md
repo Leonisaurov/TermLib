@@ -64,10 +64,10 @@ Read this first if you continue the work in a new session.
   little-endian 8-byte integer/number bytecode; PUC 5.1-5.3/5.5 and LuaJIT
   are rejected; undump recursion is capped at 200. `string.dump(f,true)`
   strips debug names/lines while preserving line metadata.
-- **ABI**: `DYNABI` stays `luanc-dynamic-6`; public `lnc_state`/
-  `lnc_frame`/`lnc_value` layouts and tags did not change; header adds
-  `lnc_jit_fn_lastline` (C-AOT closures still report `lastlinedefined=-1`;
-  JIT source/PUC closures report the real value). Runtime signature is
+- **ABI**: `DYNABI` is now `luanc-dynamic-7` for the per-state load-policy
+  field in `lnc_state`; rebuild dynamic artifacts. C-AOT closures still
+  report `lastlinedefined=-1`; JIT source/PUC closures report the real value.
+  Runtime signature is
   `e6489cbde9343099` on the final sources (it changed again), so dynamic
   modules, fastlib caches and chunk caches built before this commit must
   be rebuilt; `LNCJIT1` blob version is 3.

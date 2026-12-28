@@ -308,3 +308,15 @@ version 3 carries a 72-byte descriptor including `lastlinedefined`; the
 cache key includes architecture and target-specific JIT prefixes.  The
 C-toolchain path remains the explicit fallback whenever a direct backend
 is unavailable; Android/Apple platform JIT restrictions are not bypassed.
+
+## D-019 - Per-state runtime loading policy
+
+Compilation mode and runtime loading policy are separate. Native Dynamic
+states preserve native loading by default; strict AOT remains loader-free.
+Hosts may disable dynamic code per state, with guards before `load` reader
+callbacks, file access from `loadfile`/`dofile`, and filesystem `require`,
+plus a guard at `lnc_load_dynamic`. Preloaded modules remain available.
+Interpreter mode is reserved and rejected until an in-process evaluator
+exists; no native fallback is permitted. This policy is not a capability
+sandbox, and `_ENV` is not process isolation. The added state field requires
+DYNABI 7.

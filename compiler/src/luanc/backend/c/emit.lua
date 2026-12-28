@@ -12,7 +12,7 @@ local diagnostics = require("luanc.frontend.diagnostics")
 local M = {}
 -- Version of the Native Dynamic ABI (entry points, value layout and state
 -- fields a loaded module may use).  Bump it on any incompatible change.
-M.DYNABI = "luanc-dynamic-6"
+M.DYNABI = "luanc-dynamic-7"
 
 -- Content signature of the runtime sources this compiler emits against.
 -- Every dynamic module exports it (lnc_dynruntime) and the host checks it

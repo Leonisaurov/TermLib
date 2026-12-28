@@ -10,12 +10,13 @@ The C API `lnc_set_load_policy` accepts `LNC_LOAD_NATIVE` and
 not change another. `LNC_LOAD_INTERPRETER` is reserved and rejected: this
 runtime has no interpreter backend. It must never fall through to native
 compilation. Disabled policy is checked at the common `lnc_load_dynamic`
-boundary, covering source, PUC binary chunks, `loadfile`, `dofile`, and dynamic
-`require` before compilation or loading begins.
+boundary and at public `load`, `loadfile`, `dofile`, and filesystem `require`
+searcher entry points. The public guards run before reader callbacks, file
+probes, or file reads. Preloaded/static modules remain available.
 
 This first slice is a loader switch, not a security sandbox. In Native mode,
 loaded code is native code in the host address space with the host's runtime
-capabilities. In Disabled mode, the common loader rejects dynamic code, but
+capabilities. In Disabled mode, the loader rejects dynamic code, but
 this does not remove capabilities that statically compiled code already has.
 An `_ENV` table only controls global name lookup; it is not isolation from
 native functions, C state, memory exhaustion, or process resources.

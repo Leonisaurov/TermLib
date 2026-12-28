@@ -53,7 +53,7 @@ local function build_harness()
   local cflags = os.getenv("LUANC_CFLAGS") or ""
   local hflags = os.getenv("LUANC_HARNESS_CFLAGS") or ""
   local stub = os.getenv("LUANC_HARNESS_STUB_DLOPEN")
-  local cmd = string.format("%s %s %s %s -DLNC_RUNTIME_SIG=%s -I%s -o %s %s %s %s %s -lm",
+  local cmd = string.format("%s %s %s %s -DLNC_DYNAMIC=1 -DLNC_RUNTIME_SIG=%s -I%s -o %s %s %s %s %s -lm",
     cc, hflags, cflags, stub and ("-DLNC_HARNESS_STUB_DLOPEN=" .. stub) or "",
     T.shquote('"harness"'), T.shquote(runtime), T.shquote(work .. "/harness"),
     T.shquote(here .. "/dynamic/jit_harness.c"),
@@ -107,11 +107,11 @@ local built, buildlog = build_harness()
 if not built then
   fail("build harness", (buildlog or ""):gsub("\n", " | "))
 else
-  local policy_code, policy_out = run_harness("--policy", 10)
+  local policy_code, policy_out, policy_err = run_harness("--policy", 10)
   if policy_code == "0" and policy_out:match("OK per%-state load policy") then
     ok("per-state load policy fails closed")
   else
-    fail("per-state load policy fails closed", policy_out)
+    fail("per-state load policy fails closed", T.exit_label(policy_code) .. " " .. policy_out .. " " .. policy_err)
   end
   -- 1. Execution coverage (values, tables, loops, closures, varargs,
   --    globals, metatables, error handling).
