@@ -5643,6 +5643,9 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
       continue;
     } else {
       if (reason) *reason = "unsupported-opcode";
+      if (getenv("LUANC_JIT_DEBUG"))
+        fprintf(stderr, "luanc tiered-jit: ineligible opcode=%u pc=%u imm=%u\n",
+                op, pc, imm);
       return 0;
     }
   }
