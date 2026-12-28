@@ -87,12 +87,17 @@ int main(int argc, char **argv) {
       lnc_set_load_policy(S1, LNC_LOAD_DISABLED) &&
       lnc_get_load_policy(S1) == LNC_LOAD_DISABLED &&
       lnc_get_load_policy(S2) == LNC_LOAD_NATIVE &&
-#ifdef LNC_EXPERIMENTAL_IR_INTERP
+#if defined(LNC_EXPERIMENTAL_IR_INTERP) && defined(LNC_JIT)
       lnc_set_load_policy(S1, LNC_LOAD_INTERPRETER) &&
       lnc_get_load_policy(S1) == LNC_LOAD_INTERPRETER &&
+      lnc_set_load_policy(S2, LNC_LOAD_JIT) &&
+      lnc_get_load_policy(S2) == LNC_LOAD_JIT &&
+      lnc_get_load_policy(S1) == LNC_LOAD_INTERPRETER &&
+      lnc_set_load_policy(S2, LNC_LOAD_NATIVE) &&
       lnc_set_load_policy(S1, LNC_LOAD_DISABLED) &&
 #else
       !lnc_set_load_policy(S1, LNC_LOAD_INTERPRETER) &&
+      !lnc_set_load_policy(S2, LNC_LOAD_JIT) &&
 #endif
       !lnc_set_load_policy(S2, 99) &&
       lnc_get_load_policy(S1) == LNC_LOAD_DISABLED &&

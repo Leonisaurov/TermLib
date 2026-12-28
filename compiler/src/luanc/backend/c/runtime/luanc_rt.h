@@ -2,8 +2,8 @@
  *
  * The runtime provides Lua value semantics (tagged values, tables,
  * closures, metatables, errors, coroutines on separate C stacks and a
- * mark-and-sweep GC).  It contains no bytecode interpreter and no
- * instruction dispatch loop: generated code drives all control flow.
+ * mark-and-sweep GC). Normal builds contain no bytecode interpreter;
+ * experimental dynamic builds may include a narrow validated LNCIR1 loop.
  *
  * ABI summary for generated code:
  *   - every Lua function compiles to
@@ -431,14 +431,14 @@ lnc_state *lnc_newstate(void);
 void lnc_closestate(lnc_state *S);
 void lnc_openlibs(lnc_state *S);
 
-/* Runtime code-loading policy is independent of compilation mode.  Native
- * preserves the current Native Dynamic behavior; disabled rejects load,
- * loadfile, dofile, and dynamic require.  Interpreter is reserved and fails
- * closed until an in-process interpreter backend is implemented. */
+/* Runtime code-loading policy is independent of compilation mode. */
 enum lnc_load_policy {
   LNC_LOAD_NATIVE = 0,
   LNC_LOAD_DISABLED = 1,
-  LNC_LOAD_INTERPRETER = 2
+  LNC_LOAD_INTERPRETER = 2,
+  /* Experimental IR-first mode: eligible pure chunks can promote to direct
+   * LNCJIT1 after the configured hot-call threshold. */
+  LNC_LOAD_JIT = 3
 };
 int lnc_set_load_policy(lnc_state *S, int policy);
 int lnc_get_load_policy(const lnc_state *S);
@@ -457,6 +457,9 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
                        lnc_value *err, uint32_t max_steps);
 lnc_value lnc_ir_new_closure(lnc_state *S, const unsigned char *program,
                              size_t len, lnc_value env, lnc_value *err);
+lnc_value lnc_ir_new_tiered_closure(lnc_state *S, const unsigned char *program,
+                                    size_t len, lnc_value env, lnc_value source,
+                                    lnc_value name, lnc_value *err);
 #endif
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
 void lnc_setargs(lnc_state *S, int argc, char **argv);

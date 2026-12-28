@@ -17,11 +17,10 @@ coroutines. It does not execute project-loaded code inside a generated program.
 ## Experimental C runtime evaluator
 
 `lnc_ir_eval_subset` is compiled only when `LNC_EXPERIMENTAL_IR_INTERP` is
-defined. The focused JIT harness enables it directly and calls the C runtime
-entry point with a serialized `LNCIR1` program; normal runtime builds do not
-define this macro. The strict AOT build therefore contains no interpreter
-dispatch. This test-only entry point is not connected to `load`, `loadfile`,
-`dofile`, `require`, or `LNC_LOAD_INTERPRETER`.
+defined. The strict AOT build does not define this macro and therefore
+contains no interpreter dispatch. The embedded x64 and arm64 fast frontends
+provide a `load-ir` operation, and an opt-in Native Dynamic host connects it
+to the runtime `load()` path through `LNC_LOAD_INTERPRETER`.
 
 `lnc_ir_new_closure` copies serialized bytes into a runtime string and captures
 that immutable bytecode and its environment in GC-managed closure upvalues.
@@ -29,7 +28,7 @@ Calling the closure executes the same subset. Protected runtime errors restore
 the VM stack, frame, and root state before being rethrown. The C constructor
 accepts serialized bytes only.
 
-In an experimental dynamic build, the embedded x64 fast frontend also exposes
+In an experimental dynamic build, the embedded target fast frontend exposes
 `load-ir`. The runtime's `load` path requests that operation and receives
 LNCIR1 bytes instead of a native-code blob. The serializer rejects multiple
 functions and unsupported lowered instructions. The runtime validates the
@@ -37,7 +36,10 @@ entire payload before returning the closure, so malformed programs fail at
 load time. Binary chunks are rejected by this policy. The generated dynamic
 host is opted in at build time with `LUANC_EXPERIMENTAL_IR_INTERP=1` and at
 run time with `LUANC_LOAD_POLICY=interpreter`; normal native loading remains
-the default and strict AOT does not compile this dispatch.
+the default and strict AOT does not compile this dispatch. The separate
+`LUANC_LOAD_POLICY=jit` mode adds an opt-in hot tier for a statically pure,
+single-result arithmetic subset; see `RUNTIME_LOADING_POLICY.md` for its
+threshold and fallback contract.
 
 The current fixture format has a fixed header (`LNCIR1`, register and constant
 counts, instruction count), tagged constants, then fixed-width instructions.

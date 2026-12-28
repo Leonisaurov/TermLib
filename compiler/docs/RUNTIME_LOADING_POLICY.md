@@ -5,13 +5,17 @@ each `lnc_state` at run time. A strict AOT executable remains strict AOT and
 does not gain a loader because this API exists. A Native Dynamic state defaults
 to the existing native loader, preserving current behavior.
 
-The C API `lnc_set_load_policy` accepts `LNC_LOAD_NATIVE` and
-`LNC_LOAD_DISABLED` in normal builds. The policy is stored per state, so
+The C API `lnc_set_load_policy` accepts the runtime code-loading policies.
+The policy is stored per state, so
 changing one state does not change another. `LNC_LOAD_INTERPRETER` is accepted
 only by a supported dynamic build compiled with
 `LUANC_EXPERIMENTAL_IR_INTERP=1`; a runtime process opts in with
 `LUANC_LOAD_POLICY=interpreter`. Strict AOT builds do not receive the
 interpreter dispatch even when the build environment variable is set.
+`LNC_LOAD_JIT` is an opt-in IR-first mode on Linux x86-64/AArch64 dynamic
+builds with the same experimental flag; `LUANC_LOAD_POLICY=jit` selects it
+for newly created states. `lnc_set_load_policy` can select it independently
+for an individual state. Native Dynamic remains the default.
 Unsupported policies never fall through to native compilation. Disabled policy
 is checked at the common `lnc_load_dynamic`
 boundary and at public `load`, `loadfile`, `dofile`, and filesystem `require`
@@ -49,21 +53,30 @@ allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
 continues to use the native compiler path.
 
-## Separate JIT mode (not yet implemented)
+## Experimental interpreter-first JIT slice
 
-The direct x86-64 and AArch64 JIT backends already emit `LNCJIT1` blobs, and
-the C runtime has `lnc_jit_install` / `lnc_jit_open_prog` for mapping and
-opening those programs in a state. This is separate from both the C-toolchain
-Native Dynamic loader and the LNCIR interpreter. A future JIT load policy
-needs a distinct fastlib operation that returns a validated architecture-
-matching `LNCJIT1` blob, a per-state policy value, explicit architecture and
-runtime-signature checks, and a GC-owned callable/module lifetime. It must
-fail closed when the direct backend is unavailable; it must not route through
-the native compiler or silently fall back to LNCIR. Validation needs cold and
-warm generated-host runs, error/GC and multi-state checks, and honest target
-coverage (including platform executable-memory limits). Until that slice is
-implemented, the existing direct JIT tests do not mean `load()` has a JIT
-mode.
+The direct x86-64/AArch64 backends emit `LNCJIT1`; the C runtime reuses
+`lnc_jit_install` / `lnc_jit_open_prog` for executable mapping and closure
+ownership. `LNC_LOAD_JIT` first follows the embedded fast frontend's LNCIR1
+loader. For an effect-free subset (numeric/boolean/nil constants, register
+moves, arithmetic/comparison, branches, and exactly one fixed result), the
+returned closure interprets its first three calls. On the third completed
+call it asks the in-process fast frontend for an architecture-matched
+`LNCJIT1`, validates/installs it into that state, and retains the opened
+closure through a GC-managed upvalue. Later calls dispatch to the native
+entry. The loaded chunk is never passed to the external C compiler and no
+chunk `.so` is written. A frontend or executable-mapping failure leaves the
+closure in the IR tier; unsupported effectful IR uses the ordinary interpreter
+closure from the start. `LUANC_JIT_DEBUG=1` reports those choices for tests.
+
+This slice is deliberately narrow: calls, environment access, table/string
+operations, nested functions, multi-result returns, binary chunks, and other
+effects are not promoted. They retain the experimental interpreter behavior
+when the LNCIR loader accepts them. Builds without the direct Linux backend
+reject `LNC_LOAD_JIT`; there is no native C-toolchain fallback. This is not
+LuaJIT parity, and no speedup is claimed. Native default, explicit interpreter
+mode, and strict AOT remain separate. The explicit environment supplied to
+`load` is captured by both tiers, but it is not a security sandbox.
 
 Capability control is a separate policy axis. A future allowlist should be
 constructed explicitly per state and should govern which host APIs/functions

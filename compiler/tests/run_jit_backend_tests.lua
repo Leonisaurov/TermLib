@@ -54,7 +54,7 @@ local function build_harness()
   local cflags = os.getenv("LUANC_CFLAGS") or ""
   local hflags = os.getenv("LUANC_HARNESS_CFLAGS") or ""
   local stub = os.getenv("LUANC_HARNESS_STUB_DLOPEN")
-  local cmd = string.format("%s %s %s %s -DLNC_DYNAMIC=1 -DLNC_RUNTIME_SIG=%s -I%s -o %s %s %s %s %s -lm",
+  local cmd = string.format("%s %s %s %s -DLNC_DYNAMIC=1 -DLNC_EXPERIMENTAL_IR_INTERP=1 -DLNC_RUNTIME_SIG=%s -I%s -o %s %s %s %s %s -lm",
     cc, hflags, cflags, stub and ("-DLNC_HARNESS_STUB_DLOPEN=" .. stub) or "",
     T.shquote('"harness"'), T.shquote(runtime), T.shquote(work .. "/harness"),
     T.shquote(here .. "/dynamic/jit_harness.c"),

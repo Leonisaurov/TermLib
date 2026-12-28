@@ -2201,6 +2201,13 @@ static lnc_value lnc_load_policy_error(lnc_state *S) {
     return lnc_newstr_c(S, "interpreter loading is not implemented");
 #endif
   }
+  if (S->load_policy == LNC_LOAD_JIT) {
+#ifdef LNC_EXPERIMENTAL_IR_INTERP
+    return lnc_nilv();
+#else
+    return lnc_newstr_c(S, "tiered JIT loading is not implemented on this target");
+#endif
+  }
   return lnc_newstr_c(S, "invalid dynamic code loading policy");
 #else
   (void)S;

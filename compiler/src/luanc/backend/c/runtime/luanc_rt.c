@@ -576,6 +576,9 @@ lnc_state *lnc_newstate(void) {
   if (getenv("LUANC_LOAD_POLICY") &&
       strcmp(getenv("LUANC_LOAD_POLICY"), "interpreter") == 0)
     S->load_policy = LNC_LOAD_INTERPRETER;
+  else if (getenv("LUANC_LOAD_POLICY") &&
+           strcmp(getenv("LUANC_LOAD_POLICY"), "jit") == 0)
+    S->load_policy = LNC_LOAD_JIT;
 #endif
 #else
   S->load_policy = LNC_LOAD_DISABLED;
@@ -644,9 +647,9 @@ lnc_state *lnc_newstate(void) {
 
 int lnc_set_load_policy(lnc_state *S, int policy) {
   if (!S || (policy != LNC_LOAD_NATIVE && policy != LNC_LOAD_DISABLED &&
-             policy != LNC_LOAD_INTERPRETER)) return 0;
+             policy != LNC_LOAD_INTERPRETER && policy != LNC_LOAD_JIT)) return 0;
   /* Never reinterpret an unavailable backend as native compilation. */
-  if (policy == LNC_LOAD_INTERPRETER) {
+  if (policy == LNC_LOAD_INTERPRETER || policy == LNC_LOAD_JIT) {
 #if !defined(LNC_DYNAMIC) || !defined(LNC_EXPERIMENTAL_IR_INTERP) || !defined(LNC_JIT)
     return 0;
 #endif
@@ -4360,6 +4363,62 @@ static int lnc_jit_fast_compile(lnc_state *S, lnc_value chunk, lnc_value namev,
                                  out_data, out_len, NULL, err);
 }
 
+#define LNC_IR_JIT_HOT_THRESHOLD 3
+/* Compile one already-hot, statically eligible IR chunk to an in-memory
+ * LNCJIT1 program.  This deliberately bypasses the disk chunk cache and the
+ * external C toolchain.  Returning nil means “keep interpreting”; callers
+ * preserve the already computed result and retry is suppressed by the
+ * closure's tier state. */
+static lnc_value lnc_jit_compile_tiered(lnc_state *S, lnc_value source,
+                                        lnc_value name, lnc_value env) {
+  const char *blobdata = NULL;
+  size_t bloblen = 0;
+  lnc_value blob = lnc_nilv(), ferr = lnc_nilv(), result = lnc_nilv();
+  uint64_t key = 0x9e3779b97f4a7c15ULL;
+  int compiled;
+  char errbuf[256];
+  if (source.tag != LNC_TSTR || (name.tag != LNC_TSTR && name.tag != LNC_TNIL))
+    return lnc_nilv();
+  compiled = lnc_jit_fast_compile_op(S, source, name, 1, "load",
+                                     &blobdata, &bloblen, &blob, &ferr);
+  if (compiled != 1 || !blobdata || bloblen < 8 ||
+      memcmp(blobdata, "LNCJIT1\0", 8) != 0) {
+    if (getenv("LUANC_JIT_DEBUG"))
+      fprintf(stderr, "luanc tiered-jit: promotion stayed IR (frontend status=%d)\n", compiled);
+    return lnc_nilv();
+  }
+  /* The frontend returns a GC string.  Root it before doing any operation
+   * that can collect, and derive an architecture/runtime/source/name key so
+   * this state never confuses a different program with the promoted one. */
+  lnc_pushroot(S, blob);
+  key = lnc_hash64("lnc-tiered-jit-v1", sizeof("lnc-tiered-jit-v1") - 1, key);
+  key = lnc_hash64(LNC_JIT_CHUNK_KEY, strlen(LNC_JIT_CHUNK_KEY), key);
+  key = lnc_hash64(LNC_DYNABI, strlen(LNC_DYNABI), key);
+  key = lnc_hash64(LNC_RUNTIME_SIG, strlen(LNC_RUNTIME_SIG), key);
+  key = lnc_mix64(key, lnc_strlen(source));
+  key = lnc_hash64(lnc_strdata(source), lnc_strlen(source), key);
+  if (name.tag == LNC_TSTR) {
+    key = lnc_mix64(key, lnc_strlen(name));
+    key = lnc_hash64(lnc_strdata(name), lnc_strlen(name), key);
+  }
+  {
+    lnc_dynmod *prog = lnc_jit_find_prog(S, key, 1);
+    if (!prog) prog = lnc_jit_install(S, (const unsigned char *)blobdata,
+                                      bloblen, key, errbuf, sizeof errbuf);
+    if (prog) result = lnc_jit_open_prog(S, prog, env);
+  }
+  lnc_poproot(S);
+  if (result.tag != LNC_TFUNC) {
+    if (getenv("LUANC_JIT_DEBUG"))
+      fprintf(stderr, "luanc tiered-jit: promotion stayed IR (install/open failed)\n");
+    return lnc_nilv();
+  }
+  if (getenv("LUANC_JIT_DEBUG"))
+    fprintf(stderr, "luanc tiered-jit: promotion=ok threshold=%d\n",
+            LNC_IR_JIT_HOT_THRESHOLD);
+  return result;
+}
+
 static int lnc_jit_fast_dump_compile(lnc_state *S, const char *source, size_t srclen,
                                      const char *chunkname, int kind, int target_id,
                                      int strip, int optimize, const char **out_data,
@@ -4783,7 +4842,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     *err = lnc_newstr_c(S, "dynamic code loading is disabled by policy");
     return lnc_nilv();
   }
-  if (S->load_policy == LNC_LOAD_INTERPRETER) {
+  if (S->load_policy == LNC_LOAD_INTERPRETER || S->load_policy == LNC_LOAD_JIT) {
 #if defined(LNC_EXPERIMENTAL_IR_INTERP) && defined(LNC_JIT)
     lnc_str *isrc = (lnc_str *)chunk.u.gc;
     const char *irbytes = NULL;
@@ -4807,7 +4866,11 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       return lnc_nilv();
     }
     lnc_pushroot(S, irblob);
-    closure = lnc_ir_new_closure(S, (const unsigned char *)irbytes, irlen, env, err);
+    if (S->load_policy == LNC_LOAD_JIT)
+      closure = lnc_ir_new_tiered_closure(S, (const unsigned char *)irbytes,
+                                          irlen, env, chunk, name, err);
+    else
+      closure = lnc_ir_new_closure(S, (const unsigned char *)irbytes, irlen, env, err);
     lnc_poproot(S);
     if (closure.tag != LNC_TFUNC) {
       if (err->tag != LNC_TSTR) *err = lnc_newstr_c(S, "cannot create interpreter closure");
@@ -4815,7 +4878,7 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     }
     return closure;
 #else
-    *err = lnc_newstr_c(S, "interpreter loading is not implemented in this build");
+    *err = lnc_newstr_c(S, "IR loading is not implemented in this build");
     return lnc_nilv();
 #endif
   }
@@ -5527,6 +5590,132 @@ invalid:
   return 0;
 }
 
+/* The tiered JIT slice promotes only source chunks that are statically
+ * effect-free: numeric/boolean/nil constants, register moves, arithmetic,
+ * comparisons, branches, and exactly one result from every RETURN.  Calls,
+ * environment access, tables, strings, and all other operations remain on
+ * the interpreter path.  This keeps eligibility independent of runtime
+ * values and prevents promotion from changing observable side effects. */
+#ifdef LNC_JIT
+static int lnc_ir_jit_eligible(const unsigned char *program, size_t len) {
+  uint16_t nconst = lnc_ir_u16(program + 10);
+  uint32_t nins = lnc_ir_u32(program + 12), pc;
+  size_t at = 16;
+  int returns = 0;
+  uint16_t i;
+  (void)len; /* caller first validates the complete serialized payload */
+  for (i = 0; i < nconst; i++) {
+    unsigned tag = program[at++];
+    if (tag == 0) continue;
+    if (tag == 1) { at++; continue; }
+    if (tag == 2 || tag == 3) { at += 8; continue; }
+    if (tag == 4) {
+      return 0;
+    }
+    return 0;
+  }
+  for (pc = 0; pc < nins; pc++) {
+    const unsigned char *q = program + at + (size_t)pc * 9;
+    unsigned op = q[0];
+    uint16_t imm = lnc_ir_u16(q + 7);
+    if (op == LNC_IR_RETURN) {
+      if (imm != 1) return 0;
+      returns++;
+    } else if (op == LNC_IR_LOADK || op == LNC_IR_MOVE ||
+               (op >= LNC_IR_ADD && op <= LNC_IR_LE) || op == LNC_IR_UNM ||
+               op == LNC_IR_JMP || op == LNC_IR_JMPIF ||
+               op == LNC_IR_JMPIFNOT || op == LNC_IR_SCRUB) {
+      continue;
+    } else return 0;
+  }
+  return returns != 0;
+}
+
+static const char *lnc_ir_tiered_upnames[] = {
+  "ir", "environment", "source", "chunkname", "jit", "calls"
+};
+
+static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
+                                      lnc_value *args, int nargs,
+                                      lnc_value *out, int outcap) {
+  jmp_buf jb;
+  jmp_buf *olderr = S->errjmp;
+  lnc_frame *oldframes = S->frames;
+  int oldtop = S->stacktop;
+  int oldntemp = S->ntemp;
+  int oldnny = S->nny;
+  int oldne = S->errhandling;
+  int oldhooktail = S->hooktail;
+  const char *oldwhere = S->where;
+  lnc_value code = cl->upvals[0]->v;
+  lnc_value env = cl->upvals[1]->v;
+  lnc_value source = cl->upvals[2]->v;
+  lnc_value name = cl->upvals[3]->v;
+  lnc_value native = cl->upvals[4]->v;
+  int n = 0;
+  lnc_value err = lnc_nilv();
+  (void)args; (void)nargs;
+  if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
+    lnc_runtime_error(S, "invalid tiered IR closure state");
+  if (setjmp(jb) == 0) {
+    S->errjmp = &jb;
+    if (native.tag == LNC_TFUNC) {
+      lnc_value base[1];
+      base[0] = native;
+      (void)lnc_call(S, base, 0, 1);
+      if (outcap > 0) out[0] = base[0];
+      if (getenv("LUANC_JIT_DEBUG"))
+        fprintf(stderr, "luanc tiered-jit: dispatch=native\n");
+      S->errjmp = olderr;
+      S->nny = oldnny;
+      S->where = oldwhere;
+      return 1;
+    }
+    {
+      int status = lnc_ir_eval_subset(S, (const unsigned char *)lnc_strdata(code),
+                                      lnc_strlen(code), env, out, outcap, &n,
+                                      &err, 100000);
+      if (status != 1) {
+        S->errjmp = olderr;
+        S->nny = oldnny;
+        S->where = oldwhere;
+        lnc_error(S, err);
+      }
+    }
+    {
+      lnc_value calls = cl->upvals[5]->v;
+      int64_t count = calls.tag == LNC_TINT ? calls.u.i : 0;
+      if (count < LNC_IR_JIT_HOT_THRESHOLD) {
+        count++;
+        cl->upvals[5]->v = lnc_intv(count);
+        if (count == LNC_IR_JIT_HOT_THRESHOLD) {
+          lnc_value promoted = lnc_jit_compile_tiered(S, source, name, env);
+          if (promoted.tag == LNC_TFUNC) cl->upvals[4]->v = promoted;
+        }
+      }
+    }
+    S->errjmp = olderr;
+    S->nny = oldnny;
+    S->where = oldwhere;
+    return n;
+  }
+  err = S->error_value;
+  S->frames = oldframes;
+  S->stacktop = oldtop;
+  S->errjmp = olderr;
+  S->ntemp = oldntemp;
+  S->nny = oldnny;
+  S->hooktail = oldhooktail;
+  S->callname = NULL;
+  S->callwhat = NULL;
+  S->calltail = 0;
+  S->where = oldwhere;
+  S->errhandling = oldne;
+  lnc_error(S, err);
+  return 0;
+}
+#endif
+
 lnc_value lnc_ir_new_closure(lnc_state *S, const unsigned char *program,
                              size_t len, lnc_value env, lnc_value *err) {
   lnc_value code, closure;
@@ -5549,5 +5738,60 @@ lnc_value lnc_ir_new_closure(lnc_state *S, const unsigned char *program,
   lnc_poproot(S);
   lnc_poproot(S);
   return closure;
+}
+
+lnc_value lnc_ir_new_tiered_closure(lnc_state *S, const unsigned char *program,
+                                    size_t len, lnc_value env, lnc_value source,
+                                    lnc_value name, lnc_value *err) {
+  const char *why = "invalid LNCIR1 program";
+  if (err) *err = lnc_nilv();
+  if (!S || !program || !len || len > (size_t)1024 * 1024 ||
+      source.tag != LNC_TSTR || (name.tag != LNC_TSTR && name.tag != LNC_TNIL))
+    return lnc_nilv();
+  if (!lnc_ir_validate_bytes(program, len, &why)) {
+    if (err) *err = lnc_newstr_c(S, why);
+    return lnc_nilv();
+  }
+#ifndef LNC_JIT
+  (void)env; (void)source; (void)name;
+  if (err) *err = lnc_newstr_c(S, "tiered JIT loading is unavailable on this target");
+  return lnc_nilv();
+#else
+  lnc_value code, owned_source, owned_name, closure;
+  if (!lnc_ir_jit_eligible(program, len)) {
+    if (getenv("LUANC_JIT_DEBUG"))
+      fprintf(stderr, "luanc tiered-jit: fallback=IR reason=unsupported-opcode-or-effect\n");
+    return lnc_ir_new_closure(S, program, len, env, err);
+  }
+  lnc_pushroot(S, env);
+  lnc_pushroot(S, source);
+  lnc_pushroot(S, name);
+  code = lnc_newstr(S, (const char *)program, len);
+  lnc_pushroot(S, code);
+  owned_source = lnc_newstr(S, lnc_strdata(source), lnc_strlen(source));
+  lnc_pushroot(S, owned_source);
+  if (name.tag == LNC_TSTR)
+    owned_name = lnc_newstr(S, lnc_strdata(name), lnc_strlen(name));
+  else
+    owned_name = lnc_newstr_c(S, "=(load)");
+  lnc_pushroot(S, owned_name);
+  closure = lnc_newcclosure_up(S, lnc_ir_tiered_closure_call, 6);
+  lnc_pushroot(S, closure);
+  ((lnc_closure *)closure.u.gc)->upnames = lnc_ir_tiered_upnames;
+  ((lnc_closure *)closure.u.gc)->upvals[0] = lnc_newupval(S, code);
+  ((lnc_closure *)closure.u.gc)->upvals[1] = lnc_newupval(S, env);
+  ((lnc_closure *)closure.u.gc)->upvals[2] = lnc_newupval(S, owned_source);
+  ((lnc_closure *)closure.u.gc)->upvals[3] = lnc_newupval(S, owned_name);
+  ((lnc_closure *)closure.u.gc)->upvals[4] = lnc_newupval(S, lnc_nilv());
+  ((lnc_closure *)closure.u.gc)->upvals[5] = lnc_newupval(S, lnc_intv(0));
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  lnc_poproot(S);
+  return closure;
+#endif
 }
 #endif

@@ -1,6 +1,7 @@
--- End-to-end test of the opt-in experimental source -> LNCIR1 -> C closure
--- path. The test prebuilds the embedded fast frontend, then proves the
--- generated host executes load() without invoking either CLI or CC.
+-- End-to-end test of the opt-in source -> LNCIR1 -> C closure path and the
+-- narrow IR-first hot-JIT tier. The test prebuilds the embedded fast
+-- frontend, then proves the generated host executes loaded code without
+-- invoking either CLI or CC.
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 assert(os.getenv("LUANC_GCSTRESS") == nil,
   "unset LUANC_GCSTRESS for build phases; use LUANC_IR_RUN_GCSTRESS for host execution")
@@ -108,6 +109,8 @@ assert(select(1, f1()) == 9 and env1.ANSWER == 3)
 local table_src = "local t = { score = VALUE }; t.extra = VALUE * 2; t[1] = t.score + t.extra; return t.score, t.extra, t[1]"
 local t1 = assert(load(table_src, "=runtime-ir-table-one", "t", env1))
 local t2 = assert(load(table_src, "=runtime-ir-table-two", "t", env2))
+assert(debug.getupvalue(t1, 5) == nil,
+  "effectful table chunk escaped the IR-only JIT eligibility gate")
 local s1, e1, i1 = t1()
 local s2, e2, i2 = t2()
 assert(s1 == 2 and e1 == 4 and i1 == 6)
@@ -175,6 +178,22 @@ local ook, oerr = pcall(object_call)
 assert(not ook and type(oerr) == "string" and not call_object_ran,
   "experimental calls invoked an unapproved __call metamethod: " .. tostring(ook) .. " / " ..
   tostring(oerr) .. " / ran=" .. tostring(call_object_ran))
+local hot = assert(load("local a = 19; local b = 23; return a + b", "=tiered-pure", "t", {}))
+local tier_name, tier_target = debug.getupvalue(hot, 5)
+if tier_name ~= nil then
+  assert(tier_name == "jit" and tier_target == nil,
+    "tiered JIT closure did not start in the IR tier")
+  assert(hot() == 42 and hot() == 42, "cold tiered IR results differ")
+  tier_name, tier_target = debug.getupvalue(hot, 5)
+  assert(tier_name == "jit" and tier_target == nil,
+    "tiered JIT promoted before the hot threshold")
+  assert(hot() == 42, "threshold IR result differs")
+  tier_name, tier_target = debug.getupvalue(hot, 5)
+  assert(tier_name == "jit" and type(tier_target) == "function",
+    "hot closure did not install its native JIT target")
+  assert(hot() == 42, "promoted native JIT result differs")
+  print("OK tiered IR-to-native promotion")
+end
 print("OK experimental source-to-LNCIR1 load")
 ]]
 
@@ -209,5 +228,37 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
+if passed then
+  local all_passed = passed
+  local jit_trace = work .. "/jit-compiler.trace"
+  local jit_wrapper, jit_cc_wrapper = work .. "/jit-luanc-wrapper", work .. "/jit-cc-wrapper"
+  local jit_out, jit_err = work .. "/jit-host.out", work .. "/jit-host.err"
+  local jit_chunks = work .. "/jit-chunks"
+  T.writefile(jit_wrapper, '#!/bin/sh\necho cli >> "$LUANC_TRACE"\nexec "$LUANC_REAL" "$@"\n')
+  T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
+  T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
+  local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
+  local jit_run = string.format("%sLUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+    jit_gc, T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
+    T.shquote(jit_trace), T.shquote(jit_chunks), T.shquote(host), T.shquote(jit_out), T.shquote(jit_err))
+  phase = os.clock()
+  local jit_ran, jit_runerr = T.run(jit_run)
+  elapsed("generated tiered-JIT runtime", phase)
+  local jit_stdout, jit_stderr = T.readfile(jit_out) or "", T.readfile(jit_err) or ""
+  local jit_find_code = T.capture("find " .. T.shquote(jit_chunks) .. " -type f -name '*.so' -print",
+    work .. "/jit-files.out", work .. "/jit-files.err", work .. "/jit-files.code")
+  local jit_trace_empty = not T.readfile(jit_trace)
+  local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
+  local jit_ok = jit_ran and jit_stdout:find("OK tiered IR%-to%-native promotion") and
+    jit_stderr:find("tiered%-jit: promotion=ok") and jit_stderr:find("tiered%-jit: dispatch=native") and
+    jit_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode%-or%-effect") and
+    jit_trace_empty and jit_no_chunk_so
+  report(jit_ok, "hot pure chunk promotes from IR to in-process native JIT",
+    not jit_ok and ((jit_runerr or "run failed") .. " output=" .. jit_stdout ..
+      " stderr=" .. jit_stderr .. " trace=" .. tostring(T.readfile(jit_trace)) ..
+      " files=" .. tostring(T.readfile(work .. "/jit-files.out"))) or nil)
+  all_passed = all_passed and jit_ok
+  passed = all_passed
+end
 if os.getenv("LUANC_IR_KEEP") ~= "1" then T.run("rm -rf " .. T.shquote(work)) end
 os.exit(passed and 0 or 1)
