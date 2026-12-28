@@ -67,7 +67,9 @@ closure through a GC-managed upvalue. Later calls dispatch to the native
 entry. The loaded chunk is never passed to the external C compiler and no
 chunk `.so` is written. A frontend or executable-mapping failure leaves the
 closure in the IR tier; unsupported effectful IR uses the ordinary interpreter
-closure from the start. `LUANC_JIT_DEBUG=1` reports those choices for tests.
+closure from the start. Unused string entries may remain in the serialized
+constant pool; any instruction that loads a string keeps the chunk interpreted.
+`LUANC_JIT_DEBUG=1` reports those choices for tests.
 
 This slice is deliberately narrow: calls, environment access, table/string
 operations, nested functions, multi-result returns, binary chunks, and other

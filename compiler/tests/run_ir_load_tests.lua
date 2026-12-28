@@ -239,6 +239,7 @@ if passed then
   local jit_wrapper, jit_cc_wrapper = work .. "/jit-luanc-wrapper", work .. "/jit-cc-wrapper"
   local jit_out, jit_err = work .. "/jit-host.out", work .. "/jit-host.err"
   local jit_chunks = work .. "/jit-chunks"
+  assert(T.run("mkdir -p " .. T.shquote(jit_chunks)))
   T.writefile(jit_wrapper, '#!/bin/sh\necho cli >> "$LUANC_TRACE"\nexec "$LUANC_REAL" "$@"\n')
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
