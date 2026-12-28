@@ -2210,6 +2210,7 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
   lnc_value mode = lnc_arg(args, nargs, 3);
   lnc_value env = lnc_arg(args, nargs, 4);
   lnc_value vals[2], err = lnc_nilv();
+  int chunk_rooted = 0;
   err = lnc_load_policy_error(S);
   if (err.tag != LNC_TNIL) {
     vals[0] = lnc_nilv(); vals[1] = err;
@@ -2226,24 +2227,30 @@ static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, in
       vals[1] = rerr;
       return lnc_return(out, outcap, vals, 2);
     }
+    /* The reader result is now only a C local.  Root it before allocating a
+     * default chunk name or running any further mode/loader work. */
+    lnc_pushroot(S, chunk);
+    chunk_rooted = 1;
     if (name.tag == LNC_TNIL) name = lnc_newstr_c(S, "=(load)");
   }
   if (chunk.tag != LNC_TSTR) {
     vals[0] = lnc_nilv();
     vals[1] = lnc_newstr_c(S, "bad argument #1 to 'load' (string expected)");
+    if (chunk_rooted) lnc_poproot(S);
     return lnc_return(out, outcap, vals, 2);
   }
+  if (!chunk_rooted) lnc_pushroot(S, chunk);
   {
     lnc_value merr = lnc_load_mode_error(S, mode, chunk);
     if (merr.tag != LNC_TNIL) {
       vals[0] = lnc_nilv();
       vals[1] = merr;
+      lnc_poproot(S);
       return lnc_return(out, outcap, vals, 2);
     }
   }
   /* Loading can compile and run the collector; the source, name and env
    * are C locals here, so root them on the VM stack/roots for the call. */
-  lnc_pushroot(S, chunk);
   lnc_pushroot(S, name);
   lnc_pushroot(S, env);
   vals[0] = lnc_load_dynamic(S, chunk, name, env, &err);
@@ -2330,11 +2337,14 @@ static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     return lnc_return(out, outcap, vals, 2);
   }
   vals[0] = lnc_strip_shebang(S, vals[0]);
+  /* Keep file contents alive across chunk-name allocation and dynamic load. */
+  lnc_pushroot(S, vals[0]);
   {
     lnc_value merr = lnc_load_mode_error(S, mode, vals[0]);
     if (merr.tag != LNC_TNIL) {
       vals[0] = lnc_nilv();
       vals[1] = merr;
+      lnc_poproot(S);
       return lnc_return(out, outcap, vals, 2);
     }
   }
@@ -2355,6 +2365,7 @@ static int lib_loadfile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out
     vals[0] = lnc_load_dynamic(S, vals[0], lname, env, &err);
     lnc_poproot(S);
   }
+  lnc_poproot(S);
   if (vals[0].tag == LNC_TFUNC) return lnc_return(out, outcap, vals, 1);
   vals[1] = err;
   return lnc_return(out, outcap, vals, 2);
@@ -2380,8 +2391,10 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
       snprintf(msg, sizeof msg, "cannot read stdin");
     lnc_error(S, lnc_newstr_c(S, msg));
   }
+  lnc_pushroot(S, src);
   {
     lnc_value lname;
+    lnc_value loadsrc;
     if (path.tag == LNC_TSTR) {
       const char *ps = ((lnc_str *)path.u.gc)->data;
       char nb[1400];
@@ -2392,10 +2405,14 @@ static int lib_dofile(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, 
     } else {
       lname = lnc_newstr_c(S, "=stdin");
     }
+    loadsrc = lnc_strip_shebang(S, src);
+    lnc_pushroot(S, loadsrc);
     lnc_pushroot(S, lname);
-    f = lnc_load_dynamic(S, lnc_strip_shebang(S, src), lname, env, &err);
+    f = lnc_load_dynamic(S, loadsrc, lname, env, &err);
+    lnc_poproot(S);
     lnc_poproot(S);
   }
+  lnc_poproot(S);
   lnc_value spare[1];
   lnc_value *base = outcap >= 1 ? out : spare;
   int n;

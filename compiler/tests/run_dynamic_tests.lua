@@ -37,7 +37,9 @@ end
 local srcdir = here .. "/../src"
 local runtime = srcdir .. "/luanc/backend/c/runtime"
 local cli = here .. "/../tools/luanc.lua"
-local host = here .. "/dynamic/host.lua"
+local fastlib_gc_only = false
+for _, a in ipairs(arg or {}) do if a == "--fastlib-gc-only" then fastlib_gc_only = true end end
+local host = here .. (fastlib_gc_only and "/dynamic/fastlib_gc.lua" or "/dynamic/host.lua")
 local ref = os.getenv("LUA") or "lua5.4"
 
 local function read_module(name)
@@ -143,6 +145,16 @@ else
       end
       return "no differing line (length only)"
     end
+    if fastlib_gc_only then
+      local c, o = run("fastlib-gc")
+      if c == refc and o == refo and invocations() == 1 then
+        ok("fastlib diagnostics closure survives first-use GC")
+      else
+        fail("fastlib diagnostics closure", string.format("exit %s/%s output=%q stderr=%s",
+          T.exit_label(refc), T.exit_label(c), o or "",
+          (T.readfile(workdir .. "/fastlib-gc.err") or ""):gsub("\n", " | ")))
+      end
+    else
     local c1, o1 = run("cold")
     if c1 ~= refc or o1 ~= refo then
       fail("dynamic output", string.format("exit %s/%s, %s (stderr: %s)",
@@ -282,6 +294,7 @@ else
       else
         fail("module memory", string.format("exit %s measure %s/%s", T.exit_label(mc), tostring(kb), tostring(rss)))
       end
+    end
     end
   end
 end
