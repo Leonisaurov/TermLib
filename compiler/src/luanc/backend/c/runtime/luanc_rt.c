@@ -5597,19 +5597,22 @@ invalid:
  * the interpreter path.  This keeps eligibility independent of runtime
  * values and prevents promotion from changing observable side effects. */
 #ifdef LNC_JIT
-static int lnc_ir_jit_eligible(const unsigned char *program, size_t len) {
+static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
+                               const char **reason) {
   uint16_t nconst = lnc_ir_u16(program + 10);
   uint32_t nins = lnc_ir_u32(program + 12), pc;
   size_t at = 16;
   int returns = 0;
   uint16_t i;
   (void)len; /* caller first validates the complete serialized payload */
+  if (reason) *reason = "unsupported-opcode-or-effect";
   for (i = 0; i < nconst; i++) {
     unsigned tag = program[at++];
     if (tag == 0) continue;
     if (tag == 1) { at++; continue; }
     if (tag == 2 || tag == 3) { at += 8; continue; }
     if (tag == 4) {
+      if (reason) *reason = "string-constant";
       return 0;
     }
     return 0;
@@ -5619,14 +5622,20 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len) {
     unsigned op = q[0];
     uint16_t imm = lnc_ir_u16(q + 7);
     if (op == LNC_IR_RETURN) {
-      if (imm != 1) return 0;
+      if (imm != 1) {
+        if (reason) *reason = "non-single-return";
+        return 0;
+      }
       returns++;
     } else if (op == LNC_IR_LOADK || op == LNC_IR_MOVE ||
                (op >= LNC_IR_ADD && op <= LNC_IR_LE) || op == LNC_IR_UNM ||
                op == LNC_IR_JMP || op == LNC_IR_JMPIF ||
                op == LNC_IR_JMPIFNOT || op == LNC_IR_SCRUB) {
       continue;
-    } else return 0;
+    } else {
+      if (reason) *reason = "unsupported-opcode";
+      return 0;
+    }
   }
   return returns != 0;
 }
@@ -5758,9 +5767,11 @@ lnc_value lnc_ir_new_tiered_closure(lnc_state *S, const unsigned char *program,
   return lnc_nilv();
 #else
   lnc_value code, owned_source, owned_name, closure;
-  if (!lnc_ir_jit_eligible(program, len)) {
+  const char *reason = NULL;
+  if (!lnc_ir_jit_eligible(program, len, &reason)) {
     if (getenv("LUANC_JIT_DEBUG"))
-      fprintf(stderr, "luanc tiered-jit: fallback=IR reason=unsupported-opcode-or-effect\n");
+      fprintf(stderr, "luanc tiered-jit: fallback=IR reason=%s\n",
+              reason ? reason : "unknown");
     return lnc_ir_new_closure(S, program, len, env, err);
   }
   lnc_pushroot(S, env);

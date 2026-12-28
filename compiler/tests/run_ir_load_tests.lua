@@ -253,7 +253,7 @@ if passed then
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
   local jit_ok = jit_ran and jit_stdout:find("OK tiered IR%-to%-native promotion") and
     jit_stderr:find("tiered%-jit: promotion=ok") and jit_stderr:find("tiered%-jit: dispatch=native") and
-    jit_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode%-or%-effect") and
+    jit_stderr:find("tiered%-jit: fallback=IR reason=string%-constant") and
     jit_trace_empty and jit_no_chunk_so
   report(jit_ok, "hot pure chunk promotes from IR to in-process native JIT",
     not jit_ok and ((jit_runerr or "run failed") .. " output=" .. jit_stdout ..
