@@ -165,11 +165,17 @@ local function restore_untracked(prefix, rollback_dir)
   end
 end
 
-local function remove_new(prefix, new_entries)
+local function remove_new(prefix, stage, new_entries)
   for _, rel in ipairs(new_entries or {}) do
-    local path = util.join(prefix, rel)
-    if path_exists(path) and not util.is_dir(path) then
-      os.remove(path)
+    -- A staged file is moved away only after its destination has been
+    -- processed. If it is still in stage, recovery must leave the destination
+    -- alone: it may be an unmanaged file from before the transaction that the
+    -- interrupted install had not reached yet.
+    if not path_exists(util.join(stage, rel)) then
+      local path = util.join(prefix, rel)
+      if path_exists(path) and not util.is_dir(path) then
+        os.remove(path)
+      end
     end
   end
 end
@@ -235,7 +241,7 @@ local function recover_locked(prefix, manifest_rel, opts)
     prune_paths(prefix, old_entries, manifest_rel)
     action = "completed_uninstall"
   elseif phase == "placing_new" then
-    remove_new(prefix, new_entries)
+    remove_new(prefix, stage, new_entries)
     restore_untracked(prefix, rollback)
     restore_old(prefix, rollback, old_entries)
     restore_manifest(prefix, manifest_rel, rollback, old_text)

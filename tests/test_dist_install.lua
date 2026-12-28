@@ -141,6 +141,28 @@ t.describe("transactional distribution installer", function()
     no_temp(prefix)
   end)
 
+  t.it("preserves an unmanaged collision that the interrupted install had not reached", function()
+    local prefix = fixture("crash-before-unmanaged-collision")
+    installer.install(prefix, MANIFEST, stage_builder(V1))
+    util.write_file(util.join(prefix, "z-user/data.txt"), "user content\n")
+    local next_version = {
+      ["bin/new-tool"] = "new tool\n",
+      ["z-user/data.txt"] = "managed replacement\n",
+    }
+    local ok, err = pcall(installer.install, prefix, MANIFEST,
+      stage_builder(next_version), { crash_at = "placing_new" })
+    t.not_ok(ok, "simulated interruption must abort the install")
+    t.ok(type(err) == "table" and err.simulated)
+    -- The crash limit stops after bin/new-tool. z-user/data.txt still exists
+    -- untouched in the prefix and its staged replacement is still in stage.
+    t.eq(read(util.join(prefix, "z-user/data.txt")), "user content\n")
+    t.eq(installer.recover(prefix, MANIFEST), "rolled_back_placing_new")
+    assert_old(prefix)
+    t.eq(read(util.join(prefix, "z-user/data.txt")), "user content\n",
+      "unreached unmanaged collision survives recovery")
+    no_temp(prefix)
+  end)
+
   t.it("rolls back automatically when placing new files fails for real", function()
     local prefix = fixture("real-fail")
     installer.install(prefix, MANIFEST, stage_builder(V1))
