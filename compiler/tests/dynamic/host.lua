@@ -51,9 +51,20 @@ print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
 -- luaL_checklstring accepts a numeric mode by converting it to text.  A
--- text chunk with mode 3 must therefore be rejected as mode '3', not loaded.
-local number_mode, number_mode_error = load("return 7", "=numbermode", 3)
+-- text chunk with this numeric mode must be rejected using the converted
+-- mode value, not loaded.
+local number_mode, number_mode_error = load("return 7", "=numbermode", 719293847)
 print("number mode", number_mode == nil, number_mode_error)
+-- The mode conversion allocates while the reader's returned piece is only
+-- in the C reader window; keep this live under the runtime's GC-stress mode.
+local reader_source = "return " .. tostring(17)
+local reader_done = false
+local reader_mode, reader_mode_error = load(function()
+  if reader_done then return nil end
+  reader_done = true
+  return reader_source:sub(1)
+end, "=reader-numbermode", 719293847)
+print("reader number mode", reader_mode == nil, reader_mode_error)
 -- A non-literal source forces the run-time load() path: a leading '#' is
 -- not a shebang there (the byte-by-byte literals check in the official
 -- suite covers every character; this pins byte 35).
@@ -72,6 +83,8 @@ local spath = (os.getenv("TMPDIR") or "/tmp") .. "/luanc-host-shebang.lua"
 local sf = assert(io.open(spath, "wb"))
 assert(sf:write("#!/usr/bin/env lua\nreturn 40 + 2\n"))
 assert(sf:close())
+local file_mode, file_mode_error = loadfile(spath, 719293847)
+print("file number mode", file_mode == nil, file_mode_error)
 print(loadfile(spath)())
 print(load("#!/usr/bin/env lua\nreturn 1"))
 print(os.remove(spath))
@@ -90,6 +103,8 @@ package.searchers = saved_searchers
 do
   local f = assert(load("return function(a,b) return a*b end"))()
   local d = assert(string.dump(f))
+  local binary_mode, binary_mode_error = load(d, "=binary-numbermode", 719293847)
+  print("binary number mode", binary_mode == nil, binary_mode_error)
   local g = assert(load(d))
   print("dump/load", g(6, 7))
   local stripped = assert(string.dump(f, true))

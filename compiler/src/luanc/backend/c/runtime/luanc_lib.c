@@ -2140,7 +2140,12 @@ static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value mode,
        * generic_reader (calls.lua read1 returns "" past the end). */
       if (s->len == 0) break;
       if (len == 0) {
-        lnc_value merr = lnc_load_mode_error_bytes(S, mode, s->data, s->len);
+        lnc_value merr;
+        /* Numeric mode conversion can allocate and collect.  The reader's
+         * piece is a C local, so keep its string alive while inspecting it. */
+        lnc_pushroot(S, piece);
+        merr = lnc_load_mode_error_bytes(S, mode, s->data, s->len);
+        lnc_poproot(S);
         if (merr.tag != LNC_TNIL) {
           free(buf);
           S->stacktop = oldtop;
@@ -2170,10 +2175,15 @@ static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value mode,
 /* Mode check after a chunk string is collected. */
 static lnc_value lnc_load_mode_error(lnc_state *S, lnc_value mode, lnc_value chunk) {
   lnc_str *c;
-  if (lnc_isnum(mode)) mode = lnc_tostring(S, mode);
-  if (mode.tag != LNC_TSTR || chunk.tag != LNC_TSTR) return lnc_nilv();
+  lnc_value result;
+  if (chunk.tag != LNC_TSTR) return lnc_nilv();
   c = (lnc_str *)chunk.u.gc;
-  return lnc_load_mode_error_bytes(S, mode, c->data, c->len);
+  /* loadfile keeps its freshly read source in a C local.  Root it before
+   * lnc_load_mode_error_bytes converts a numeric mode and may collect. */
+  lnc_pushroot(S, chunk);
+  result = lnc_load_mode_error_bytes(S, mode, c->data, c->len);
+  lnc_poproot(S);
+  return result;
 }
 
 static int lib_load(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap)
