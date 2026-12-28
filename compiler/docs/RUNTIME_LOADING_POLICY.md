@@ -49,6 +49,22 @@ allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
 continues to use the native compiler path.
 
+## Separate JIT mode (not yet implemented)
+
+The direct x86-64 and AArch64 JIT backends already emit `LNCJIT1` blobs, and
+the C runtime has `lnc_jit_install` / `lnc_jit_open_prog` for mapping and
+opening those programs in a state. This is separate from both the C-toolchain
+Native Dynamic loader and the LNCIR interpreter. A future JIT load policy
+needs a distinct fastlib operation that returns a validated architecture-
+matching `LNCJIT1` blob, a per-state policy value, explicit architecture and
+runtime-signature checks, and a GC-owned callable/module lifetime. It must
+fail closed when the direct backend is unavailable; it must not route through
+the native compiler or silently fall back to LNCIR. Validation needs cold and
+warm generated-host runs, error/GC and multi-state checks, and honest target
+coverage (including platform executable-memory limits). Until that slice is
+implemented, the existing direct JIT tests do not mean `load()` has a JIT
+mode.
+
 Capability control is a separate policy axis. A future allowlist should be
 constructed explicitly per state and should govern which host APIs/functions
 are reachable from loaded code. It must cover C functions and library tables,
