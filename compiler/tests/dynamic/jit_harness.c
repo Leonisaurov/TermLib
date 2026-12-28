@@ -79,7 +79,13 @@ int main(int argc, char **argv) {
       lnc_set_load_policy(S1, LNC_LOAD_DISABLED) &&
       lnc_get_load_policy(S1) == LNC_LOAD_DISABLED &&
       lnc_get_load_policy(S2) == LNC_LOAD_NATIVE &&
+#ifdef LNC_EXPERIMENTAL_IR_INTERP
+      lnc_set_load_policy(S1, LNC_LOAD_INTERPRETER) &&
+      lnc_get_load_policy(S1) == LNC_LOAD_INTERPRETER &&
+      lnc_set_load_policy(S1, LNC_LOAD_DISABLED) &&
+#else
       !lnc_set_load_policy(S1, LNC_LOAD_INTERPRETER) &&
+#endif
       !lnc_set_load_policy(S2, 99) &&
       lnc_get_load_policy(S1) == LNC_LOAD_DISABLED &&
       lnc_get_load_policy(S2) == LNC_LOAD_NATIVE;
@@ -154,8 +160,8 @@ int main(int argc, char **argv) {
     lnc_setfield(S1, env1, lnc_newstr_c(S1, "VALUE"), lnc_intv(v1));
     lnc_setfield(S2, env2, lnc_newstr_c(S2, "VALUE"), lnc_intv(v2));
     if (ok) {
-      fn1 = lnc_ir_new_closure(S1, program, nbytes, env1);
-      fn2 = lnc_ir_new_closure(S2, program, nbytes, env2);
+      fn1 = lnc_ir_new_closure(S1, program, nbytes, env1, &err);
+      fn2 = lnc_ir_new_closure(S2, program, nbytes, env2, &err);
       if (fn1.tag == LNC_TFUNC) lnc_pushroot(S1, fn1);
       if (fn2.tag == LNC_TFUNC) lnc_pushroot(S2, fn2);
       call1[0] = fn1; call2[0] = fn2;
@@ -189,6 +195,8 @@ int main(int argc, char **argv) {
           lnc_value baderr = lnc_nilv(); int badn = 0;
           memcpy(bad, program, nbytes); bad[first_ins] = 255;
           if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+          baderr = lnc_nilv();
+          if (lnc_ir_new_closure(S1, bad, nbytes, env1, &baderr).tag != LNC_TNIL || baderr.tag != LNC_TSTR) ok = 0;
           memcpy(bad, program, nbytes); bad[first_ins + 1] = 255;
           baderr = lnc_nilv();
           if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
@@ -226,7 +234,7 @@ int main(int argc, char **argv) {
         unsigned char *zprog = read_all(argv[9], &zlen);
         if (!zprog) ok = 0;
         else {
-          lnc_value zfn = lnc_ir_new_closure(S1, zprog, zlen, env1);
+          lnc_value zfn = lnc_ir_new_closure(S1, zprog, zlen, env1, &err);
           lnc_value pargs[1], pout[2];
           int pn;
           pargs[0] = zfn;

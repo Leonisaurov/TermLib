@@ -1,6 +1,7 @@
 /* LuaNC native runtime implementation.
  *
- * No interpreter: this file provides value semantics and services.
+ * Normal builds provide value semantics and services without an interpreter;
+ * the experimental dynamic IR subset is guarded by an explicit build macro.
  * Memory is managed by a precise mark-and-sweep collector.  GC safe
  * points are allocation entry points; every GC value that must survive
  * another allocation is either reachable from a root (frame, constant
@@ -571,6 +572,11 @@ lnc_state *lnc_newstate(void) {
   S->bytes = sizeof(lnc_state);
 #ifdef LNC_DYNAMIC
   S->load_policy = LNC_LOAD_NATIVE;
+#if defined(LNC_EXPERIMENTAL_IR_INTERP) && defined(LNC_JIT)
+  if (getenv("LUANC_LOAD_POLICY") &&
+      strcmp(getenv("LUANC_LOAD_POLICY"), "interpreter") == 0)
+    S->load_policy = LNC_LOAD_INTERPRETER;
+#endif
 #else
   S->load_policy = LNC_LOAD_DISABLED;
 #endif
@@ -640,7 +646,11 @@ int lnc_set_load_policy(lnc_state *S, int policy) {
   if (!S || (policy != LNC_LOAD_NATIVE && policy != LNC_LOAD_DISABLED &&
              policy != LNC_LOAD_INTERPRETER)) return 0;
   /* Never reinterpret an unavailable backend as native compilation. */
-  if (policy == LNC_LOAD_INTERPRETER) return 0;
+  if (policy == LNC_LOAD_INTERPRETER) {
+#if !defined(LNC_DYNAMIC) || !defined(LNC_EXPERIMENTAL_IR_INTERP) || !defined(LNC_JIT)
+    return 0;
+#endif
+  }
 #ifndef LNC_DYNAMIC
   if (policy == LNC_LOAD_NATIVE) return 0;
 #endif
@@ -4313,15 +4323,16 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
 
 /* Returns 1 when the in-process compiler produced a blob, 0 when it
  * reported a chunk error (err set), -1 when no compiler is available. */
-static int lnc_jit_fast_compile(lnc_state *S, lnc_value chunk, lnc_value namev,
-                                int optimize, const char **out_data, size_t *out_len,
-                                lnc_value *err) {
+static int lnc_jit_fast_compile_op(lnc_state *S, lnc_value chunk, lnc_value namev,
+                                   int optimize, const char *operation,
+                                   const char **out_data, size_t *out_len,
+                                   lnc_value *out_blob, lnc_value *err) {
   lnc_value fn = lnc_jit_get_compiler(S);
   lnc_value base[5];
   if (fn.tag != LNC_TFUNC) return -1;
   lnc_pushroot(S, chunk);
   lnc_pushroot(S, namev);
-  base[1] = lnc_newstr_c(S, "load");
+  base[1] = lnc_newstr_c(S, operation);
   lnc_pushroot(S, base[1]);
   base[0] = fn;
   base[2] = chunk;
@@ -4333,12 +4344,20 @@ static int lnc_jit_fast_compile(lnc_state *S, lnc_value chunk, lnc_value namev,
   lnc_poproot(S);
   if (base[0].tag != LNC_TSTR) {
     if (base[1].tag == LNC_TSTR) *err = base[1];
-    else *err = lnc_newstr_c(S, "native compilation of the chunk failed");
+    else *err = lnc_newstr_c(S, "chunk compilation failed");
     return 0;
   }
+  if (out_blob) *out_blob = base[0];
   *out_data = lnc_strdata(base[0]);
   *out_len = lnc_strlen(base[0]);
   return 1;
+}
+
+static int lnc_jit_fast_compile(lnc_state *S, lnc_value chunk, lnc_value namev,
+                                int optimize, const char **out_data, size_t *out_len,
+                                lnc_value *err) {
+  return lnc_jit_fast_compile_op(S, chunk, namev, optimize, "load",
+                                 out_data, out_len, NULL, err);
 }
 
 static int lnc_jit_fast_dump_compile(lnc_state *S, const char *source, size_t srclen,
@@ -4760,12 +4779,48 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   *err = lnc_newstr_c(S, "dynamic code loading is not available in strict AOT mode");
   return lnc_nilv();
 #else
+  if (S->load_policy == LNC_LOAD_DISABLED) {
+    *err = lnc_newstr_c(S, "dynamic code loading is disabled by policy");
+    return lnc_nilv();
+  }
+  if (S->load_policy == LNC_LOAD_INTERPRETER) {
+#if defined(LNC_EXPERIMENTAL_IR_INTERP) && defined(LNC_JIT)
+    lnc_str *isrc = (lnc_str *)chunk.u.gc;
+    const char *irbytes = NULL;
+    size_t irlen = 0;
+    int compiled;
+    lnc_value irblob = lnc_nilv();
+    lnc_value closure;
+    if (isrc->len > 0 && (unsigned char)isrc->data[0] == 0x1b) {
+      *err = lnc_newstr_c(S, "binary chunks are not supported by interpreter loading");
+      return lnc_nilv();
+    }
+    compiled = lnc_jit_fast_compile_op(S, chunk, name, 1, "load-ir",
+                                       &irbytes, &irlen, &irblob, err);
+    if (getenv("LUANC_JIT_DEBUG"))
+      fprintf(stderr, "luanc jit: experimental load-ir status=%d len=%lu magic=%d error=%s\n",
+        compiled, (unsigned long)irlen,
+        irbytes && irlen >= 8 && memcmp(irbytes, "LNCIR1\0\0", 8) == 0,
+        err->tag == LNC_TSTR ? ((lnc_str *)err->u.gc)->data : "none");
+    if (compiled != 1) {
+      if (compiled < 0) *err = lnc_newstr_c(S, "interpreter compiler frontend is unavailable");
+      return lnc_nilv();
+    }
+    lnc_pushroot(S, irblob);
+    closure = lnc_ir_new_closure(S, (const unsigned char *)irbytes, irlen, env, err);
+    lnc_poproot(S);
+    if (closure.tag != LNC_TFUNC) {
+      if (err->tag != LNC_TSTR) *err = lnc_newstr_c(S, "cannot create interpreter closure");
+      return lnc_nilv();
+    }
+    return closure;
+#else
+    *err = lnc_newstr_c(S, "interpreter loading is not implemented in this build");
+    return lnc_nilv();
+#endif
+  }
   if (S->load_policy != LNC_LOAD_NATIVE) {
-    const char *msg = S->load_policy == LNC_LOAD_DISABLED
-      ? "dynamic code loading is disabled by policy"
-      : (S->load_policy == LNC_LOAD_INTERPRETER
-        ? "interpreter loading is not implemented"
-        : "invalid dynamic code loading policy");
+    const char *msg = "invalid dynamic code loading policy";
     *err = lnc_newstr_c(S, msg);
     return lnc_nilv();
   }
@@ -5377,11 +5432,75 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   return 0;
 }
 
+static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
+                                 const char **why) {
+  uint16_t nregs, nconst;
+  uint32_t nins, pc;
+  size_t at = 16, ins_at;
+  unsigned char ctags[4096];
+  if (!program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0) goto invalid;
+  nregs = lnc_ir_u16(program + 8);
+  nconst = lnc_ir_u16(program + 10);
+  nins = lnc_ir_u32(program + 12);
+  if (nregs < 2 || nregs > 4096 || nconst > 4096 || nins == 0 || nins > 100000) goto invalid;
+  memset(ctags, 0, sizeof ctags);
+  for (pc = 0; pc < nconst; pc++) {
+    unsigned tag;
+    if (at >= len) goto invalid;
+    tag = program[at]; ctags[pc] = (unsigned char)tag; at++;
+    if (tag == 0) continue;
+    if (tag == 1) { if (at >= len || program[at] > 1) goto invalid; at++; continue; }
+    if (tag == 2 || tag == 3) { if (len - at < 8) goto invalid; at += 8; continue; }
+    if (tag == 4) {
+      uint16_t n;
+      if (len - at < 2) goto invalid;
+      n = lnc_ir_u16(program + at); at += 2;
+      if (len - at < n) goto invalid;
+      at += n; continue;
+    }
+    goto invalid;
+  }
+  ins_at = at;
+  if ((uint64_t)nins * 9u != (uint64_t)(len - ins_at)) goto invalid;
+  for (pc = 0; pc < nins; pc++) {
+    const unsigned char *q = program + ins_at + (size_t)pc * 9;
+    unsigned op = q[0];
+    uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
+    uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
+    if (op == LNC_IR_LOADK) { if (x == 0 || x >= nregs || imm >= nconst) goto invalid; }
+    else if (op == LNC_IR_MOVE) { if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid; }
+    else if (op >= LNC_IR_ADD && op <= LNC_IR_LE) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
+    } else if (op == LNC_IR_GETENV || op == LNC_IR_SETENV) {
+      if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
+    } else if (op == LNC_IR_JMP) { if (imm >= nins) goto invalid; }
+    else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
+      if (x == 0 || x >= nregs || z >= nins || imm >= nins) goto invalid;
+    } else if (op == LNC_IR_SCRUB) {
+      if (x == 0 || (uint32_t)x + imm > nregs) goto invalid;
+    } else if (op == LNC_IR_RETURN) {
+      if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
+    } else if (op == LNC_IR_UNM) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
+    } else goto invalid;
+  }
+  return 1;
+invalid:
+  if (why) *why = "invalid LNCIR1 program";
+  return 0;
+}
+
 lnc_value lnc_ir_new_closure(lnc_state *S, const unsigned char *program,
-                             size_t len, lnc_value env) {
+                             size_t len, lnc_value env, lnc_value *err) {
   lnc_value code, closure;
+  const char *why = "invalid LNCIR1 program";
+  if (err) *err = lnc_nilv();
   if (!S || !program || !len || len > (size_t)1024 * 1024)
     return lnc_nilv();
+  if (!lnc_ir_validate_bytes(program, len, &why)) {
+    if (err) *err = lnc_newstr_c(S, why);
+    return lnc_nilv();
+  }
   lnc_pushroot(S, env);
   code = lnc_newstr(S, (const char *)program, len);
   lnc_pushroot(S, code);

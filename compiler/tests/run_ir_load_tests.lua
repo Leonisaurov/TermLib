@@ -1,0 +1,126 @@
+-- End-to-end test of the opt-in experimental source -> LNCIR1 -> C closure
+-- path. The test prebuilds the embedded fast frontend, then proves the
+-- generated host executes load() without invoking either CLI or CC.
+local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
+if here:sub(1, 1) ~= "/" then
+  local p = io.popen("pwd")
+  here = (p and p:read("*l") or ".") .. "/" .. here
+  if p then p:close() end
+end
+local root = here .. "/.."
+package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. here .. "/?.lua;" .. package.path
+local driver = require("luanc.driver")
+local backend = require("luanc.backend.c")
+local T = require("support")
+local srcdir = root .. "/src"
+local runtime = srcdir .. "/luanc/backend/c/runtime"
+local cli_source = here .. "/../tools/luanc.lua"
+local work = os.getenv("LUANC_IR_WORK") or
+  ((os.getenv("TMPDIR") or "/tmp") .. "/luanc-ir-load-" .. tostring(os.time()))
+assert(T.run("mkdir -p " .. T.shquote(work)))
+
+local function read_module(name)
+  local rel = name:gsub("%.", "/")
+  for _, path in ipairs({ srcdir .. "/" .. rel .. ".lua", srcdir .. "/" .. rel .. "/init.lua" }) do
+    local s = T.readfile(path)
+    if s then return s, "@" .. path end
+  end
+end
+
+local function compile_project(source, name, output, mode)
+  return driver.compile_project(source, name, {
+    emit = "exe", output = output, optimize = 1, mode = mode,
+    read_module = read_module,
+    backend = function(lowered, opts) return backend.compile(lowered, opts) end,
+  })
+end
+
+local function report(ok, name, why)
+  if ok then io.write("ok   " .. name .. "\n")
+  else io.write("FAIL " .. name .. " " .. tostring(why) .. "\n") end
+  return ok
+end
+
+local cli = work .. "/luanc-native"
+local fastlib = work .. "/fastlib.so"
+local host = work .. "/host"
+local ok, err = pcall(function()
+  if not T.readfile(cli) then
+    compile_project(assert(T.readfile(cli_source)), "@" .. cli_source, cli, "strict")
+  end
+end)
+if not ok then report(false, "build native frontend CLI", tostring(err):gsub("\n.*$", "")); os.exit(1) end
+
+local fast_source = srcdir .. "/luanc/backend/x64/fastlib.lua"
+local cmd = table.concat({ "XDG_CACHE_HOME=" .. T.shquote(work .. "/cachehome"),
+  "LUANC_RUNTIME_DIR=" .. T.shquote(runtime), T.shquote(cli), "compile", T.shquote(fast_source),
+  "--root", T.shquote(srcdir), "--aot=dynamic", "--emit=dynamic", "-O0", "-o", T.shquote(fastlib) }, " ")
+local built, why = true, 0
+if not T.readfile(fastlib) then
+  built, why = T.run(cmd .. " >" .. T.shquote(work .. "/fast.out") .. " 2>" .. T.shquote(work .. "/fast.err"))
+end
+if not built then report(false, "prebuild embedded fast frontend", T.readfile(work .. "/fast.err") or tostring(why)); os.exit(1) end
+
+local source = [[
+local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
+local src = "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
+local f1, e1 = load(src, "=runtime-ir-one", "t", env1)
+assert(f1, e1)
+assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure")
+local f2, e2 = load(src, "=runtime-ir-two", "t", env2)
+assert(f2, e2)
+local a, b = f1()
+assert(a == 9 and b == -3002399751580331 and env1.ANSWER == 3)
+local c, d = f2()
+assert(c == 7 and d == -3002399751580331 and env2.ANSWER == 6)
+assert(select(1, f1()) == 9 and env1.ANSWER == 3)
+local side = {}
+local unsupported_src = "SIDE = 1; local function nested() return 4 end; return nested()"
+local bad, berr = load(unsupported_src, "=unsupported", "t", side)
+assert(bad == nil and type(berr) == "string" and
+  berr:find("LNCIR1: nested or multiple functions are unsupported", 1, true),
+  "unsupported source result: " .. type(bad) .. " / " .. tostring(berr))
+assert(side.SIDE == nil)
+local syntax_src = "local = nope"
+local syntax, serr = load(syntax_src, "=syntax", "t", {})
+assert(syntax == nil and type(serr) == "string")
+local type_src = "return 'x' + 1"
+local tf = assert(load(type_src, "=type-error", "t", {}))
+local tok, terr = pcall(tf)
+assert(not tok and type(terr) == "string")
+local bf, berr2 = load(string.char(27) .. "Lua", "=binary", nil, {})
+assert(bf == nil and berr2:find("binary chunks are not supported by interpreter loading", 1, true))
+local mode_src = "return 1"
+local modef, modeerr = load(mode_src, "=mode", "b", {})
+assert(modef == nil and type(modeerr) == "string")
+print("OK experimental source-to-LNCIR1 load")
+]]
+
+ok, err = pcall(function()
+  compile_project(source, "=ir-load-integration", host, "dynamic")
+end)
+if not ok then report(false, "build opt-in interpreter host", tostring(err):gsub("\n.*$", "")); os.exit(1) end
+
+local trace = work .. "/compiler.trace"
+local cliwrap, ccwrap = work .. "/luanc-wrapper", work .. "/cc-wrapper"
+T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REAL\" \"$@\"\n")
+T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
+T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
+local stress = os.getenv("LUANC_GCSTRESS") or "0"
+local run = string.format("LUANC_LOAD_POLICY=interpreter LUANC_GCSTRESS=%s LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  stress, T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+  T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host),
+  T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
+local ran, runerr = T.run(run)
+local output = T.readfile(work .. "/host.out") or ""
+local no_tools = not T.readfile(trace)
+local cache_list = io.popen("find " .. T.shquote(work .. "/chunks") .. " -type f -name '*.so' -print 2>/dev/null")
+local chunk_sos = cache_list and cache_list:read("*a") or ""
+if cache_list then cache_list:close() end
+local no_chunk_cache = chunk_sos == ""
+local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and no_tools and no_chunk_cache
+report(passed, "generated Lua load uses interpreter bytes without native chunk build",
+  not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
+    " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
+if os.getenv("LUANC_IR_KEEP") ~= "1" then T.run("rm -rf " .. T.shquote(work)) end
+os.exit(passed and 0 or 1)

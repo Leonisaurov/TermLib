@@ -73,79 +73,11 @@ local lower = require("luanc.ir.lower")
 local verify = require("luanc.ir.verify")
 local fold = require("luanc.optimize.fold")
 local target_emit = require("luanc.backend." .. target .. ".emit")
-local ir_op = {
-  LOADK=1, MOVE=2, ADD=3, SUB=4, MUL=5, DIV=6, IDIV=7, MOD=8,
-  EQ=9, LT=10, LE=11, GETENV=12, SETENV=13, JMP=14,
-  JMPIF=15, JMPIFNOT=16, SCRUB=17, RETURN=18, UNM=19,
-}
-local function pack_i64_decimal(text)
-  local neg = text:sub(1, 1) == "-"
-  local digits = neg and text:sub(2) or text
-  local bytes = {}
-  for i = 1, 8 do
-    local carry, q = 0, {}
-    for j = 1, #digits do
-      local v = carry * 10 + tonumber(digits:sub(j, j))
-      local d = math.floor(v / 256)
-      carry = v - d * 256
-      if #q > 0 or d > 0 then q[#q + 1] = tostring(d) end
-    end
-    digits = #q > 0 and table.concat(q) or "0"
-    bytes[i] = carry
-  end
-  if neg then
-    local carry = 1
-    for i = 1, 8 do
-      local v = 255 - bytes[i] + carry
-      bytes[i], carry = v % 256, math.floor(v / 256)
-    end
-  end
-  local out = {}
-  for i = 1, 8 do out[i] = string.char(bytes[i]) end
-  return table.concat(out)
-end
+local serialize_lncir = require("luanc.ir.serialize_lncir")
 local function write_ir_fixture(source, path)
   local ast = parser.parse(source, "=runtime_ir_test")
   local lowered = lower.lower(resolver.resolve(ast, "=runtime_ir_test"), { source = "=runtime_ir_test" })
-  assert(#lowered.functions == 1, "fixture must have one function")
-  local fn, ins, pc_by_block = lowered.functions[1], {}, {}
-  for _, block in ipairs(lowered.functions[1].blocks) do
-    pc_by_block[block.id] = #ins
-    for _, i in ipairs(block.instrs) do ins[#ins + 1] = { ir = i, block = block } end
-  end
-  local chunks = { "LNCIR1\0\0", string.pack("<I2I2I4", fn.nslots, #fn.consts, #ins) }
-  for _, c in ipairs(fn.consts) do
-    if c.kind == "nil" then chunks[#chunks + 1] = "\0"
-    elseif c.kind == "bool" then chunks[#chunks + 1] = "\1" .. string.char(c.value and 1 or 0)
-    elseif c.kind == "int" then chunks[#chunks + 1] = "\2" .. pack_i64_decimal(c.text or tostring(math.tointeger(c.value)))
-    elseif c.kind == "num" then chunks[#chunks + 1] = "\3" .. string.pack("<d", c.value)
-    elseif c.kind == "str" then chunks[#chunks + 1] = "\4" .. string.pack("<I2", #c.value) .. c.value
-    else error("unsupported test constant " .. tostring(c.kind)) end
-  end
-  local first_ins = #table.concat(chunks) -- byte offset of first instruction
-  for _, rec in ipairs(ins) do
-    local i, block = rec.ir, rec.block
-    local op = i.op
-    local x, y, z, imm = 0, 0, 0, 0
-    if op == "LOADK" then x, imm = i.dst, i.k - 1
-    elseif op == "MOVE" then x, y = i.dst, i.src
-    elseif op == "ADD" or op == "SUB" or op == "MUL" or op == "DIV" or op == "IDIV" or op == "MOD" or op == "EQ" or op == "LT" or op == "LE" then x, y, z = i.dst, i.a, i.b
-    elseif op == "UNM" then x, y = i.dst, i.src or i.a
-    elseif op == "GETFIELD" and i.obj == 0 then x, imm = i.dst, i.k - 1; op = "GETENV"
-    elseif op == "SETFIELD" and i.obj == 0 then x, imm = i.src, i.k - 1; op = "SETENV"
-    elseif op == "JMP" then imm = pc_by_block[i.target.id]
-    elseif op == "JMPIF" or op == "JMPIFNOT" then
-      x, z, imm = i.cond, assert(pc_by_block[block.next.id], "conditional fallthrough block missing"), pc_by_block[i.target.id]
-    elseif op == "SCRUB" then x, imm = i.base, i.count
-    elseif op == "RETURN" then x, imm = i.base, i.n
-    else error("unsupported fixture instruction " .. tostring(op)) end
-    local opcode = ir_op[op]
-    assert(opcode, "no serialized opcode for " .. tostring(op))
-    assert(type(x) == "number" and type(y) == "number" and type(z) == "number" and type(imm) == "number",
-      string.format("bad serialized fields for %s: %s %s %s %s", op, tostring(x), tostring(y), tostring(z), tostring(imm)))
-    chunks[#chunks + 1] = string.char(opcode) .. string.pack("<I2I2I2I2", x, y, z, imm)
-  end
-  local bytes = table.concat(chunks)
+  local bytes, first_ins = serialize_lncir.serialize(lowered)
   local f = assert(io.open(path, "wb")); f:write(bytes); f:close()
   return first_ins
 end

@@ -2194,8 +2194,13 @@ static lnc_value lnc_load_policy_error(lnc_state *S) {
   if (S->load_policy == LNC_LOAD_NATIVE) return lnc_nilv();
   if (S->load_policy == LNC_LOAD_DISABLED)
     return lnc_newstr_c(S, "dynamic code loading is disabled by policy");
-  if (S->load_policy == LNC_LOAD_INTERPRETER)
+  if (S->load_policy == LNC_LOAD_INTERPRETER) {
+#ifdef LNC_EXPERIMENTAL_IR_INTERP
+    return lnc_nilv();
+#else
     return lnc_newstr_c(S, "interpreter loading is not implemented");
+#endif
+  }
   return lnc_newstr_c(S, "invalid dynamic code loading policy");
 #else
   (void)S;

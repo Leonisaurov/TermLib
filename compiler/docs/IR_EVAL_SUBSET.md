@@ -26,9 +26,18 @@ dispatch. This test-only entry point is not connected to `load`, `loadfile`,
 `lnc_ir_new_closure` copies serialized bytes into a runtime string and captures
 that immutable bytecode and its environment in GC-managed closure upvalues.
 Calling the closure executes the same subset. Protected runtime errors restore
-the VM stack, frame, and root state before being rethrown. This constructor
-accepts serialized bytes only; it is not a source compiler or a usable `load`
-implementation.
+the VM stack, frame, and root state before being rethrown. The C constructor
+accepts serialized bytes only.
+
+In an experimental dynamic build, the embedded x64 fast frontend also exposes
+`load-ir`. The runtime's `load` path requests that operation and receives
+LNCIR1 bytes instead of a native-code blob. The serializer rejects multiple
+functions and unsupported lowered instructions. The runtime validates the
+entire payload before returning the closure, so malformed programs fail at
+load time. Binary chunks are rejected by this policy. The generated dynamic
+host is opted in at build time with `LUANC_EXPERIMENTAL_IR_INTERP=1` and at
+run time with `LUANC_LOAD_POLICY=interpreter`; normal native loading remains
+the default and strict AOT does not compile this dispatch.
 
 The current fixture format has a fixed header (`LNCIR1`, register and constant
 counts, instruction count), tagged constants, then fixed-width instructions.
@@ -39,14 +48,16 @@ targets. It roots its register window and environment in the existing
 comparison operations, environment reads/writes, branches, scrubs, and fixed
 returns. Unsupported opcodes are rejected.
 
-`run_jit_backend_tests.lua` serializes a lowered fixture once and calls this C
-runtime directly in two independent states. It compares branch, environment,
-and integer-division results with PUC Lua 5.4.9. That test command builds its
-native test harness, but dynamic evaluation itself does not invoke a compiler,
-create a shared object, or use a temporary native module.
+`run_jit_backend_tests.lua` tests two states, branch and environment behavior,
+exact integer division, repeated calls, and protected runtime errors against
+PUC Lua 5.4.9. `run_ir_load_tests.lua` exercises actual `load()` calls in a
+generated dynamic executable, using a prebuilt fast frontend. It verifies
+unsupported source is rejected before effects and checks that loaded scripts
+do not invoke the CLI/CC wrappers or create chunk-cache shared objects.
 
 This is an experimental subset, not a general interpreter, compatibility
-claim, or security sandbox. It does not provide source/binary loading, Lua
-function calls, tables beyond environment field access, coroutines, or a
-capability/resource policy. `LNC_LOAD_INTERPRETER` remains rejected until a
-separate supported runtime-loading contract is implemented.
+claim, or security sandbox. It does not support binary chunks, nested
+functions, loaded Lua function calls, general tables, coroutines, or a
+capability/resource policy. Native is still the default policy. The
+interpreter policy is accepted only by the explicitly opted-in experimental
+dynamic build.

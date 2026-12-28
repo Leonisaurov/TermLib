@@ -82,6 +82,13 @@ local function runtime_sig_define(sig)
   return "-DLNC_RUNTIME_SIG=" .. shquote('"' .. sig .. '"')
 end
 
+local function experimental_ir_flag(mode, cflags)
+  if mode == "dynamic" and os.getenv("LUANC_EXPERIMENTAL_IR_INTERP") == "1" then
+    return cflags .. " -DLNC_EXPERIMENTAL_IR_INTERP=1"
+  end
+  return cflags
+end
+
 -- Builds several C translation units (one per module, see emit.units) into
 -- one executable.  Every object - runtime and module units - is cached by
 -- content when opts.cache is set, so rebuilding a project after changing
@@ -96,6 +103,7 @@ function M.build_units(units, opts)
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
+  cflags = experimental_ir_flag(opts.mode, cflags)
   -- A Native Dynamic host carries the loader and resolves loaded modules'
   -- symbols from itself, so it exports its runtime symbols.
   if opts.mode == "dynamic" then cflags = cflags .. " -DLNC_DYNAMIC=1" end
@@ -205,6 +213,7 @@ function M.build(code, opts)
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
+  cflags = experimental_ir_flag(opts.mode, cflags or "")
   -- Native Dynamic host: loader compiled in, runtime symbols exported for
   -- loaded modules (see build_units).
   if opts.mode == "dynamic" then cflags = (cflags or "") .. " -DLNC_DYNAMIC=1" end

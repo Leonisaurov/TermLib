@@ -6,10 +6,14 @@ does not gain a loader because this API exists. A Native Dynamic state defaults
 to the existing native loader, preserving current behavior.
 
 The C API `lnc_set_load_policy` accepts `LNC_LOAD_NATIVE` and
-`LNC_LOAD_DISABLED`. The policy is stored per state, so changing one state does
-not change another. `LNC_LOAD_INTERPRETER` is reserved and rejected: this
-runtime has no interpreter backend. It must never fall through to native
-compilation. Disabled policy is checked at the common `lnc_load_dynamic`
+`LNC_LOAD_DISABLED` in normal builds. The policy is stored per state, so
+changing one state does not change another. `LNC_LOAD_INTERPRETER` is accepted
+only by a supported dynamic build compiled with
+`LUANC_EXPERIMENTAL_IR_INTERP=1`; a runtime process opts in with
+`LUANC_LOAD_POLICY=interpreter`. Strict AOT builds do not receive the
+interpreter dispatch even when the build environment variable is set.
+Unsupported policies never fall through to native compilation. Disabled policy
+is checked at the common `lnc_load_dynamic`
 boundary and at public `load`, `loadfile`, `dofile`, and filesystem `require`
 searcher entry points. The public guards run before reader callbacks, file
 probes, or file reads. Preloaded/static modules remain available.
@@ -23,12 +27,21 @@ native functions, C state, memory exhaustion, or process resources.
 
 ## Interpreter and capability roadmap
 
-An interpreter policy can be enabled only when an actual in-process evaluator
-exists. That evaluator should consume verified LuaNC IR (or a separately
-validated PUC bytecode representation), execute supported operations in the
-same state, preserve `_ENV`, closures, errors, and coroutine behavior, and
-reject unsupported operations explicitly. It must not invoke `LUANC_BIN`, a
-host compiler, a subprocess, or silently fall back to native code.
+The current interpreter policy is experimental and supports a narrow source
+subset through the embedded fast frontend's `load-ir` dispatch. It serializes
+verified single-function lowered IR to LNCIR1, validates the complete payload
+before returning a GC-managed callable closure, and executes it in the same
+state and environment. Nested functions, calls, unsupported operations, and
+binary chunks are rejected. The loaded source is not emitted as native code
+and does not use the dynamic chunk cache. The prebuilt fast frontend module is
+still native code loaded by the Native Dynamic host; this experiment does not
+claim that loading the frontend itself is interpreter-free.
+
+This is not full Lua compatibility or a sandbox. It does not implement nested
+closures, function calls from loaded code, coroutine behavior, capability
+allowlists, or resource isolation. An unsupported or malformed program fails
+at `load` before the loaded chunk can perform effects. Normal Native mode
+continues to use the native compiler path.
 
 Capability control is a separate policy axis. A future allowlist should be
 constructed explicitly per state and should govern which host APIs/functions
