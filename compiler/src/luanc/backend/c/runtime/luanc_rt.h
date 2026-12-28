@@ -442,6 +442,18 @@ enum lnc_load_policy {
 };
 int lnc_set_load_policy(lnc_state *S, int policy);
 int lnc_get_load_policy(const lnc_state *S);
+#ifdef LNC_EXPERIMENTAL_IR_INTERP
+/* Experimental serialized IR subset; not connected to load/loadfile policy. */
+enum {
+  LNC_IR_LOADK = 1, LNC_IR_MOVE, LNC_IR_ADD, LNC_IR_SUB, LNC_IR_MUL,
+  LNC_IR_DIV, LNC_IR_IDIV, LNC_IR_MOD, LNC_IR_EQ, LNC_IR_LT, LNC_IR_LE,
+  LNC_IR_GETENV, LNC_IR_SETENV, LNC_IR_JMP, LNC_IR_JMPIF,
+  LNC_IR_JMPIFNOT, LNC_IR_SCRUB, LNC_IR_RETURN, LNC_IR_UNM
+};
+int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
+                       lnc_value env, lnc_value *out, int outcap, int *outn,
+                       lnc_value *err, uint32_t max_steps);
+#endif
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
 void lnc_setargs(lnc_state *S, int argc, char **argv);
 void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdint.h>
 #define LNC_DYNAMIC 1
+#define LNC_EXPERIMENTAL_IR_INTERP 1
 #include "luanc_rt.c"
 
 #ifdef LNC_HARNESS_STUB_DLOPEN
@@ -131,6 +132,83 @@ int main(int argc, char **argv) {
     if (loaded.tag == LNC_TNIL && err.tag == LNC_TSTR && strstr(((lnc_str *)err.u.gc)->data, "invalid dynamic code loading policy")) checkbits |= 32;
     lnc_closestate(S1); lnc_closestate(S2);
     printf("%s per-state load policy bits=%d\n", ok ? "OK" : "FAIL", checkbits);
+    return ok ? 0 : 1;
+  }
+  if (argc >= 2 && strcmp(argv[1], "--ir-eval") == 0) {
+    size_t nbytes = 0;
+    unsigned char *program = argc > 2 ? read_all(argv[2], &nbytes) : NULL;
+    lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
+    lnc_value env1 = lnc_newtable(S1), env2 = lnc_newtable(S2);
+    lnc_value out1[2], out2[2], err = lnc_nilv(), key;
+    int n1 = 0, n2 = 0;
+    int ok = program && argc >= 9;
+    int64_t v1 = argc > 3 ? strtoll(argv[3], NULL, 0) : 2;
+    int64_t v2 = argc > 4 ? strtoll(argv[4], NULL, 0) : 5;
+    int64_t want1 = argc > 5 ? strtoll(argv[5], NULL, 0) : 9;
+    int64_t want2 = argc > 6 ? strtoll(argv[6], NULL, 0) : 7;
+    int64_t wantdiv = argc > 7 ? strtoll(argv[7], NULL, 0) : -3074457345618258603LL;
+    size_t first_ins = argc > 8 ? (size_t)strtoull(argv[8], NULL, 0) : 16;
+    lnc_pushroot(S1, env1);
+    lnc_pushroot(S2, env2);
+    lnc_setfield(S1, env1, lnc_newstr_c(S1, "VALUE"), lnc_intv(v1));
+    lnc_setfield(S2, env2, lnc_newstr_c(S2, "VALUE"), lnc_intv(v2));
+    if (ok) {
+      int r1 = lnc_ir_eval_subset(S1, program, nbytes, env1, out1, 2, &n1, &err, 10000);
+      int r2 = lnc_ir_eval_subset(S2, program, nbytes, env2, out2, 2, &n2, &err, 10000);
+      key = lnc_newstr_c(S1, "ANSWER");
+      ok = r1 == 1 && r2 == 1 && n1 == 2 && n2 == 2 &&
+        out1[0].tag == LNC_TINT && out1[0].u.i == want1 &&
+        out2[0].tag == LNC_TINT && out2[0].u.i == want2 &&
+        out1[1].tag == LNC_TINT && out1[1].u.i == wantdiv &&
+        out2[1].tag == LNC_TINT && out2[1].u.i == wantdiv &&
+        lnc_getfield(S1, env1, key).u.i == v1 + 1 &&
+        lnc_getfield(S2, env2, lnc_newstr_c(S2, "ANSWER")).u.i == v2 + 1;
+      /* Whole-program validation rejects bad opcodes, registers, constants,
+       * and both serialized branch targets before executing anything. */
+      if (first_ins < nbytes) {
+        unsigned char *bad = (unsigned char *)malloc(nbytes);
+        if (!bad) ok = 0;
+        else {
+          lnc_value baderr = lnc_nilv(); int badn = 0;
+          memcpy(bad, program, nbytes); bad[first_ins] = 255;
+          if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+          memcpy(bad, program, nbytes); bad[first_ins + 1] = 255;
+          baderr = lnc_nilv();
+          if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+          memcpy(bad, program, nbytes); bad[first_ins + 7] = 255; bad[first_ins + 8] = 255;
+          baderr = lnc_nilv();
+          if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+          {
+            size_t at;
+            int saw_conditional = 0;
+            for (at = first_ins; at + 9 <= nbytes; at += 9) {
+              unsigned op = bad[at];
+              if (op == LNC_IR_JMP) {
+                memcpy(bad, program, nbytes); bad[at + 7] = 255; bad[at + 8] = 255;
+                baderr = lnc_nilv();
+                if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+              } else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
+                memcpy(bad, program, nbytes); bad[at + 5] = 255; bad[at + 6] = 255;
+                baderr = lnc_nilv();
+                if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+                memcpy(bad, program, nbytes); bad[at + 7] = 255; bad[at + 8] = 255;
+                baderr = lnc_nilv();
+                if (lnc_ir_eval_subset(S1, bad, nbytes, env1, out1, 2, &badn, &baderr, 100) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+                saw_conditional = 1;
+              }
+            }
+            if (!saw_conditional) ok = 0;
+          }
+          baderr = lnc_nilv();
+          if (lnc_ir_eval_subset(S1, program, nbytes, env1, out1, 2, &badn, &baderr, 1) != -1 || baderr.tag != LNC_TSTR) ok = 0;
+          free(bad);
+        }
+      } else ok = 0;
+    }
+    if (ok) puts("OK LNCIR1 runtime interpreter");
+    else fprintf(stderr, "FAIL LNCIR1 runtime interpreter: %s\n",
+      err.tag == LNC_TSTR ? ((lnc_str *)err.u.gc)->data : "invalid result");
+    free(program); lnc_closestate(S1); lnc_closestate(S2);
     return ok ? 0 : 1;
   }
   if (argc < 3) { fprintf(stderr, "usage: harness <blob> <expect> [args...]\n"); return 2; }

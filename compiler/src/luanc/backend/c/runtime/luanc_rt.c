@@ -5148,3 +5148,187 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   }
 #endif
 }
+
+#ifdef LNC_EXPERIMENTAL_IR_INTERP
+/* LNCIR1 test/runtime prototype format:
+ *   8-byte magic, u16 register count, u16 constant count, u32 instruction count
+ *   constants: tag + payload (nil=0, bool=1, int64=2, f64=3, str-u16=4)
+ *   instructions: opcode-u8, x-u16, y-u16, z-u16, imm-u16
+ * All integers are little endian. Validation completes before execution. */
+static uint16_t lnc_ir_u16(const unsigned char *p) {
+  return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+static uint32_t lnc_ir_u32(const unsigned char *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+    ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint64_t lnc_ir_u64(const unsigned char *p) {
+  uint64_t v = 0;
+  int i;
+  for (i = 7; i >= 0; i--) v = (v << 8) | p[i];
+  return v;
+}
+static int lnc_ir_constant(const unsigned char *p, size_t len, size_t *at,
+                           lnc_state *S, lnc_value *out) {
+  unsigned tag;
+  size_t pos = *at;
+  uint64_t bits;
+  int64_t iv;
+  double dv;
+  if (pos >= len) return 0;
+  tag = p[pos++];
+  if (tag == 0) *out = lnc_nilv();
+  else if (tag == 1) {
+    if (pos >= len || p[pos] > 1) return 0;
+    *out = lnc_boolv(p[pos++]);
+  } else if (tag == 2) {
+    if (len - pos < 8) return 0;
+    bits = lnc_ir_u64(p + pos); memcpy(&iv, &bits, 8); pos += 8;
+    *out = lnc_intv(iv);
+  } else if (tag == 3) {
+    if (len - pos < 8) return 0;
+    bits = lnc_ir_u64(p + pos); memcpy(&dv, &bits, 8); pos += 8;
+    *out = lnc_numv(dv);
+  } else if (tag == 4) {
+    uint16_t n;
+    if (len - pos < 2) return 0;
+    n = lnc_ir_u16(p + pos); pos += 2;
+    if (len - pos < n) return 0;
+    *out = lnc_newstr(S, (const char *)p + pos, n); pos += n;
+  } else return 0;
+  *at = pos;
+  return 1;
+}
+
+int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
+                       lnc_value env, lnc_value *out, int outcap, int *outn,
+                       lnc_value *err, uint32_t max_steps) {
+  uint16_t nregs, nconst;
+  uint32_t nins, pc, steps = 0;
+  size_t at = 16, ins_at;
+  unsigned char *ctags = NULL;
+  size_t *cpos = NULL;
+  int savedtop, status = 0;
+  lnc_value *regs;
+  const char *why = "invalid LNCIR1 program";
+  if (outn) *outn = 0;
+  if (err) *err = lnc_nilv();
+  if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
+    goto invalid;
+  nregs = lnc_ir_u16(program + 8);
+  nconst = lnc_ir_u16(program + 10);
+  nins = lnc_ir_u32(program + 12);
+  if (nregs < 2 || nregs > 4096 || nconst > 4096 || nins == 0 || nins > 100000)
+    goto invalid;
+  ctags = (unsigned char *)calloc(nconst ? nconst : 1, 1);
+  cpos = (size_t *)calloc(nconst ? nconst : 1, sizeof(size_t));
+  if (!ctags || !cpos) { why = "out of memory validating LNCIR1"; goto invalid; }
+  /* Skip and structurally validate constants without creating GC objects. */
+  for (pc = 0; pc < nconst; pc++) {
+    unsigned tag;
+    if (at >= len) goto invalid;
+    cpos[pc] = at; tag = program[at]; ctags[pc] = (unsigned char)tag; at++;
+    if (tag == 0) continue;
+    if (tag == 1) { if (at >= len || program[at] > 1) goto invalid; at++; continue; }
+    if (tag == 2 || tag == 3) { if (len - at < 8) goto invalid; at += 8; continue; }
+    if (tag == 4) {
+      uint16_t n;
+      if (len - at < 2) goto invalid;
+      n = lnc_ir_u16(program + at); at += 2;
+      if (len - at < n) goto invalid;
+      at += n; continue;
+    }
+    goto invalid;
+  }
+  ins_at = at;
+  if ((uint64_t)nins * 9u > (uint64_t)(len - ins_at) || len - ins_at != (size_t)nins * 9u)
+    goto invalid;
+  /* Validate every instruction, including unreachable code. */
+  for (pc = 0; pc < nins; pc++) {
+    const unsigned char *q = program + ins_at + (size_t)pc * 9;
+    unsigned op = q[0];
+    uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
+    uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
+    if (op == LNC_IR_LOADK) { if (x == 0 || x >= nregs || imm >= nconst) goto invalid; }
+    else if (op == LNC_IR_MOVE) { if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid; }
+    else if (op >= LNC_IR_ADD && op <= LNC_IR_LE) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
+    } else if (op == LNC_IR_GETENV) {
+      if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
+    } else if (op == LNC_IR_SETENV) {
+      if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
+    } else if (op == LNC_IR_JMP) { if (imm >= nins) goto invalid; }
+    else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
+      if (x == 0 || x >= nregs || z >= nins || imm >= nins) goto invalid;
+    } else if (op == LNC_IR_SCRUB) {
+      if (x == 0 || (uint32_t)x + imm > nregs) goto invalid;
+    } else if (op == LNC_IR_RETURN) {
+      if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs || imm > (uint16_t)(outcap < 0 ? 0 : outcap)) goto invalid;
+    } else if (op == LNC_IR_UNM) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
+    } else goto invalid;
+  }
+  if (S->stacktop + nregs > S->stacksize) { why = "LNCIR1 register stack overflow"; goto invalid; }
+  lnc_pushroot(S, env);
+  savedtop = S->stacktop;
+  regs = lnc_stack_alloc(S, nregs);
+  lnc_initregs(regs, nregs);
+  regs[0] = env;
+  if (!max_steps) max_steps = 100000;
+  pc = 0;
+  while (pc < nins) {
+    const unsigned char *q = program + ins_at + (size_t)pc * 9;
+    unsigned op = q[0];
+    uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
+    uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
+    lnc_value key;
+    if (++steps > max_steps) { why = "LNCIR1 step limit exceeded"; status = -1; break; }
+    if (op == LNC_IR_LOADK) {
+      size_t cp = cpos[imm];
+      if (!lnc_ir_constant(program, len, &cp, S, &regs[x])) { why = "invalid LNCIR1 constant"; status = -1; break; }
+    } else if (op == LNC_IR_MOVE) regs[x] = regs[y];
+    else if (op == LNC_IR_ADD) regs[x] = lnc_add(S, regs[y], regs[z]);
+    else if (op == LNC_IR_SUB) regs[x] = lnc_sub(S, regs[y], regs[z]);
+    else if (op == LNC_IR_MUL) regs[x] = lnc_mul(S, regs[y], regs[z]);
+    else if (op == LNC_IR_DIV) regs[x] = lnc_div(S, regs[y], regs[z]);
+    else if (op == LNC_IR_IDIV) regs[x] = lnc_idiv(S, regs[y], regs[z]);
+    else if (op == LNC_IR_MOD) regs[x] = lnc_mod(S, regs[y], regs[z]);
+    else if (op == LNC_IR_UNM) regs[x] = lnc_unm(S, regs[y]);
+    else if (op == LNC_IR_EQ) regs[x] = lnc_boolv(lnc_equal(S, regs[y], regs[z]));
+    else if (op == LNC_IR_LT) regs[x] = lnc_boolv(lnc_lt(S, regs[y], regs[z]));
+    else if (op == LNC_IR_LE) regs[x] = lnc_boolv(lnc_le(S, regs[y], regs[z]));
+    else if (op == LNC_IR_GETENV || op == LNC_IR_SETENV) {
+      size_t cp = cpos[imm];
+      if (!lnc_ir_constant(program, len, &cp, S, &key)) { why = "invalid LNCIR1 key"; status = -1; break; }
+      lnc_pushroot(S, key);
+      if (op == LNC_IR_GETENV) regs[x] = lnc_getfield(S, regs[0], key);
+      else lnc_setfield(S, regs[0], key, regs[x]);
+      lnc_poproot(S);
+    } else if (op == LNC_IR_JMP) { pc = imm; continue; }
+    else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
+      int truthy = regs[x].tag != LNC_TNIL && !(regs[x].tag == LNC_TBOOL && !regs[x].u.b);
+      if ((op == LNC_IR_JMPIF && truthy) || (op == LNC_IR_JMPIFNOT && !truthy)) pc = imm;
+      else pc = z;
+      continue;
+    } else if (op == LNC_IR_SCRUB) {
+      uint16_t i; for (i = 0; i < imm; i++) regs[x + i] = lnc_nilv();
+    } else if (op == LNC_IR_RETURN) {
+      uint16_t i;
+      for (i = 0; i < imm; i++) out[i] = regs[x + i];
+      if (outn) *outn = imm;
+      status = 1; break;
+    }
+    pc++;
+  }
+  S->stacktop = savedtop;
+  lnc_poproot(S);
+  free(ctags); free(cpos);
+  if (status == 0) { why = "LNCIR1 fell off end without RETURN"; status = -1; }
+  if (status < 0 && err) *err = lnc_newstr_c(S, why);
+  return status;
+invalid:
+  free(ctags); free(cpos);
+  if (err) *err = lnc_newstr_c(S, why);
+  return -1;
+}
+#endif
