@@ -37,3 +37,42 @@ jobs:
         env:
           LUA: lua
         run: lua compiler/tools/aot_audit.lua
+
+  tiered-load-bionic-arm64:
+    name: ARM64 Termux Bionic generated IR-to-JIT load (QEMU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - name: Run generated-host normal and GC-stress gates in Bionic
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+            -v "$PWD:/work:ro" termux/termux-docker:aarch64 \
+            bash -c 'set -eu
+              cp -a /work "$HOME/project"
+              cd "$HOME/project"
+              pkg update -y
+              pkg install -y lua54 clang binutils coreutils file git
+              echo "Target: Termux ARM64 / Android Bionic under QEMU"
+              uname -a
+              clang --version | head -2
+              lua5.4 -v
+              normal="$HOME/luanc-tiered-normal-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}"
+              stress="$HOME/luanc-tiered-stress-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}"
+              env -u LUANC_GCSTRESS \
+                LUANC_EXPERIMENTAL_IR_INTERP=1 LUANC_IR_KEEP=1 \
+                LUANC_IR_WORK="$normal" LUA=lua5.4 CC=clang \
+                lua5.4 compiler/tests/run_ir_load_tests.lua
+              file "$normal/host" "$normal/fastlib.so"
+              readelf -h "$normal/host" | grep -E "Class:|Machine:"
+              env -u LUANC_GCSTRESS \
+                LUANC_EXPERIMENTAL_IR_INTERP=1 LUANC_IR_RUN_GCSTRESS=1 \
+                LUANC_IR_KEEP=1 LUANC_IR_WORK="$stress" LUA=lua5.4 CC=clang \
+                lua5.4 compiler/tests/run_ir_load_tests.lua
+              file "$stress/host" "$stress/fastlib.so"
+              readelf -h "$stress/host" | grep -E "Class:|Machine:"'
