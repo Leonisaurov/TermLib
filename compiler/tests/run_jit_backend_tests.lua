@@ -118,10 +118,10 @@ if os.getenv("LUANC_IR_VARARG_ONLY") == "1" then
     fail("build vararg runtime harness", (buildlog or ""):gsub("\n", " | "))
   else
     local code, out, herr = run_harness("--ir-vararg", 10)
-    if code == "0" and out:find("OK LNCIR1 variable%-result argument forwarding in two states") then
-      ok("LNCIR1 variable-result forwarding roots C arguments in two states")
+    if code == "0" and out:find("OK LNCIR1 fixed and open varargs in two states") then
+      ok("LNCIR1 fixed/open varargs preserve arity and roots in two states")
     else
-      fail("LNCIR1 variable-result forwarding", T.exit_label(code) .. " " .. out .. " " .. herr)
+      fail("LNCIR1 fixed/open vararg semantics", T.exit_label(code) .. " " .. out .. " " .. herr)
     end
   end
   T.run("rm -rf " .. T.shquote(work))

@@ -95,6 +95,54 @@ static int run_ir_vararg(void) {
   if (ok && (lnc_call(S1, call1, 0, 4) != 4 || call1[0].tag != LNC_TINT ||
       call1[0].u.i != 9 || call1[1].tag != LNC_TNIL ||
       call1[2].tag != LNC_TNIL || call1[3].tag != LNC_TNIL)) ok = 0;
+  {
+    static const unsigned char fixed_program[] = {
+      'L','N','C','I','R','1',0,0, 4,0, 0,0, 2,0,0,0,
+      LNC_IR_VARARGFIXED, 1,0, 0,0, 0,0, 3,0,
+      LNC_IR_RETURN, 1,0, 0,0, 0,0, 3,0
+    };
+    unsigned char malformed[sizeof fixed_program];
+    lnc_value fixed1, fixed2, short_call[4], empty_call[4], extra_call[6], rejected;
+    memcpy(malformed, fixed_program, sizeof malformed);
+    malformed[23] = 4; /* x=1, imm=4 exceeds the four-register window. */
+    rejected = lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err);
+    if (rejected.tag != LNC_TNIL || err.tag != LNC_TSTR) ok = 0;
+    fixed1 = lnc_ir_new_closure(S1, fixed_program, sizeof fixed_program, env1, &err);
+    fixed2 = lnc_ir_new_closure(S2, fixed_program, sizeof fixed_program, env2, &err);
+    if (fixed1.tag == LNC_TFUNC) lnc_pushroot(S1, fixed1); else ok = 0;
+    if (fixed2.tag == LNC_TFUNC) lnc_pushroot(S2, fixed2); else ok = 0;
+    short_call[0] = fixed1; short_call[1] = lnc_newstr_c(S1, "only-one");
+    lnc_pushroot(S1, short_call[1]);
+    empty_call[0] = fixed2;
+    extra_call[0] = fixed1; extra_call[1] = lnc_intv(11); extra_call[2] = lnc_nilv();
+    extra_call[3] = lnc_intv(33); extra_call[4] = lnc_newstr_c(S1, "extra");
+    lnc_pushroot(S1, extra_call[4]);
+    {
+      int short_n = lnc_call(S1, short_call, 1, 3);
+      int empty_n = lnc_call(S2, empty_call, 0, 3);
+      int extra_n = lnc_call(S1, extra_call, 4, 3);
+      if (ok && (short_n != 3 || !result_string_is(short_call[0], "only-one") ||
+          short_call[1].tag != LNC_TNIL || short_call[2].tag != LNC_TNIL || empty_n != 3 ||
+          empty_call[0].tag != LNC_TNIL || empty_call[1].tag != LNC_TNIL ||
+          empty_call[2].tag != LNC_TNIL || extra_n != 3 ||
+          extra_call[0].tag != LNC_TINT || extra_call[0].u.i != 11 ||
+          extra_call[1].tag != LNC_TNIL || extra_call[2].tag != LNC_TINT ||
+          extra_call[2].u.i != 33)) {
+        fprintf(stderr, "varargfixed n=%d/%d/%d short=%d(%.*s),%d,%d empty=%d,%d,%d extra=%d:%lld,%d,%d:%lld\n",
+          short_n, empty_n, extra_n, short_call[0].tag,
+          short_call[0].tag == LNC_TSTR ? (int)((lnc_str *)short_call[0].u.gc)->len : 0,
+          short_call[0].tag == LNC_TSTR ? ((lnc_str *)short_call[0].u.gc)->data : "",
+          short_call[1].tag, short_call[2].tag,
+          empty_call[0].tag, empty_call[1].tag, empty_call[2].tag,
+          extra_call[0].tag, (long long)extra_call[0].u.i, extra_call[1].tag,
+          extra_call[2].tag, (long long)extra_call[2].u.i);
+        ok = 0;
+      }
+    }
+    lnc_poproot(S1); lnc_poproot(S1);
+    if (fixed1.tag == LNC_TFUNC) lnc_poproot(S1);
+    if (fixed2.tag == LNC_TFUNC) lnc_poproot(S2);
+  }
   if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
   if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
   lnc_poproot(S1); lnc_poproot(S2);
@@ -137,8 +185,8 @@ int main(int argc, char **argv) {
   char errbuf[256];
   if (argc >= 2 && strcmp(argv[1], "--ir-vararg") == 0) {
     int ok = run_ir_vararg();
-    puts(ok ? "OK LNCIR1 variable-result argument forwarding in two states" :
-             "FAIL LNCIR1 variable-result argument forwarding in two states");
+    puts(ok ? "OK LNCIR1 fixed and open varargs in two states" :
+             "FAIL LNCIR1 fixed and open varargs in two states");
     return ok ? 0 : 1;
   }
   if (argc >= 2 && strcmp(argv[1], "--policy") == 0) {

@@ -74,6 +74,20 @@ assert(oracle_vararg_values.n == 4 and oracle_vararg_values[1] == "oracle" and
   oracle_vararg_values[2] == 11 and oracle_vararg_values[3] == nil and
   oracle_vararg_values[4] == 33 and oracle_vararg_env.SEEN == "oracle")
 assert(table.pack(oracle_vararg()).n == 1, "PUC Lua 5.4 zero-argument vararg return mismatch")
+local oracle_fixed_vararg_env = { ID = "oracle-fixed", find = string.find }
+local oracle_fixed_vararg = assert(load(
+  "SEEN = ID; local a,b,c = ...; local first,last = find('gold coin','coin'); return ID, first, last, a, b, c, ...",
+  "=PUC-ir-fixed-vararg-oracle", "t", oracle_fixed_vararg_env))
+local oracle_fixed_values = table.pack(oracle_fixed_vararg(11, nil, 33, "extra"))
+assert(oracle_fixed_values.n == 10 and oracle_fixed_values[1] == "oracle-fixed" and
+  oracle_fixed_values[2] == 6 and oracle_fixed_values[3] == 9 and
+  oracle_fixed_values[4] == 11 and oracle_fixed_values[5] == nil and
+  oracle_fixed_values[6] == 33 and oracle_fixed_values[7] == 11 and
+  oracle_fixed_values[8] == nil and oracle_fixed_values[9] == 33 and
+  oracle_fixed_values[10] == "extra" and oracle_fixed_vararg_env.SEEN == "oracle-fixed")
+local oracle_fixed_short = table.pack(oracle_fixed_vararg("only"))
+assert(oracle_fixed_short.n == 7 and oracle_fixed_short[4] == "only" and
+  oracle_fixed_short[5] == nil and oracle_fixed_short[6] == nil and oracle_fixed_short[7] == "only")
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -177,9 +191,26 @@ local no_prefix = assert(load(string.sub("xreturn ...", 2), "=runtime-ir-vararg-
 assert(table.pack(no_prefix()).n == 0)
 local vv_repeat = table.pack(vararg1("again", nil))
 assert(vv_repeat.n == 3 and vv_repeat[1] == "one" and vv_repeat[2] == "again" and vv_repeat[3] == nil)
+local fixed_vararg_source = string.sub(
+  "xSEEN = ID; local a,b,c = ...; local first,last = find('gold coin','coin'); return ID, first, last, a, b, c, ...", 2)
+local fixed_env1, fixed_env2 = { ID = "fixed-one", find = string.find }, { ID = "fixed-two", find = string.find }
+local fixed1 = assert(load(fixed_vararg_source, "=runtime-ir-fixed-vararg-one", "t", fixed_env1))
+local fixed2 = assert(load(fixed_vararg_source, "=runtime-ir-fixed-vararg-two", "t", fixed_env2))
+assert(debug.getupvalue(fixed1, 5) == nil and debug.getupvalue(fixed2, 5) == nil,
+  "vararg-dependent chunk must remain interpreted under JIT policy")
+local fv1, fv2 = table.pack(fixed1(11, nil, 33, "extra")), table.pack(fixed2("only"))
+assert(fv1.n == 10 and fv1[1] == "fixed-one" and fv1[2] == 6 and fv1[3] == 9 and
+  fv1[4] == 11 and fv1[5] == nil and fv1[6] == 33 and fv1[7] == 11 and
+  fv1[8] == nil and fv1[9] == 33 and fv1[10] == "extra" and fixed_env1.SEEN == "fixed-one")
+assert(fv2.n == 7 and fv2[1] == "fixed-two" and fv2[2] == 6 and fv2[3] == 9 and
+  fv2[4] == "only" and fv2[5] == nil and fv2[6] == nil and fv2[7] == "only" and
+  fixed_env2.SEEN == "fixed-two")
+local fv_empty = table.pack(fixed1())
+assert(fv_empty.n == 6 and fv_empty[1] == "fixed-one" and fv_empty[4] == nil and
+  fv_empty[5] == nil and fv_empty[6] == nil)
 local unsupported_vararg_env = {}
-local unsupported_vararg = load(string.sub("xSIDE = true; local first = ...; return first", 2),
-  "=runtime-ir-vararg-local", "t", unsupported_vararg_env)
+local unsupported_vararg = load(string.sub("xSIDE = true; return select('#', ...)", 2),
+  "=runtime-ir-vararg-call", "t", unsupported_vararg_env)
 assert(unsupported_vararg == nil and not unsupported_vararg_env.SIDE,
   "unsupported local vararg use was not rejected before effects")
 local a, b = f1()

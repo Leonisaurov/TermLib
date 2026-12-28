@@ -38,8 +38,10 @@ before returning a GC-managed callable closure, and executes it in the same
 state and environment. Constant/move, arithmetic/comparison, control-flow,
 environment access, ordinary table construction/field/index operations, and
 fixed-arity/fixed-result calls are supported. A loaded top-level chunk can
-forward incoming varargs only as its final open return (`return ...` or a
-fixed prefix followed by `...`). Other vararg use, variable-result calls,
+consume a fixed number of its incoming varargs into local/register slots,
+with Lua nil padding when fewer arguments are supplied, and truncation after
+the requested count. It can also forward incoming varargs only as its final
+open return (`return ...` or a fixed prefix followed by `...`). Other vararg use, variable-result calls,
 TAILCALL, nested functions, unsupported operations, and binary chunks are
 rejected. Calls resolve through the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be

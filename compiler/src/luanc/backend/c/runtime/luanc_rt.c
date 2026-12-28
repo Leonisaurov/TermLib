@@ -5274,7 +5274,8 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
  *   instructions: opcode-u8, x-u16, y-u16, z-u16, imm-u16
  * RETURNVARARGS copies the fixed prefix at x (count y), then forwards all
  * incoming call arguments; the serializer only emits it for a direct open
- * return of the top-level chunk's varargs.
+ * return of the top-level chunk's varargs. VARARGFIXED copies exactly imm
+ * incoming arguments to x, padding missing values with nil.
  * All integers are little endian. Validation completes before execution. */
 static uint16_t lnc_ir_u16(const unsigned char *p) {
   return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -5401,6 +5402,8 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
           (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_VARARGFIXED) {
+      if (x == 0 || x >= nregs || (uint32_t)x + imm > nregs || y != 0 || z != 0) goto invalid;
     } else goto invalid;
   }
   if (S->stacktop + nregs > S->stacksize) { why = "LNCIR1 register stack overflow"; goto invalid; }
@@ -5490,6 +5493,10 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       for (i = 0; i < y && i < copied; i++) out[i] = regs[x + i];
       if (outn) *outn = (int)total;
       status = 1; break;
+    } else if (op == LNC_IR_VARARGFIXED) {
+      uint16_t i;
+      for (i = 0; i < imm; i++)
+        regs[x + i] = i < nargs ? args[i] : lnc_nilv();
     }
     pc++;
   }
@@ -5617,6 +5624,8 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
           (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_VARARGFIXED) {
+      if (x == 0 || x >= nregs || (uint32_t)x + imm > nregs || y != 0 || z != 0) goto invalid;
     } else goto invalid;
   }
   return 1;

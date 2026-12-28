@@ -7,7 +7,7 @@ local OP = {
   EQ=9, LT=10, LE=11, GETENV=12, SETENV=13, JMP=14,
   JMPIF=15, JMPIFNOT=16, SCRUB=17, RETURN=18, UNM=19,
   NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
-  RETURNVARARGS=26,
+  RETURNVARARGS=26, VARARGFIXED=27,
 }
 
 local function fail(message)
@@ -71,8 +71,9 @@ function M.serialize(lowered)
   if nregs < 2 or nregs > 4096 then fail("register count is outside supported bounds") end
   if #fn.consts > 4096 then fail("too many constants") end
 
-  local ins, pc_by_block, return_varargs = {}, {}, {}
-  -- The first variable-result step supports only a top-level open return.
+  local ins, pc_by_block, return_varargs, open_varargs = {}, {}, {}, {}
+  -- Fixed-count top-level vararg reads have statically bounded register
+  -- windows. Open results remain supported only as a direct open return.
   -- Fold the adjacent VARARG(-1)/RETURN(-1) pair into one runtime opcode so
   -- the interpreter can copy the incoming argument window without inventing
   -- general dynamic-top/register semantics.
@@ -80,11 +81,16 @@ function M.serialize(lowered)
     if pc_by_block[block.id] ~= nil then fail("duplicate block id") end
     for at, i in ipairs(block.instrs) do
       if i.op == "VARARG" then
-        local ret = block.instrs[at + 1]
-        if i.n ~= -1 or not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.dst then
-          fail("varargs are supported only as the final open return")
+        if i.n == -1 then
+          local ret = block.instrs[at + 1]
+          if not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.dst then
+            fail("open varargs are supported only as the final open return")
+          end
+          return_varargs[ret] = i
+          open_varargs[i] = true
+        elseif type(i.n) ~= "number" or i.n < 0 or i.n ~= math.floor(i.n) or i.n > 65535 then
+          fail("fixed vararg result count is invalid")
         end
-        return_varargs[ret] = i
       elseif i.op == "RETURN" and i.n == -1 and not return_varargs[i] then
         local prev = block.instrs[at - 1]
         if not prev or prev.op ~= "VARARG" or prev.n ~= -1 or prev.dst < i.base then
@@ -97,7 +103,7 @@ function M.serialize(lowered)
   for _, block in ipairs(fn.blocks) do
     pc_by_block[block.id] = #ins
     for _, i in ipairs(block.instrs) do
-      if i.op ~= "VARARG" then ins[#ins + 1] = { ir = i, block = block } end
+      if not open_varargs[i] then ins[#ins + 1] = { ir = i, block = block } end
     end
   end
   if #ins == 0 or #ins > 65535 then fail("instruction count is outside supported bounds") end
@@ -149,6 +155,9 @@ function M.serialize(lowered)
     elseif op == "CALL" then
       x, y, z = i.base, i.nargs, i.nres
       if y < 0 or z < 0 then fail("variable-arity calls are unsupported") end
+    elseif op == "VARARG" then
+      if i.n < 0 then fail("unsupported open vararg instruction") end
+      x, imm, op = i.dst, i.n, "VARARGFIXED"
     elseif op == "JMP" then imm = pc_by_block[i.target.id]
     elseif op == "JMPIF" or op == "JMPIFNOT" then
       x = i.cond
