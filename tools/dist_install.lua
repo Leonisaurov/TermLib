@@ -119,6 +119,26 @@ local function move_aside(prefix, rollback_dir, rel)
   return true
 end
 
+-- Restore from a durable rollback copy without consuming it. Recovery can be
+-- interrupted after replacing the destination but before removing the journal;
+-- keeping the source makes replaying this operation safe. The temporary copy
+-- and destination share the prefix filesystem, so the final rename is atomic.
+local function restore_file(source, target, rollback_dir, label)
+  if path_exists(target) and util.is_dir(target) then
+    error("cannot restore over directory: " .. label, 0)
+  end
+  local temp = util.join(rollback_dir, ".restore.tmp")
+  os.remove(temp)
+  local copied = util.exec("cp -p " .. util.shell_quote(source) .. " "
+    .. util.shell_quote(temp))
+  if not copied then error("cannot stage restore " .. label, 0) end
+  local ok, err = os.rename(temp, target)
+  if not ok then
+    os.remove(temp)
+    error("cannot restore " .. label .. ": " .. tostring(err), 0)
+  end
+end
+
 local function restore_old(prefix, rollback_dir, old_entries)
   local count = 0
   for _, rel in ipairs(old_entries or {}) do
@@ -126,16 +146,7 @@ local function restore_old(prefix, rollback_dir, old_entries)
     if path_exists(source) then
       local target = util.join(prefix, rel)
       util.mkdir_p(util.dirname(target))
-      if path_exists(target) then
-        if util.is_dir(target) then
-          error("cannot restore over directory: " .. rel, 0)
-        end
-        os.remove(target)
-      end
-      local ok, err = os.rename(source, target)
-      if not ok then
-        error("cannot restore " .. rel .. ": " .. tostring(err), 0)
-      end
+      restore_file(source, target, rollback_dir, rel)
       count = count + 1
     end
   end
@@ -152,26 +163,20 @@ local function restore_untracked(prefix, rollback_dir)
     end
     local target = util.join(prefix, rel)
     util.mkdir_p(util.dirname(target))
-    if path_exists(target) then
-      if util.is_dir(target) then
-        error("cannot restore untracked file over directory: " .. rel, 0)
-      end
-      os.remove(target)
-    end
-    local ok, err = os.rename(file, target)
-    if not ok then
-      error("cannot restore untracked " .. rel .. ": " .. tostring(err), 0)
-    end
+    restore_file(file, target, rollback_dir, "untracked " .. rel)
   end
 end
 
-local function remove_new(prefix, stage, new_entries)
+local function remove_new(prefix, stage, rollback_dir, new_entries)
   for _, rel in ipairs(new_entries or {}) do
     -- A staged file is moved away only after its destination has been
     -- processed. If it is still in stage, recovery must leave the destination
     -- alone: it may be an unmanaged file from before the transaction that the
     -- interrupted install had not reached yet.
-    if not path_exists(util.join(stage, rel)) then
+    local old_copy = util.join(rollback_dir, "tree/" .. rel)
+    local untracked_copy = util.join(rollback_dir, "untracked/" .. rel)
+    if not path_exists(util.join(stage, rel))
+      and not path_exists(old_copy) and not path_exists(untracked_copy) then
       local path = util.join(prefix, rel)
       if path_exists(path) and not util.is_dir(path) then
         os.remove(path)
@@ -241,7 +246,7 @@ local function recover_locked(prefix, manifest_rel, opts)
     prune_paths(prefix, old_entries, manifest_rel)
     action = "completed_uninstall"
   elseif phase == "placing_new" then
-    remove_new(prefix, stage, new_entries)
+    remove_new(prefix, stage, rollback, new_entries)
     restore_untracked(prefix, rollback)
     restore_old(prefix, rollback, old_entries)
     restore_manifest(prefix, manifest_rel, rollback, old_text)

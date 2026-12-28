@@ -164,6 +164,57 @@ t.describe("transactional distribution installer", function()
     no_temp(prefix)
   end)
 
+  t.it("repeats placing-new recovery after interruption during journal cleanup", function()
+    local prefix = fixture("recovery-interrupted-after-restore")
+    local old_tree = {
+      ["b-managed/keep.txt"] = "old managed content\n",
+    }
+    installer.install(prefix, MANIFEST, stage_builder(old_tree))
+    util.chmod_x(util.join(prefix, "b-managed/keep.txt"))
+    util.write_file(util.join(prefix, "a-user/keep.txt"), "user content\n")
+    local next_version = {
+      ["a-user/keep.txt"] = "new managed user path\n",
+      ["b-managed/keep.txt"] = "new managed content\n",
+      ["z-new/file.txt"] = "new file\n",
+    }
+    local ok, err = pcall(installer.install, prefix, MANIFEST,
+      stage_builder(next_version), { crash_at = "placing_new" })
+    t.not_ok(ok, "simulated install interruption must abort")
+    t.ok(type(err) == "table" and err.simulated)
+
+    local rollback = util.join(prefix, installer.ROLLBACK)
+    local remove_all = util.remove_all
+    local interrupted = false
+    util.remove_all = function(path, root)
+      if path == rollback and not interrupted then
+        interrupted = true
+        error("simulated recovery interruption before journal cleanup", 0)
+      end
+      return remove_all(path, root)
+    end
+    local first_ok = pcall(installer.recover, prefix, MANIFEST)
+    util.remove_all = remove_all
+    t.not_ok(first_ok, "first recovery must stop after restoring files")
+    t.ok(interrupted, "recovery reached the injected interruption")
+    t.eq(read(util.join(prefix, "a-user/keep.txt")), "user content\n")
+    t.eq(read(util.join(prefix, "b-managed/keep.txt")), "old managed content\n")
+    t.ok(util.exec("test -x " .. util.shell_quote(util.join(prefix, "b-managed/keep.txt"))),
+      "old executable mode survives restoration")
+
+    t.eq(installer.recover(prefix, MANIFEST), "rolled_back_placing_new")
+    t.eq(read(util.join(prefix, MANIFEST)),
+      "b-managed/keep.txt\n", "old manifest restored")
+    t.eq(read(util.join(prefix, "a-user/keep.txt")), "user content\n",
+      "user collision remains after repeated recovery")
+    t.eq(read(util.join(prefix, "b-managed/keep.txt")), "old managed content\n",
+      "managed file remains after repeated recovery")
+    t.ok(util.exec("test -x " .. util.shell_quote(util.join(prefix, "b-managed/keep.txt"))),
+      "old executable mode remains after repeated recovery")
+    t.not_ok(util.exists(util.join(prefix, "z-new/file.txt")),
+      "new-only file removed after repeated recovery")
+    no_temp(prefix)
+  end)
+
   t.it("rolls back automatically when placing new files fails for real", function()
     local prefix = fixture("real-fail")
     installer.install(prefix, MANIFEST, stage_builder(V1))
