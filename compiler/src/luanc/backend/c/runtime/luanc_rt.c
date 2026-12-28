@@ -5592,28 +5592,31 @@ invalid:
 
 /* The tiered JIT slice promotes only source chunks that are statically
  * effect-free: numeric/boolean/nil constants, register moves, arithmetic,
- * comparisons, branches, and exactly one result from every RETURN.  Calls,
- * environment access, tables, strings, and all other operations remain on
- * the interpreter path.  This keeps eligibility independent of runtime
- * values and prevents promotion from changing observable side effects. */
+ * comparisons, branches, and exactly one result from every RETURN.  Unused
+ * string constants may exist in a chunk's pool, but loading one, calls,
+ * environment access, tables, and all other operations stay interpreted.
+ * This keeps eligibility independent of runtime values and prevents
+ * promotion from changing observable side effects. */
 #ifdef LNC_JIT
 static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
                                const char **reason) {
   uint16_t nconst = lnc_ir_u16(program + 10);
   uint32_t nins = lnc_ir_u32(program + 12), pc;
   size_t at = 16;
+  unsigned char const_tags[4096];
   int returns = 0;
   uint16_t i;
   (void)len; /* caller first validates the complete serialized payload */
   if (reason) *reason = "unsupported-opcode-or-effect";
   for (i = 0; i < nconst; i++) {
     unsigned tag = program[at++];
+    const_tags[i] = (unsigned char)tag;
     if (tag == 0) continue;
     if (tag == 1) { at++; continue; }
     if (tag == 2 || tag == 3) { at += 8; continue; }
     if (tag == 4) {
-      if (reason) *reason = "string-constant";
-      return 0;
+      at += 2 + lnc_ir_u16(program + at);
+      continue;
     }
     return 0;
   }
@@ -5621,6 +5624,12 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
     const unsigned char *q = program + at + (size_t)pc * 9;
     unsigned op = q[0];
     uint16_t imm = lnc_ir_u16(q + 7);
+    if (op == LNC_IR_LOADK) {
+      if (imm >= nconst || const_tags[imm] > 3) {
+        if (reason) *reason = "string-or-invalid-loadk";
+        return 0;
+      }
+    }
     if (op == LNC_IR_RETURN) {
       if (imm != 1) {
         if (reason) *reason = "non-single-return";
