@@ -2,6 +2,8 @@
 -- path. The test prebuilds the embedded fast frontend, then proves the
 -- generated host executes load() without invoking either CLI or CC.
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
+assert(os.getenv("LUANC_GCSTRESS") == nil,
+  "unset LUANC_GCSTRESS for build phases; use LUANC_IR_RUN_GCSTRESS for host execution")
 if here:sub(1, 1) ~= "/" then
   local p = io.popen("pwd")
   here = (p and p:read("*l") or ".") .. "/" .. here
@@ -41,25 +43,35 @@ local function report(ok, name, why)
   return ok
 end
 
+local function elapsed(label, started)
+  io.write(string.format("time  %s %.2fs\n", label, os.clock() - started))
+end
+
 local cli = work .. "/luanc-native"
 local fastlib = work .. "/fastlib.so"
 local host = work .. "/host"
+local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
     compile_project(assert(T.readfile(cli_source)), "@" .. cli_source, cli, "strict")
   end
 end)
 if not ok then report(false, "build native frontend CLI", tostring(err):gsub("\n.*$", "")); os.exit(1) end
+elapsed("native frontend build", phase)
 
 local fast_source = srcdir .. "/luanc/backend/x64/fastlib.lua"
-local cmd = table.concat({ "XDG_CACHE_HOME=" .. T.shquote(work .. "/cachehome"),
+local timeout = os.getenv("LUANC_IR_BUILD_TIMEOUT") or "180"
+local cmd = table.concat({ "timeout " .. T.shquote(timeout), "env -u LUANC_GCSTRESS",
+  "XDG_CACHE_HOME=" .. T.shquote(work .. "/cachehome"),
   "LUANC_RUNTIME_DIR=" .. T.shquote(runtime), T.shquote(cli), "compile", T.shquote(fast_source),
   "--root", T.shquote(srcdir), "--aot=dynamic", "--emit=dynamic", "-O0", "-o", T.shquote(fastlib) }, " ")
 local built, why = true, 0
+phase = os.clock()
 if not T.readfile(fastlib) then
   built, why = T.run(cmd .. " >" .. T.shquote(work .. "/fast.out") .. " 2>" .. T.shquote(work .. "/fast.err"))
 end
 if not built then report(false, "prebuild embedded fast frontend", T.readfile(work .. "/fast.err") or tostring(why)); os.exit(1) end
+elapsed("embedded fast frontend build", phase)
 
 local source = [[
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
@@ -96,22 +108,26 @@ assert(modef == nil and type(modeerr) == "string")
 print("OK experimental source-to-LNCIR1 load")
 ]]
 
+phase = os.clock()
 ok, err = pcall(function()
   compile_project(source, "=ir-load-integration", host, "dynamic")
 end)
 if not ok then report(false, "build opt-in interpreter host", tostring(err):gsub("\n.*$", "")); os.exit(1) end
+elapsed("generated host build", phase)
 
 local trace = work .. "/compiler.trace"
 local cliwrap, ccwrap = work .. "/luanc-wrapper", work .. "/cc-wrapper"
 T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REAL\" \"$@\"\n")
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
-local stress = os.getenv("LUANC_GCSTRESS") or "0"
+local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") or "0"
 local run = string.format("LUANC_LOAD_POLICY=interpreter LUANC_GCSTRESS=%s LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
   stress, T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
   T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host),
   T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
+phase = os.clock()
 local ran, runerr = T.run(run)
+elapsed("generated host runtime", phase)
 local output = T.readfile(work .. "/host.out") or ""
 local no_tools = not T.readfile(trace)
 local cache_list = io.popen("find " .. T.shquote(work .. "/chunks") .. " -type f -name '*.so' -print 2>/dev/null")
