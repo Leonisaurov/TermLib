@@ -569,6 +569,11 @@ lnc_state *lnc_newstate(void) {
   lnc_state *S = (lnc_state *)calloc(1, sizeof(lnc_state));
   if (!S) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
   S->bytes = sizeof(lnc_state);
+#ifdef LNC_DYNAMIC
+  S->load_policy = LNC_LOAD_NATIVE;
+#else
+  S->load_policy = LNC_LOAD_DISABLED;
+#endif
   S->gc_threshold = LNC_INITIAL_GC;
   S->gc_enabled = 1;
   S->gc_mode = 1;      /* the reference's default mode is generational */
@@ -629,6 +634,22 @@ lnc_state *lnc_newstate(void) {
     S->current = main;
   }
   return S;
+}
+
+int lnc_set_load_policy(lnc_state *S, int policy) {
+  if (!S || (policy != LNC_LOAD_NATIVE && policy != LNC_LOAD_DISABLED &&
+             policy != LNC_LOAD_INTERPRETER)) return 0;
+  /* Never reinterpret an unavailable backend as native compilation. */
+  if (policy == LNC_LOAD_INTERPRETER) return 0;
+#ifndef LNC_DYNAMIC
+  if (policy == LNC_LOAD_NATIVE) return 0;
+#endif
+  S->load_policy = policy;
+  return 1;
+}
+
+int lnc_get_load_policy(const lnc_state *S) {
+  return S ? S->load_policy : LNC_LOAD_DISABLED;
 }
 
 void lnc_closestate(lnc_state *S) {
@@ -2956,7 +2977,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-6"
+#define LNC_DYNABI "luanc-dynamic-7"
 
 #if defined(__aarch64__)
 #define LNC_JIT_ARCH_NAME "arm64"
@@ -4737,6 +4758,14 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
   *err = lnc_newstr_c(S, "dynamic code loading is not available in strict AOT mode");
   return lnc_nilv();
 #else
+  if (S->load_policy == LNC_LOAD_INTERPRETER) {
+    *err = lnc_newstr_c(S, "interpreter loading is not implemented");
+    return lnc_nilv();
+  }
+  if (S->load_policy == LNC_LOAD_DISABLED) {
+    *err = lnc_newstr_c(S, "dynamic code loading is disabled by policy");
+    return lnc_nilv();
+  }
   lnc_str *src = (lnc_str *)chunk.u.gc;
 #ifdef LNC_JIT
   if (src->len > 0 && (unsigned char)src->data[0] == 0x1b)

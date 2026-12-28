@@ -46,6 +46,29 @@ int main(int argc, char **argv) {
   unsigned char *blob;
   lnc_state *S;
   char errbuf[256];
+  if (argc >= 2 && strcmp(argv[1], "--policy") == 0) {
+    lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
+    lnc_value err = lnc_nilv(), loaded;
+    lnc_value src = lnc_newstr_c(S1, "return 42");
+    lnc_value name = lnc_newstr_c(S1, "=policy-test");
+    int ok = lnc_get_load_policy(S1) == LNC_LOAD_NATIVE &&
+      lnc_get_load_policy(S2) == LNC_LOAD_NATIVE &&
+      lnc_set_load_policy(S1, LNC_LOAD_DISABLED) &&
+      lnc_get_load_policy(S1) == LNC_LOAD_DISABLED &&
+      lnc_get_load_policy(S2) == LNC_LOAD_NATIVE &&
+      !lnc_set_load_policy(S1, LNC_LOAD_INTERPRETER) &&
+      !lnc_set_load_policy(S2, 99) &&
+      lnc_get_load_policy(S1) == LNC_LOAD_DISABLED &&
+      lnc_get_load_policy(S2) == LNC_LOAD_NATIVE;
+    loaded = lnc_load_dynamic(S1, src, name, lnc_tablev(S1->globals), &err);
+    ok = ok && loaded.tag == LNC_TNIL && err.tag == LNC_TSTR &&
+      ((lnc_str *)err.u.gc)->len == strlen("dynamic code loading is disabled by policy") &&
+      memcmp(((lnc_str *)err.u.gc)->data, "dynamic code loading is disabled by policy",
+        strlen("dynamic code loading is disabled by policy")) == 0;
+    lnc_closestate(S1); lnc_closestate(S2);
+    puts(ok ? "OK per-state load policy" : "FAIL per-state load policy");
+    return ok ? 0 : 1;
+  }
   if (argc < 3) { fprintf(stderr, "usage: harness <blob> <expect> [args...]\n"); return 2; }
   blob = read_all(argv[1], &len);
   if (!blob) { fprintf(stderr, "cannot read %s\n", argv[1]); return 2; }

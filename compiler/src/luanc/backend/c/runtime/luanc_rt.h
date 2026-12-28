@@ -338,6 +338,7 @@ struct lnc_state {
   const char *callname;
   const char *callwhat;
   int calltail;           /* pending name belongs to a tail call: C uses it, Lua drops it */
+  int load_policy;        /* lnc_load_policy; per-state runtime code loading */
   const char *tailwhere;  /* position of the tail call (for a C callee's frame) */
   /* Snapshot of a Lua frame that is returning through a tail call: when the
    * callee is a C function the reference keeps the Lua frame visible below
@@ -429,6 +430,18 @@ static inline size_t lnc_strlen(lnc_value v) { return ((lnc_str *)v.u.gc)->len; 
 lnc_state *lnc_newstate(void);
 void lnc_closestate(lnc_state *S);
 void lnc_openlibs(lnc_state *S);
+
+/* Runtime code-loading policy is independent of compilation mode.  Native
+ * preserves the current Native Dynamic behavior; disabled rejects load,
+ * loadfile, dofile, and dynamic require.  Interpreter is reserved and fails
+ * closed until an in-process interpreter backend is implemented. */
+enum lnc_load_policy {
+  LNC_LOAD_NATIVE = 0,
+  LNC_LOAD_DISABLED = 1,
+  LNC_LOAD_INTERPRETER = 2
+};
+int lnc_set_load_policy(lnc_state *S, int policy);
+int lnc_get_load_policy(const lnc_state *S);
 void lnc_addroot(lnc_state *S, lnc_value *values, int n);
 void lnc_setargs(lnc_state *S, int argc, char **argv);
 void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);

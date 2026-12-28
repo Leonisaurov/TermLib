@@ -107,6 +107,12 @@ local built, buildlog = build_harness()
 if not built then
   fail("build harness", (buildlog or ""):gsub("\n", " | "))
 else
+  local policy_code, policy_out = run_harness("--policy", 10)
+  if policy_code == "0" and policy_out:match("OK per%-state load policy") then
+    ok("per-state load policy fails closed")
+  else
+    fail("per-state load policy fails closed", policy_out)
+  end
   -- 1. Execution coverage (values, tables, loops, closures, varargs,
   --    globals, metatables, error handling).
   local cases = {
