@@ -120,9 +120,10 @@ local cliwrap, ccwrap = work .. "/luanc-wrapper", work .. "/cc-wrapper"
 T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REAL\" \"$@\"\n")
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
-local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") or "0"
-local run = string.format("LUANC_LOAD_POLICY=interpreter LUANC_GCSTRESS=%s LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  stress, T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
+local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
+local run = string.format("%sLUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
   T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host),
   T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
 phase = os.clock()
