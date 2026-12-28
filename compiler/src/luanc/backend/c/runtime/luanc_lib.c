@@ -2042,19 +2042,46 @@ static int lib_os_exit(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
 /* Mode check on the first piece of a chunk: a binary chunk starts with ESC
  * (the PUC signature byte), everything else is text.  Mirrors the
  * reference messages for load/loadfile. */
+static lnc_value lnc_load_mode_message(lnc_state *S, int is_bin,
+                                       lnc_value mode) {
+  static const char *text_prefix = "attempt to load a text chunk (mode is '";
+  static const char *binary_prefix = "attempt to load a binary chunk (mode is '";
+  static const char *suffix = "')";
+  lnc_str *m = (lnc_str *)mode.u.gc;
+  const char *prefix = is_bin ? binary_prefix : text_prefix;
+  size_t plen = strlen(prefix), slen = strlen(suffix), n;
+  char *buf;
+  lnc_value result;
+  if (m->len > SIZE_MAX - plen - slen) return lnc_newstr_c(S, "load mode is too long");
+  n = plen + m->len + slen;
+  buf = (char *)malloc(n ? n : 1);
+  if (!buf) { fprintf(stderr, "luanc: out of memory\n"); exit(1); }
+  memcpy(buf, prefix, plen);
+  memcpy(buf + plen, m->data, m->len);
+  memcpy(buf + plen + m->len, suffix, slen);
+  lnc_pushroot(S, mode);
+  result = lnc_newstr(S, buf, n);
+  lnc_poproot(S);
+  free(buf);
+  return result;
+}
+
 static lnc_value lnc_load_mode_error_bytes(lnc_state *S, lnc_value mode,
                                            const char *data, size_t len) {
   lnc_str *m;
   int has_t = 0, has_b = 0, is_bin;
+  /* luaL_checklstring, used by PUC's load/loadfile, accepts numbers by
+   * converting them to strings.  Keep that behavior for mode values too. */
+  if (lnc_isnum(mode)) mode = lnc_tostring(S, mode);
   if (mode.tag != LNC_TSTR) return lnc_nilv();
   m = (lnc_str *)mode.u.gc;
   has_t = memchr(m->data, 't', m->len) != NULL;
   has_b = memchr(m->data, 'b', m->len) != NULL;
   is_bin = len > 0 && (unsigned char)data[0] == 0x1b;
   if (is_bin && !has_b)
-    return lnc_newstr_c(S, "attempt to load a binary chunk (mode is 't')");
+    return lnc_load_mode_message(S, 1, mode);
   if (!is_bin && !has_t)
-    return lnc_newstr_c(S, "attempt to load a text chunk (mode is 'b')");
+    return lnc_load_mode_message(S, 0, mode);
   return lnc_nilv();
 }
 
@@ -2143,6 +2170,7 @@ static lnc_value lnc_readchunks(lnc_state *S, lnc_value reader, lnc_value mode,
 /* Mode check after a chunk string is collected. */
 static lnc_value lnc_load_mode_error(lnc_state *S, lnc_value mode, lnc_value chunk) {
   lnc_str *c;
+  if (lnc_isnum(mode)) mode = lnc_tostring(S, mode);
   if (mode.tag != LNC_TSTR || chunk.tag != LNC_TSTR) return lnc_nilv();
   c = (lnc_str *)chunk.u.gc;
   return lnc_load_mode_error_bytes(S, mode, c->data, c->len);

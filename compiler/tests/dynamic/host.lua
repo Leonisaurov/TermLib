@@ -50,6 +50,10 @@ print(load(function() return nil end)())
 print(pcall(function() return load(function() return {} end) end))
 -- mode 'b' rejects a text reader
 print(load(function() return "return 1" end, "=rd", "b"))
+-- luaL_checklstring accepts a numeric mode by converting it to text.  A
+-- text chunk with mode 3 must therefore be rejected as mode '3', not loaded.
+local number_mode, number_mode_error = load("return 7", "=numbermode", 3)
+print("number mode", number_mode == nil, number_mode_error)
 -- A non-literal source forces the run-time load() path: a leading '#' is
 -- not a shebang there (the byte-by-byte literals check in the official
 -- suite covers every character; this pins byte 35).
