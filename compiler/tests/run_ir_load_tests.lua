@@ -180,7 +180,10 @@ local ook, oerr = pcall(object_call)
 assert(not ook and type(oerr) == "string" and not call_object_ran,
   "experimental calls invoked an unapproved __call metamethod: " .. tostring(ook) .. " / " ..
   tostring(oerr) .. " / ran=" .. tostring(call_object_ran))
-local hot = assert(load("return 19 + 23", "=tiered-pure", "t", {}))
+-- Keep this source dynamic: a literal load() is rewritten by the compiler's
+-- static-load pass and would not exercise the runtime JIT policy at all.
+local hot_source = string.sub("xreturn 19 + 23", 2)
+local hot = assert(load(hot_source, "=tiered-pure", "t", {}))
 local tier_name, tier_target = debug.getupvalue(hot, 5)
 if tier_name ~= nil then
   assert(tier_name == "jit" and tier_target == nil,
