@@ -4299,8 +4299,11 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
     }
   }
   /* Read the registry key again after possible GC in load_fastlib. */
-  key = lnc_newstr_c(S, "__luanc_fastcompiler");
+  /* The newly returned compiler closure is still only a C local.  Creating
+   * the replacement key can collect it (and captured modules such as
+   * `diagnostics`) under LUANC_GCSTRESS=1, before it reaches the registry. */
   lnc_pushroot(S, fn);
+  key = lnc_newstr_c(S, "__luanc_fastcompiler");
   lnc_pushroot(S, key);
   lnc_rawset(S, lnc_tablev(S->registry), key, fn);
   lnc_poproot(S);
