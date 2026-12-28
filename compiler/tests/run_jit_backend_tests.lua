@@ -120,19 +120,21 @@ else
   local ir_path = work .. "/runtime-subset.lncir"
   local zero_path = work .. "/runtime-zero-div.lncir"
   local table_path = work .. "/runtime-table.lncir"
+  local call_path = work .. "/runtime-fixed-call.lncir"
   local ir_ok, ir_msg = pcall(write_ir_fixture, ir_source, ir_path)
   if ir_ok then
     write_ir_fixture("return 1 // 0", zero_path)
     local table_first = write_ir_fixture(
       "local t = { score = VALUE }; t.extra = VALUE * 2; t[1] = t.score + t.extra; return t.score, t.extra, t[1]",
       table_path)
+    local call_first = write_ir_fixture("local result = game_add(VALUE, 4); return result", call_path)
     local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
     local oracle1, oracle1b = assert(load(ir_source, "=runtime_ir_test", "t", env1))()
     local oracle2, oracle2b = assert(load(ir_source, "=runtime_ir_test", "t", env2))()
     local first_ins = ir_msg
     local code, out, herr = run_harness(table.concat({ "--ir-eval", T.shquote(ir_path), "2", "5",
       tostring(oracle1), tostring(oracle2), tostring(oracle1b), tostring(first_ins), T.shquote(zero_path),
-      T.shquote(table_path), tostring(table_first) }, " "), 10)
+      T.shquote(table_path), tostring(table_first), T.shquote(call_path), tostring(call_first) }, " "), 10)
     if code == "0" and out:match("OK LNCIR1 runtime interpreter") then
       ok("callable C IR closure matches PUC Lua 5.4")
     else

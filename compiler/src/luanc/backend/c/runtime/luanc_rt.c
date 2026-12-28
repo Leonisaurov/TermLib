@@ -5327,6 +5327,9 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
     } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
+    } else if (op == LNC_IR_CALL) {
+      if (x == 0 || y > 16 || z > 8 ||
+          (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
     } else goto invalid;
   }
   if (S->stacktop + nregs > S->stacksize) { why = "LNCIR1 register stack overflow"; goto invalid; }
@@ -5378,6 +5381,12 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
       if (op == LNC_IR_GETFIELD) regs[x] = lnc_getfield(S, regs[y], key);
       else lnc_setfield(S, regs[x], key, regs[y]);
       lnc_poproot(S);
+    } else if (op == LNC_IR_CALL) {
+      if (regs[x].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR calls require a function closure");
+      if (lnc_call(S, &regs[x], (int)y, (int)z) != (int)z) {
+        why = "LNCIR1 fixed call returned an invalid result count"; status = -1; break;
+      }
     } else if (op == LNC_IR_JMP) { pc = imm; continue; }
     else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
       int truthy = regs[x].tag != LNC_TNIL && !(regs[x].tag == LNC_TBOOL && !regs[x].u.b);
@@ -5507,6 +5516,9 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
     } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
+    } else if (op == LNC_IR_CALL) {
+      if (x == 0 || y > 16 || z > 8 ||
+          (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
     } else goto invalid;
   }
   return 1;

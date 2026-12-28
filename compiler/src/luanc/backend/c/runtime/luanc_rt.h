@@ -450,7 +450,7 @@ enum {
   LNC_IR_GETENV, LNC_IR_SETENV, LNC_IR_JMP, LNC_IR_JMPIF,
   LNC_IR_JMPIFNOT, LNC_IR_SCRUB, LNC_IR_RETURN, LNC_IR_UNM,
   LNC_IR_NEWTABLE, LNC_IR_GETTABLE, LNC_IR_SETTABLE,
-  LNC_IR_GETFIELD, LNC_IR_SETFIELD
+  LNC_IR_GETFIELD, LNC_IR_SETFIELD, LNC_IR_CALL
 };
 int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
                        lnc_value env, lnc_value *out, int outcap, int *outn,

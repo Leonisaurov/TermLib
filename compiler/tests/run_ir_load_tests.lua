@@ -50,6 +50,17 @@ end
 local cli = work .. "/luanc-native"
 local fastlib = work .. "/fastlib.so"
 local host = work .. "/host"
+local oracle_env = { VALUE = 2 }
+local oracle_table_fn = assert(load(
+  "local t={score=VALUE}; t.extra=VALUE*2; t[1]=t.score+t.extra; return t.score,t.extra,t[1]",
+  "=PUC-table-oracle", "t", oracle_env))
+local oracle_table = table.pack(oracle_table_fn())
+assert(oracle_table[1] == 2 and oracle_table[2] == 4 and oracle_table[3] == 6)
+local oracle_find_env = { find = string.find }
+local oracle_find_fn = assert(load("local first,last=find('gold coin','coin'); return first,last",
+  "=PUC-C-closure-oracle", "t", oracle_find_env))
+local oracle_find = table.pack(oracle_find_fn())
+assert(oracle_find[1] == 6 and oracle_find[2] == 9)
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -116,6 +127,46 @@ assert(bf == nil and berr2:find("binary chunks are not supported by interpreter 
 local mode_src = "return 1"
 local modef, modeerr = load(mode_src, "=mode", "b", {})
 assert(modef == nil and type(modeerr) == "string")
+local find_api = string.find
+local find_src = "local first, last = find('gold coin', 'coin'); return first, last"
+local find_env = { find = find_api }
+local find_fn = assert(load(find_src, "=runtime-ir-api", "t", find_env))
+assert(debug.getinfo(find_api).what == "C")
+local first, last = find_fn()
+assert(first == 6 and last == 9)
+local discard_find = assert(load("find('gold coin','coin'); return 1", "=runtime-ir-c-zero-result", "t", find_env))
+assert(discard_find() == 1)
+local bad_find_src = "local a,b=find('gold coin','['); return a,b"
+local bad_find = assert(load(bad_find_src, "=runtime-ir-c-error", "t", find_env))
+local cok, cerr = pcall(bad_find)
+assert(not cok and type(cerr) == "string")
+first, last = find_fn()
+assert(first == 6 and last == 9, "C-call error left the interpreter state damaged")
+local tail_env = { find = find_api }
+local tail_src = "SIDE = 1; return find('gold coin', 'coin')"
+local tail_fn, tail_err = load(tail_src, "=unsupported-variable-call", "t", tail_env)
+assert(tail_fn == nil and type(tail_err) == "string" and tail_env.SIDE == nil,
+  "variable-result/tail call was not rejected before effects")
+local variable_env = { find = find_api }
+local variable_src = "SIDE = 1; local value = select(1, find('gold coin', 'coin')); return value"
+local variable_fn, variable_err = load(variable_src, "=unsupported-variable-arity", "t", variable_env)
+assert(variable_fn == nil and type(variable_err) == "string" and variable_env.SIDE == nil,
+  "variable-arity/result call was not rejected before effects")
+local hidden_side_effect = false
+hidden_game_api = function() hidden_side_effect = true; return 99 end
+local missing_src = "local value = hidden_game_api(); return value"
+local missing = assert(load(missing_src, "=missing-api", "t", {}))
+local mok, merr = pcall(missing)
+assert(not mok and type(merr) == "string" and not hidden_side_effect,
+  "explicit environment leaked a global game API")
+local call_object_ran = false
+local callable_object = setmetatable({}, { __call = function() call_object_ran = true; return 1 end })
+local object_call_src = "local value = api(); return value"
+local object_call = assert(load(object_call_src, "=unsupported-call-object", "t", { api = callable_object }))
+local ook, oerr = pcall(object_call)
+assert(not ook and type(oerr) == "string" and not call_object_ran,
+  "experimental calls invoked an unapproved __call metamethod: " .. tostring(ook) .. " / " ..
+  tostring(oerr) .. " / ran=" .. tostring(call_object_ran))
 print("OK experimental source-to-LNCIR1 load")
 ]]
 

@@ -6,7 +6,7 @@ local OP = {
   LOADK=1, MOVE=2, ADD=3, SUB=4, MUL=5, DIV=6, IDIV=7, MOD=8,
   EQ=9, LT=10, LE=11, GETENV=12, SETENV=13, JMP=14,
   JMPIF=15, JMPIFNOT=16, SCRUB=17, RETURN=18, UNM=19,
-  NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24,
+  NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
 }
 
 local function fail(message)
@@ -78,6 +78,21 @@ function M.serialize(lowered)
   end
   if #ins == 0 or #ins > 65535 then fail("instruction count is outside supported bounds") end
 
+  -- lnc_call reserves two words beyond function+arguments for the normal
+  -- call window. Reserve that space in the serialized register window too.
+  for _, rec in ipairs(ins) do
+    local i = rec.ir
+    if i.op == "CALL" then
+      local base = u16(i.base, "call base")
+      local nargs = u16(i.nargs, "call argument count")
+      local nres = u16(i.nres, "call result count")
+      if base == 0 or nargs > 16 or nres > 8 then fail("call arity is outside supported bounds") end
+      if base + nargs + 2 > 4096 or base + nres > 4096 then fail("call register window is outside supported bounds") end
+      nregs = math.max(nregs, base + nargs + 2, base + nres)
+    end
+  end
+  if nregs > 4096 then fail("register count is outside supported bounds") end
+
   local chunks = { "LNCIR1\0\0", string.pack("<I2I2I4", nregs, #fn.consts, #ins) }
   for _, c in ipairs(fn.consts) do
     if c.kind == "nil" then chunks[#chunks + 1] = "\0"
@@ -107,6 +122,9 @@ function M.serialize(lowered)
     elseif op == "SETTABLE" then x, y, z = i.table, i.key, i.value
     elseif op == "GETFIELD" then x, y, imm = i.dst, i.obj, i.k - 1
     elseif op == "SETFIELD" then x, y, imm = i.obj, i.src, i.k - 1
+    elseif op == "CALL" then
+      x, y, z = i.base, i.nargs, i.nres
+      if y < 0 or z < 0 then fail("variable-arity calls are unsupported") end
     elseif op == "JMP" then imm = pc_by_block[i.target.id]
     elseif op == "JMPIF" or op == "JMPIFNOT" then
       x = i.cond

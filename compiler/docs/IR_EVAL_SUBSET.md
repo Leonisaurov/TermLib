@@ -47,19 +47,26 @@ targets. It roots its register window and environment in the existing
 `lnc_state`, enforces a step limit, and supports constant/move, numeric and
 comparison operations, environment reads/writes, branches, scrubs, and fixed
 returns. Table creation and field/index reads and writes use the existing
-runtime table primitives. Unsupported opcodes are rejected.
+runtime table primitives. CALL is supported only with statically fixed
+argument/result counts (at most 16 arguments and 8 results), using the
+existing state-local `lnc_call` path. Variable-result calls and TAILCALL are
+rejected during serialization. Unsupported opcodes are rejected.
 
 `run_jit_backend_tests.lua` tests two states, branch and environment behavior,
 exact integer division, repeated calls, and protected runtime errors against
 PUC Lua 5.4.9. `run_ir_load_tests.lua` exercises actual `load()` calls in a
 generated dynamic executable, including table construction, field/index
-updates, and a protected invalid-table error. It verifies unsupported source
-is rejected before effects and checks that loaded scripts do not invoke the
-CLI/CC wrappers or create chunk-cache shared objects.
+updates, fixed-arity C closure calls with 0/1/2 results, pcall recovery from a
+C error, empty explicit-environment lookup, and rejection of callable objects.
+It verifies unsupported/tail-call source is rejected before effects and
+checks that loaded scripts do not invoke the CLI/CC wrappers or create
+chunk-cache shared objects.
 
 This is an experimental subset, not a general interpreter, compatibility
 claim, or security sandbox. It does not support binary chunks, nested
-functions, loaded Lua function calls, general library calls, coroutines, or a
-capability/resource policy. Native is still the default policy. The
+functions, variable-result or tail calls, callable-object behavior,
+coroutines, or a capability/resource policy. A loaded function can call only
+closure values exposed in its explicit environment; this is API selection,
+not a security boundary. Native is still the default policy. The
 interpreter policy is accepted only by the explicitly opted-in experimental
 dynamic build.

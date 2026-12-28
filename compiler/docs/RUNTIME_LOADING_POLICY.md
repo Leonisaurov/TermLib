@@ -32,15 +32,19 @@ subset through the embedded fast frontend's `load-ir` dispatch. It serializes
 verified single-function lowered IR to LNCIR1, validates the complete payload
 before returning a GC-managed callable closure, and executes it in the same
 state and environment. Constant/move, arithmetic/comparison, control-flow,
-environment access, and ordinary table construction/field/index operations
-are supported. Nested functions, explicit call instructions, unsupported
-operations, and binary chunks are rejected. The loaded source is not emitted as native code
-and does not use the dynamic chunk cache. The prebuilt fast frontend module is
-still native code loaded by the Native Dynamic host; this experiment does not
-claim that loading the frontend itself is interpreter-free.
+environment access, ordinary table construction/field/index operations, and
+fixed-arity/fixed-result calls are supported. Variable-result calls,
+TAILCALL, nested functions, unsupported operations, and binary chunks are
+rejected. Calls resolve through the explicit environment supplied to `load`;
+an absent key does not fall through to the host globals. Call targets must be
+LuaNC or C function closures; callable objects and their `__call` handlers
+are not invoked. The loaded source is not emitted as native code and does not
+use the dynamic chunk cache. The prebuilt fast frontend module is still native
+code loaded by the Native Dynamic host; this experiment does not claim that
+loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement nested
-closures, function calls from loaded code, coroutine behavior, capability
+closures, variable-result/tail calls, callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
 continues to use the native compiler path.

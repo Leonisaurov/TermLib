@@ -56,6 +56,14 @@ static int policy_module(lnc_state *S, lnc_value *args, int nargs, lnc_value *ou
   return outcap > 0 ? 1 : 0;
 }
 
+static int fixed_call_count;
+static int fixed_game_add(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
+  fixed_call_count++;
+  if (nargs != 2 || outcap < 1) return 0;
+  out[0] = lnc_add(S, args[0], args[1]);
+  return 1;
+}
+
 static int is_policy_error(lnc_value v) {
   const char *msg = "dynamic code loading is disabled by policy";
   return v.tag == LNC_TSTR && ((lnc_str *)v.u.gc)->len == strlen(msg) &&
@@ -156,6 +164,7 @@ int main(int argc, char **argv) {
     int64_t wantdiv = argc > 7 ? strtoll(argv[7], NULL, 0) : -3074457345618258603LL;
     size_t first_ins = argc > 8 ? (size_t)strtoull(argv[8], NULL, 0) : 16;
     size_t table_first = argc > 11 ? (size_t)strtoull(argv[11], NULL, 0) : 0;
+    size_t call_first = argc > 13 ? (size_t)strtoull(argv[13], NULL, 0) : 0;
     lnc_pushroot(S1, env1);
     lnc_pushroot(S2, env2);
     lnc_setfield(S1, env1, lnc_newstr_c(S1, "VALUE"), lnc_intv(v1));
@@ -283,6 +292,49 @@ int main(int argc, char **argv) {
           if (tfn2.tag == LNC_TFUNC) lnc_poproot(S2);
         }
         free(tprog);
+      }
+      if (argc > 13) {
+        size_t clen = 0, at;
+        unsigned char *cprog = read_all(argv[12], &clen);
+        lnc_value cfn1, cfn2, ccall[4], cerr = lnc_nilv();
+        int cn1, cn2, saw_call = 0;
+        if (!cprog || call_first >= clen) ok = 0;
+        else {
+          lnc_setfield(S1, env1, lnc_newstr_c(S1, "game_add"), lnc_newcclosure(S1, fixed_game_add, 0));
+          lnc_setfield(S2, env2, lnc_newstr_c(S2, "game_add"), lnc_newcclosure(S2, fixed_game_add, 0));
+          fixed_call_count = 0;
+          cfn1 = lnc_ir_new_closure(S1, cprog, clen, env1, &cerr);
+          if (cfn1.tag == LNC_TFUNC) lnc_pushroot(S1, cfn1);
+          cfn2 = lnc_ir_new_closure(S2, cprog, clen, env2, &cerr);
+          if (cfn2.tag == LNC_TFUNC) lnc_pushroot(S2, cfn2);
+          ccall[0] = cfn1; cn1 = lnc_call(S1, ccall, 0, 1);
+          if (cn1 != 1 || ccall[0].tag != LNC_TINT || ccall[0].u.i != v1 + 4) ok = 0;
+          ccall[0] = cfn2; cn2 = lnc_call(S2, ccall, 0, 1);
+          if (cn2 != 1 || ccall[0].tag != LNC_TINT || ccall[0].u.i != v2 + 4 || fixed_call_count != 2) ok = 0;
+          for (at = call_first; at + 9 <= clen; at += 9) {
+            if (cprog[at] == LNC_IR_CALL) {
+              unsigned char *bad = (unsigned char *)malloc(clen);
+              if (!bad) ok = 0;
+              else {
+                memcpy(bad, cprog, clen); bad[at + 1] = bad[at + 2] = 0;
+                cerr = lnc_nilv();
+                if (lnc_ir_new_closure(S1, bad, clen, env1, &cerr).tag != LNC_TNIL || cerr.tag != LNC_TSTR || fixed_call_count != 2) ok = 0;
+                memcpy(bad, cprog, clen); bad[at + 3] = 17; bad[at + 4] = 0;
+                cerr = lnc_nilv();
+                if (lnc_ir_new_closure(S1, bad, clen, env1, &cerr).tag != LNC_TNIL || cerr.tag != LNC_TSTR || fixed_call_count != 2) ok = 0;
+                memcpy(bad, cprog, clen); bad[at + 5] = 9; bad[at + 6] = 0;
+                cerr = lnc_nilv();
+                if (lnc_ir_new_closure(S1, bad, clen, env1, &cerr).tag != LNC_TNIL || cerr.tag != LNC_TSTR || fixed_call_count != 2) ok = 0;
+                free(bad);
+              }
+              saw_call = 1; break;
+            }
+          }
+          if (!saw_call) ok = 0;
+          if (cfn1.tag == LNC_TFUNC) lnc_poproot(S1);
+          if (cfn2.tag == LNC_TFUNC) lnc_poproot(S2);
+        }
+        free(cprog);
       }
     }
     if (ok) puts("OK LNCIR1 runtime interpreter");
