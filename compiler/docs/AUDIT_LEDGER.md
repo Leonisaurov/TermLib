@@ -34,3 +34,10 @@
 - **Correction:** root the loaded function before allocating the replacement key. Also root reader-returned chunks before default chunk-name allocation, `loadfile` source before chunk-name allocation, and `dofile` source/stripped source across loader entry.
 - **Regression and validation:** the minimal fixture forces a syntax diagnostic (reading `diagnostics`), then checks valid source load, reader load, shebang `loadfile`, and `dofile`. At stress 1 the pre-fix branch fails with the exact `diagnostics` upvalue error; the fixed branch passes. Normal PUC 5.4.9 `run_dynamic_tests.lua` passes 7/7 after the source-root changes.
 - **Remaining:** the broad stress-1 suite has not been verified green. Before the source-root corrections it exposed a loadfile parse error (`/tmp/luanc-host-shebang.lua:1: unexpected symbol near '@'`), later reader/warm/cache failures, and the last full stress-1 run was stopped while the cold host exceeded the runner timeout. The minimal regression now covers those source handoffs; a complete stress-1 campaign remains open.
+
+## LNC-IR-EVAL-001 — isolated real evaluator subset
+
+- **Baseline:** new branch `feat/luanc-ir-interpreter-prototype`, based on corrected policy/source-root head `400132db1b4942fa2ec8132db614655cb338a8f6`.
+- **Implementation:** added an explicit lowered-IR evaluator in `ir/eval_subset.lua`: one root function, arithmetic, comparisons, environment access, basic control-flow, scrubs, returns, and a step limit. Unsupported instructions fail explicitly. It does not compile or load native code.
+- **Oracle:** `run_tests.lua` exercises independent environments, arithmetic/branch results against PUC Lua 5.4.9, and explicit unsupported-call rejection; 100/100 pass.
+- **Boundary:** this evaluator runs in the compiler's host Lua process and uses host Lua values. It does not share the C runtime's `lnc_value` heap, closures, or coroutines and is not the public interpreter policy. Details and remaining runtime requirements are in `docs/IR_EVAL_SUBSET.md`.
