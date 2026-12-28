@@ -62,6 +62,8 @@ local oracle_find_fn = assert(load("local first,last=find('gold coin','coin'); r
   "=PUC-C-closure-oracle", "t", oracle_find_env))
 local oracle_find = table.pack(oracle_find_fn())
 assert(oracle_find[1] == 6 and oracle_find[2] == 9)
+local oracle_hot = assert(load("return 19 + 23", "=PUC-tiered-JIT-oracle", "t", {}))
+assert(oracle_hot() == 42, "PUC Lua 5.4 tiered-JIT oracle mismatch")
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -178,7 +180,7 @@ local ook, oerr = pcall(object_call)
 assert(not ook and type(oerr) == "string" and not call_object_ran,
   "experimental calls invoked an unapproved __call metamethod: " .. tostring(ook) .. " / " ..
   tostring(oerr) .. " / ran=" .. tostring(call_object_ran))
-local hot = assert(load("local a = 19; local b = 23; return a + b", "=tiered-pure", "t", {}))
+local hot = assert(load("return 19 + 23", "=tiered-pure", "t", {}))
 local tier_name, tier_target = debug.getupvalue(hot, 5)
 if tier_name ~= nil then
   assert(tier_name == "jit" and tier_target == nil,
