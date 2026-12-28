@@ -234,6 +234,11 @@ local function recover_locked(prefix, manifest_rel, opts)
     action = "discarded_metadata"
   elseif phase == "committed" then
     action = "cleaned_committed"
+  elseif phase == "restored" then
+    -- Restoration completed before transient-tree cleanup began. A prior
+    -- cleanup may have removed some rollback copies, so replay must only
+    -- finish deleting remnants and must not inspect the install manifest.
+    action = "cleaned_rollback"
   elseif phase == "placing_new" and current_text ~= nil and current_text == (new_text or "") then
     -- Crash after the atomic manifest write, before cleanup.
     prune_paths(prefix, old_entries, manifest_rel)
@@ -250,10 +255,12 @@ local function recover_locked(prefix, manifest_rel, opts)
     restore_untracked(prefix, rollback)
     restore_old(prefix, rollback, old_entries)
     restore_manifest(prefix, manifest_rel, rollback, old_text)
+    util.write_file_atomic(util.join(rollback, "phase"), "restored\n")
     action = "rolled_back_placing_new"
   elseif phase == "moving_old" or phase == "uninstall_moving" then
     restore_old(prefix, rollback, old_entries)
     restore_manifest(prefix, manifest_rel, rollback, old_text)
+    util.write_file_atomic(util.join(rollback, "phase"), "restored\n")
     action = "rolled_back_" .. phase
   else
     error("unknown install transaction phase in " .. rollback .. ": " .. tostring(phase), 0)

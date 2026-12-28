@@ -183,11 +183,13 @@ t.describe("transactional distribution installer", function()
     t.ok(type(err) == "table" and err.simulated)
 
     local rollback = util.join(prefix, installer.ROLLBACK)
+    local managed_backup = util.join(rollback, "tree/b-managed/keep.txt")
     local remove_all = util.remove_all
     local interrupted = false
     util.remove_all = function(path, root)
       if path == rollback and not interrupted then
         interrupted = true
+        t.ok(os.remove(managed_backup), "cleanup deleted a rollback backup first")
         error("simulated recovery interruption before journal cleanup", 0)
       end
       return remove_all(path, root)
@@ -196,12 +198,14 @@ t.describe("transactional distribution installer", function()
     util.remove_all = remove_all
     t.not_ok(first_ok, "first recovery must stop after restoring files")
     t.ok(interrupted, "recovery reached the injected interruption")
+    t.eq(read(util.join(rollback, "phase")), "restored\n",
+      "cleanup-only phase is durable before transient deletion")
     t.eq(read(util.join(prefix, "a-user/keep.txt")), "user content\n")
     t.eq(read(util.join(prefix, "b-managed/keep.txt")), "old managed content\n")
     t.ok(util.exec("test -x " .. util.shell_quote(util.join(prefix, "b-managed/keep.txt"))),
       "old executable mode survives restoration")
 
-    t.eq(installer.recover(prefix, MANIFEST), "rolled_back_placing_new")
+    t.eq(installer.recover(prefix, MANIFEST), "cleaned_rollback")
     t.eq(read(util.join(prefix, MANIFEST)),
       "b-managed/keep.txt\n", "old manifest restored")
     t.eq(read(util.join(prefix, "a-user/keep.txt")), "user content\n",
