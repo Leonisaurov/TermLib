@@ -80,6 +80,12 @@ LuaJIT parity, and no speedup is claimed. Native default, explicit interpreter
 mode, and strict AOT remain separate. The explicit environment supplied to
 `load` is captured by both tiers, but it is not a security sandbox.
 
+The focused generated-host gate also runs three samples per policy using the
+same host, source, `os.clock()` measurements, and 100,000-call warm loop. It
+records load time, calls one through three (call three includes promotion in
+JIT mode), and warmed calls per second. Those are reproducibility measurements,
+not a claim that the JIT is faster.
+
 Capability control is a separate policy axis. A future allowlist should be
 constructed explicitly per state and should govern which host APIs/functions
 are reachable from loaded code. It must cover C functions and library tables,

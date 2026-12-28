@@ -96,6 +96,31 @@ if not built then report(false, "prebuild embedded fast frontend", T.readfile(wo
 elapsed("embedded fast frontend build", phase)
 
 local source = [[
+if os.getenv("LUANC_TIERED_BENCH") == "1" then
+  local loaded_source = string.sub("xreturn 19 + 23", 2)
+  local started = os.clock()
+  local fn = assert(load(loaded_source, "=tiered-bench", "t", {}))
+  local cold_load = os.clock() - started
+  local timings = {}
+  local value
+  for i = 1, 3 do
+    started = os.clock()
+    value = fn()
+    timings[i] = os.clock() - started
+  end
+  local iterations = 100000
+  started = os.clock()
+  local sum = 0
+  for i = 1, iterations do sum = sum + fn() end
+  local warm = os.clock() - started
+  assert(value == 42 and sum == 42 * iterations)
+  print(string.format(
+    "LUANC_TIERED_BENCH policy=%s cold_load_us=%.3f call1_us=%.3f call2_us=%.3f call3_us=%.3f warm_calls_per_sec=%.3f iterations=%d result=%d",
+    os.getenv("LUANC_LOAD_POLICY") or "native", cold_load * 1000000,
+    timings[1] * 1000000, timings[2] * 1000000, timings[3] * 1000000,
+    iterations / math.max(warm, 0.000001), iterations, value))
+  return
+end
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
 local src = "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
 local f1, e1 = load(src, "=runtime-ir-one", "t", env1)
@@ -264,6 +289,53 @@ if passed then
       " stderr=" .. jit_stderr .. " trace=" .. tostring(T.readfile(jit_trace)) ..
       " files=" .. tostring(T.readfile(work .. "/jit-files.out"))) or nil)
   all_passed = all_passed and jit_ok
+  if all_passed and not stress then
+    local bench_chunks = work .. "/tiered-bench-chunks"
+    local bench_trace = work .. "/tiered-bench.trace"
+    assert(T.run("mkdir -p " .. T.shquote(bench_chunks)))
+    local bench_outputs = {}
+    for _, policy in ipairs({ "interpreter", "jit" }) do
+      for sample = 1, 3 do
+        local bench_out = work .. string.format("/bench-%s-%d.out", policy, sample)
+        local bench_err = work .. string.format("/bench-%s-%d.err", policy, sample)
+        local debug = policy == "jit" and "LUANC_JIT_DEBUG=1 " or ""
+        local command = string.format(
+          "env -u LUANC_GCSTRESS LUANC_TIERED_BENCH=1 LUANC_LOAD_POLICY=%s %sLUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+          policy, debug, T.shquote(fastlib), T.shquote(runtime),
+          T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+          T.shquote(bench_trace), T.shquote(bench_chunks), T.shquote(host),
+          T.shquote(bench_out), T.shquote(bench_err))
+        local bench_ran, bench_runerr = T.run(command)
+        local measured = T.readfile(bench_out) or ""
+        local stderr = T.readfile(bench_err) or ""
+        local valid = bench_ran and measured:find("LUANC_TIERED_BENCH policy=" .. policy, 1, true) and
+          measured:find("iterations=100000", 1, true) and measured:find("result=42", 1, true)
+        if policy == "jit" then
+          valid = valid and stderr:find("tiered%-jit: promotion=ok") and
+            stderr:find("tiered%-jit: dispatch=native")
+        end
+        if not valid then
+          report(false, "same-clock tiered JIT timing sample " .. policy .. "/" .. sample,
+            tostring(bench_runerr) .. " output=" .. measured .. " stderr=" .. stderr)
+          all_passed = false
+          break
+        end
+        bench_outputs[#bench_outputs + 1] = measured:gsub("%s+$", "")
+      end
+      if not all_passed then break end
+    end
+    local trace_empty = not T.readfile(bench_trace)
+    local no_files = T.capture("find " .. T.shquote(bench_chunks) ..
+      " -type f -name '*.so' -print", work .. "/bench-files.out",
+      work .. "/bench-files.err", work .. "/bench-files.code") == "0" and
+      (T.readfile(work .. "/bench-files.out") or "") == ""
+    local bench_ok = all_passed and #bench_outputs == 6 and trace_empty and no_files
+    report(bench_ok, "same-clock interpreter and tiered JIT timing samples",
+      not bench_ok and ("trace=" .. tostring(T.readfile(bench_trace)) ..
+        " files=" .. tostring(T.readfile(work .. "/bench-files.out"))) or nil)
+    for _, measured in ipairs(bench_outputs) do io.write("  " .. measured .. "\n") end
+    all_passed = all_passed and bench_ok
+  end
   passed = all_passed
 end
 if os.getenv("LUANC_IR_KEEP") ~= "1" then T.run("rm -rf " .. T.shquote(work)) end
