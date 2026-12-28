@@ -19,12 +19,13 @@ local dce = require("luanc.optimize.dce")
 local cse = require("luanc.optimize.cse")
 local x64emit = require("luanc.backend.arm64.emit")
 local undump = require("luanc.backend.x64.undump")
+local serialize_lncir = require("luanc.ir.serialize_lncir")
 local prof = require("luanc.profile")
 
 local LOAD_PRE = "local _ENV = ... return function(...) "
 local LOAD_POST = "\nend\n"
 
-local function run_pipeline(source, chunkname, optimize, wrap, target_id, strip, source_kind, entry_mode)
+local function run_pipeline(source, chunkname, optimize, wrap, target_id, strip, source_kind, entry_mode, ir_mode)
   local text = wrap and (LOAD_PRE .. source .. LOAD_POST) or source
   local timed = prof.enabled()
   local function tm(name, fn)
@@ -123,6 +124,7 @@ local function run_pipeline(source, chunkname, optimize, wrap, target_id, strip,
       opts.entry_nup = #(root.upvalues or {})
     end
     lowered.mode = "dynamic"
+    if ir_mode then return tm("fast:lncir", function() return serialize_lncir.serialize(lowered) end) end
     return tm("fast:x64", function() return x64emit.emit(lowered, opts) end)
   end
   local ok, result = pcall(pipeline)
@@ -136,6 +138,11 @@ end
 
 local function compile_dispatch(op, a, b, c, d, e, f)
   diagnostics.set_style("reference")
+  if op == "load-ir" then
+    local source, chunkname, optimize = a, b, c
+    optimize = tonumber(optimize) or 1
+    return run_pipeline(source, chunkname, optimize, false, nil, false, 2, 1, true)
+  end
   if op == "undump" then
     local data = a
     local lowered, err = undump.translate(data)

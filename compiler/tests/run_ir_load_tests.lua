@@ -70,7 +70,15 @@ end)
 if not ok then report(false, "build native frontend CLI", tostring(err):gsub("\n.*$", "")); os.exit(1) end
 elapsed("native frontend build", phase)
 
-local fast_source = srcdir .. "/luanc/backend/x64/fastlib.lua"
+local arch_probe = io.popen("uname -m 2>/dev/null")
+local machine = os.getenv("LUANC_IR_TARGET") or (arch_probe and arch_probe:read("*l")) or "x86_64"
+if arch_probe then arch_probe:close() end
+local fast_target
+if machine == "aarch64" or machine == "arm64" then fast_target = "arm64"
+elseif machine == "x86_64" or machine == "amd64" then fast_target = "x64"
+else error("unsupported fast frontend target " .. tostring(machine)) end
+local fast_source = srcdir .. "/luanc/backend/" .. fast_target .. "/fastlib.lua"
+io.write("target  " .. machine .. " / " .. fast_target .. " fastlib\n")
 local timeout = os.getenv("LUANC_IR_BUILD_TIMEOUT") or "180"
 local cmd = table.concat({ "timeout " .. T.shquote(timeout), "env -u LUANC_GCSTRESS",
   "XDG_CACHE_HOME=" .. T.shquote(work .. "/cachehome"),
