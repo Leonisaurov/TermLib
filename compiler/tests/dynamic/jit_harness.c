@@ -155,6 +155,7 @@ int main(int argc, char **argv) {
     int64_t want2 = argc > 6 ? strtoll(argv[6], NULL, 0) : 7;
     int64_t wantdiv = argc > 7 ? strtoll(argv[7], NULL, 0) : -3074457345618258603LL;
     size_t first_ins = argc > 8 ? (size_t)strtoull(argv[8], NULL, 0) : 16;
+    size_t table_first = argc > 11 ? (size_t)strtoull(argv[11], NULL, 0) : 0;
     lnc_pushroot(S1, env1);
     lnc_pushroot(S2, env2);
     lnc_setfield(S1, env1, lnc_newstr_c(S1, "VALUE"), lnc_intv(v1));
@@ -244,6 +245,44 @@ int main(int argc, char **argv) {
           if (lnc_call(S1, call1, 0, 2) != 2 || call1[0].tag != LNC_TINT || call1[0].u.i != want1) ok = 0;
           free(zprog);
         }
+      }
+      if (argc > 11) {
+        size_t tlen = 0, at;
+        unsigned char *tprog = read_all(argv[10], &tlen);
+        lnc_value tfn1, tfn2, tcall[4], terr = lnc_nilv();
+        int tn1, tn2, saw_gettable = 0;
+        if (!tprog || table_first >= tlen) ok = 0;
+        else {
+          tfn1 = lnc_ir_new_closure(S1, tprog, tlen, env1, &terr);
+          if (tfn1.tag == LNC_TFUNC) lnc_pushroot(S1, tfn1);
+          tfn2 = lnc_ir_new_closure(S2, tprog, tlen, env2, &terr);
+          if (tfn2.tag == LNC_TFUNC) lnc_pushroot(S2, tfn2);
+          tcall[0] = tfn1; tn1 = lnc_call(S1, tcall, 0, 3);
+          if (tn1 != 3 || tcall[0].tag != LNC_TINT || tcall[0].u.i != v1 ||
+              tcall[1].tag != LNC_TINT || tcall[1].u.i != v1 * 2 ||
+              tcall[2].tag != LNC_TINT || tcall[2].u.i != v1 * 3) ok = 0;
+          tcall[0] = tfn2; tn2 = lnc_call(S2, tcall, 0, 3);
+          if (tn2 != 3 || tcall[0].tag != LNC_TINT || tcall[0].u.i != v2 ||
+              tcall[1].tag != LNC_TINT || tcall[1].u.i != v2 * 2 ||
+              tcall[2].tag != LNC_TINT || tcall[2].u.i != v2 * 3) ok = 0;
+          for (at = table_first; at + 9 <= tlen; at += 9) {
+            if (tprog[at] == LNC_IR_GETTABLE) {
+              unsigned char *bad = (unsigned char *)malloc(tlen);
+              if (!bad) ok = 0;
+              else {
+                memcpy(bad, tprog, tlen); bad[at + 1] = bad[at + 2] = 0;
+                terr = lnc_nilv();
+                if (lnc_ir_new_closure(S1, bad, tlen, env1, &terr).tag != LNC_TNIL || terr.tag != LNC_TSTR) ok = 0;
+                free(bad);
+              }
+              saw_gettable = 1; break;
+            }
+          }
+          if (!saw_gettable || lnc_getfield(S1, env1, lnc_newstr_c(S1, "SIDE")).tag != LNC_TNIL) ok = 0;
+          if (tfn1.tag == LNC_TFUNC) lnc_poproot(S1);
+          if (tfn2.tag == LNC_TFUNC) lnc_poproot(S2);
+        }
+        free(tprog);
       }
     }
     if (ok) puts("OK LNCIR1 runtime interpreter");

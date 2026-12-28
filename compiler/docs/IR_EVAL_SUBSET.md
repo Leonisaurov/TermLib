@@ -46,18 +46,20 @@ constant sizes, opcodes, registers, return ranges, and both conditional branch
 targets. It roots its register window and environment in the existing
 `lnc_state`, enforces a step limit, and supports constant/move, numeric and
 comparison operations, environment reads/writes, branches, scrubs, and fixed
-returns. Unsupported opcodes are rejected.
+returns. Table creation and field/index reads and writes use the existing
+runtime table primitives. Unsupported opcodes are rejected.
 
 `run_jit_backend_tests.lua` tests two states, branch and environment behavior,
 exact integer division, repeated calls, and protected runtime errors against
 PUC Lua 5.4.9. `run_ir_load_tests.lua` exercises actual `load()` calls in a
-generated dynamic executable, using a prebuilt fast frontend. It verifies
-unsupported source is rejected before effects and checks that loaded scripts
-do not invoke the CLI/CC wrappers or create chunk-cache shared objects.
+generated dynamic executable, including table construction, field/index
+updates, and a protected invalid-table error. It verifies unsupported source
+is rejected before effects and checks that loaded scripts do not invoke the
+CLI/CC wrappers or create chunk-cache shared objects.
 
 This is an experimental subset, not a general interpreter, compatibility
 claim, or security sandbox. It does not support binary chunks, nested
-functions, loaded Lua function calls, general tables, coroutines, or a
+functions, loaded Lua function calls, general library calls, coroutines, or a
 capability/resource policy. Native is still the default policy. The
 interpreter policy is accepted only by the explicitly opted-in experimental
 dynamic build.

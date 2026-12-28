@@ -86,6 +86,17 @@ assert(a == 9 and b == -3002399751580331 and env1.ANSWER == 3)
 local c, d = f2()
 assert(c == 7 and d == -3002399751580331 and env2.ANSWER == 6)
 assert(select(1, f1()) == 9 and env1.ANSWER == 3)
+local table_src = "local t = { score = VALUE }; t.extra = VALUE * 2; t[1] = t.score + t.extra; return t.score, t.extra, t[1]"
+local t1 = assert(load(table_src, "=runtime-ir-table-one", "t", env1))
+local t2 = assert(load(table_src, "=runtime-ir-table-two", "t", env2))
+local s1, e1, i1 = t1()
+local s2, e2, i2 = t2()
+assert(s1 == 2 and e1 == 4 and i1 == 6)
+assert(s2 == 5 and e2 == 10 and i2 == 15)
+local badtable = assert(load("local n = 1; return n.missing", "=runtime-ir-table-error", "t", {}))
+local btok, bterr = pcall(badtable)
+assert(not btok and type(bterr) == "string")
+assert(select(3, t1()) == 6, "valid table closure failed after protected table error")
 local side = {}
 local unsupported_src = "SIDE = 1; local function nested() return 4 end; return nested()"
 local bad, berr = load(unsupported_src, "=unsupported", "t", side)

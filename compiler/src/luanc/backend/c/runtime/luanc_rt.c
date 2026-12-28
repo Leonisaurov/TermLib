@@ -5321,6 +5321,12 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
       if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_UNM) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
+    } else if (op == LNC_IR_NEWTABLE) {
+      if (x == 0 || x >= nregs) goto invalid;
+    } else if (op == LNC_IR_GETTABLE || op == LNC_IR_SETTABLE) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
+    } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
     } else goto invalid;
   }
   if (S->stacktop + nregs > S->stacksize) { why = "LNCIR1 register stack overflow"; goto invalid; }
@@ -5358,6 +5364,19 @@ int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
       lnc_pushroot(S, key);
       if (op == LNC_IR_GETENV) regs[x] = lnc_getfield(S, regs[0], key);
       else lnc_setfield(S, regs[0], key, regs[x]);
+      lnc_poproot(S);
+    } else if (op == LNC_IR_NEWTABLE) {
+      regs[x] = lnc_newtable(S);
+    } else if (op == LNC_IR_GETTABLE) {
+      regs[x] = lnc_gettable(S, regs[y], regs[z]);
+    } else if (op == LNC_IR_SETTABLE) {
+      lnc_settable(S, regs[x], regs[y], regs[z]);
+    } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {
+      size_t cp = cpos[imm];
+      if (!lnc_ir_constant(program, len, &cp, S, &key)) { why = "invalid LNCIR1 field key"; status = -1; break; }
+      lnc_pushroot(S, key);
+      if (op == LNC_IR_GETFIELD) regs[x] = lnc_getfield(S, regs[y], key);
+      else lnc_setfield(S, regs[x], key, regs[y]);
       lnc_poproot(S);
     } else if (op == LNC_IR_JMP) { pc = imm; continue; }
     else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
@@ -5482,6 +5501,12 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
       if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_UNM) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
+    } else if (op == LNC_IR_NEWTABLE) {
+      if (x == 0 || x >= nregs) goto invalid;
+    } else if (op == LNC_IR_GETTABLE || op == LNC_IR_SETTABLE) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
+    } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
     } else goto invalid;
   }
   return 1;

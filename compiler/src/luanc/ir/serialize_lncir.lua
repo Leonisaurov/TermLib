@@ -6,6 +6,7 @@ local OP = {
   LOADK=1, MOVE=2, ADD=3, SUB=4, MUL=5, DIV=6, IDIV=7, MOD=8,
   EQ=9, LT=10, LE=11, GETENV=12, SETENV=13, JMP=14,
   JMPIF=15, JMPIFNOT=16, SCRUB=17, RETURN=18, UNM=19,
+  NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24,
 }
 
 local function fail(message)
@@ -99,10 +100,13 @@ function M.serialize(lowered)
            op == "IDIV" or op == "MOD" or op == "EQ" or op == "LT" or op == "LE" then
       x, y, z = i.dst, i.a, i.b
     elseif op == "UNM" then x, y = i.dst, i.src or i.a
-    elseif op == "GETFIELD" and i.obj == 0 then
-      x, imm, op = i.dst, i.k - 1, "GETENV"
-    elseif op == "SETFIELD" and i.obj == 0 then
-      x, imm, op = i.src, i.k - 1, "SETENV"
+    elseif op == "GETFIELD" and i.obj == 0 then x, imm, op = i.dst, i.k - 1, "GETENV"
+    elseif op == "SETFIELD" and i.obj == 0 then x, imm, op = i.src, i.k - 1, "SETENV"
+    elseif op == "NEWTABLE" then x = i.dst
+    elseif op == "GETTABLE" then x, y, z = i.dst, i.obj, i.key
+    elseif op == "SETTABLE" then x, y, z = i.table, i.key, i.value
+    elseif op == "GETFIELD" then x, y, imm = i.dst, i.obj, i.k - 1
+    elseif op == "SETFIELD" then x, y, imm = i.obj, i.src, i.k - 1
     elseif op == "JMP" then imm = pc_by_block[i.target.id]
     elseif op == "JMPIF" or op == "JMPIFNOT" then
       x = i.cond

@@ -31,8 +31,10 @@ The current interpreter policy is experimental and supports a narrow source
 subset through the embedded fast frontend's `load-ir` dispatch. It serializes
 verified single-function lowered IR to LNCIR1, validates the complete payload
 before returning a GC-managed callable closure, and executes it in the same
-state and environment. Nested functions, calls, unsupported operations, and
-binary chunks are rejected. The loaded source is not emitted as native code
+state and environment. Constant/move, arithmetic/comparison, control-flow,
+environment access, and ordinary table construction/field/index operations
+are supported. Nested functions, explicit call instructions, unsupported
+operations, and binary chunks are rejected. The loaded source is not emitted as native code
 and does not use the dynamic chunk cache. The prebuilt fast frontend module is
 still native code loaded by the Native Dynamic host; this experiment does not
 claim that loading the frontend itself is interpreter-free.
