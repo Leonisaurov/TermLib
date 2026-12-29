@@ -9,15 +9,19 @@ what is verified today, not a promise.
 `e6b38daec08d1b3701821152d9afc0d6141c5565`): LNCIR1 supports validated
 lexical capture chains through depth 8, including shared parent-upvalue cells
 and fixed-argument register setup; depth-9 and malformed nested descriptors
-fail before effects. With official PUC Lua 5.4.9, generated x64 host tests
-passed normal and full `LUANC_GCSTRESS=1`; the C/JIT harness passed 7/7 in
-both modes, including a malformed grandchild capture test, 23 direct JIT
-programs and 15 malformed blobs. Focused vararg/open-result C checks passed
-normal and stress. Strict AOT audit passed with no Lua VM or opcode dispatch.
-These local results do not qualify the new code on ARM64 yet; the dedicated
-native Termux PRoot job is configured for the feature branch and awaits its
-push. Next semantic milestone: general variable-result calls beyond the
-existing final-return suffix.
+fail before effects. Official PUC Lua 5.4.9 generated-host tests passed normal
+and full `LUANC_GCSTRESS=1`; the C/JIT harness passed 7/7 in both modes,
+including malformed grandchild capture rejection, 23 direct JIT programs and
+15 malformed blobs. Focused vararg/open-result C checks passed normal and
+stress. Strict AOT audit passed with no Lua VM or opcode dispatch. Exact code
+commit `cc7893b654aa2d3fc7c2465f666b0d5791d8c59c` passed x86-64 CI run
+`52440583470` and native ARM64 Termux PRoot CI run `52440583546`. ARM used
+Termux Lua 5.4.9, clang 21.1.8 targeting `aarch64-unknown-linux-android24`,
+and `/system/bin/linker64` on a Linux aarch64 runner with forced PRoot; the
+Termux Runtime source was pinned at `0317fa618432d7350f2f2d7a4bc941144cde5643`.
+This is not physical-device or SELinux sandbox qualification. Next semantic
+milestone: general variable-result calls beyond the existing final-return
+suffix.
 
 **G14 stabilization, performance and portability checkpoint** (branch
 `feat/lua-native-compiler`): the direct x86-64 Native Dynamic JIT is

@@ -22,13 +22,18 @@ Read this first if you continue the work in a new session.
   stress, including 23 JIT programs, 15 malformed blob mutations, and a
   malformed grandchild capture rejected before effects. Focused vararg/open
   call C gate passed normal and stress; strict AOT audit passed with no VM or
-  opcode dispatch. These are local x86-64 results; native ARM64 PRoot CI for
-  this branch is configured and pending the branch push.
-- The prior ARM64 PRoot result at base `e6b38da` remains evidence only for that
-  earlier candidate. No claim is made here until the new branch's target job
-  reports its exact Termux Lua/Bionic versions and outcome. Next semantic
-  milestone: general variable-result calls outside the existing final-return
-  suffix, after checking/open-result count and error behavior against PUC 5.4.
+  opcode dispatch. Exact code commit `cc7893b654aa2d3fc7c2465f666b0d5791d8c59c`
+  passed x86-64 PUC Lua 5.4.9 CI run `52440583470`, job `162222365981`, and
+  native ARM64 Termux PRoot CI run `52440583546`, job `162222366471`.
+  ARM qualification used Termux `lua54` 5.4.9, clang 21.1.8 targeting
+  `aarch64-unknown-linux-android24`, and `/system/bin/linker64`; the runner was
+  Linux aarch64 with the forced PRoot backend and pinned Termux Runtime source
+  `0317fa618432d7350f2f2d7a4bc941144cde5643`. Both jobs passed generated-host
+  normal/stress and strict AOT; ARM also passed the full C/JIT normal/stress
+  gate. This is native ARM64 Linux-hosted PRoot execution, not a physical
+  Android device or SELinux sandbox qualification. Next semantic milestone:
+  general variable-result calls outside the existing final-return suffix,
+  after checking result counts and error behavior against PUC 5.4.
 
 ## G14 continuation - stabilization, AArch64, bounded cache and performance
 
