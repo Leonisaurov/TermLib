@@ -12,7 +12,7 @@ local OP = {
   RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
-  SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41,
+  SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
 }
 
 local function fail(message)
@@ -149,12 +149,12 @@ function M.serialize(lowered)
   if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
     fail("fixed parameter window is outside supported bounds")
   end
-  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_list_calls, open_list_varargs, consumed_calls = {}, {}, {}, {}, {}, {}, {}
-  -- Fixed-count top-level vararg reads have statically bounded register
-  -- windows. Open results are supported as direct final returns, as the final
-  -- argument suffix of a fixed-result call, and in the same suffix when the
-  -- outer call is the returned call. Only that recognized TAILCALL shape is
-  -- serialized; this opcode does not implement frame-replacing tail calls.
+  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_arg_vararg_tailreturns, open_list_calls, open_list_varargs, consumed_calls = {}, {}, {}, {}, {}, {}, {}, {}
+  -- Fixed-count vararg reads have statically bounded register windows and
+  -- start after fn.params. Open results are supported as direct final returns,
+  -- as the final argument suffix of a fixed-result call, and in the same suffix
+  -- when the outer call is returned. The recognized TAILCALL encodings below
+  -- do not implement frame-replacing tail calls.
   -- Fold the adjacent VARARG(-1)/RETURN(-1) pair into one runtime opcode so
   -- the interpreter can copy the incoming argument window without inventing
   -- general dynamic-top/register semantics.
@@ -164,15 +164,18 @@ function M.serialize(lowered)
       if i.op == "VARARG" then
         if i.n == -1 then
           local ret = block.instrs[at + 1]
-          if ret and ret.op == "SETLIST" and ret.count == -1 and
+          if fn.params > 1023 then
+            fail("open vararg parameter offset exceeds supported bounds")
+          elseif ret and ret.op == "SETLIST" and ret.count == -1 and
              i.dst >= ret.base and i.dst - ret.base <= 49 then
-            if fn.params ~= 0 then
-              fail("open vararg table-list suffix currently requires a zero-fixed-parameter function")
-            end
             open_list_varargs[ret] = { vararg = i, prefix = i.dst - ret.base }
             open_varargs[i] = true
           elseif ret and ret.op == "RETURN" and ret.n == -1 and ret.base <= i.dst then
             return_varargs[ret] = i
+            open_varargs[i] = true
+          elseif ret and ret.op == "TAILCALL" and ret.nargs == -1 and
+                 i.dst > ret.base and i.dst - ret.base - 1 <= 15 then
+            open_arg_vararg_tailreturns[ret] = { vararg = i, prefix = i.dst - ret.base - 1 }
             open_varargs[i] = true
           else
             fail("open varargs are supported only as a final open return or final table-list suffix")
@@ -267,6 +270,14 @@ function M.serialize(lowered)
         if callbase + nargs + 2 > 4096 or callbase + nres > 4096 then fail("call register window is outside supported bounds") end
         nregs = math.max(nregs, callbase + nargs + 2, callbase + nres)
       end
+    elseif i.op == "TAILCALL" and open_arg_vararg_tailreturns[i] then
+      local rec = open_arg_vararg_tailreturns[i]
+      local callbase = u16(i.base, "tail-return call base") + roff
+      if callbase == 0 or rec.prefix > 15 or callbase + rec.prefix + 18 > 4096 or
+         rec.vararg.dst + roff ~= callbase + rec.prefix + 1 or i.nargs ~= -1 then
+        fail("open vararg tail-return is outside the bounded call window")
+      end
+      nregs = math.max(nregs, callbase + rec.prefix + 18)
     elseif i.op == "TAILCALL" and open_arg_tailreturns[i] then
       local rec = open_arg_tailreturns[i]
       local callbase = u16(i.base, "tail-return call base") + roff
@@ -362,10 +373,15 @@ function M.serialize(lowered)
         if y < 0 or z < 0 then fail("variable-arity calls are unsupported") end
       end
     elseif op == "TAILCALL" then
-      local openarg = open_arg_tailreturns[i]
-      if not openarg then fail("TAILCALL is unsupported") end
-      x, y, z, imm, op = i.base + roff, openarg.prefix, openarg.inner.nargs,
-        openarg.one and 1 or 0, "CALLTAILRETURN"
+      local openva = open_arg_vararg_tailreturns[i]
+      if openva then
+        x, y, z, imm, op = i.base + roff, openva.prefix, fn.params, 0, "CALLTAILVARARGS"
+      else
+        local openarg = open_arg_tailreturns[i]
+        if not openarg then fail("TAILCALL is unsupported") end
+        x, y, z, imm, op = i.base + roff, openarg.prefix, openarg.inner.nargs,
+          openarg.one and 1 or 0, "CALLTAILRETURN"
+      end
     elseif op == "SETLIST" then
       local openlist = open_list_calls[i]
       local openva = open_list_varargs[i]
@@ -374,7 +390,7 @@ function M.serialize(lowered)
         z, imm, op = openlist.prefix + openlist.inner.nargs * 256, i.start, "SETLISTCALL"
       elseif openva then
         x, y, z, imm, op = i.table + roff, openva.vararg.dst + roff,
-          openva.prefix, i.start, "SETLISTVARARGS"
+          openva.prefix + fn.params * 64, i.start, "SETLISTVARARGS"
       elseif i.count >= 0 then
         x, y, z, imm = i.table + roff, i.base + roff, i.count, i.start
       else
@@ -393,7 +409,7 @@ function M.serialize(lowered)
       x, imm = i.dst + roff, ci
     elseif op == "VARARG" then
       if i.n < 0 then fail("unsupported open vararg instruction") end
-      x, imm, op = i.dst + roff, i.n, "VARARGFIXED"
+      x, y, imm, op = i.dst + roff, fn.params, i.n, "VARARGFIXED"
     elseif op == "JMP" then imm = pc_by_block[i.target.id] + prelude_n
     elseif op == "JMPIF" or op == "JMPIFNOT" then
       x = i.cond + roff
@@ -407,7 +423,7 @@ function M.serialize(lowered)
         local va = return_varargs[i]
         if va then
           if va.dst < i.base then fail("invalid open vararg return") end
-          y, op = va.dst - i.base, "RETURNVARARGS"
+          y, z, op = va.dst - i.base, fn.params, "RETURNVARARGS"
         elseif not return_calls[i] then
           fail("invalid open variable-result return")
         end

@@ -79,6 +79,16 @@ static int tail_return_outer(lnc_state *S, lnc_value *args, int nargs,
   return outcap > 0 ? 1 : 0;
 }
 
+static int open_vararg_call_count;
+static int open_vararg_echo(lnc_state *S, lnc_value *args, int nargs,
+                            lnc_value *out, int outcap) {
+  int i;
+  (void)S;
+  open_vararg_call_count++;
+  for (i = 0; i < nargs && i < outcap; i++) out[i] = args[i];
+  return nargs;
+}
+
 static int run_ir_vararg(void) {
   /* SETENV allocates/looks up the key before RETURNVARARGS forwards args.
    * Arguments passed through C arrays must stay GC-rooted across that work. */
@@ -305,37 +315,37 @@ static int run_ir_vararg(void) {
       call1[2].tag != LNC_TNIL || call1[3].tag != LNC_TNIL)) ok = 0;
   {
     static const unsigned char fixed_program[] = {
-      'L','N','C','I','R','1',0,0, 4,0, 0,0, 2,0,0,0,
-      LNC_IR_VARARGFIXED, 1,0, 0,0, 0,0, 3,0,
-      LNC_IR_RETURN, 1,0, 0,0, 0,0, 3,0
+      'L','N','C','I','R','1',0,0, 7,0, 0,0, 3,0,0,0,
+      LNC_IR_ARGFIXED, 1,0, 0,0, 0,0, 2,0,
+      LNC_IR_VARARGFIXED, 3,0, 2,0, 0,0, 3,0,
+      LNC_IR_RETURN, 3,0, 0,0, 0,0, 3,0
     };
     unsigned char malformed[sizeof fixed_program];
-    lnc_value fixed1, fixed2, short_call[4], empty_call[4], extra_call[6], rejected;
+    lnc_value fixed1, fixed2, short_call[5], empty_call[5], extra_call[7], rejected;
     memcpy(malformed, fixed_program, sizeof malformed);
-    malformed[23] = 4; /* x=1, imm=4 exceeds the four-register window. */
+    malformed[32] = 6; malformed[33] = 0; /* VARARGFIXED destination count exceeds frame. */
     rejected = lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err);
     if (rejected.tag != LNC_TNIL || err.tag != LNC_TSTR) ok = 0;
     fixed1 = lnc_ir_new_closure(S1, fixed_program, sizeof fixed_program, env1, &err);
     fixed2 = lnc_ir_new_closure(S2, fixed_program, sizeof fixed_program, env2, &err);
     if (fixed1.tag == LNC_TFUNC) lnc_pushroot(S1, fixed1); else ok = 0;
     if (fixed2.tag == LNC_TFUNC) lnc_pushroot(S2, fixed2); else ok = 0;
-    short_call[0] = fixed1; short_call[1] = lnc_newstr_c(S1, "only-one");
+    short_call[0] = fixed1; short_call[1] = lnc_newstr_c(S1, "fixed"); short_call[2] = lnc_intv(99);
     lnc_pushroot(S1, short_call[1]);
-    empty_call[0] = fixed2;
+    empty_call[0] = fixed2; empty_call[1] = lnc_intv(1);
     extra_call[0] = fixed1; extra_call[1] = lnc_intv(11); extra_call[2] = lnc_nilv();
     extra_call[3] = lnc_intv(33); extra_call[4] = lnc_newstr_c(S1, "extra");
     lnc_pushroot(S1, extra_call[4]);
     {
-      int short_n = lnc_call(S1, short_call, 1, 3);
-      int empty_n = lnc_call(S2, empty_call, 0, 3);
+      int short_n = lnc_call(S1, short_call, 2, 3);
+      int empty_n = lnc_call(S2, empty_call, 1, 3);
       int extra_n = lnc_call(S1, extra_call, 4, 3);
-      if (ok && (short_n != 3 || !result_string_is(short_call[0], "only-one") ||
+      if (ok && (short_n != 3 || short_call[0].tag != LNC_TNIL ||
           short_call[1].tag != LNC_TNIL || short_call[2].tag != LNC_TNIL || empty_n != 3 ||
           empty_call[0].tag != LNC_TNIL || empty_call[1].tag != LNC_TNIL ||
           empty_call[2].tag != LNC_TNIL || extra_n != 3 ||
-          extra_call[0].tag != LNC_TINT || extra_call[0].u.i != 11 ||
-          extra_call[1].tag != LNC_TNIL || extra_call[2].tag != LNC_TINT ||
-          extra_call[2].u.i != 33)) {
+          extra_call[0].tag != LNC_TINT || extra_call[0].u.i != 33 ||
+          !result_string_is(extra_call[1], "extra") || extra_call[2].tag != LNC_TNIL)) {
         fprintf(stderr, "varargfixed n=%d/%d/%d short=%d(%.*s),%d,%d empty=%d,%d,%d extra=%d:%lld,%d,%d:%lld\n",
           short_n, empty_n, extra_n, short_call[0].tag,
           short_call[0].tag == LNC_TSTR ? (int)((lnc_str *)short_call[0].u.gc)->len : 0,
@@ -350,6 +360,56 @@ static int run_ir_vararg(void) {
     lnc_poproot(S1); lnc_poproot(S1);
     if (fixed1.tag == LNC_TFUNC) lnc_poproot(S1);
     if (fixed2.tag == LNC_TFUNC) lnc_poproot(S2);
+  }
+  {
+    /* A final returned call forwards the vararg suffix after one fixed input;
+     * malformed offset metadata must reject before the prior SETENV. */
+    static const unsigned char param_call_program[] = {
+      'L','N','C','I','R','1',0,0, 20,0, 3,0, 4,0,0,0,
+      4,4,0,'S','I','D','E',
+      2,1,0,0,0,0,0,0,0,
+      4,3,0,'a','p','i',
+      LNC_IR_LOADK, 4,0, 0,0, 0,0, 1,0,
+      LNC_IR_SETENV, 4,0, 0,0, 0,0, 0,0,
+      LNC_IR_GETENV, 2,0, 0,0, 0,0, 2,0,
+      LNC_IR_CALLTAILVARARGS, 2,0, 0,0, 1,0, 0,0
+    };
+    unsigned char malformed[sizeof param_call_program];
+    lnc_value api_key = lnc_newstr_c(S1, "api"), side_key = lnc_newstr_c(S1, "SIDE");
+    lnc_value api_fn, loaded, call[5], out[4];
+    lnc_value side;
+    size_t opcode_at = 0, i;
+    int n;
+    lnc_pushroot(S1, api_key);
+    lnc_pushroot(S1, side_key);
+    api_fn = lnc_newcclosure(S1, open_vararg_echo, 0);
+    lnc_pushroot(S1, api_fn);
+    lnc_setfield(S1, env1, api_key, api_fn);
+    lnc_poproot(S1); lnc_poproot(S1);
+    memcpy(malformed, param_call_program, sizeof malformed);
+    for (i = 38; i + 9 <= sizeof malformed; i += 9) {
+      if (malformed[i] == LNC_IR_CALLTAILVARARGS) { opcode_at = i; break; }
+    }
+    if (!opcode_at) ok = 0;
+    else { malformed[opcode_at + 5] = 0; malformed[opcode_at + 6] = 4; } /* offset 1024 */
+    open_vararg_call_count = 0;
+    if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || open_vararg_call_count != 0) ok = 0;
+    side = lnc_getfield(S1, env1, side_key);
+    if (side.tag != LNC_TNIL) ok = 0; /* Full validation precedes SETENV. */
+    loaded = lnc_ir_new_closure(S1, param_call_program, sizeof param_call_program, env1, &err);
+    if (loaded.tag != LNC_TFUNC) ok = 0;
+    if (loaded.tag == LNC_TFUNC) lnc_pushroot(S1, loaded);
+    call[0] = loaded; call[1] = lnc_newstr_c(S1, "fixed"); lnc_pushroot(S1, call[1]);
+    call[2] = lnc_intv(11); call[3] = lnc_nilv(); call[4] = lnc_intv(33);
+    n = ok ? lnc_call_into(S1, call, 4, -1, out, 4) : -1;
+    side = lnc_getfield(S1, env1, side_key);
+    if (n != 3 || out[0].tag != LNC_TINT || out[0].u.i != 11 ||
+        out[1].tag != LNC_TNIL || out[2].tag != LNC_TINT || out[2].u.i != 33 ||
+        side.tag != LNC_TINT || side.u.i != 1 || open_vararg_call_count != 1) ok = 0;
+    if (loaded.tag == LNC_TFUNC) lnc_poproot(S1);
+    lnc_poproot(S1); /* fixed string argument */
+    lnc_poproot(S1); lnc_poproot(S1); /* side_key and api_key */
   }
   if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
   if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);

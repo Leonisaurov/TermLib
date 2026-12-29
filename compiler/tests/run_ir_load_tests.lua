@@ -88,6 +88,26 @@ assert(oracle_fixed_values.n == 10 and oracle_fixed_values[1] == "oracle-fixed" 
 local oracle_fixed_short = table.pack(oracle_fixed_vararg("only"))
 assert(oracle_fixed_short.n == 7 and oracle_fixed_short[4] == "only" and
   oracle_fixed_short[5] == nil and oracle_fixed_short[6] == nil and oracle_fixed_short[7] == "only")
+local oracle_parameter_source = [=[
+local function copy(head, ...) return head, ... end
+local function forward(head, ...) return copy(head, ...) end
+local function list(head, ...) local t = { "prefix", head, ... }; return t[1],t[2],t[3],t[4] end
+local function one(head, ...) return (...) end
+return forward, list, one
+]=]
+local oracle_parameter_factory = assert(load(oracle_parameter_source,
+  "=PUC-fixed-parameter-vararg-oracle", "t", {}))
+local oracle_forward, oracle_list, oracle_one = oracle_parameter_factory()
+local oracle_shared = {}
+local oracle_parameter_values = table.pack(oracle_forward("head", 11, nil, oracle_shared))
+local oracle_list_values = table.pack(oracle_list("head", 11, nil, 33))
+assert(oracle_parameter_values.n == 4 and oracle_parameter_values[1] == "head" and
+  oracle_parameter_values[2] == 11 and oracle_parameter_values[3] == nil and
+  oracle_parameter_values[4] == oracle_shared and oracle_list_values.n == 4 and
+  oracle_list_values[1] == "prefix" and oracle_list_values[2] == "head" and
+  oracle_list_values[3] == 11 and oracle_list_values[4] == nil and
+  table.pack(oracle_one("head", 11, 33)).n == 1 and oracle_one("head", 11, 33) == 11,
+  "PUC Lua 5.4 fixed-parameter vararg oracle mismatch")
 local oracle_open_return = assert(load([=[
   local function outer(...) return ... end
   local function inner() return {}, "kept", nil, {} end
@@ -366,7 +386,7 @@ local fv_empty = table.pack(fixed1())
 assert(fv_empty.n == 6 and fv_empty[1] == "fixed-one" and fv_empty[4] == nil and
   fv_empty[5] == nil and fv_empty[6] == nil)
 local unsupported_vararg_env = {}
-local unsupported_vararg = load(string.sub("xSIDE = true; return select('#', ...)", 2),
+local unsupported_vararg = load(string.sub("xSIDE = true; local count = select('#', ...); return count", 2),
   "=runtime-ir-vararg-call", "t", unsupported_vararg_env)
 assert(unsupported_vararg == nil and not unsupported_vararg_env.SIDE,
   "unsupported local vararg use was not rejected before effects")
@@ -733,6 +753,73 @@ local qa, qb = parameter_probe(7, 8, 9)
 assert(pa == 7 and pb == nil and qa == 7 and qb == 8,
   "fixed parameter registers did not apply Lua nil-padding/truncation: " ..
   tostring(pa) .. "," .. tostring(pb) .. "; " .. tostring(qa) .. "," .. tostring(qb))
+do
+local parameter_vararg_source = [=[
+local function copy(head, ...)
+  return head, ...
+end
+local function forward(head, ...)
+  return copy(head, ...)
+end
+local function make_table(head, ...)
+  local t = { "prefix", head, ... }
+  return t[1], t[2], t[3], t[4], t[5]
+end
+local function first_only(head, ...)
+  return (...)
+end
+return forward, make_table, first_only
+]=]
+local parameter_env1, parameter_env2 = {}, {}
+local parameter_factory1 = assert(runtime_load(parameter_vararg_source,
+  "=runtime-ir-parameter-varargs-one", "t", parameter_env1))
+local parameter_factory2 = assert(runtime_load(parameter_vararg_source,
+  "=runtime-ir-parameter-varargs-two", "t", parameter_env2))
+local pf1, pt1, po1 = parameter_factory1()
+local pf2 = parameter_factory2()
+assert(debug.getinfo(pf1).what == "C" and debug.getinfo(pt1).what == "C" and
+  debug.getinfo(po1).what == "C" and debug.getinfo(pf2).what == "C",
+  "fixed-parameter vararg closures escaped the interpreter tier")
+local shared_parameter_value = {}
+local pvalues = table.pack(pf1("head", 11, nil, shared_parameter_value))
+local pzero = table.pack(pf1("head"))
+local pshort = table.pack(pf1())
+local ptable = table.pack(pt1("head", 11, nil, 33))
+local ptable_zero = table.pack(pt1("head"))
+local ptable_parenthesized = table.pack(po1("head", 11, 33))
+local pother = table.pack(pf2("other", false, nil))
+assert(pvalues.n == 4 and pvalues[1] == "head" and pvalues[2] == 11 and
+  pvalues[3] == nil and pvalues[4] == shared_parameter_value and pzero.n == 1 and pzero[1] == "head" and
+  pshort.n == 1 and pshort[1] == nil,
+  "fixed parameter plus open return lost offset, missing parameter, nil, or zero-vararg count")
+assert(ptable.n == 5 and ptable[1] == "prefix" and ptable[2] == "head" and
+  ptable[3] == 11 and ptable[4] == nil and ptable[5] == 33 and
+  ptable_zero.n == 5 and ptable_zero[1] == "prefix" and ptable_zero[2] == "head" and
+  ptable_zero[3] == nil and ptable_zero[4] == nil and ptable_zero[5] == nil and
+  ptable_parenthesized.n == 1 and ptable_parenthesized[1] == 11,
+  "fixed parameter open table suffix or parenthesized one-result adjustment failed: " ..
+  tostring(ptable.n) .. "/" .. tostring(ptable_zero.n) .. "/" .. tostring(ptable_parenthesized.n) .. ":" ..
+  tostring(ptable_parenthesized[1]))
+assert(pother.n == 3 and pother[1] == "other" and pother[2] == false and pother[3] == nil,
+  "fixed-parameter varargs crossed interpreter environments")
+local overflow_env = { SIDE = 0 }
+local overflow_factory = assert(runtime_load([=[
+local function copy(head, ...)
+  SIDE = SIDE + 1
+  return head, ...
+end
+return function(head, ...) return copy(head, ...) end
+]=], "=runtime-ir-parameter-vararg-overflow", "t", overflow_env))
+local overflow_forward = overflow_factory()
+local too_many = {}
+for i = 1, 16 do too_many[i] = i end
+local overflow_ok, overflow_err = pcall(overflow_forward, "head", table.unpack(too_many, 1, 16))
+assert(debug.getinfo(overflow_forward).what == "C" and not overflow_ok and
+  type(overflow_err) == "string" and overflow_env.SIDE == 0,
+  "17th open call argument was not rejected before invoking the outer closure")
+assert(overflow_forward("head", 11, nil, 33) == "head" and overflow_env.SIDE == 1,
+  "bounded fixed-parameter open call did not recover after overflow")
+end
 local deep_parts = { "SIDE=1; " }
 for i = 1, 9 do deep_parts[#deep_parts + 1] = "local function f" .. i .. "() " end
 deep_parts[#deep_parts + 1] = "return 1; "
@@ -820,6 +907,7 @@ print("OK fixed-arity open-result calls")
 print("OK open-result call return composition")
 print("OK open-result final table-list expansion")
 print("OK open-vararg final table-list expansion")
+print("OK fixed-parameter vararg forwarding and table expansion")
 ]]
 
 phase = os.clock()
@@ -853,7 +941,8 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK fixed%-arity open%-result calls") and
   output:find("OK open%-result call return composition") and
   output:find("OK open%-result final table%-list expansion") and
-  output:find("OK open%-vararg final table%-list expansion") and no_tools and no_chunk_cache
+  output:find("OK open%-vararg final table%-list expansion") and
+  output:find("OK fixed%-parameter vararg forwarding and table expansion") and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
