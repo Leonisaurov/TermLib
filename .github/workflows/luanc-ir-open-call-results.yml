@@ -2,7 +2,7 @@ name: luanc-ir-open-call-results
 
 on:
   push:
-    branches: [feat/luanc-ir-open-call-results, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list]
+    branches: [feat/luanc-ir-open-call-results, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list]
 
 permissions:
   contents: read
@@ -34,6 +34,10 @@ jobs:
           env -u LUANC_GCSTRESS LUA=lua CC=cc LUANC_IR_SETLIST_ONLY=1 \
             lua compiler/tests/run_jit_backend_tests.lua
           env LUANC_GCSTRESS=1 LUA=lua CC=cc LUANC_IR_SETLIST_ONLY=1 \
+            lua compiler/tests/run_jit_backend_tests.lua
+          env -u LUANC_GCSTRESS LUA=lua CC=cc LUANC_IR_VARARG_SETLIST_ONLY=1 \
+            lua compiler/tests/run_jit_backend_tests.lua
+          env LUANC_GCSTRESS=1 LUA=lua CC=cc LUANC_IR_VARARG_SETLIST_ONLY=1 \
             lua compiler/tests/run_jit_backend_tests.lua
           env -u LUANC_GCSTRESS LUA=lua LUANC_IR_VARARG_ONLY=1 CC=cc \
             lua compiler/tests/run_jit_backend_tests.lua

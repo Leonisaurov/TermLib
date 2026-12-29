@@ -148,6 +148,46 @@ local oracle_zero_list = table.pack(assert(load([=[
   return t[1], t[2]
 ]=], "=PUC-zero-table-list", "t", {}))())
 assert(oracle_zero_list.n == 2 and oracle_zero_list[1] == "prefix" and oracle_zero_list[2] == nil)
+local oracle_vararg_list_source = [=[
+return function(...)
+  local function mark() SIDE = SIDE * 10 + 1; return "marked" end
+  local t = { tag = mark(), "prefix", ... }
+  return t[1], t[2], t[3], t[4], t[5], t[6], t.tag, SIDE, t[2] == SHARED
+end
+]=]
+local oracle_vararg_list_env = { SIDE = 0, SHARED = {} }
+local oracle_vararg_list_factory = assert(load(oracle_vararg_list_source,
+  "=PUC-open-vararg-table-list", "t", oracle_vararg_list_env))
+local oracle_vararg_list = oracle_vararg_list_factory()
+local oracle_vararg_list_values = table.pack(oracle_vararg_list(
+  oracle_vararg_list_env.SHARED, "kept", nil, {}, nil))
+assert(oracle_vararg_list_values.n == 9 and oracle_vararg_list_values[1] == "prefix" and
+  oracle_vararg_list_values[2] == oracle_vararg_list_env.SHARED and
+  oracle_vararg_list_values[3] == "kept" and oracle_vararg_list_values[4] == nil and
+  type(oracle_vararg_list_values[5]) == "table" and oracle_vararg_list_values[6] == nil and
+  oracle_vararg_list_values[7] == "marked" and oracle_vararg_list_values[8] == 1 and
+  oracle_vararg_list_values[9] == true)
+local oracle_vararg_list_zero = table.pack(oracle_vararg_list())
+assert(oracle_vararg_list_zero.n == 9 and oracle_vararg_list_zero[1] == "prefix" and
+  oracle_vararg_list_zero[2] == nil and oracle_vararg_list_zero[7] == "marked")
+local oracle_parenthesized_vararg_list = assert(load([=[
+  return function(...)
+    local t = { "prefix", (...) }
+    return t[1], t[2], t[3]
+  end
+]=], "=PUC-parenthesized-vararg-table-list", "t", {}))()
+local oracle_parenthesized_vararg_values = table.pack(oracle_parenthesized_vararg_list(11, 22))
+assert(oracle_parenthesized_vararg_values.n == 3 and oracle_parenthesized_vararg_values[1] == "prefix" and
+  oracle_parenthesized_vararg_values[2] == 11 and oracle_parenthesized_vararg_values[3] == nil)
+local oracle_vararg_boundary = assert(load([=[
+  return function(...) local t = { "prefix", ... }; return t[2], t[17] end
+]=], "=PUC-open-vararg-table-list-16", "t", {}))()
+local oracle_vararg_boundary_args = {}
+for i = 1, 16 do oracle_vararg_boundary_args[i] = i end
+local oracle_vararg_boundary_values = table.pack(oracle_vararg_boundary(
+  table.unpack(oracle_vararg_boundary_args, 1, 16)))
+assert(oracle_vararg_boundary_values.n == 2 and oracle_vararg_boundary_values[1] == 1 and
+  oracle_vararg_boundary_values[2] == 16)
 local oracle_closure_source = "local shared=0; local function inc() shared=shared+STEP; return shared end; local function read() return shared end; return inc,read"
 local oracle_make1 = assert(load(oracle_closure_source, "=PUC-ir-closure-one", "t", { STEP = 2 }))
 local oracle_make2 = assert(load(oracle_closure_source, "=PUC-ir-closure-two", "t", { STEP = 10 }))
@@ -421,6 +461,81 @@ assert(list_recovery.n == 9 and open_list_env1.SIDE == 1212 and list_recovery[2]
   "open table-list protected overflow damaged a later nested interpreter call")
 end
 open_table_list_tests()
+do
+local vararg_table_list_source = [=[
+return function(...)
+  local function mark() SIDE = SIDE * 10 + 1; return "marked" end
+  local t = { tag = mark(), "prefix", ... }
+  return t[1], t[2], t[3], t[4], t[5], t[6], t.tag, SIDE, t[2] == SHARED
+end
+]=]
+local vararg_table_list_env = { SIDE = 0, SHARED = {} }
+local vararg_table_list_factory1 = assert(runtime_load(vararg_table_list_source,
+  "=runtime-ir-open-vararg-table-list-one", "t", vararg_table_list_env))
+local vararg_table_list_env2 = { SIDE = 0, SHARED = {} }
+local vararg_table_list_factory2 = assert(runtime_load(vararg_table_list_source,
+  "=runtime-ir-open-vararg-table-list-two", "t", vararg_table_list_env2))
+local vararg_table_list1, vararg_table_list2 = vararg_table_list_factory1(), vararg_table_list_factory2()
+assert(debug.getinfo(vararg_table_list_factory1).what == "C" and
+  debug.getinfo(vararg_table_list1).what == "C" and debug.getinfo(vararg_table_list2).what == "C",
+  "open vararg table-list did not stay in interpreter closures")
+local vararg_table_values1 = table.pack(vararg_table_list1(
+  vararg_table_list_env.SHARED, "kept", nil, {}, nil))
+local vararg_table_values2 = table.pack(vararg_table_list2(vararg_table_list_env2.SHARED, "other"))
+assert(vararg_table_values1.n == 9 and vararg_table_values1[1] == "prefix" and
+  vararg_table_values1[2] == vararg_table_list_env.SHARED and vararg_table_values1[3] == "kept" and
+  vararg_table_values1[4] == nil and type(vararg_table_values1[5]) == "table" and
+  vararg_table_values1[6] == nil and vararg_table_values1[7] == "marked" and
+  vararg_table_values1[8] == 1 and vararg_table_values1[9] == true and
+  vararg_table_values2.n == 9 and vararg_table_values2[2] == vararg_table_list_env2.SHARED and
+  vararg_table_values2[3] == "other" and vararg_table_list_env.SIDE == 1 and
+  vararg_table_list_env2.SIDE == 1 and vararg_table_values1[5] ~= vararg_table_values2[5],
+  "open vararg table-list lost counts, nil holes, values, or state isolation")
+local vararg_table_zero = table.pack(vararg_table_list1())
+assert(vararg_table_zero.n == 9 and vararg_table_zero[1] == "prefix" and
+  vararg_table_zero[2] == nil and vararg_table_list_env.SIDE == 11,
+  "zero open varargs changed the fixed table prefix")
+local parenthesized_vararg_list = assert(runtime_load([=[
+  return function(...)
+    local t = { "prefix", (...) }
+    return t[1], t[2], t[3]
+  end
+]=], "=runtime-ir-parenthesized-vararg-table-list", "t", {}))()
+local parenthesized_vararg_values = table.pack(parenthesized_vararg_list(11, 22))
+assert(debug.getinfo(parenthesized_vararg_list).what == "C" and parenthesized_vararg_values.n == 3 and
+  parenthesized_vararg_values[1] == "prefix" and parenthesized_vararg_values[2] == 11 and
+  parenthesized_vararg_values[3] == nil,
+  "parenthesized vararg table-list did not adjust to one result")
+local vararg_table_boundary = assert(runtime_load(
+  "return function(...) local t={'prefix', ...}; return t[2], t[17] end",
+  "=runtime-ir-open-vararg-table-list-16", "t", {}))()
+local vararg_boundary_args = {}
+for i = 1, 16 do vararg_boundary_args[i] = i end
+local vararg_boundary_values = table.pack(vararg_table_boundary(table.unpack(vararg_boundary_args, 1, 16)))
+assert(debug.getinfo(vararg_table_boundary).what == "C" and vararg_boundary_values.n == 2 and
+  vararg_boundary_values[1] == 1 and vararg_boundary_values[2] == 16,
+  "16-vararg table-list boundary lost its final value")
+local vararg_overflow_env = { SIDE = 0, SHARED = {} }
+local vararg_overflow_factory = assert(runtime_load(vararg_table_list_source,
+  "=runtime-ir-open-vararg-table-list-overflow", "t", vararg_overflow_env))
+local vararg_overflow = vararg_overflow_factory()
+local unsupported_vararg_env = {}
+local vararg_overflow_chunk, vararg_overflow_error = runtime_load(
+  "SIDE=1; local function f(head, ...) local t={'prefix', ...}; return t[1] end; return f(1,2)",
+  "=runtime-ir-open-vararg-table-list-overflow-bound", "t", unsupported_vararg_env)
+assert(vararg_overflow_chunk == nil and type(vararg_overflow_error) == "string" and
+  unsupported_vararg_env.SIDE == nil,
+  "unsupported fixed-parameter/open-vararg window was not rejected at load")
+local vararg_overflow_ok, vararg_overflow_message = pcall(vararg_overflow,
+  vararg_overflow_env.SHARED, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p")
+assert(not vararg_overflow_ok and type(vararg_overflow_message) == "string" and
+  vararg_overflow_env.SIDE == 1,
+  "open vararg overflow did not fail before table-list write (after keyed field effects)")
+local vararg_recovery = table.pack(vararg_table_list1("recovered"))
+assert(vararg_recovery.n == 9 and vararg_recovery[2] == "recovered" and
+  vararg_table_list_env.SIDE == 111,
+  "protected open vararg overflow damaged interpreter recovery")
+end
 local badtable = assert(load("local n = 1; return n.missing", "=runtime-ir-table-error", "t", {}))
 local btok, bterr = pcall(badtable)
 assert(not btok and type(bterr) == "string")
@@ -704,6 +819,7 @@ print("OK experimental source-to-LNCIR1 load")
 print("OK fixed-arity open-result calls")
 print("OK open-result call return composition")
 print("OK open-result final table-list expansion")
+print("OK open-vararg final table-list expansion")
 ]]
 
 phase = os.clock()
@@ -736,7 +852,8 @@ local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   output:find("OK fixed%-arity open%-result calls") and
   output:find("OK open%-result call return composition") and
-  output:find("OK open%-result final table%-list expansion") and no_tools and no_chunk_cache
+  output:find("OK open%-result final table%-list expansion") and
+  output:find("OK open%-vararg final table%-list expansion") and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)

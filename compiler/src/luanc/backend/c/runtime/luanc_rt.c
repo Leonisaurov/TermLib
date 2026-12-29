@@ -5471,6 +5471,23 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       for (i = 0; i < nlist; i++) lnc_pushroot(S, list[i]);
       lnc_setlist(S, regs[x], (int)imm, list, nlist);
       for (i = 0; i < nlist; i++) lnc_poproot(S);
+    } else if (op == LNC_IR_SETLISTVARARGS) {
+      lnc_value list[65];
+      uint32_t prefix = (uint32_t)z;
+      uint32_t listbase = (uint32_t)y - prefix;
+      int nlist, i;
+      if (regs[x].tag != LNC_TTABLE)
+        lnc_runtime_error(S, "experimental IR open vararg table-list requires a table");
+      if (nargs > 16)
+        lnc_runtime_error(S, "LNCIR1 open table-list varargs exceed 16-value window");
+      nlist = (int)prefix + nargs;
+      if ((uint32_t)imm + (uint32_t)nlist > 65536u)
+        lnc_runtime_error(S, "LNCIR1 open vararg table-list index overflow");
+      for (i = 0; i < (int)prefix; i++) list[i] = regs[listbase + (uint32_t)i];
+      for (i = 0; i < nargs; i++) list[(int)prefix + i] = S->temp_roots[savedtemp + i];
+      for (i = 0; i < nlist; i++) lnc_pushroot(S, list[i]);
+      lnc_setlist(S, regs[x], (int)imm, list, nlist);
+      for (i = 0; i < nlist; i++) lnc_poproot(S);
     } else if (op == LNC_IR_GETTABLE) {
       regs[x] = lnc_gettable(S, regs[y], regs[z]);
     } else if (op == LNC_IR_SETTABLE) {
@@ -5783,6 +5800,9 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       uint32_t callnargs = (uint32_t)(z >> 8);
       if (prefix > 49 || callnargs > 16 || y < prefix || x == 0 || x >= nregs ||
           y == 0 || (uint32_t)y + callnargs + 2u > nregs || imm == 0) goto invalid;
+    } else if (op == LNC_IR_SETLISTVARARGS) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z > 49 || y < z ||
+          imm == 0 || (uint32_t)imm + z + 16u > 65536u) goto invalid;
     } else if (op == LNC_IR_GETTABLE || op == LNC_IR_SETTABLE) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
     } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {

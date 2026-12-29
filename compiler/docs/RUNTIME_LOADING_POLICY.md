@@ -49,8 +49,9 @@ by the parent closure, preserving shared mutation across sibling and descendant
 closures after each creating frame returns. Fixed arguments are copied into
 parameter registers with nil padding when fewer arguments are supplied.
 Captured `_ENV` uses the same cell and explicit load environment. Other vararg
-forms beyond fixed-count reads and final-return forwarding, open-argument
-expansion outside a final argument position, general TAILCALL, closure nesting deeper than eight levels,
+forms beyond fixed-count reads, final-return forwarding, and the bounded final
+table-list suffix documented below; open-argument expansion outside a final
+argument position, general TAILCALL, closure nesting deeper than eight levels,
 unsupported operations, and binary chunks are rejected. Open call results are
 supported when a fixed-arity call (at most 16 arguments) is the final return
 suffix, or when the final argument of a fixed-result outer call has an open
@@ -74,7 +75,15 @@ call (`{ "prefix", (inner()) }`) uses the fixed one-result path. Nil holes,
 trailing nils, and keyed fields evaluated before the final list suffix retain
 their Lua 5.4 behavior. If the final call returns more than 16 values, that
 call has already run, then the constructor errors before applying the list
-suffix. Open vararg suffixes and open results in other contexts remain
+suffix. A zero-fixed-parameter vararg function may use its open varargs as the
+final positional table-list suffix (`function(...) return { "prefix", ... }
+end`). At most 16 varargs and 49 fixed positional fields in that batch are
+accepted. The vararg values retain their actual count, including nil holes;
+zero varargs leave the fixed prefix intact. Parenthesized varargs use Lua's
+single-result adjustment. Functions with fixed parameters before `...` are
+rejected for this table-list form. If a call supplies more than 16 varargs,
+the function errors before writing the open suffix, after any earlier keyed
+field expressions have already run. Open varargs in other contexts remain
 unsupported. Calls resolve through
 the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
@@ -85,9 +94,9 @@ code loaded by the Native Dynamic host; this experiment does not claim that
 loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
-closures deeper than eight levels, variable-arity calls, open results
-outside final returns, final argument suffixes, and final positional table-list
-suffixes, general tail calls,
+closures deeper than eight levels, variable-arity calls outside the bounded
+final table-list vararg suffix, open results outside final returns, final
+argument suffixes, and final positional table-list suffixes, general tail calls,
 callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode

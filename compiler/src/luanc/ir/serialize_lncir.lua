@@ -12,7 +12,7 @@ local OP = {
   RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
-  SETLIST=39, SETLISTCALL=40,
+  SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41,
 }
 
 local function fail(message)
@@ -149,7 +149,7 @@ function M.serialize(lowered)
   if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
     fail("fixed parameter window is outside supported bounds")
   end
-  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_list_calls, consumed_calls = {}, {}, {}, {}, {}, {}
+  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_list_calls, open_list_varargs, consumed_calls = {}, {}, {}, {}, {}, {}, {}
   -- Fixed-count top-level vararg reads have statically bounded register
   -- windows. Open results are supported as direct final returns, as the final
   -- argument suffix of a fixed-result call, and in the same suffix when the
@@ -164,11 +164,19 @@ function M.serialize(lowered)
       if i.op == "VARARG" then
         if i.n == -1 then
           local ret = block.instrs[at + 1]
-          if not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.dst then
-            fail("open varargs are supported only as the final open return")
+          if ret and ret.op == "SETLIST" and ret.count == -1 and
+             i.dst >= ret.base and i.dst - ret.base <= 49 then
+            if fn.params ~= 0 then
+              fail("open vararg table-list suffix currently requires a zero-fixed-parameter function")
+            end
+            open_list_varargs[ret] = { vararg = i, prefix = i.dst - ret.base }
+            open_varargs[i] = true
+          elseif ret and ret.op == "RETURN" and ret.n == -1 and ret.base <= i.dst then
+            return_varargs[ret] = i
+            open_varargs[i] = true
+          else
+            fail("open varargs are supported only as a final open return or final table-list suffix")
           end
-          return_varargs[ret] = i
-          open_varargs[i] = true
         elseif type(i.n) ~= "number" or i.n < 0 or i.n ~= math.floor(i.n) or i.n > 65535 then
           fail("fixed vararg result count is invalid")
         end
@@ -271,6 +279,7 @@ function M.serialize(lowered)
       nregs = math.max(nregs, innerbase + 18)
     elseif i.op == "SETLIST" then
       local openlist = open_list_calls[i]
+      local openva = open_list_varargs[i]
       local table_r = u16(i.table, "table list register") + roff
       local start = u16(i.start, "table list start")
       if table_r == 0 or table_r >= 4096 then fail("table list register is outside supported bounds") end
@@ -284,6 +293,14 @@ function M.serialize(lowered)
           fail("open table-list call is outside the bounded register window")
         end
         nregs = math.max(nregs, callbase + nargs + 2)
+      elseif openva then
+        local varargbase = u16(openva.vararg.dst, "table list vararg base") + roff
+        local base = u16(i.base, "table list base") + roff
+        if openva.prefix > 49 or varargbase < openva.prefix or
+           varargbase - openva.prefix ~= base or start + openva.prefix + 16 > 65536 then
+          fail("open vararg table-list suffix is outside the bounded list window")
+        end
+        nregs = math.max(nregs, varargbase + 1)
       elseif i.count < 0 then
         fail("open SETLIST supports only a final bounded call suffix")
       elseif i.count > 65535 or start + i.count > 65536 then
@@ -351,9 +368,13 @@ function M.serialize(lowered)
         openarg.one and 1 or 0, "CALLTAILRETURN"
     elseif op == "SETLIST" then
       local openlist = open_list_calls[i]
+      local openva = open_list_varargs[i]
       if openlist then
         x, y = i.table + roff, openlist.inner.base + roff
         z, imm, op = openlist.prefix + openlist.inner.nargs * 256, i.start, "SETLISTCALL"
+      elseif openva then
+        x, y, z, imm, op = i.table + roff, openva.vararg.dst + roff,
+          openva.prefix, i.start, "SETLISTVARARGS"
       elseif i.count >= 0 then
         x, y, z, imm = i.table + roff, i.base + roff, i.count, i.start
       else

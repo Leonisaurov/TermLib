@@ -462,6 +462,105 @@ static int run_ir_setlist(const char *path, size_t first_ins) {
   return ok;
 }
 
+static int run_ir_vararg_setlist(const char *path, size_t first_ins) {
+  size_t nbytes = 0, at;
+  unsigned char *program = read_all(path, &nbytes), *bad = NULL;
+  lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
+  lnc_value env1 = lnc_newtable(S1), env2 = lnc_newtable(S2);
+  lnc_value fn1 = lnc_nilv(), fn2 = lnc_nilv(), err = lnc_nilv();
+  lnc_value shared1 = lnc_nilv(), shared2 = lnc_nilv();
+  lnc_value str1 = lnc_nilv(), str2 = lnc_nilv();
+  lnc_value call1[18], call2[4], out1[8], out2[8], protected_out[2];
+  size_t setlist_at = nbytes;
+  int ok = 1, n1 = -1, n2 = -1, savedtop;
+  if (!program || !S1 || !S2) ok = 0;
+  if (ok) {
+    lnc_pushroot(S1, env1); lnc_pushroot(S2, env2);
+    for (at = first_ins; at + 9 <= nbytes; at += 9) {
+      if (program[at] == LNC_IR_SETLISTVARARGS) { setlist_at = at; break; }
+    }
+    if (setlist_at == nbytes) ok = 0;
+    bad = (unsigned char *)malloc(nbytes);
+    if (!bad) ok = 0;
+  }
+  if (ok) {
+    int before;
+    memcpy(bad, program, nbytes);
+    bad[setlist_at + 5] = 50; /* More than 49 fixed fields in this batch. */
+    before = table_list_calls;
+    if (lnc_ir_new_closure(S1, bad, nbytes, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || table_list_calls != before) ok = 0;
+    memcpy(bad, program, nbytes);
+    bad[setlist_at + 3] = 255; bad[setlist_at + 4] = 255; /* vararg register outside frame */
+    err = lnc_nilv();
+    if (lnc_ir_new_closure(S1, bad, nbytes, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || table_list_calls != before) ok = 0;
+  }
+  if (ok) {
+    fn1 = lnc_ir_new_closure(S1, program, nbytes, env1, &err);
+    fn2 = lnc_ir_new_closure(S2, program, nbytes, env2, &err);
+    if (fn1.tag != LNC_TFUNC || fn2.tag != LNC_TFUNC) ok = 0;
+    if (fn1.tag == LNC_TFUNC) lnc_pushroot(S1, fn1);
+    if (fn2.tag == LNC_TFUNC) lnc_pushroot(S2, fn2);
+    shared1 = lnc_newtable(S1); lnc_pushroot(S1, shared1);
+    shared2 = lnc_newtable(S2); lnc_pushroot(S2, shared2);
+    str1 = lnc_newstr_c(S1, "allocated-one"); lnc_pushroot(S1, str1);
+    str2 = lnc_newstr_c(S2, "allocated-two"); lnc_pushroot(S2, str2);
+    call1[0] = fn1; call1[1] = shared1; call1[2] = str1; call1[3] = lnc_nilv();
+    call1[4] = lnc_intv(44); call1[5] = lnc_nilv();
+    call2[0] = fn2; call2[1] = shared2; call2[2] = str2;
+    n1 = ok ? lnc_call_into(S1, call1, 5, -1, out1, 8) : -1;
+    n2 = ok ? lnc_call_into(S2, call2, 2, -1, out2, 8) : -1;
+    if (n1 != 7 || n2 != 7 || !result_string_is(out1[0], "prefix") ||
+        out1[1].tag != LNC_TTABLE || out1[1].u.gc != shared1.u.gc ||
+        !result_string_is(out1[2], "allocated-one") || out1[3].tag != LNC_TNIL ||
+        out1[4].tag != LNC_TINT || out1[4].u.i != 44 || out1[5].tag != LNC_TNIL ||
+        out2[1].tag != LNC_TTABLE || out2[1].u.gc != shared2.u.gc ||
+        !result_string_is(out2[2], "allocated-two") || out2[3].tag != LNC_TNIL || out1[6].tag != LNC_TNIL ||
+        out1[1].u.gc == out2[1].u.gc) {
+      fprintf(stderr, "vararg-setlist values n=%d/%d tags=%d,%d,%d,%d,%d,%d other=%d,%d,%d ptr=%d\n",
+        n1, n2, out1[0].tag, out1[1].tag, out1[2].tag, out1[3].tag, out1[4].tag, out1[5].tag,
+        out2[1].tag, out2[2].tag, out2[3].tag,
+        out1[1].tag == LNC_TTABLE && out1[1].u.gc == shared1.u.gc); ok = 0;
+    }
+    call1[0] = fn1;
+    for (int i = 1; i <= 16; i++) call1[i] = lnc_intv(i);
+    n1 = lnc_call_into(S1, call1, 16, -1, out1, 8);
+    if (n1 != 7 || !result_string_is(out1[0], "prefix") || out1[1].tag != LNC_TINT ||
+        out1[1].u.i != 1 || out1[6].tag != LNC_TINT || out1[6].u.i != 16) {
+      fprintf(stderr, "vararg-setlist 16-result boundary n=%d tags=%d,%d values=%lld/%lld\n",
+        n1, out1[1].tag, out1[6].tag, (long long)out1[1].u.i, (long long)out1[6].u.i); ok = 0;
+    }
+    call1[0] = fn1;
+    n1 = lnc_call_into(S1, call1, 0, -1, out1, 8);
+    if (n1 != 7 || !result_string_is(out1[0], "prefix") ||
+        out1[1].tag != LNC_TNIL || out1[5].tag != LNC_TNIL) { fprintf(stderr, "vararg-setlist zero count n=%d tags=%d,%d\n", n1, out1[0].tag, out1[1].tag); ok = 0; }
+    savedtop = S1->stacktop;
+    {
+      lnc_value *many = lnc_stack_alloc(S1, 18);
+      int i;
+      many[0] = fn1;
+      for (i = 1; i <= 17; i++) many[i] = lnc_intv(i);
+      n1 = lnc_pcall(S1, many, 18, protected_out, 2);
+    }
+    if (n1 != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
+        protected_out[1].tag != LNC_TSTR) { fprintf(stderr, "vararg-setlist overflow pcall n=%d tags=%d/%d,%d text=%.*s\n", n1, protected_out[0].tag, protected_out[0].u.b, protected_out[1].tag, protected_out[1].tag == LNC_TSTR ? (int)((lnc_str *)protected_out[1].u.gc)->len : 0, protected_out[1].tag == LNC_TSTR ? lnc_strdata(protected_out[1]) : ""); ok = 0; }
+    S1->stacktop = savedtop;
+    call1[0] = fn1; call1[1] = shared1;
+    n1 = lnc_call_into(S1, call1, 1, -1, out1, 8);
+    if (n1 != 7 || !result_string_is(out1[0], "prefix") ||
+        out1[1].tag != LNC_TTABLE || out1[1].u.gc != shared1.u.gc) { fprintf(stderr, "vararg-setlist recovery n=%d tags=%d,%d\n", n1, out1[0].tag, out1[1].tag); ok = 0; }
+    if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
+    if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
+    lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1);
+    lnc_poproot(S2); lnc_poproot(S2); lnc_poproot(S2);
+  }
+  if (S1) { lnc_poproot(S1); lnc_closestate(S1); }
+  if (S2) { lnc_poproot(S2); lnc_closestate(S2); }
+  free(bad); free(program);
+  return ok;
+}
+
 static int policy_reader_calls;
 static int policy_reader(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   (void)S; (void)args; (void)nargs;
@@ -505,6 +604,12 @@ int main(int argc, char **argv) {
     int ok = run_ir_setlist(argv[2], (size_t)strtoull(argv[3], NULL, 0));
     puts(ok ? "OK LNCIR1 open table-list calls preserve values and roots in two states" :
              "FAIL LNCIR1 open table-list calls preserve values and roots in two states");
+    return ok ? 0 : 1;
+  }
+  if (argc >= 4 && strcmp(argv[1], "--ir-vararg-setlist") == 0) {
+    int ok = run_ir_vararg_setlist(argv[2], (size_t)strtoull(argv[3], NULL, 0));
+    puts(ok ? "OK LNCIR1 open vararg table-list preserves counts, roots, and state isolation" :
+             "FAIL LNCIR1 open vararg table-list preserves counts, roots, and state isolation");
     return ok ? 0 : 1;
   }
   if (argc >= 3 && strcmp(argv[1], "--ir-reject") == 0) {

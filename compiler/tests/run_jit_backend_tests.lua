@@ -170,6 +170,24 @@ if os.getenv("LUANC_IR_SETLIST_ONLY") == "1" then
   io.write(string.format("\n%d passed, %d failed\n", passed, failed))
   os.exit(failed == 0 and 0 or 1)
 end
+if os.getenv("LUANC_IR_VARARG_SETLIST_ONLY") == "1" then
+  if not built then
+    fail("build open-vararg table-list harness", (buildlog or ""):gsub("\n", " | "))
+  else
+    local path = work .. "/runtime-open-vararg-table-list.lncir"
+    local first = write_ir_fixture(
+      "local t = { 'prefix', ... }; return t[1], t[2], t[3], t[4], t[5], t[6], t[17]", path)
+    local code, out, herr = run_harness("--ir-vararg-setlist " .. T.shquote(path) .. " " .. tostring(first), 10)
+    if code == "0" and out:find("OK LNCIR1 open vararg table%-list preserves counts, roots, and state isolation") then
+      ok("LNCIR1 open vararg table-list preserves counts, roots, bounds, and state isolation")
+    else
+      fail("LNCIR1 open vararg table-list semantics", T.exit_label(code) .. " " .. out .. " " .. herr)
+    end
+  end
+  T.run("rm -rf " .. T.shquote(work))
+  io.write(string.format("\n%d passed, %d failed\n", passed, failed))
+  os.exit(failed == 0 and 0 or 1)
+end
 if os.getenv("LUANC_IR_VARARG_ONLY") == "1" then
   if not built then
     fail("build vararg runtime harness", (buildlog or ""):gsub("\n", " | "))
