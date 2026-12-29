@@ -18,6 +18,28 @@ local T = require("support")
 local srcdir = root .. "/src"
 local runtime = srcdir .. "/luanc/backend/c/runtime"
 local cli_source = here .. "/../tools/luanc.lua"
+local event_fixture = assert(T.readfile(here .. "/fixtures/ir_event_open_results.lua"))
+local event_oracle_env = { pack = table.pack, EVENT = 0, EMIT = 0, ORDER = true }
+local event_oracle = assert(load(event_fixture, "=PUC-open-result-event-fixture", "t", event_oracle_env))
+local event_oracle_values = table.pack(event_oracle())
+local function event_pack_summary(values)
+  local fields = { tostring(values.n) }
+  for i = 1, values.n do
+    local item = values[i]
+    if type(item) ~= "table" then return "invalid-event-result" end
+    local pieces = { tostring(item.n) }
+    for j = 1, item.n do
+      local value = item[j]
+      pieces[#pieces + 1] = value == nil and "_" or tostring(value)
+    end
+    fields[#fields + 1] = table.concat(pieces, ":")
+  end
+  return table.concat(fields, ";")
+end
+local event_oracle_summary = event_pack_summary(event_oracle_values)
+assert(event_oracle_summary == "3;5:pickup:coin:_:7:_;2:pickup:coin;2:coin:pickup" and
+  event_oracle_env.EVENT == 3 and event_oracle_env.EMIT == 3 and event_oracle_env.ORDER,
+  "PUC Lua 5.4.9 open-result event fixture oracle mismatch")
 local work = os.getenv("LUANC_IR_WORK") or
   ((os.getenv("TMPDIR") or "/tmp") .. "/luanc-ir-load-" .. tostring(os.time()))
 assert(T.run("mkdir -p " .. T.shquote(work)))
@@ -726,6 +748,138 @@ assert(composed_env1.SIDE == 4 and composed_env2.SIDE == 2,
 print("OK composed open-vararg/open-result call: PUC 5.4 counts, nils, bounds, and recovery")
 end
 test_composed_open_varargs()
+do
+local composed_return_source = [=[
+local function inner(fixed, ...)
+  INNER = (INNER or 0) + 1
+  if ... == 'zero-inner-results' then return end
+  return fixed, ...
+end
+local function outer(...)
+  SIDE = SIDE + 1
+  return ...
+end
+local function forward(...)
+  return outer('outer-prefix', inner('inner-prefix', ...))
+end
+return forward
+]=]
+local composed_return_reference_env = { SIDE = 0, INNER = 0 }
+local composed_return_interpreter_env = { SIDE = 0, INNER = 0 }
+local composed_return_reference = assert(load(composed_return_source,
+  "=puc-open-composed-return", "t", composed_return_reference_env))
+local composed_return_chunk = assert(runtime_load(composed_return_source,
+  "=runtime-ir-open-composed-return", "t", composed_return_interpreter_env))
+local composed_return_oracle = composed_return_reference()
+local composed_return_interpreter = composed_return_chunk()
+assert(debug.getinfo(composed_return_chunk).what == "C" and
+  debug.getinfo(composed_return_interpreter).what == "C",
+  "open-result composed return escaped the interpreter tier")
+local function assert_same_results(label, actual, expected)
+  assert(actual.n == expected.n, label .. " result count " .. actual.n .. " ~= " .. expected.n)
+  for i = 1, expected.n do
+    assert(actual[i] == expected[i], label .. " result " .. i .. " differs")
+  end
+end
+local function composed_return_case(label, ...)
+  local args = table.pack(...)
+  local expected = table.pack(composed_return_oracle(table.unpack(args, 1, args.n)))
+  local actual = table.pack(composed_return_interpreter(table.unpack(args, 1, args.n)))
+  assert_same_results(label, actual, expected)
+end
+composed_return_case("zero composed open-return varargs")
+composed_return_case("zero inner open results", "zero-inner-results")
+composed_return_case("sparse composed open-return varargs", 11, nil, 33)
+local composed_return_identity = {}
+composed_return_case("object identity and nil forwarding", composed_return_identity, nil,
+  composed_return_identity)
+local composed_return_boundary = {}
+for i = 1, 14 do composed_return_boundary[i] = i end
+composed_return_case("16-argument composed open-return boundary",
+  table.unpack(composed_return_boundary, 1, 14))
+assert(composed_return_reference_env.SIDE == composed_return_interpreter_env.SIDE and
+  composed_return_reference_env.INNER == composed_return_interpreter_env.INNER,
+  "successful composed open-return calls diverged from PUC side effects")
+local composed_return_before_outer = composed_return_interpreter_env.SIDE
+local composed_return_before_inner = composed_return_interpreter_env.INNER
+local composed_return_overflow_ok, composed_return_overflow_error =
+  pcall(composed_return_interpreter, table.unpack((function()
+    local values = {}
+    for i = 1, 15 do values[i] = i end
+    return values
+  end)(), 1, 15))
+assert(not composed_return_overflow_ok and type(composed_return_overflow_error) == "string" and
+  composed_return_interpreter_env.SIDE == composed_return_before_outer,
+  "17-argument composed open-return invoked the outer closure")
+assert(type(composed_return_overflow_error) == "string" and
+  composed_return_interpreter_env.INNER == composed_return_before_inner + 1,
+  "inner-call effect was not preserved before bounded outer-argument rejection")
+composed_return_reference_env.INNER = composed_return_reference_env.INNER + 1
+composed_return_case("post-overflow recovery", 7, nil, 9)
+assert(composed_return_reference_env.SIDE == composed_return_interpreter_env.SIDE and
+  composed_return_reference_env.INNER == composed_return_interpreter_env.INNER,
+  "protected recovery diverged from PUC side effects")
+local composed_return_paren_source = string.gsub(composed_return_source,
+  "inner%('inner%-prefix', %.%.%.%)", "(inner('inner-prefix', ...))")
+local composed_return_paren_ref = assert(load(composed_return_paren_source,
+  "=puc-open-composed-return-paren", "t", { SIDE = 0, INNER = 0 }))()
+local composed_return_paren_chunk = assert(runtime_load(composed_return_paren_source,
+  "=runtime-ir-open-composed-return-paren", "t", { SIDE = 0, INNER = 0 }))
+local composed_return_paren = composed_return_paren_chunk()
+assert(debug.getinfo(composed_return_paren).what == "C")
+local composed_return_paren_actual = table.pack(composed_return_paren(11, nil, 33))
+local composed_return_paren_expected = table.pack(composed_return_paren_ref(11, nil, 33))
+assert_same_results("parenthesized open composed call", composed_return_paren_actual,
+  composed_return_paren_expected)
+assert(composed_return_paren_actual.n == 2 and composed_return_paren_actual[1] == "outer-prefix" and
+  composed_return_paren_actual[2] == "inner-prefix",
+  "parenthesized open inner call did not truncate to one result")
+local event_source = assert(os.getenv("LUANC_EVENT_SOURCE"), "shared PUC event fixture was not supplied")
+local event_interpreter_env = { pack = table.pack, EVENT = 0, EMIT = 0, ORDER = true }
+local event_chunk = assert(runtime_load(event_source, "=runtime-open-result-event-matrix", "t",
+  event_interpreter_env))
+assert(debug.getinfo(event_chunk).what == "C", "event matrix chunk did not use the IR closure")
+local event_actual = table.pack(event_chunk())
+for event_index = 1, 3 do
+  assert(type(event_actual[event_index]) == "table", "event result is not a packed argument record")
+end
+assert(event_actual[1].n == 5 and event_actual[1][1] == "pickup" and
+  event_actual[1][2] == "coin" and event_actual[1][3] == nil and
+  event_actual[1][4] == 7 and event_actual[1][5] == nil and
+  event_actual[2].n == 2 and event_actual[2][1] == "pickup" and
+  event_actual[2][2] == "coin" and event_actual[3].n == 2 and
+  event_actual[3][1] == "coin" and event_actual[3][2] == "pickup" and
+  event_interpreter_env.EVENT == 3 and event_interpreter_env.EMIT == 3 and
+  event_interpreter_env.ORDER,
+  "event list expansion, parenthesized adjustment, first-argument adjustment, or order diverged")
+local function event_pack_summary(values)
+  local fields = { tostring(values.n) }
+  for i = 1, values.n do
+    local item = values[i]
+    local pieces = { tostring(item.n) }
+    for j = 1, item.n do pieces[#pieces + 1] = item[j] == nil and "_" or tostring(item[j]) end
+    fields[#fields + 1] = table.concat(pieces, ":")
+  end
+  return table.concat(fields, ";")
+end
+print("LNC_EVENT_RESULT " .. event_pack_summary(event_actual))
+local host_global_calls = 0
+local previous_hidden_api = _G.hidden_game_api
+_G.hidden_game_api = function() host_global_calls = host_global_calls + 1; return "leaked" end
+local missing_marks = {}
+local missing_api_env = { mark = function(value) missing_marks[#missing_marks + 1] = value end }
+local missing_api_source = "mark('before'); local n = hidden_game_api(); mark('after'); return n"
+local missing_api_fn = assert(runtime_load(missing_api_source,
+  "=runtime-missing-limited-game-api", "t", missing_api_env))
+assert(debug.getinfo(missing_api_fn).what == "C" and #missing_marks == 0 and host_global_calls == 0,
+  "loading the dynamic limited-API fixture executed source effects")
+local missing_api_ok, missing_api_error = pcall(missing_api_fn)
+assert(not missing_api_ok and type(missing_api_error) == "string" and #missing_marks == 1 and
+  missing_marks[1] == "before" and host_global_calls == 0,
+  "missing explicit API did not preserve prior effect, stop before later effect, or isolate globals")
+_G.hidden_game_api = previous_hidden_api
+print("OK open-result composed return: PUC 5.4 counts, nils, limits, and recovery")
+end
 local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
 local open_return_source = [=[
 local function outer(...)
@@ -1087,8 +1241,8 @@ T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  gc_env, T.shquote(runtime_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
   T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host), T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
 phase = os.clock()
 local ran, runerr = T.run(run)
@@ -1104,7 +1258,8 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK open%-result call return composition") and
   output:find("OK open%-result final table%-list expansion") and
   output:find("OK open%-vararg final table%-list expansion") and
-  output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and no_tools and no_chunk_cache
+  output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and
+  output:find("LNC_EVENT_RESULT " .. event_oracle_summary, 1, true) and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
@@ -1119,8 +1274,8 @@ if passed then
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
   local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-  local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-    jit_gc, T.shquote(runtime_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
+  local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+    jit_gc, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
     T.shquote(jit_trace), T.shquote(jit_chunks), T.shquote(host), T.shquote(jit_out), T.shquote(jit_err))
   phase = os.clock()
   local jit_ran, jit_runerr = T.run(jit_run)

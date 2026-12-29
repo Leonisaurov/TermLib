@@ -13,7 +13,7 @@ local OP = {
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
   SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
-  CALLVARARGS=43, CALLTAILVARARGSCALL=44,
+  CALLVARARGS=43, CALLTAILVARARGSCALL=44, CALLTAILVARARGSCALLRETURN=45,
 }
 
 local function fail(message)
@@ -178,10 +178,16 @@ function M.serialize(lowered)
                  i.dst > ret.base and i.dst - ret.base - 1 <= 15 then
             open_arg_vararg_tailreturns[ret] = { vararg = i, prefix = i.dst - ret.base - 1 }
             open_varargs[i] = true
-          elseif ret and ret.op == "CALL" and ret.nargs == -1 and ret.nres == -1 and
-                 block.instrs[at + 2] and block.instrs[at + 2].op == "CALL" and
-                 block.instrs[at + 2].nargs == -1 and block.instrs[at + 2].nres >= 0 and
-                 block.instrs[at + 2].nres <= 8 and ret.base > block.instrs[at + 2].base and
+          elseif ret and ret.op == "CALL" and ret.nargs == -1 and
+                 (ret.nres == -1 or ret.nres == 1) and
+                 block.instrs[at + 2] and
+                 ((block.instrs[at + 2].op == "CALL" and
+                   block.instrs[at + 2].nres >= 0 and block.instrs[at + 2].nres <= 8) or
+                  block.instrs[at + 2].op == "TAILCALL") and
+                 ((ret.nres == -1 and block.instrs[at + 2].nargs == -1) or
+                  (ret.nres == 1 and
+                   block.instrs[at + 2].nargs == ret.base - block.instrs[at + 2].base)) and
+                 ret.base > block.instrs[at + 2].base and
                  ret.base - block.instrs[at + 2].base - 1 <= 15 and
                  i.dst > ret.base and i.dst - ret.base - 1 <= 15 then
             local outer = block.instrs[at + 2]
@@ -189,6 +195,7 @@ function M.serialize(lowered)
               inner = ret, vararg = i,
               prefix = ret.base - outer.base - 1,
               inner_prefix = i.dst - ret.base - 1,
+              inner_one = ret.nres == 1,
             }
             open_varargs[i] = true
             consumed_calls[ret] = true
@@ -235,7 +242,8 @@ function M.serialize(lowered)
         end
       elseif i.op == "CALL" and i.nres == 1 then
         local ret = block.instrs[at + 1]
-        if ret and ret.op == "TAILCALL" and ret.nargs >= 0 and ret.nargs <= 16 and
+        if ret and not open_arg_composed_varargs[ret] and ret.op == "TAILCALL" and
+           ret.nargs >= 0 and ret.nargs <= 16 and
            ret.base < i.base and i.base - ret.base >= 1 and i.base - ret.base <= 16 and
            ret.nargs == i.base - ret.base then
           open_arg_tailreturns[ret] = { inner = i, prefix = ret.nargs - 1, one = true }
@@ -284,7 +292,9 @@ function M.serialize(lowered)
         if composed.prefix > 15 or composed.inner_prefix > 15 or fn.params > 1023 or
            innerbase ~= callbase + composed.prefix + 1 or
            composed.vararg.dst + roff ~= innerbase + composed.inner_prefix + 1 or
-           composed.inner.nargs ~= -1 or composed.inner.nres ~= -1 or i.nargs ~= -1 or
+             composed.inner.nargs ~= -1 or
+             (composed.inner_one and i.nargs ~= composed.prefix + 1) or
+             (not composed.inner_one and i.nargs ~= -1) or
            innerbase + composed.inner_prefix + 2 > 4096 or callbase + nres > 4096 then
           fail("composed open-vararg call is outside the bounded register window")
         end
@@ -316,6 +326,20 @@ function M.serialize(lowered)
         if callbase + nargs + 2 > 4096 or callbase + nres > 4096 then fail("call register window is outside supported bounds") end
         nregs = math.max(nregs, callbase + nargs + 2, callbase + nres)
       end
+    elseif i.op == "TAILCALL" and open_arg_composed_varargs[i] then
+      local rec = open_arg_composed_varargs[i]
+      local callbase = u16(i.base, "composed open-return call base") + roff
+      local innerbase = rec.inner.base + roff
+      if callbase == 0 or rec.prefix > 15 or rec.inner_prefix > 15 or fn.params > 1023 or
+         callbase + rec.prefix + 1 ~= innerbase or
+         rec.vararg.dst + roff ~= innerbase + rec.inner_prefix + 1 or
+         rec.inner.nargs ~= -1 or
+         (rec.inner_one and i.nargs ~= rec.prefix + 1) or
+         (not rec.inner_one and i.nargs ~= -1) or
+         innerbase + rec.inner_prefix + 18 > 4096 then
+        fail("composed open-vararg return is outside the bounded call window")
+      end
+      nregs = math.max(nregs, innerbase + rec.inner_prefix + 18)
     elseif i.op == "TAILCALL" and open_arg_vararg_tailreturns[i] then
       local rec = open_arg_vararg_tailreturns[i]
       local callbase = u16(i.base, "tail-return call base") + roff
@@ -413,7 +437,8 @@ function M.serialize(lowered)
       local composed = open_arg_composed_varargs[i]
       if composed then
         x, y, z, imm, op = i.base + roff, composed.prefix,
-          fn.params * 16 + composed.inner_prefix, i.nres, "CALLTAILVARARGSCALL"
+          fn.params * 16 + composed.inner_prefix,
+          i.nres + (composed.inner_one and 0x8000 or 0), "CALLTAILVARARGSCALL"
       elseif openva then
         x, y, z, imm, op = i.base + roff, openva.prefix, fn.params, i.nres, "CALLVARARGS"
       elseif openarg then
@@ -426,8 +451,13 @@ function M.serialize(lowered)
         if y < 0 or z < 0 then fail("variable-arity calls are unsupported") end
       end
     elseif op == "TAILCALL" then
+      local composed = open_arg_composed_varargs[i]
       local openva = open_arg_vararg_tailreturns[i]
-      if openva then
+      if composed then
+        x, y, z, imm, op = i.base + roff, composed.prefix,
+          fn.params * 16 + composed.inner_prefix,
+          composed.inner_one and 0x8000 or 0, "CALLTAILVARARGSCALLRETURN"
+      elseif openva then
         x, y, z, imm, op = i.base + roff, openva.prefix, fn.params, 0, "CALLTAILVARARGS"
       else
         local openarg = open_arg_tailreturns[i]

@@ -388,6 +388,102 @@ static int run_ir_vararg(void) {
     if (composed_fn.tag == LNC_TFUNC) lnc_poproot(S1);
   }
   {
+    static const unsigned char composed_return_program[] = {
+      'L','N','C','I','R','1',0,0, 24,0, 3,0, 4,0,0,0,
+      4,5,0,'o','u','t','e','r', 4,5,0,'i','n','n','e','r',
+      4,6,0,'p','r','e','f','i','x',
+      LNC_IR_GETENV, 2,0, 0,0, 0,0, 0,0,
+      LNC_IR_LOADK, 3,0, 0,0, 0,0, 2,0,
+      LNC_IR_GETENV, 4,0, 0,0, 0,0, 1,0,
+      LNC_IR_CALLTAILVARARGSCALLRETURN, 2,0, 1,0, 0,0, 0,0
+    };
+    unsigned char malformed[sizeof composed_return_program];
+    lnc_value key_outer, key_inner, outer_fn, inner_fn, composed_fn;
+    lnc_value call[18], out[8], protected_out[2], err2 = lnc_nilv();
+    size_t opcode_at = 0, j;
+    int before, n;
+    key_outer = lnc_newstr_c(S1, "outer"); lnc_pushroot(S1, key_outer);
+    key_inner = lnc_newstr_c(S1, "inner"); lnc_pushroot(S1, key_inner);
+    outer_fn = lnc_newcclosure(S1, open_vararg_echo, 0); lnc_pushroot(S1, outer_fn);
+    inner_fn = lnc_newcclosure(S1, open_vararg_echo, 0); lnc_pushroot(S1, inner_fn);
+    lnc_setfield(S1, env1, key_outer, outer_fn);
+    lnc_setfield(S1, env1, key_inner, inner_fn);
+    lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1);
+    memcpy(malformed, composed_return_program, sizeof malformed);
+    for (j = 41; j + 9 <= sizeof malformed; j += 9) {
+      if (malformed[j] == LNC_IR_CALLTAILVARARGSCALLRETURN) { opcode_at = j; break; }
+    }
+    if (!opcode_at) ok = 0;
+    else { malformed[opcode_at + 5] = 0; malformed[opcode_at + 6] = 64; }
+    before = open_vararg_call_count;
+    if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err2).tag != LNC_TNIL ||
+        err2.tag != LNC_TSTR || open_vararg_call_count != before) {
+      fprintf(stderr, "composed-return malformed bytecode ran callbacks or was accepted\n");
+      ok = 0;
+    }
+    composed_fn = lnc_ir_new_closure(S1, composed_return_program,
+      sizeof composed_return_program, env1, &err2);
+    if (composed_fn.tag != LNC_TFUNC) ok = 0;
+    if (composed_fn.tag == LNC_TFUNC) lnc_pushroot(S1, composed_fn);
+    call[0] = composed_fn; call[1] = lnc_intv(11); call[2] = lnc_nilv(); call[3] = lnc_intv(33);
+    n = composed_fn.tag == LNC_TFUNC ? lnc_call_into(S1, call, 3, -1, out, 8) : -1;
+    if (n != 4 || !result_string_is(out[0], "prefix") || out[1].tag != LNC_TINT ||
+        out[1].u.i != 11 || out[2].tag != LNC_TNIL || out[3].tag != LNC_TINT ||
+        out[3].u.i != 33 || open_vararg_call_count != before + 2) {
+      fprintf(stderr, "composed-return values/count mismatch n=%d callbacks=%d/%d\n",
+        n, open_vararg_call_count, before);
+      ok = 0;
+    }
+    if (opcode_at) {
+      memcpy(malformed, composed_return_program, sizeof malformed);
+      malformed[opcode_at + 8] |= 0x80; /* Inner result is parenthesized: request one. */
+      {
+        lnc_value one_fn = lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err2);
+        if (one_fn.tag != LNC_TFUNC) ok = 0;
+        if (one_fn.tag == LNC_TFUNC) lnc_pushroot(S1, one_fn);
+        call[0] = one_fn; call[1] = lnc_intv(11); call[2] = lnc_nilv(); call[3] = lnc_intv(33);
+        n = one_fn.tag == LNC_TFUNC ? lnc_call_into(S1, call, 3, -1, out, 8) : -1;
+        if (n != 2 || !result_string_is(out[0], "prefix") || out[1].tag != LNC_TINT ||
+            out[1].u.i != 11) {
+          fprintf(stderr, "composed-return parenthesized result adjustment failed\n");
+          ok = 0;
+        }
+        if (one_fn.tag == LNC_TFUNC) lnc_poproot(S1);
+      }
+    }
+    before = open_vararg_call_count;
+    call[0] = composed_fn;
+    if (lnc_call_into(S1, call, 0, -1, out, 8) != 1 ||
+        !result_string_is(out[0], "prefix") || open_vararg_call_count != before + 2) {
+      fprintf(stderr, "zero-result inner composed-return boundary mismatch\n");
+      ok = 0;
+    }
+    before = open_vararg_call_count;
+    {
+      int savedtop = S1->stacktop;
+      lnc_value *pargs = lnc_stack_alloc(S1, 18);
+      pargs[0] = composed_fn;
+      for (j = 0; j < 16; j++) pargs[j + 1] = lnc_intv((int64_t)j);
+      n = lnc_pcall(S1, pargs, 17, protected_out, 2);
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TSTR || open_vararg_call_count != before + 1) {
+        fprintf(stderr, "composed-return overflow n=%d status=%d err=%d callbacks=%d/%d\n",
+          n, protected_out[0].tag == LNC_TBOOL ? protected_out[0].u.b : -1,
+          protected_out[1].tag, open_vararg_call_count, before);
+        ok = 0;
+      }
+      call[0] = composed_fn; call[1] = lnc_intv(7); call[2] = lnc_nilv(); call[3] = lnc_intv(9);
+      if (lnc_call_into(S1, call, 3, -1, out, 8) != 4 ||
+          !result_string_is(out[0], "prefix") || out[1].tag != LNC_TINT || out[1].u.i != 7 ||
+          out[2].tag != LNC_TNIL || out[3].tag != LNC_TINT || out[3].u.i != 9) {
+        fprintf(stderr, "composed-return protected recovery failed\n");
+        ok = 0;
+      }
+      S1->stacktop = savedtop;
+    }
+    if (composed_fn.tag == LNC_TFUNC) lnc_poproot(S1);
+  }
+  {
     static const unsigned char fixed_program[] = {
       'L','N','C','I','R','1',0,0, 7,0, 0,0, 3,0,0,0,
       LNC_IR_ARGFIXED, 1,0, 0,0, 0,0, 2,0,
