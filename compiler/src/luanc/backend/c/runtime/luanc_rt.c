@@ -5450,6 +5450,27 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       lnc_poproot(S);
     } else if (op == LNC_IR_NEWTABLE) {
       regs[x] = lnc_newtable(S);
+    } else if (op == LNC_IR_SETLIST) {
+      lnc_setlist(S, regs[x], (int)imm, &regs[y], (int)z);
+    } else if (op == LNC_IR_SETLISTCALL) {
+      lnc_value values[16], list[65];
+      uint32_t prefix = (uint32_t)(z & 255u);
+      uint32_t callnargs = (uint32_t)(z >> 8);
+      uint32_t listbase = (uint32_t)y - prefix;
+      int nvalues, nlist, i;
+      if (regs[x].tag != LNC_TTABLE || regs[y].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR open table-list call requires table and function closures");
+      nvalues = lnc_call_into(S, &regs[y], (int)callnargs, -1, values, 16);
+      if (nvalues < 0) lnc_runtime_error(S, "LNCIR1 open table-list call failed");
+      if (nvalues > 16) lnc_runtime_error(S, "LNCIR1 open table-list result count exceeds 16-value window");
+      nlist = (int)prefix + nvalues;
+      if ((uint32_t)imm + (uint32_t)nlist > 65536u)
+        lnc_runtime_error(S, "LNCIR1 open table-list index overflow");
+      for (i = 0; i < (int)prefix; i++) list[i] = regs[listbase + (uint32_t)i];
+      for (i = 0; i < nvalues; i++) list[(int)prefix + i] = values[i];
+      for (i = 0; i < nlist; i++) lnc_pushroot(S, list[i]);
+      lnc_setlist(S, regs[x], (int)imm, list, nlist);
+      for (i = 0; i < nlist; i++) lnc_poproot(S);
     } else if (op == LNC_IR_GETTABLE) {
       regs[x] = lnc_gettable(S, regs[y], regs[z]);
     } else if (op == LNC_IR_SETTABLE) {
@@ -5754,6 +5775,14 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
     } else if (op == LNC_IR_NEWTABLE) {
       if (x == 0 || x >= nregs) goto invalid;
+    } else if (op == LNC_IR_SETLIST) {
+      if (x == 0 || x >= nregs || (uint32_t)y + z > nregs ||
+          z > 50 || imm == 0 || (uint32_t)imm + z > 65536u) goto invalid;
+    } else if (op == LNC_IR_SETLISTCALL) {
+      uint32_t prefix = (uint32_t)(z & 255u);
+      uint32_t callnargs = (uint32_t)(z >> 8);
+      if (prefix > 49 || callnargs > 16 || y < prefix || x == 0 || x >= nregs ||
+          y == 0 || (uint32_t)y + callnargs + 2u > nregs || imm == 0) goto invalid;
     } else if (op == LNC_IR_GETTABLE || op == LNC_IR_SETTABLE) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
     } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {

@@ -358,6 +358,110 @@ static int run_ir_vararg(void) {
   return ok;
 }
 
+static int table_list_calls;
+static int table_list_return_count;
+static int table_list_many(lnc_state *S, lnc_value *args, int nargs,
+                           lnc_value *out, int outcap) {
+  lnc_value first = lnc_newtable(S), kept, last;
+  int i;
+  (void)args; (void)nargs;
+  table_list_calls++;
+  lnc_pushroot(S, first);
+  kept = lnc_newstr_c(S, "kept");
+  lnc_pushroot(S, kept);
+  last = lnc_newtable(S);
+  lnc_pushroot(S, last);
+  for (i = 0; i < outcap && i < 5; i++) out[i] = lnc_nilv();
+  if (outcap > 0) out[0] = first;
+  if (outcap > 1) out[1] = kept;
+  if (outcap > 3) out[3] = last;
+  lnc_poproot(S); lnc_poproot(S); lnc_poproot(S);
+  return table_list_return_count;
+}
+
+static int run_ir_setlist(const char *path, size_t first_ins) {
+  size_t nbytes = 0, at;
+  unsigned char *program = read_all(path, &nbytes), *bad = NULL;
+  lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
+  lnc_value env1 = lnc_newtable(S1), env2 = lnc_newtable(S2), key1, key2;
+  lnc_value api1, api2, fn1, fn2, err = lnc_nilv(), out1[8], out2[8];
+  lnc_value call1[1], call2[1], protected_out[2];
+  size_t setlist_at = nbytes;
+  int ok = 1, n1, n2, savedtop;
+  if (!program || !S1 || !S2) ok = 0;
+  if (ok) {
+    lnc_pushroot(S1, env1); lnc_pushroot(S2, env2);
+    key1 = lnc_newstr_c(S1, "many"); lnc_pushroot(S1, key1);
+    key2 = lnc_newstr_c(S2, "many"); lnc_pushroot(S2, key2);
+    api1 = lnc_newcclosure(S1, table_list_many, 0); lnc_pushroot(S1, api1);
+    api2 = lnc_newcclosure(S2, table_list_many, 0); lnc_pushroot(S2, api2);
+    lnc_setfield(S1, env1, key1, api1); lnc_setfield(S2, env2, key2, api2);
+    lnc_poproot(S1); lnc_poproot(S2);
+    lnc_poproot(S1); lnc_poproot(S2);
+    for (at = first_ins; at + 9 <= nbytes; at += 9) {
+      if (program[at] == LNC_IR_SETLISTCALL) { setlist_at = at; break; }
+    }
+    if (setlist_at == nbytes) ok = 0;
+  }
+  if (ok) {
+    bad = (unsigned char *)malloc(nbytes);
+    if (!bad) ok = 0;
+  }
+  if (ok) {
+    int before;
+    memcpy(bad, program, nbytes);
+    bad[setlist_at + 5] = 50; /* fixed prefix is bounded to 49 list slots */
+    before = table_list_calls;
+    err = lnc_nilv();
+    if (lnc_ir_new_closure(S1, bad, nbytes, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || table_list_calls != before) ok = 0;
+    memcpy(bad, program, nbytes);
+    bad[setlist_at + 3] = 255; bad[setlist_at + 4] = 255; /* call register outside frame */
+    err = lnc_nilv();
+    if (lnc_ir_new_closure(S1, bad, nbytes, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || table_list_calls != before) ok = 0;
+  }
+  if (ok) {
+    fn1 = lnc_ir_new_closure(S1, program, nbytes, env1, &err);
+    fn2 = lnc_ir_new_closure(S2, program, nbytes, env2, &err);
+    if (fn1.tag != LNC_TFUNC || fn2.tag != LNC_TFUNC) ok = 0;
+    if (fn1.tag == LNC_TFUNC) lnc_pushroot(S1, fn1);
+    if (fn2.tag == LNC_TFUNC) lnc_pushroot(S2, fn2);
+    table_list_return_count = 5;
+    table_list_calls = 0;
+    call1[0] = fn1; call2[0] = fn2;
+    n1 = ok ? lnc_call_into(S1, call1, 0, -1, out1, 8) : -1;
+    n2 = ok ? lnc_call_into(S2, call2, 0, -1, out2, 8) : -1;
+    if (n1 != 6 || n2 != 6 || !result_string_is(out1[0], "prefix") ||
+        !result_string_is(out2[0], "prefix") || out1[1].tag != LNC_TTABLE ||
+        !result_string_is(out1[2], "kept") || out1[3].tag != LNC_TNIL ||
+        out1[4].tag != LNC_TTABLE || out1[5].tag != LNC_TNIL ||
+        out2[1].tag != LNC_TTABLE || out2[4].tag != LNC_TTABLE ||
+        out1[1].u.gc == out2[1].u.gc || out1[4].u.gc == out2[4].u.gc || table_list_calls != 2) ok = 0;
+    table_list_return_count = 17;
+    savedtop = S1->stacktop;
+    {
+      lnc_value *args = lnc_stack_alloc(S1, 2);
+      args[0] = fn1;
+      n1 = lnc_pcall(S1, args, 1, protected_out, 2);
+    }
+    if (n1 != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
+        protected_out[1].tag != LNC_TSTR || table_list_calls != 3) ok = 0;
+    S1->stacktop = savedtop;
+    table_list_return_count = 5;
+    call1[0] = fn1;
+    n1 = lnc_call_into(S1, call1, 0, -1, out1, 8);
+    if (n1 != 6 || !result_string_is(out1[0], "prefix") ||
+        out1[1].tag != LNC_TTABLE || out1[4].tag != LNC_TTABLE || table_list_calls != 4) ok = 0;
+    if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
+    if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
+  }
+  if (S1) { lnc_poproot(S1); lnc_closestate(S1); }
+  if (S2) { lnc_poproot(S2); lnc_closestate(S2); }
+  free(bad); free(program);
+  return ok;
+}
+
 static int policy_reader_calls;
 static int policy_reader(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int outcap) {
   (void)S; (void)args; (void)nargs;
@@ -395,6 +499,12 @@ int main(int argc, char **argv) {
     int ok = run_ir_vararg();
     puts(ok ? "OK LNCIR1 varargs and bounded open call results in two states" :
                "FAIL LNCIR1 varargs and bounded open call results in two states");
+    return ok ? 0 : 1;
+  }
+  if (argc >= 4 && strcmp(argv[1], "--ir-setlist") == 0) {
+    int ok = run_ir_setlist(argv[2], (size_t)strtoull(argv[3], NULL, 0));
+    puts(ok ? "OK LNCIR1 open table-list calls preserve values and roots in two states" :
+             "FAIL LNCIR1 open table-list calls preserve values and roots in two states");
     return ok ? 0 : 1;
   }
   if (argc >= 3 && strcmp(argv[1], "--ir-reject") == 0) {

@@ -12,6 +12,7 @@ local OP = {
   RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
+  SETLIST=39, SETLISTCALL=40,
 }
 
 local function fail(message)
@@ -148,7 +149,7 @@ function M.serialize(lowered)
   if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
     fail("fixed parameter window is outside supported bounds")
   end
-  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, consumed_calls = {}, {}, {}, {}, {}
+  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_list_calls, consumed_calls = {}, {}, {}, {}, {}, {}
   -- Fixed-count top-level vararg reads have statically bounded register
   -- windows. Open results are supported as direct final returns, as the final
   -- argument suffix of a fixed-result call, and in the same suffix when the
@@ -173,7 +174,12 @@ function M.serialize(lowered)
         end
       elseif i.op == "CALL" and i.nres == -1 then
         local ret = block.instrs[at + 1]
-        if ret and ret.op == "CALL" and ret.nargs == -1 and ret.nres >= 0 and ret.nres <= 8 and
+        if ret and ret.op == "SETLIST" and ret.count == -1 and
+           i.base >= ret.base and i.base - ret.base <= 49 and
+           i.nargs >= 0 and i.nargs <= 16 then
+          open_list_calls[ret] = { inner = i, prefix = i.base - ret.base }
+          consumed_calls[i] = true
+        elseif ret and ret.op == "CALL" and ret.nargs == -1 and ret.nres >= 0 and ret.nres <= 8 and
            i.nargs >= 0 and i.nargs <= 16 and ret.base < i.base and
            i.base - ret.base >= 1 and i.base - ret.base <= 16 then
           local prefix = i.base - ret.base - 1
@@ -263,6 +269,29 @@ function M.serialize(lowered)
         fail("open final tail-return argument is outside the bounded call window")
       end
       nregs = math.max(nregs, innerbase + 18)
+    elseif i.op == "SETLIST" then
+      local openlist = open_list_calls[i]
+      local table_r = u16(i.table, "table list register") + roff
+      local start = u16(i.start, "table list start")
+      if table_r == 0 or table_r >= 4096 then fail("table list register is outside supported bounds") end
+      if openlist then
+        local callbase = u16(openlist.inner.base, "table list call base") + roff
+        local nargs = u16(openlist.inner.nargs, "table list call argument count")
+        local base = u16(i.base, "table list base") + roff
+        if openlist.prefix > 49 or nargs > 16 or callbase == 0 or
+           callbase < openlist.prefix or callbase - openlist.prefix ~= base or
+           callbase + nargs + 2 > 4096 then
+          fail("open table-list call is outside the bounded register window")
+        end
+        nregs = math.max(nregs, callbase + nargs + 2)
+      elseif i.count < 0 then
+        fail("open SETLIST supports only a final bounded call suffix")
+      elseif i.count > 65535 or start + i.count > 65536 then
+        fail("fixed table-list window is outside supported bounds")
+      else
+        local base = u16(i.base, "table list base") + roff
+        nregs = math.max(nregs, base + i.count)
+      end
     end
   end
   if nregs > 4096 then fail("register count is outside supported bounds") end
@@ -320,6 +349,16 @@ function M.serialize(lowered)
       if not openarg then fail("TAILCALL is unsupported") end
       x, y, z, imm, op = i.base + roff, openarg.prefix, openarg.inner.nargs,
         openarg.one and 1 or 0, "CALLTAILRETURN"
+    elseif op == "SETLIST" then
+      local openlist = open_list_calls[i]
+      if openlist then
+        x, y = i.table + roff, openlist.inner.base + roff
+        z, imm, op = openlist.prefix + openlist.inner.nargs * 256, i.start, "SETLISTCALL"
+      elseif i.count >= 0 then
+        x, y, z, imm = i.table + roff, i.base + roff, i.count, i.start
+      else
+        fail("open SETLIST supports only a final bounded call suffix")
+      end
     elseif op == "GETUPVAL" then x, y = i.dst + roff, i.index - 1
     elseif op == "SETUPVAL" then x, y = i.index - 1, i.src + roff
     elseif op == "NEWCELL" then

@@ -2,7 +2,7 @@ name: luanc-arm64-termux-runtime
 
 on:
   push:
-    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call]
+    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list]
 
 permissions:
   contents: read
@@ -86,6 +86,10 @@ jobs:
           "$runtime" run --arch aarch64 --backend proot -- bash -lc '
             set -eu
             cd /host
+            env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang LUANC_IR_SETLIST_ONLY=1 \
+              lua5.4 compiler/tests/run_jit_backend_tests.lua
+            env LUANC_GCSTRESS=1 LUA=lua5.4 CC=clang LUANC_IR_SETLIST_ONLY=1 \
+              lua5.4 compiler/tests/run_jit_backend_tests.lua
             env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_jit_backend_tests.lua
             env LUANC_GCSTRESS=1 LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_jit_backend_tests.lua
           '

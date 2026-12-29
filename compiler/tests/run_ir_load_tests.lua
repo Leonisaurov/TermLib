@@ -111,6 +111,43 @@ local oracle_zero_outer_return = table.pack(assert(load([=[
   return outer("prefix", none())
 ]=], "=PUC-zero-outer-tail-return-oracle", "t", {}))())
 assert(oracle_zero_outer_return.n == 0)
+local oracle_table_list_source = [=[
+local function mark()
+  SIDE = SIDE * 10 + 1
+  return "marked"
+end
+local function inner()
+  SIDE = SIDE * 10 + 2
+  return SHARED, "kept", nil, {}, nil
+end
+local t = { tag = mark(), "prefix", inner() }
+return t[1], t[2], t[3], t[4], t[5], t[6], t.tag, SIDE, t[2] == SHARED
+]=]
+local oracle_list_env1, oracle_list_env2 = { SIDE = 0, SHARED = {} }, { SIDE = 0, SHARED = {} }
+local oracle_table_list1 = table.pack(assert(load(oracle_table_list_source,
+  "=PUC-open-table-list-one", "t", oracle_list_env1))())
+local oracle_table_list2 = table.pack(assert(load(oracle_table_list_source,
+  "=PUC-open-table-list-two", "t", oracle_list_env2))())
+assert(oracle_table_list1.n == 9 and oracle_table_list1[1] == "prefix" and
+  oracle_table_list1[2] == oracle_list_env1.SHARED and oracle_table_list1[3] == "kept" and
+  oracle_table_list1[4] == nil and type(oracle_table_list1[5]) == "table" and
+  oracle_table_list1[6] == nil and oracle_table_list1[7] == "marked" and
+  oracle_table_list1[8] == 12 and oracle_table_list1[9] == true and
+  oracle_table_list2[2] == oracle_list_env2.SHARED and oracle_table_list2[5] ~= oracle_table_list1[5],
+  "PUC Lua 5.4.9 open table-list oracle mismatch")
+local oracle_parenthesized_list = table.pack(assert(load([=[
+  local function inner() return "one", "two" end
+  local t = { "prefix", (inner()) }
+  return t[1], t[2], t[3]
+]=], "=PUC-parenthesized-table-list", "t", {}))())
+assert(oracle_parenthesized_list.n == 3 and oracle_parenthesized_list[1] == "prefix" and
+  oracle_parenthesized_list[2] == "one" and oracle_parenthesized_list[3] == nil)
+local oracle_zero_list = table.pack(assert(load([=[
+  local function none() return end
+  local t = { "prefix", none() }
+  return t[1], t[2]
+]=], "=PUC-zero-table-list", "t", {}))())
+assert(oracle_zero_list.n == 2 and oracle_zero_list[1] == "prefix" and oracle_zero_list[2] == nil)
 local oracle_closure_source = "local shared=0; local function inc() shared=shared+STEP; return shared end; local function read() return shared end; return inc,read"
 local oracle_make1 = assert(load(oracle_closure_source, "=PUC-ir-closure-one", "t", { STEP = 2 }))
 local oracle_make2 = assert(load(oracle_closure_source, "=PUC-ir-closure-two", "t", { STEP = 10 }))
@@ -307,6 +344,83 @@ local s1, e1, i1 = t1()
 local s2, e2, i2 = t2()
 assert(s1 == 2 and e1 == 4 and i1 == 6)
 assert(s2 == 5 and e2 == 10 and i2 == 15)
+local function open_table_list_tests()
+local open_table_list_source = [=[
+local function mark()
+  SIDE = SIDE * 10 + 1
+  return "marked"
+end
+local function inner()
+  SIDE = SIDE * 10 + 2
+  return SHARED, "kept", nil, {}, nil
+end
+local t = { tag = mark(), "prefix", inner() }
+return t[1], t[2], t[3], t[4], t[5], t[6], t.tag, SIDE, t[2] == SHARED
+]=]
+local open_list_env1, open_list_env2 = { SIDE = 0, SHARED = {} }, { SIDE = 0, SHARED = {} }
+local open_table_list1 = assert(runtime_load(open_table_list_source,
+  "=runtime-ir-open-table-list-one", "t", open_list_env1))
+local open_table_list2 = assert(runtime_load(open_table_list_source,
+  "=runtime-ir-open-table-list-two", "t", open_list_env2))
+assert(debug.getinfo(open_table_list1).what == "C" and debug.getinfo(open_table_list2).what == "C" and
+  open_list_env1.SIDE == 0 and open_list_env2.SIDE == 0,
+  "open table-list source did not load as isolated interpreter closures")
+local list_values1, list_values2 = table.pack(open_table_list1()), table.pack(open_table_list2())
+assert(list_values1.n == 9 and list_values1[1] == "prefix" and
+  list_values1[2] == open_list_env1.SHARED and list_values1[3] == "kept" and
+  list_values1[4] == nil and type(list_values1[5]) == "table" and list_values1[6] == nil and
+  list_values1[7] == "marked" and list_values1[8] == 12 and list_values1[9] == true and
+  list_values2.n == 9 and list_values2[2] == open_list_env2.SHARED and
+  list_values2[5] ~= list_values1[5] and open_list_env1.SIDE == 12 and open_list_env2.SIDE == 12,
+  "open final table-list call lost values, holes, keyed fields, or state isolation")
+local parenthesized_list = assert(runtime_load([=[
+  local function inner() return "one", "two" end
+  local t = { "prefix", (inner()) }
+  return t[1], t[2], t[3]
+]=], "=runtime-ir-parenthesized-table-list", "t", {}))
+local parenthesized_list_values = table.pack(parenthesized_list())
+assert(debug.getinfo(parenthesized_list).what == "C" and
+  parenthesized_list_values.n == 3 and
+  parenthesized_list_values[1] == "prefix" and parenthesized_list_values[2] == "one" and
+  parenthesized_list_values[3] == nil,
+  "parenthesized table-list call did not truncate to one result")
+local zero_list = assert(runtime_load([=[
+  local function none() return end
+  local t = { "prefix", none() }
+  return t[1], t[2]
+]=], "=runtime-ir-zero-table-list", "t", {}))
+local zero_list_values = table.pack(zero_list())
+assert(debug.getinfo(zero_list).what == "C" and zero_list_values.n == 2 and
+  zero_list_values[1] == "prefix" and zero_list_values[2] == nil,
+  "zero-result table-list call changed the fixed prefix")
+local list16_parts = { "local function inner() return " }
+for i = 1, 16 do list16_parts[#list16_parts + 1] = tostring(i) .. (i < 16 and "," or "") end
+list16_parts[#list16_parts + 1] = "; end; local t={ 'prefix', inner() }; return t[2],t[17]"
+local list16 = assert(runtime_load(table.concat(list16_parts),
+  "=runtime-ir-open-table-list-16", "t", {}))
+local list16_values = table.pack(list16())
+assert(debug.getinfo(list16).what == "C" and list16_values.n == 2 and
+  list16_values[1] == 1 and list16_values[2] == 16,
+  "table-list 16-result boundary failed")
+local overflow_list_env = { SIDE = 0 }
+local overflow_list = assert(runtime_load([=[
+  local function inner()
+    SIDE = SIDE + 1
+    return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
+  end
+  local t = { "prefix", inner() }
+  return t[1]
+]=], "=runtime-ir-open-table-list-overflow", "t", overflow_list_env))
+local list_overflow_ok, list_overflow_err = pcall(overflow_list)
+assert(debug.getinfo(overflow_list).what == "C" and not list_overflow_ok and
+  type(list_overflow_err) == "string" and overflow_list_env.SIDE == 1 and
+  list_values1.n == 9 and list_values1[2] == open_list_env1.SHARED,
+  "open table-list overflow did not error before list write or damaged later interpreter state")
+local list_recovery = table.pack(open_table_list1())
+assert(list_recovery.n == 9 and open_list_env1.SIDE == 1212 and list_recovery[2] == open_list_env1.SHARED,
+  "open table-list protected overflow damaged a later nested interpreter call")
+end
+open_table_list_tests()
 local badtable = assert(load("local n = 1; return n.missing", "=runtime-ir-table-error", "t", {}))
 local btok, bterr = pcall(badtable)
 assert(not btok and type(bterr) == "string")
@@ -589,6 +703,7 @@ end
 print("OK experimental source-to-LNCIR1 load")
 print("OK fixed-arity open-result calls")
 print("OK open-result call return composition")
+print("OK open-result final table-list expansion")
 ]]
 
 phase = os.clock()
@@ -620,7 +735,8 @@ if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   output:find("OK fixed%-arity open%-result calls") and
-  output:find("OK open%-result call return composition") and no_tools and no_chunk_cache
+  output:find("OK open%-result call return composition") and
+  output:find("OK open%-result final table%-list expansion") and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)

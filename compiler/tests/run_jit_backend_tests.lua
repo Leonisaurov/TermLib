@@ -152,6 +152,24 @@ local function run_harness(args, timeout)
 end
 
 local built, buildlog = build_harness()
+if os.getenv("LUANC_IR_SETLIST_ONLY") == "1" then
+  if not built then
+    fail("build table-list runtime harness", (buildlog or ""):gsub("\n", " | "))
+  else
+    local path = work .. "/runtime-open-table-list.lncir"
+    local first = write_ir_fixture(
+      "local t = { 'prefix', many() }; return t[1], t[2], t[3], t[4], t[5], t[6]", path)
+    local code, out, herr = run_harness("--ir-setlist " .. T.shquote(path) .. " " .. tostring(first), 10)
+    if code == "0" and out:find("OK LNCIR1 open table%-list calls preserve values and roots in two states") then
+      ok("LNCIR1 open table-list preserves nil holes, allocated values, bounds, and state isolation")
+    else
+      fail("LNCIR1 open table-list semantics", T.exit_label(code) .. " " .. out .. " " .. herr)
+    end
+  end
+  T.run("rm -rf " .. T.shquote(work))
+  io.write(string.format("\n%d passed, %d failed\n", passed, failed))
+  os.exit(failed == 0 and 0 or 1)
+end
 if os.getenv("LUANC_IR_VARARG_ONLY") == "1" then
   if not built then
     fail("build vararg runtime harness", (buildlog or ""):gsub("\n", " | "))

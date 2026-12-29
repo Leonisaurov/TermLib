@@ -64,7 +64,18 @@ the inner call, validates its actual result count against the 16-value window,
 then invokes the outer call and forwards its actual result count. This preserves
 the supported values and return count but does not perform optimized Lua frame
 replacement or claim equivalent tail-call hooks/tracebacks. General tail calls
-and open-result calls in other contexts remain unsupported. Calls resolve through
+are unsupported.
+
+A table constructor's final positional field may also be a fixed-arity call
+with open results (`{ "prefix", inner() }`). The runtime stores at most 16
+results from that call, after up to 49 fixed positional fields in the same
+batch, using the constructor's one-based list start. A parenthesized final
+call (`{ "prefix", (inner()) }`) uses the fixed one-result path. Nil holes,
+trailing nils, and keyed fields evaluated before the final list suffix retain
+their Lua 5.4 behavior. If the final call returns more than 16 values, that
+call has already run, then the constructor errors before applying the list
+suffix. Open vararg suffixes and open results in other contexts remain
+unsupported. Calls resolve through
 the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
 LuaNC or C function closures; callable objects and their `__call` handlers
@@ -75,7 +86,8 @@ loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
 closures deeper than eight levels, variable-arity calls, open results
-outside final returns and final argument suffixes, general tail calls,
+outside final returns, final argument suffixes, and final positional table-list
+suffixes, general tail calls,
 callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
