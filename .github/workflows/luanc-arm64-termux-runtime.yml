@@ -1,0 +1,102 @@
+name: luanc-arm64-termux-runtime
+
+on:
+  push:
+    branches: [feat/luanc-arm64-proot-release-qualification]
+
+permissions:
+  contents: read
+
+jobs:
+  arm64-bionic-proot:
+    name: Native ARM64 Bionic via Termux Runtime PRoot
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: _tooling/proot-termux
+      - name: Build pinned PRoot and Termux Runtime helpers natively
+        run: |
+          set -eu
+          test "$(uname -m)" = aarch64
+          uname -a
+          nproc
+          free -h
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc make libtalloc-dev
+          cd _tooling/proot-termux
+          git rev-parse HEAD
+          TMPDIR="$RUNNER_TEMP/proot-build-tmp" bash proot/scripts/build-native.sh --jobs 2
+          ./proot/src/proot --version
+          bash termux-runtime/build.sh
+      - name: Provision native Termux ARM64 and PRoot tools
+        run: |
+          set -eu
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          "$runtime" doctor --arch aarch64 --json
+          "$runtime" setup --arch aarch64
+          "$runtime" install --arch aarch64 --backend proot lua54 clang binutils coreutils findutils grep file
+          cd "$GITHUB_WORKSPACE"
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -eu
+            cd /host
+            echo "Target runtime: Termux ARM64 Bionic, forced PRoot backend"
+            uname -a
+            lua5.4 -v
+            clang --version | head -2
+            pkg list-installed | grep -E "^(lua54|clang|binutils|coreutils|findutils|grep|file)/"
+            readelf -l "$(command -v lua5.4)" | grep -E "Requesting program interpreter|INTERP"
+          '
+      - name: Run generated-host interpreter and JIT checks normally and under GC stress
+        run: |
+          set -eu
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          cd "$GITHUB_WORKSPACE"
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -eu
+            cd /host
+            normal=/host/.tmp/luanc-arm64-normal
+            stress=/host/.tmp/luanc-arm64-gcstress
+            rm -rf "$normal" "$stress"
+            env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang LUANC_EXPERIMENTAL_IR_INTERP=1 \
+              LUANC_IR_BUILD_TIMEOUT=240 LUANC_IR_KEEP=1 LUANC_IR_WORK="$normal" \
+              lua5.4 compiler/tests/run_ir_load_tests.lua
+            file "$normal/host" "$normal/fastlib.so"
+            readelf -h "$normal/host" | grep -E "Class:|Machine:"
+            readelf -l "$normal/host" | grep -E "Requesting program interpreter|INTERP"
+            env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang LUANC_EXPERIMENTAL_IR_INTERP=1 \
+              LUANC_IR_BUILD_TIMEOUT=240 LUANC_IR_KEEP=1 LUANC_IR_RUN_GCSTRESS=1 \
+              LUANC_IR_WORK="$stress" lua5.4 compiler/tests/run_ir_load_tests.lua
+            file "$stress/host" "$stress/fastlib.so"
+            readelf -h "$stress/host" | grep -E "Class:|Machine:"
+            readelf -l "$stress/host" | grep -E "Requesting program interpreter|INTERP"
+          '
+      - name: Run complete C and AArch64 JIT harness normally and under GC stress
+        run: |
+          set -eu
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          cd "$GITHUB_WORKSPACE"
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -eu
+            cd /host
+            env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_jit_backend_tests.lua
+            env LUANC_GCSTRESS=1 LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_jit_backend_tests.lua
+          '
+      - name: Audit strict AOT with target PUC Lua 5.4
+        run: |
+          set -eu
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          cd "$GITHUB_WORKSPACE"
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -eu
+            cd /host
+            CC=clang LUA=lua5.4 lua5.4 compiler/tools/aot_audit.lua
+          '

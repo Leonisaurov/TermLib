@@ -46,11 +46,12 @@ open return (`return ...` or a fixed prefix followed by `...`). A loaded
 top-level chunk may create directly nested leaf closures that capture its
 local cells. Sibling closures share a captured cell, so writes are visible to
 each other and survive after the loaded chunk returns. Captured `_ENV` uses
-the same cell and explicit load environment. Other vararg use, variable-result
-calls, TAILCALL, closure nesting beyond one level, unsupported operations,
-and binary chunks are rejected. A fixed-arity call (at most 16 arguments)
-may forward its open results only as the final return suffix, including from
-a supported leaf closure. Parentheses retain Lua's one-result adjustment.
+the same cell and explicit load environment. Other vararg forms beyond
+fixed-count reads and final-return forwarding, general open-argument calls,
+TAILCALL, closure nesting beyond one level, unsupported operations, and binary
+chunks are rejected. Open call results are supported only when a fixed-arity
+call (at most 16 arguments) is the final return suffix, including from a
+supported leaf closure. Parentheses retain Lua's one-result adjustment.
 The runtime forwards the actual result count through the caller's bounded
 output window; it does not invent a count from capacity. Calls resolve through the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
@@ -107,6 +108,16 @@ are reachable from loaded code. It must cover C functions and library tables,
 not only globals named by the source. Resource limits and strong isolation
 need their own tested mechanism; neither a restricted environment nor this
 loader switch provides them.
+
+## C API GC roots
+
+The precise collector does not scan values held only in C local variables.
+When a value returned by an allocating API must survive another allocating
+call, keep it reachable from a live runtime frame or protect it with
+`lnc_pushroot` and later balance that root with `lnc_poproot`. This applies to
+new strings, tables, closures, and other GC-managed values. Passing a freshly
+allocated key or closure directly as an argument to another allocating API
+does not root the temporary across that call.
 
 The public state layout changed for the policy field, so dynamic module ABI is
 incremented. Rebuild native dynamic modules and fast compiler caches against

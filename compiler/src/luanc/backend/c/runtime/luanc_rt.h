@@ -472,6 +472,8 @@ void lnc_register_module(lnc_state *S, const char *name, lnc_value loader);
 void lnc_register_dump(lnc_state *S, const void *fn, const char *src, size_t len,
                        const char *chunkname, int local_id, int kind);
 int lnc_dump_function(lnc_state *S, lnc_closure *cl, int strip, lnc_value *out);
+/* C locals are not traced. Protect a GC value across later allocations with
+ * lnc_pushroot and balance it with lnc_poproot when it is no longer needed. */
 void lnc_pushroot(lnc_state *S, lnc_value v);
 void lnc_poproot(lnc_state *S);
 
