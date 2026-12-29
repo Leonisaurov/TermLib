@@ -5286,6 +5286,9 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
  * same parameter offset. CALLVARARGS uses y for a fixed argument prefix, z for
  * the parameter offset, and imm for a fixed result count. ARGFIXED initializes
  * a nested closure's fixed parameter registers from the same rooted call window.
+ * CALLTAILVARARGSCALL uses x/y for the outer fixed-prefix call window, packs
+ * the current function's parameter offset in z[15:4] and the inner call's
+ * fixed-argument prefix in z[3:0], and uses imm for the outer fixed result count.
  * All integers are little endian. Validation completes before execution. */
 static uint16_t lnc_ir_u16(const unsigned char *p) {
   return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -5577,6 +5580,38 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (nresults != (int)imm)
         lnc_runtime_error(S, "LNCIR1 non-tail open vararg call returned an invalid result count");
       for (i = 0; i < imm; i++) regs[x + i] = results[i];
+    } else if (op == LNC_IR_CALLTAILVARARGSCALL) {
+      lnc_value innerargs[17], values[16], outerargs[17], results[8];
+      uint32_t innerbase = (uint32_t)x + y + 1u;
+      uint32_t innerprefix = z & 15u;
+      uint32_t paramoff = z >> 4;
+      uint32_t nvarargs = nargs > paramoff ? (uint32_t)nargs - paramoff : 0;
+      uint32_t innerargc = innerprefix + nvarargs;
+      uint32_t outerargc, i;
+      int nvalues, nresults;
+      if (innerargc > 16)
+        lnc_runtime_error(S, "LNCIR1 composed inner call exceeds 16-argument window");
+      if (regs[x].tag != LNC_TFUNC || regs[innerbase].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR composed open call requires function closures");
+      innerargs[0] = regs[innerbase];
+      for (i = 0; i < innerprefix; i++) innerargs[i + 1] = regs[innerbase + 1u + i];
+      for (i = 0; i < nvarargs; i++)
+        innerargs[innerprefix + 1u + i] = S->temp_roots[savedtemp + paramoff + i];
+      nvalues = lnc_call_into(S, innerargs, (int)innerargc, -1, values, 16);
+      if (nvalues < 0 || nvalues > 16 - (int)y)
+        lnc_runtime_error(S, "LNCIR1 composed open result exceeds 16-value window");
+      outerargs[0] = regs[x];
+      for (i = 0; i < y; i++) outerargs[i + 1] = regs[x + 1u + i];
+      for (i = 0; i < (uint32_t)nvalues; i++) {
+        lnc_pushroot(S, values[i]);
+        outerargs[y + 1u + i] = values[i];
+      }
+      outerargc = y + (uint32_t)nvalues;
+      nresults = lnc_call_into(S, outerargs, (int)outerargc, (int)imm, results, (int)imm);
+      if (nresults != (int)imm)
+        lnc_runtime_error(S, "LNCIR1 composed outer call returned an invalid result count");
+      for (i = 0; i < imm; i++) regs[x + i] = results[i];
+      for (i = 0; i < (uint32_t)nvalues; i++) lnc_poproot(S);
     } else if (op == LNC_IR_CALLRETURN) {
       uint32_t callbase = (uint32_t)x + y;
       uint32_t prefix = y;
@@ -5870,6 +5905,12 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
     } else if (op == LNC_IR_CALLVARARGS) {
       if (x == 0 || y > 15 || z > 1023 || imm > 8 ||
           (uint32_t)x + y + 1u > nregs || (uint32_t)x + imm > nregs) goto invalid;
+    } else if (op == LNC_IR_CALLTAILVARARGSCALL) {
+      uint32_t innerbase = (uint32_t)x + y + 1u;
+      uint32_t innerprefix = z & 15u;
+      uint32_t paramoff = z >> 4;
+      if (x == 0 || y > 15 || paramoff > 1023 || imm > 8 ||
+          innerbase + innerprefix + 2u > nregs || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z > 1023 || imm != 0) goto invalid;
     } else if (op == LNC_IR_VARARGFIXED) {

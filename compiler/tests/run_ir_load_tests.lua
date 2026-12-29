@@ -133,6 +133,31 @@ local oracle_parenthesized_return = assert(load([=[
 local oracle_parenthesized_values = table.pack(oracle_parenthesized_return())
 assert(oracle_parenthesized_values.n == 2 and oracle_parenthesized_values[1] == "prefix" and
   oracle_parenthesized_values[2] == nil)
+local oracle_composed_env = { SIDE = 0, pack = table.pack }
+local oracle_composed_factory, oracle_composed_discard = assert(load([=[
+  local function inner(fixed, ...) return fixed, ... end
+  local function outer(...)
+    SIDE = SIDE + 1
+    local values = pack(...)
+    return values.n, values[1], values[3], values[4]
+  end
+  local function forward(...)
+    local count, first, third, fourth = outer('outer-prefix', inner('inner-prefix', ...))
+    return count, first, third, fourth
+  end
+  local function discard(...) outer('outer-prefix', inner('inner-prefix', ...)) end
+  return forward, discard
+]=], "=PUC-open-vararg-call-composition-oracle", "t", oracle_composed_env))()
+local oracle_composed_sparse = table.pack(oracle_composed_factory(11, nil, 33))
+local oracle_composed_zero = table.pack(oracle_composed_factory())
+oracle_composed_discard(11, nil, 33)
+assert(oracle_composed_sparse.n == 4 and oracle_composed_sparse[1] == 5 and
+  oracle_composed_sparse[2] == "outer-prefix" and oracle_composed_sparse[3] == 11 and
+  oracle_composed_sparse[4] == nil and oracle_composed_zero.n == 4 and
+  oracle_composed_zero[1] == 2 and oracle_composed_zero[2] == "outer-prefix" and
+  oracle_composed_zero[3] == nil and oracle_composed_zero[4] == nil and
+  oracle_composed_env.SIDE == 3,
+  "PUC Lua 5.4 composed open-vararg call oracle mismatch")
 local oracle_zero_outer_return = table.pack(assert(load([=[
   local function outer(...) return end
   local function none() return end
@@ -645,6 +670,62 @@ assert(debug.getinfo(calltail_zero).what == "C", "zero-result fixture did not lo
 local calltail_zero_values = table.pack(calltail_zero())
 assert(calltail_zero_values.n == 2 and calltail_zero_values[1] == 1 and
   calltail_zero_values[2] == "prefix")
+local function test_composed_open_varargs()
+local composed_source = [=[
+local function inner(fixed, ...) return fixed, ... end
+local function outer(...)
+  SIDE = SIDE + 1
+  local values = pack(...)
+  return values.n, values[1], values[3], values[4]
+end
+  local function forward(...)
+  local count, first, third, fourth = outer('outer-prefix', inner('inner-prefix', ...))
+  return count, first, third, fourth
+end
+  local function discard(...) outer('outer-prefix', inner('inner-prefix', ...)) end
+  return forward, discard
+]=]
+local composed_env1 = { SIDE = 0, pack = table.pack }
+local composed_env2 = { SIDE = 0, pack = table.pack }
+local composed_fn1, composed_discard1 = assert(runtime_load(composed_source,
+  "=runtime-ir-open-vararg-call-composition-one", "t", composed_env1))()
+local composed_fn2, composed_discard2 = assert(runtime_load(composed_source,
+  "=runtime-ir-open-vararg-call-composition-two", "t", composed_env2))()
+assert(debug.getinfo(composed_fn1).what == "C" and debug.getinfo(composed_fn2).what == "C",
+  "composed open-vararg call escaped the interpreter tier")
+assert(debug.getinfo(composed_discard1).what == "C" and debug.getinfo(composed_discard2).what == "C",
+  "discarded composed open-vararg call escaped the interpreter tier")
+local composed_zero = table.pack(composed_fn1())
+assert(composed_zero.n == 4 and composed_zero[1] == 2 and composed_zero[2] == "outer-prefix" and
+  composed_zero[3] == nil and composed_zero[4] == nil,
+  "zero composed varargs differed from the PUC Lua oracle")
+local composed_sparse = table.pack(composed_fn2(11, nil, 33))
+assert(composed_sparse.n == 4 and composed_sparse[1] == 5 and composed_sparse[2] == "outer-prefix" and
+  composed_sparse[3] == 11 and composed_sparse[4] == nil and
+  composed_env1.SIDE == 1 and composed_env2.SIDE == 1,
+  "composed open-vararg call lost nil holes or per-environment state")
+local composed_max_args = {}
+for i = 1, 14 do composed_max_args[i] = i end
+local composed_max = table.pack(composed_fn1(table.unpack(composed_max_args, 1, 14)))
+assert(composed_max.n == 4 and composed_max[1] == 16 and composed_max[2] == "outer-prefix" and
+  composed_max[3] == 1 and composed_max[4] == 2,
+  "composed open-vararg call lost the 16-argument boundary")
+local composed_overflow_ok, composed_overflow_message = pcall(composed_fn1,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+assert(not composed_overflow_ok and type(composed_overflow_message) == "string" and
+  composed_env1.SIDE == 2,
+  "composed over-window inner results invoked the outer closure")
+local composed_recovered = table.pack(composed_fn1(7, nil, 9))
+assert(composed_recovered.n == 4 and composed_recovered[1] == 5 and composed_recovered[3] == 7 and
+  composed_recovered[4] == nil and composed_env1.SIDE == 3,
+  "protected composed-call overflow damaged later interpreter calls")
+composed_discard1(11, nil, 33)
+composed_discard2()
+assert(composed_env1.SIDE == 4 and composed_env2.SIDE == 2,
+  "discarded composed call did not execute once per isolated environment")
+print("OK composed open-vararg/open-result call: PUC 5.4 counts, nils, bounds, and recovery")
+end
+test_composed_open_varargs()
 local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
 local open_return_source = [=[
 local function outer(...)

@@ -93,6 +93,15 @@ varargs after the function's fixed parameters are combined in order; nil holes
 and zero varargs are retained. This call window is capped at 16 and its
 fixed-parameter offset at 1023. An oversized call errors before invoking its
 callee, after earlier expression evaluation has already occurred as in Lua.
+The final open argument of a fixed-result non-tail call may itself be a call
+whose final argument forwards the current function's `...`, for example
+`local n = outer("prefix", inner("fixed", ...))`. The inner call's actual
+results are appended after the outer fixed prefix; the inner argument window
+and combined outer argument window are each capped at 16, and the outer result
+count is fixed at at most eight. If the inner result count would exceed the
+remaining outer argument window, the inner call has run but the outer call is
+not invoked. This composition is a bounded runtime operation, not general
+dynamic-top support.
 There is no dynamic result top: variable-result non-tail calls, open varargs in
 other expression positions, and general `TAILCALL` remain unsupported. Calls resolve through
 the explicit environment supplied to `load`;
@@ -105,7 +114,8 @@ loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
 closures deeper than eight levels, open vararg calls outside the bounded
-returned-call and fixed-result non-tail call suffixes, open results outside
+returned-call and fixed-result non-tail call suffixes (including the bounded
+open-vararg/open-result composition above), open results outside
 final returns, final argument suffixes and final positional table-list suffixes, general tail calls,
 callable-object behavior, coroutine behavior, capability allowlists, or
 resource isolation. An unsupported or malformed program fails

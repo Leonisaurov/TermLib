@@ -314,6 +314,80 @@ static int run_ir_vararg(void) {
       call1[0].u.i != 9 || call1[1].tag != LNC_TNIL ||
       call1[2].tag != LNC_TNIL || call1[3].tag != LNC_TNIL)) ok = 0;
   {
+    static const unsigned char composed_program[] = {
+      'L','N','C','I','R','1',0,0, 6,0, 2,0, 4,0,0,0,
+      4,5,0,'o','u','t','e','r', 4,5,0,'i','n','n','e','r',
+      LNC_IR_GETENV, 2,0, 0,0, 0,0, 0,0,
+      LNC_IR_GETENV, 3,0, 0,0, 0,0, 1,0,
+      LNC_IR_CALLTAILVARARGSCALL, 2,0, 0,0, 0,0, 1,0,
+      LNC_IR_RETURN, 2,0, 0,0, 0,0, 1,0
+    };
+    unsigned char malformed[sizeof composed_program];
+    lnc_value outer_key, inner_key, outer_fn, inner_fn;
+    lnc_value composed_fn, call[18], out[2], protected_out[2], before_outer;
+    int n, before_inner;
+    outer_key = lnc_newstr_c(S1, "outer"); lnc_pushroot(S1, outer_key);
+    inner_key = lnc_newstr_c(S1, "inner"); lnc_pushroot(S1, inner_key);
+    outer_fn = lnc_newcclosure(S1, tail_return_outer, 0); lnc_pushroot(S1, outer_fn);
+    inner_fn = lnc_newcclosure(S1, open_vararg_echo, 0); lnc_pushroot(S1, inner_fn);
+    lnc_setfield(S1, env1, outer_key, outer_fn);
+    lnc_setfield(S1, env1, inner_key, inner_fn);
+    lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1);
+    tail_return_outer_calls = 0;
+    open_vararg_call_count = 0;
+    composed_fn = lnc_ir_new_closure(S1, composed_program, sizeof composed_program, env1, &err);
+    if (composed_fn.tag != LNC_TFUNC) ok = 0;
+    if (composed_fn.tag == LNC_TFUNC) lnc_pushroot(S1, composed_fn);
+    call[0] = composed_fn; call[1] = lnc_intv(11); call[2] = lnc_nilv(); call[3] = lnc_intv(33);
+    n = composed_fn.tag == LNC_TFUNC ? lnc_call_into(S1, call, 3, 1, out, 1) : -1;
+    if (n != 1 || out[0].tag != LNC_TINT || out[0].u.i != 3 ||
+        open_vararg_call_count != 1 || tail_return_outer_calls != 1) {
+      fprintf(stderr, "composed normal n=%d tag=%d value=%lld inner=%d outer=%d\n",
+        n, out[0].tag, (long long)out[0].u.i, open_vararg_call_count,
+        tail_return_outer_calls);
+      ok = 0;
+    }
+    memcpy(malformed, composed_program, sizeof malformed);
+    malformed[55] = 0; malformed[56] = 64; /* Packed parameter offset 1024 is invalid. */
+    before_inner = open_vararg_call_count;
+    before_outer = lnc_intv(tail_return_outer_calls);
+    if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || open_vararg_call_count != before_inner ||
+        tail_return_outer_calls != (int)before_outer.u.i) {
+      fprintf(stderr, "composed malformed err=%d inner=%d/%d outer=%d/%lld\n", err.tag,
+        open_vararg_call_count, before_inner, tail_return_outer_calls,
+        (long long)before_outer.u.i);
+      ok = 0;
+    }
+    {
+      int savedtop = S1->stacktop;
+      lnc_value *pargs = lnc_stack_alloc(S1, 18);
+      int i;
+      pargs[0] = composed_fn;
+      for (i = 0; i < 17; i++) pargs[i + 1] = lnc_intv(i);
+      n = lnc_pcall(S1, pargs, 18, protected_out, 2);
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TSTR || tail_return_outer_calls != (int)before_outer.u.i) {
+        fprintf(stderr, "composed overflow n=%d ok=%d err=%d outer=%d before=%lld\n",
+          n, protected_out[0].u.b, protected_out[1].tag, tail_return_outer_calls,
+          (long long)before_outer.u.i);
+        ok = 0;
+      }
+      pargs[0] = composed_fn; pargs[1] = lnc_intv(7);
+      n = lnc_pcall(S1, pargs, 2, protected_out, 2);
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TINT || protected_out[1].u.i != 1 ||
+          tail_return_outer_calls != (int)before_outer.u.i + 1) {
+        fprintf(stderr, "composed recovery n=%d ok=%d errtag=%d errvalue=%lld outer=%d\n",
+          n, protected_out[0].u.b, protected_out[1].tag,
+          (long long)protected_out[1].u.i, tail_return_outer_calls);
+        ok = 0;
+      }
+      S1->stacktop = savedtop;
+    }
+    if (composed_fn.tag == LNC_TFUNC) lnc_poproot(S1);
+  }
+  {
     static const unsigned char fixed_program[] = {
       'L','N','C','I','R','1',0,0, 7,0, 0,0, 3,0,0,0,
       LNC_IR_ARGFIXED, 1,0, 0,0, 0,0, 2,0,
