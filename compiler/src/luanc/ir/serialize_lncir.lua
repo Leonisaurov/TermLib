@@ -13,6 +13,7 @@ local OP = {
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
   SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
+  CALLVARARGS=43,
 }
 
 local function fail(message)
@@ -149,7 +150,7 @@ function M.serialize(lowered)
   if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
     fail("fixed parameter window is outside supported bounds")
   end
-  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_arg_vararg_tailreturns, open_list_calls, open_list_varargs, consumed_calls = {}, {}, {}, {}, {}, {}, {}, {}
+  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_arg_vararg_tailreturns, open_arg_vararg_calls, open_list_calls, open_list_varargs, consumed_calls = {}, {}, {}, {}, {}, {}, {}, {}, {}
   -- Fixed-count vararg reads have statically bounded register windows and
   -- start after fn.params. Open results are supported as direct final returns,
   -- as the final argument suffix of a fixed-result call, and in the same suffix
@@ -177,8 +178,13 @@ function M.serialize(lowered)
                  i.dst > ret.base and i.dst - ret.base - 1 <= 15 then
             open_arg_vararg_tailreturns[ret] = { vararg = i, prefix = i.dst - ret.base - 1 }
             open_varargs[i] = true
+          elseif ret and ret.op == "CALL" and ret.nargs == -1 and
+                 ret.nres >= 0 and ret.nres <= 8 and
+                 i.dst > ret.base and i.dst - ret.base - 1 <= 15 then
+            open_arg_vararg_calls[ret] = { vararg = i, prefix = i.dst - ret.base - 1 }
+            open_varargs[i] = true
           else
-            fail("open varargs are supported only as a final open return or final table-list suffix")
+            fail("open varargs are supported only in a final return, table-list, or bounded call-argument suffix")
           end
         elseif type(i.n) ~= "number" or i.n < 0 or i.n ~= math.floor(i.n) or i.n > 65535 then
           fail("fixed vararg result count is invalid")
@@ -249,11 +255,22 @@ function M.serialize(lowered)
     local i = rec.ir
     if i.op == "CALL" and not consumed_calls[i] then
       local base = u16(i.base, "call base")
-      local nargs = open_arg_calls[i] and (open_arg_calls[i].prefix + 1) or
-        u16(i.nargs, "call argument count")
+      local openva = open_arg_vararg_calls[i]
+      local nargs = (open_arg_calls[i] and (open_arg_calls[i].prefix + 1)) or
+        (openva and (openva.prefix + 1)) or u16(i.nargs, "call argument count")
       local callbase = base + roff
       if base == 0 or nargs > 16 then fail("call arity is outside supported bounds") end
-      if open_arg_calls[i] then
+      if openva then
+        if openva.prefix > 15 or fn.params > 1023 or i.nargs ~= -1 or
+           openva.vararg.dst + roff ~= callbase + openva.prefix + 1 then
+          fail("open vararg call is outside the bounded argument window")
+        end
+        local nres = u16(i.nres, "call result count")
+        if callbase + nargs + 2 > 4096 or callbase + nres > 4096 then
+          fail("open vararg call register window is outside supported bounds")
+        end
+        nregs = math.max(nregs, callbase + nargs + 2, callbase + nres)
+      elseif open_arg_calls[i] then
         local rec = open_arg_calls[i]
         local innerbase = rec.inner.base + roff
         if callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 or rec.inner.nargs > 16 then
@@ -363,7 +380,10 @@ function M.serialize(lowered)
     elseif op == "CALL" then
       local ret = open_call_returns[i]
       local openarg = open_arg_calls[i]
-      if openarg then
+      local openva = open_arg_vararg_calls[i]
+      if openva then
+        x, y, z, imm, op = i.base + roff, openva.prefix, fn.params, i.nres, "CALLVARARGS"
+      elseif openarg then
         x, y, z, imm, op = i.base + roff, openarg.prefix, openarg.inner.nargs, i.nres, "CALLTAIL"
       elseif ret then
         if i.nargs < 0 or i.nargs > 16 then fail("open-result call argument count is outside supported bounds") end

@@ -5283,8 +5283,9 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
  * exactly imm incoming varargs beginning at y, padding missing values with
  * nil. SETLISTVARARGS packs its fixed prefix in z[5:0] and parameter offset in
  * z[15:6]. CALLTAILVARARGS uses y for the fixed argument prefix and z for the
- * same parameter offset. ARGFIXED initializes a nested closure's fixed
- * parameter registers from the same rooted call window.
+ * same parameter offset. CALLVARARGS uses y for a fixed argument prefix, z for
+ * the parameter offset, and imm for a fixed result count. ARGFIXED initializes
+ * a nested closure's fixed parameter registers from the same rooted call window.
  * All integers are little endian. Validation completes before execution. */
 static uint16_t lnc_ir_u16(const unsigned char *p) {
   return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -5558,6 +5559,24 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (lnc_call(S, &regs[x], (int)y, (int)z) != (int)z) {
         why = "LNCIR1 fixed call returned an invalid result count"; status = -1; break;
       }
+    } else if (op == LNC_IR_CALLVARARGS) {
+      lnc_value callargs[17], results[8];
+      uint32_t nvarargs = nargs > z ? (uint32_t)nargs - z : 0;
+      uint32_t total = (uint32_t)y + nvarargs;
+      uint32_t i;
+      int nresults;
+      if (total > 16)
+        lnc_runtime_error(S, "LNCIR1 non-tail open vararg call exceeds 16-argument window");
+      if (regs[x].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR non-tail vararg call requires a function closure");
+      callargs[0] = regs[x];
+      for (i = 0; i < y; i++) callargs[i + 1] = regs[x + 1u + i];
+      for (i = 0; i < nvarargs; i++)
+        callargs[y + 1u + i] = S->temp_roots[savedtemp + z + (size_t)i];
+      nresults = lnc_call_into(S, callargs, (int)total, (int)imm, results, (int)imm);
+      if (nresults != (int)imm)
+        lnc_runtime_error(S, "LNCIR1 non-tail open vararg call returned an invalid result count");
+      for (i = 0; i < imm; i++) regs[x + i] = results[i];
     } else if (op == LNC_IR_CALLRETURN) {
       uint32_t callbase = (uint32_t)x + y;
       uint32_t prefix = y;
@@ -5848,6 +5867,9 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
     } else if (op == LNC_IR_CALLTAILVARARGS) {
       if (x == 0 || y > 15 || z > 1023 || imm != 0 ||
           (uint32_t)x + y + 1u > nregs || (uint32_t)x + y + 18u > nregs) goto invalid;
+    } else if (op == LNC_IR_CALLVARARGS) {
+      if (x == 0 || y > 15 || z > 1023 || imm > 8 ||
+          (uint32_t)x + y + 1u > nregs || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z > 1023 || imm != 0) goto invalid;
     } else if (op == LNC_IR_VARARGFIXED) {

@@ -93,11 +93,15 @@ local function copy(head, ...) return head, ... end
 local function forward(head, ...) return copy(head, ...) end
 local function list(head, ...) local t = { "prefix", head, ... }; return t[1],t[2],t[3],t[4] end
 local function one(head, ...) return (...) end
-return forward, list, one
+local function match(head, ...) local first, last = string.find(head, ...); return first, last end
+local function first_type(...) return type(...) end
+local function count(...) return select("#", ...) end
+local function discard(...) select(1, ...) end
+return forward, list, one, match, first_type, count, discard
 ]=]
 local oracle_parameter_factory = assert(load(oracle_parameter_source,
-  "=PUC-fixed-parameter-vararg-oracle", "t", {}))
-local oracle_forward, oracle_list, oracle_one = oracle_parameter_factory()
+  "=PUC-fixed-parameter-vararg-oracle", "t", { string = string, type = type, select = select }))
+local oracle_forward, oracle_list, oracle_one, oracle_match, oracle_type, oracle_count, oracle_discard = oracle_parameter_factory()
 local oracle_shared = {}
 local oracle_parameter_values = table.pack(oracle_forward("head", 11, nil, oracle_shared))
 local oracle_list_values = table.pack(oracle_list("head", 11, nil, 33))
@@ -106,7 +110,11 @@ assert(oracle_parameter_values.n == 4 and oracle_parameter_values[1] == "head" a
   oracle_parameter_values[4] == oracle_shared and oracle_list_values.n == 4 and
   oracle_list_values[1] == "prefix" and oracle_list_values[2] == "head" and
   oracle_list_values[3] == 11 and oracle_list_values[4] == nil and
-  table.pack(oracle_one("head", 11, 33)).n == 1 and oracle_one("head", 11, 33) == 11,
+  table.pack(oracle_one("head", 11, 33)).n == 1 and oracle_one("head", 11, 33) == 11 and
+  select(1, oracle_match("gold coin", "coin", 6, true)) == 6 and
+  select(2, oracle_match("gold coin", "coin", 6, true)) == 9 and
+  oracle_count() == 0 and oracle_count(false, nil) == 2 and oracle_type(false, "ignored") == "boolean" and
+  table.pack(oracle_discard("ignored")).n == 0,
   "PUC Lua 5.4 fixed-parameter vararg oracle mismatch")
 local oracle_open_return = assert(load([=[
   local function outer(...) return ... end
@@ -343,7 +351,7 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
   return
 end
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
-local src = os.getenv("LUANC_IR_TEST_SOURCE") or "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
+local src = assert(os.getenv("LUANC_IR_TEST_SOURCE"), "generated-host test source was not provided dynamically")
 local function runtime_load(code, name, mode, env)
   return load(code, name, mode, env)
 end
@@ -385,11 +393,12 @@ assert(fv2.n == 7 and fv2[1] == "fixed-two" and fv2[2] == 6 and fv2[3] == 9 and
 local fv_empty = table.pack(fixed1())
 assert(fv_empty.n == 6 and fv_empty[1] == "fixed-one" and fv_empty[4] == nil and
   fv_empty[5] == nil and fv_empty[6] == nil)
-local unsupported_vararg_env = {}
-local unsupported_vararg = load(string.sub("xSIDE = true; local count = select('#', ...); return count", 2),
-  "=runtime-ir-vararg-call", "t", unsupported_vararg_env)
-assert(unsupported_vararg == nil and not unsupported_vararg_env.SIDE,
-  "unsupported local vararg use was not rejected before effects")
+local non_tail_vararg_env = { select = select }
+local non_tail_vararg = assert(load(string.sub("xSIDE = true; local count = select('#', ...); return count", 2),
+  "=runtime-ir-vararg-call", "t", non_tail_vararg_env))
+assert(debug.getinfo(non_tail_vararg).what == "C" and not non_tail_vararg_env.SIDE and
+  non_tail_vararg(11, nil) == 2 and non_tail_vararg_env.SIDE == true,
+  "non-tail open-vararg call did not preserve actual argument count and deferred effects")
 local a, b = f1()
 assert(a == 9 and b == -3002399751580331 and env1.ANSWER == 3)
 local c, d = f2()
@@ -768,17 +777,49 @@ end
 local function first_only(head, ...)
   return (...)
 end
-return forward, make_table, first_only
+local function match_marked(head, ...)
+  local function mark() SIDE = SIDE + 1; return "coin" end
+  local first, last = find(head, mark(), ...)
+  return first, last
+end
+local function update_existing(head, ...)
+  local first, last
+  first, last = find(head, ...)
+  return first, last
+end
+local function match_parenthesized(head, ...)
+  local first, last = find(head, (...))
+  return first, last
+end
+local function discard(head, ...)
+  find(head, ...)
+  SIDE = SIDE + 1
+  return SIDE
+end
+local function first_type(...)
+  local result = type(...)
+  return result
+end
+local function count(...)
+  return select("#", ...)
+end
+return forward, make_table, first_only, match_marked, update_existing,
+  match_parenthesized, discard, first_type, count
 ]=]
-local parameter_env1, parameter_env2 = {}, {}
+local parameter_env1, parameter_env2 = { find = string.find, type = type, select = select, SIDE = 0 },
+  { find = string.find, type = type, select = select, SIDE = 0 }
 local parameter_factory1 = assert(runtime_load(parameter_vararg_source,
   "=runtime-ir-parameter-varargs-one", "t", parameter_env1))
 local parameter_factory2 = assert(runtime_load(parameter_vararg_source,
   "=runtime-ir-parameter-varargs-two", "t", parameter_env2))
-local pf1, pt1, po1 = parameter_factory1()
+local pf1, pt1, po1, pm1, pu1, pp1, pd1, ptype1, pcount1 = parameter_factory1()
 local pf2 = parameter_factory2()
 assert(debug.getinfo(pf1).what == "C" and debug.getinfo(pt1).what == "C" and
-  debug.getinfo(po1).what == "C" and debug.getinfo(pf2).what == "C",
+  debug.getinfo(po1).what == "C" and debug.getinfo(pm1).what == "C" and
+  debug.getinfo(pu1).what == "C" and debug.getinfo(pp1).what == "C" and
+  debug.getinfo(pd1).what == "C" and debug.getinfo(ptype1).what == "C" and
+  debug.getinfo(pcount1).what == "C" and
+  debug.getinfo(pf2).what == "C",
   "fixed-parameter vararg closures escaped the interpreter tier")
 local shared_parameter_value = {}
 local pvalues = table.pack(pf1("head", 11, nil, shared_parameter_value))
@@ -788,6 +829,13 @@ local ptable = table.pack(pt1("head", 11, nil, 33))
 local ptable_zero = table.pack(pt1("head"))
 local ptable_parenthesized = table.pack(po1("head", 11, 33))
 local pother = table.pack(pf2("other", false, nil))
+local pmarked = table.pack(pm1("gold coin", 6, true))
+local pexisting = table.pack(pu1("gold coin", "coin", 6, true))
+local pparenthesized = table.pack(pp1("gold coin", "coin", 6, true))
+local pdiscard = table.pack(pd1("gold coin", "coin"))
+local ptype_values = table.pack(ptype1(false, "ignored"))
+local pcount_zero = table.pack(pcount1())
+local pcount_values = table.pack(pcount1(false, nil))
 assert(pvalues.n == 4 and pvalues[1] == "head" and pvalues[2] == 11 and
   pvalues[3] == nil and pvalues[4] == shared_parameter_value and pzero.n == 1 and pzero[1] == "head" and
   pshort.n == 1 and pshort[1] == nil,
@@ -802,6 +850,16 @@ assert(ptable.n == 5 and ptable[1] == "prefix" and ptable[2] == "head" and
   tostring(ptable_parenthesized[1]))
 assert(pother.n == 3 and pother[1] == "other" and pother[2] == false and pother[3] == nil,
   "fixed-parameter varargs crossed interpreter environments")
+assert(pmarked.n == 2 and pmarked[1] == 6 and pmarked[2] == 9 and parameter_env1.SIDE == 2 and
+  pexisting.n == 2 and pexisting[1] == 6 and pexisting[2] == 9 and
+  pparenthesized.n == 2 and pparenthesized[1] == 6 and pparenthesized[2] == 9 and
+  pdiscard.n == 1 and pdiscard[1] == 2 and ptype_values[1] == "boolean" and
+  pcount_zero.n == 1 and pcount_zero[1] == 0 and pcount_values[1] == 2,
+  string.format("non-tail open-vararg mismatch marked=%s,%s side=%s existing=%s,%s paren=%s,%s discard=%s type=%s count=%s/%s",
+    tostring(pmarked[1]), tostring(pmarked[2]), tostring(parameter_env1.SIDE),
+    tostring(pexisting[1]), tostring(pexisting[2]), tostring(pparenthesized[1]),
+    tostring(pparenthesized[2]), tostring(pdiscard[1]), tostring(ptype_values[1]),
+    tostring(pcount_zero[1]), tostring(pcount_values[1])))
 local overflow_env = { SIDE = 0 }
 local overflow_factory = assert(runtime_load([=[
 local function copy(head, ...)
@@ -819,6 +877,28 @@ assert(debug.getinfo(overflow_forward).what == "C" and not overflow_ok and
   "17th open call argument was not rejected before invoking the outer closure")
 assert(overflow_forward("head", 11, nil, 33) == "head" and overflow_env.SIDE == 1,
   "bounded fixed-parameter open call did not recover after overflow")
+local non_tail_overflow_env = { SIDE = 0 }
+local non_tail_overflow_factory = assert(runtime_load([=[
+local function invoke(...)
+  SIDE = SIDE + 1
+  return ...
+end
+return function(head, ...)
+  local first, second = invoke(head, ...)
+  return first, second
+end
+]=], "=runtime-ir-nontail-vararg-overflow", "t", non_tail_overflow_env))
+local non_tail_overflow = non_tail_overflow_factory()
+local too_many_non_tail = {}
+for i = 1, 16 do too_many_non_tail[i] = i end
+local non_tail_ok, non_tail_err = pcall(non_tail_overflow, "head", table.unpack(too_many_non_tail, 1, 16))
+assert(debug.getinfo(non_tail_overflow).what == "C" and not non_tail_ok and
+  type(non_tail_err) == "string" and non_tail_overflow_env.SIDE == 0,
+  "non-tail open-vararg overflow invoked the callee before rejecting its 17-argument window")
+local non_tail_values = table.pack(non_tail_overflow("head", 11, nil, 33))
+assert(non_tail_values.n == 2 and non_tail_values[1] == "head" and non_tail_values[2] == 11 and
+  non_tail_overflow_env.SIDE == 1,
+  "non-tail open-vararg call did not recover with fixed multiple-result assignment")
 end
 local deep_parts = { "SIDE=1; " }
 for i = 1, 9 do deep_parts[#deep_parts + 1] = "local function f" .. i .. "() " end
@@ -907,7 +987,7 @@ print("OK fixed-arity open-result calls")
 print("OK open-result call return composition")
 print("OK open-result final table-list expansion")
 print("OK open-vararg final table-list expansion")
-print("OK fixed-parameter vararg forwarding and table expansion")
+print("OK fixed-parameter and non-tail open-vararg call semantics")
 ]]
 
 phase = os.clock()
@@ -919,15 +999,16 @@ elapsed("generated host build", phase)
 
 local trace = work .. "/compiler.trace"
 local cliwrap, ccwrap = work .. "/luanc-wrapper", work .. "/cc-wrapper"
+local runtime_source = os.getenv("LUANC_IR_TEST_SOURCE") or
+  "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
 T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REAL\" \"$@\"\n")
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  gc_env, T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
-  T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host),
-  T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
+local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, T.shquote(runtime_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+  T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host), T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
 phase = os.clock()
 local ran, runerr = T.run(run)
 elapsed("generated host runtime", phase)
@@ -942,7 +1023,7 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK open%-result call return composition") and
   output:find("OK open%-result final table%-list expansion") and
   output:find("OK open%-vararg final table%-list expansion") and
-  output:find("OK fixed%-parameter vararg forwarding and table expansion") and no_tools and no_chunk_cache
+  output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
@@ -957,8 +1038,8 @@ if passed then
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
   local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-  local jit_run = string.format("%sLUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-    jit_gc, T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
+  local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+    jit_gc, T.shquote(runtime_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
     T.shquote(jit_trace), T.shquote(jit_chunks), T.shquote(host), T.shquote(jit_out), T.shquote(jit_err))
   phase = os.clock()
   local jit_ran, jit_runerr = T.run(jit_run)

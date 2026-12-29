@@ -411,6 +411,92 @@ static int run_ir_vararg(void) {
     lnc_poproot(S1); /* fixed string argument */
     lnc_poproot(S1); lnc_poproot(S1); /* side_key and api_key */
   }
+  {
+    /* Non-tail open-vararg calls use a fixed result count. The explicit
+     * prefix comes first, then only the actual arguments after fixed params. */
+    static const unsigned char call_program[] = {
+      'L','N','C','I','R','1',0,0, 16,0, 3,0, 5,0,0,0,
+      4,5,0,'C','S','I','D','E',
+      2,7,0,0,0,0,0,0,0,
+      4,3,0,'a','p','i',
+      LNC_IR_LOADK, 3,0, 1,0, 0,0, 1,0,
+      LNC_IR_SETENV, 3,0, 0,0, 0,0, 0,0,
+      LNC_IR_GETENV, 2,0, 0,0, 0,0, 2,0,
+      LNC_IR_CALLVARARGS, 2,0, 1,0, 1,0, 4,0,
+      LNC_IR_RETURN, 2,0, 0,0, 0,0, 4,0
+    };
+    unsigned char malformed[sizeof call_program];
+    lnc_value api_key = lnc_newstr_c(S1, "api"), side_key = lnc_newstr_c(S1, "CSIDE");
+    lnc_value api_fn, loaded, call[5], out[6], side;
+    size_t opcode_at = 0, i;
+    int n, call_ok = 1;
+    lnc_pushroot(S1, api_key); lnc_pushroot(S1, side_key);
+    api_fn = lnc_newcclosure(S1, open_vararg_echo, 0);
+    lnc_pushroot(S1, api_fn);
+    lnc_setfield(S1, env1, api_key, api_fn);
+    lnc_poproot(S1);
+    memcpy(malformed, call_program, sizeof malformed);
+    for (i = 39; i + 9 <= sizeof malformed; i += 9) {
+      if (malformed[i] == LNC_IR_CALLVARARGS) { opcode_at = i; break; }
+    }
+    if (!opcode_at) {
+      fprintf(stderr, "CALLVARARGS opcode not found (len=%lu)\n",
+        (unsigned long)sizeof malformed);
+      call_ok = 0;
+    }
+    else { malformed[opcode_at + 5] = 0; malformed[opcode_at + 6] = 4; } /* parameter offset 1024 */
+    open_vararg_call_count = 0;
+    {
+      lnc_value badfn = lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err);
+      if (badfn.tag != LNC_TNIL || err.tag != LNC_TSTR || open_vararg_call_count != 0) {
+        fprintf(stderr, "CALLVARARGS malformed result=%d err=%d callbacks=%d\n",
+          badfn.tag, err.tag, open_vararg_call_count);
+        call_ok = 0;
+      }
+    }
+    side = lnc_getfield(S1, env1, side_key);
+    if (side.tag != LNC_TNIL) call_ok = 0; /* Validation precedes SETENV. */
+    loaded = lnc_ir_new_closure(S1, call_program, sizeof call_program, env1, &err);
+    if (loaded.tag != LNC_TFUNC) {
+      fprintf(stderr, "CALLVARARGS load rejected: %.*s\n",
+        err.tag == LNC_TSTR ? (int)((lnc_str *)err.u.gc)->len : 0,
+        err.tag == LNC_TSTR ? lnc_strdata(err) : "");
+      call_ok = 0;
+    }
+    if (loaded.tag == LNC_TFUNC) lnc_pushroot(S1, loaded);
+    call[0] = loaded; call[1] = lnc_intv(99); /* fixed parameter offset is one */
+    call[2] = lnc_intv(11); call[3] = lnc_nilv(); call[4] = lnc_intv(33);
+    n = call_ok ? lnc_call_into(S1, call, 4, -1, out, 4) : -1;
+    side = lnc_getfield(S1, env1, side_key);
+    if (n != 4 || out[0].tag != LNC_TINT || out[0].u.i != 7 ||
+        out[1].tag != LNC_TINT || out[1].u.i != 11 || out[2].tag != LNC_TNIL ||
+        out[3].tag != LNC_TINT || out[3].u.i != 33 || side.tag != LNC_TINT ||
+        side.u.i != 7 || open_vararg_call_count != 1) call_ok = 0;
+    /* Sixteen incoming varargs plus one fixed prefix must fail before the
+     * outer C function is called, and the same closure remains usable after. */
+    {
+      lnc_value overflow[18], ignored[1];
+      lnc_value protected_out[2];
+      int before = open_vararg_call_count;
+      int protected_n;
+      int j;
+      overflow[0] = loaded; overflow[1] = lnc_intv(99);
+      for (j = 2; j < 18; j++) overflow[j] = lnc_intv(j);
+      if (loaded.tag == LNC_TFUNC) {
+        protected_n = lnc_pcall(S1, overflow, 18, protected_out, 2);
+        if (protected_n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
+            protected_out[1].tag != LNC_TSTR || open_vararg_call_count != before) call_ok = 0;
+        for (j = 2; j < 17; j++) overflow[j] = lnc_intv(j); /* 15 varargs + one prefix = 16 */
+        if (lnc_call_into(S1, overflow, 16, 0, ignored, 0) != 0 ||
+            open_vararg_call_count != before + 1) call_ok = 0;
+        if (lnc_call_into(S1, call, 4, -1, out, 4) != 4 ||
+            open_vararg_call_count != before + 2) call_ok = 0;
+      }
+    }
+    if (loaded.tag == LNC_TFUNC) lnc_poproot(S1);
+    lnc_poproot(S1); lnc_poproot(S1); /* side_key and api_key */
+    if (!call_ok) ok = 0;
+  }
   if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
   if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
   lnc_poproot(S1); lnc_poproot(S2);
@@ -656,8 +742,8 @@ int main(int argc, char **argv) {
   char errbuf[256];
   if (argc >= 2 && strcmp(argv[1], "--ir-vararg") == 0) {
     int ok = run_ir_vararg();
-    puts(ok ? "OK LNCIR1 varargs and bounded open call results in two states" :
-               "FAIL LNCIR1 varargs and bounded open call results in two states");
+    puts(ok ? "OK LNCIR1 varargs and bounded open calls in two states" :
+               "FAIL LNCIR1 varargs and bounded open calls in two states");
     return ok ? 0 : 1;
   }
   if (argc >= 4 && strcmp(argv[1], "--ir-setlist") == 0) {

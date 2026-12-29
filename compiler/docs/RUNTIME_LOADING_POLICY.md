@@ -85,8 +85,16 @@ adjustment. Similarly, `return head, ...` forwards the fixed return prefix and
 only the arguments after the fixed parameters; `return outer(head, ...)`
 passes the fixed prefix and bounded varargs to the returned closure. A returned
 call may receive at most 16 arguments total. Oversize forwarded calls fail
-before invoking the outer closure. Open varargs in other call/assignment
-contexts remain unsupported. Calls resolve through
+before invoking the outer closure. A non-tail call can also use `...` as its
+final argument suffix when its result count is fixed between zero and eight,
+including calls used by local or existing-variable multiple assignment and
+calls whose results are discarded. Fixed arguments before `...` and actual
+varargs after the function's fixed parameters are combined in order; nil holes
+and zero varargs are retained. This call window is capped at 16 and its
+fixed-parameter offset at 1023. An oversized call errors before invoking its
+callee, after earlier expression evaluation has already occurred as in Lua.
+There is no dynamic result top: variable-result non-tail calls, open varargs in
+other expression positions, and general `TAILCALL` remain unsupported. Calls resolve through
 the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
 LuaNC or C function closures; callable objects and their `__call` handlers
@@ -97,8 +105,8 @@ loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
 closures deeper than eight levels, open vararg calls outside the bounded
-returned-call suffix, open results outside final returns, final argument
-suffixes and final positional table-list suffixes, general tail calls,
+returned-call and fixed-result non-tail call suffixes, open results outside
+final returns, final argument suffixes and final positional table-list suffixes, general tail calls,
 callable-object behavior, coroutine behavior, capability allowlists, or
 resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
