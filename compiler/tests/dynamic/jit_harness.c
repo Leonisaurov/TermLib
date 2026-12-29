@@ -505,8 +505,17 @@ int main(int argc, char **argv) {
         int cn1, cn2, saw_call = 0;
         if (!cprog || call_first >= clen) ok = 0;
         else {
-          lnc_setfield(S1, env1, lnc_newstr_c(S1, "game_add"), lnc_newcclosure(S1, fixed_game_add, 0));
-          lnc_setfield(S2, env2, lnc_newstr_c(S2, "game_add"), lnc_newcclosure(S2, fixed_game_add, 0));
+          /* C API temporaries are not implicitly rooted. Keep both keys and
+           * callback closures alive across setfield's possible allocation. */
+          lnc_value key1 = lnc_newstr_c(S1, "game_add"), key2 = lnc_newstr_c(S2, "game_add");
+          lnc_value api1, api2;
+          lnc_pushroot(S1, key1); lnc_pushroot(S2, key2);
+          api1 = lnc_newcclosure(S1, fixed_game_add, 0);
+          api2 = lnc_newcclosure(S2, fixed_game_add, 0);
+          lnc_pushroot(S1, api1); lnc_pushroot(S2, api2);
+          lnc_setfield(S1, env1, key1, api1); lnc_setfield(S2, env2, key2, api2);
+          lnc_poproot(S1); lnc_poproot(S2);
+          lnc_poproot(S1); lnc_poproot(S2);
           fixed_call_count = 0;
           cfn1 = lnc_ir_new_closure(S1, cprog, clen, env1, &cerr);
           if (cfn1.tag == LNC_TFUNC) lnc_pushroot(S1, cfn1);
