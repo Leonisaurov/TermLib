@@ -2,7 +2,7 @@ name: luanc-arm64-termux-runtime
 
 on:
   push:
-    branches: [feat/luanc-arm64-proot-release-qualification]
+    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures]
 
 permissions:
   contents: read

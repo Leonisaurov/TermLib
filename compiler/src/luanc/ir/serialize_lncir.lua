@@ -1,6 +1,8 @@
--- Serialize the verified top-level/direct-leaf IR subset consumed by the
+-- Serialize the verified top-level/bounded-closure IR subset consumed by the
 -- experimental in-process runtime interpreter.
 local M = {}
+local MAX_NESTING = 8
+local MAX_PROGRAM_BYTES = 1024 * 1024
 
 local OP = {
   LOADK=1, MOVE=2, ADD=3, SUB=4, MUL=5, DIV=6, IDIV=7, MOD=8,
@@ -9,7 +11,7 @@ local OP = {
   NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
   RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
-  CALLRETURN=35,
+  CALLRETURN=35, ARGFIXED=36,
 }
 
 local function fail(message)
@@ -72,14 +74,27 @@ function M.serialize(lowered)
   for _, fn in ipairs(lowered.functions) do byid[fn.id] = fn end
   local root = lowered.functions[1]
   if root.parent ~= nil then fail("interpreter root cannot be nested") end
+  -- Validate ancestry iteratively before recursive serialization, so malformed
+  -- parent cycles cannot consume the host Lua stack.
+  local depths = {[root.id] = 0}
   for _, fn in ipairs(lowered.functions) do
-    if fn ~= root and fn.parent ~= root.id then
-      fail("nested closures inside loaded closures are unsupported")
+    if fn ~= root then
+      local path, seen, cur = {}, {}, fn
+      while cur ~= root do
+        if not cur or seen[cur.id] then fail("invalid nested closure ancestry") end
+        seen[cur.id] = true
+        path[#path + 1] = cur
+        cur = byid[cur.parent]
+      end
+      local depth = #path
+      if depth > MAX_NESTING then fail("nested closure depth exceeds supported limit") end
+      for i = #path, 1, -1 do depths[path[i].id] = #path - i + 1 end
     end
   end
 
-  local function serialize_fn(fn, depth, parent_nregs)
-  if depth > 1 then fail("nested closures inside loaded closures are unsupported") end
+  local package_bytes = 0
+  local function serialize_fn(fn, depth)
+  if depth > MAX_NESTING then fail("nested closure depth exceeds supported limit") end
   local roff = depth == 0 and 0 or 1
   local closure_consts, consts = {}, {}
   for i, c in ipairs(fn.consts) do consts[i] = c end
@@ -96,26 +111,31 @@ function M.serialize(lowered)
     for _, i in ipairs(block.instrs) do
       if i.op == "CLOSURE" then
         local child = byid[i.fid]
-        if depth ~= 0 or not child or child.parent ~= fn.id then
-          fail("closure target is not a directly nested leaf function")
-        end
-        for _, cb in ipairs(child.blocks) do
-          for _, ci in ipairs(cb.instrs) do
-            if ci.op == "CLOSURE" then fail("nested closures inside loaded closures are unsupported") end
-          end
+        if not child or child.parent ~= fn.id or depths[child.id] ~= depth + 1 then
+          fail("closure target is not a validated child function")
         end
         if #child.upvalues > 255 then fail("nested closure has too many captures") end
-        local child_code = serialize_fn(child, depth + 1, nregs)
+        local child_code = serialize_fn(child, depth + 1)
         local desc = {}
         for _, uv in ipairs(child.upvalues) do
-          if uv.from_local == nil or uv.from_local < 0 or uv.from_local >= parent_nregs then
-            fail("nested closures may capture only parent locals")
+          if uv.from_local ~= nil then
+            local slot = uv.from_local + roff
+            if slot >= nregs then fail("nested closure local capture is outside parent registers") end
+            desc[#desc + 1] = string.char(1) .. string.pack("<I2", u16(slot, "capture slot"))
+          elseif uv.from_upvalue ~= nil and depth > 0 then
+            local index = uv.from_upvalue - 1
+            if index < 0 or index >= #fn.upvalues then fail("nested closure upvalue capture is outside parent captures") end
+            desc[#desc + 1] = string.char(2) .. string.pack("<I2", u16(index, "capture upvalue"))
+          else
+            fail("nested closure capture source is unsupported")
           end
-          desc[#desc + 1] = string.char(1) .. string.pack("<I2", u16(uv.from_local, "capture slot"))
         end
         local payload = string.pack("<I4I2", #child_code, #child.upvalues) ..
           table.concat(desc) .. child_code
-        if #payload > 1024 * 1024 then fail("nested closure package exceeds size limit") end
+        package_bytes = package_bytes + #payload
+        if package_bytes > MAX_PROGRAM_BYTES or #payload > MAX_PROGRAM_BYTES then
+          fail("nested closure package exceeds size limit")
+        end
         consts[#consts + 1] = { kind = "closure", value = payload }
         closure_consts[i] = #consts - 1
         if #consts > 4096 then fail("too many constants") end
@@ -124,6 +144,10 @@ function M.serialize(lowered)
   end
 
   local ins, pc_by_block, return_varargs, open_varargs = {}, {}, {}, {}
+  local prelude_n = fn.params > 0 and 1 or 0
+  if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
+    fail("fixed parameter window is outside supported bounds")
+  end
   local return_calls, open_call_returns = {}, {}
   -- Fixed-count top-level vararg reads have statically bounded register
   -- windows. Open results remain supported only as a direct open return.
@@ -174,6 +198,7 @@ function M.serialize(lowered)
     end
   end
   if #ins == 0 or #ins > 65535 then fail("instruction count is outside supported bounds") end
+  if #ins + prelude_n > 65535 then fail("instruction count is outside supported bounds") end
 
   -- lnc_call reserves two words beyond function+arguments for the normal
   -- call window. Reserve that space in the serialized register window too.
@@ -198,7 +223,7 @@ function M.serialize(lowered)
   end
   if nregs > 4096 then fail("register count is outside supported bounds") end
 
-  local chunks = { "LNCIR1\0\0", string.pack("<I2I2I4", nregs, #consts, #ins) }
+  local chunks = { "LNCIR1\0\0", string.pack("<I2I2I4", nregs, #consts, #ins + prelude_n) }
   for _, c in ipairs(consts) do
     if c.kind == "nil" then chunks[#chunks + 1] = "\0"
     elseif c.kind == "bool" then chunks[#chunks + 1] = "\1" .. string.char(c.value and 1 or 0)
@@ -212,6 +237,11 @@ function M.serialize(lowered)
     else fail("unsupported constant kind " .. tostring(c.kind)) end
   end
   local first_ins = #table.concat(chunks)
+
+  if prelude_n == 1 then
+    chunks[#chunks + 1] = string.char(OP.ARGFIXED) .. string.pack("<I2I2I2I2",
+      1, 0, 0, u16(fn.params, "fixed parameter count"))
+  end
 
   for _, rec in ipairs(ins) do
     local i, block = rec.ir, rec.block
@@ -252,11 +282,11 @@ function M.serialize(lowered)
     elseif op == "VARARG" then
       if i.n < 0 then fail("unsupported open vararg instruction") end
       x, imm, op = i.dst + roff, i.n, "VARARGFIXED"
-    elseif op == "JMP" then imm = pc_by_block[i.target.id]
+    elseif op == "JMP" then imm = pc_by_block[i.target.id] + prelude_n
     elseif op == "JMPIF" or op == "JMPIFNOT" then
       x = i.cond + roff
-      z = block.next and pc_by_block[block.next.id]
-      imm = pc_by_block[i.target.id]
+      z = block.next and pc_by_block[block.next.id] + prelude_n
+      imm = pc_by_block[i.target.id] + prelude_n
       if z == nil then fail("conditional branch has no fallthrough block") end
     elseif op == "SCRUB" then x, imm = i.base + roff, i.count
     elseif op == "RETURN" then
@@ -277,7 +307,9 @@ function M.serialize(lowered)
     chunks[#chunks + 1] = string.char(opcode) .. string.pack("<I2I2I2I2",
       u16(x, "x operand"), u16(y, "y operand"), u16(z, "z operand"), u16(imm, "immediate"))
   end
-  return table.concat(chunks), first_ins
+  local result = table.concat(chunks)
+  if depth == 0 and #result > MAX_PROGRAM_BYTES then fail("program exceeds size limit") end
+  return result, first_ins
   end
   return serialize_fn(root, 0)
 end

@@ -453,7 +453,7 @@ enum {
   LNC_IR_GETFIELD, LNC_IR_SETFIELD, LNC_IR_CALL, LNC_IR_RETURNVARARGS,
   LNC_IR_VARARGFIXED, LNC_IR_GETUPVAL, LNC_IR_SETUPVAL, LNC_IR_NEWCELL,
   LNC_IR_GETCELL, LNC_IR_SETCELL, LNC_IR_CLOSE, LNC_IR_CLOSURE,
-  LNC_IR_CALLRETURN
+  LNC_IR_CALLRETURN, LNC_IR_ARGFIXED
 };
 int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
                        lnc_value env, lnc_value *out, int outcap, int *outn,

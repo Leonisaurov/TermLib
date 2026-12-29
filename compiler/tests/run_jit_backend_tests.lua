@@ -81,6 +81,45 @@ local function write_ir_fixture(source, path)
   local f = assert(io.open(path, "wb")); f:write(bytes); f:close()
   return first_ins
 end
+local function malformed_deep_capture(source, path)
+  local ast = parser.parse(source, "=malformed_nested_capture")
+  local lowered = lower.lower(resolver.resolve(ast, "=malformed_nested_capture"),
+    { source = "=malformed_nested_capture" })
+  local bytes = serialize_lncir.serialize(lowered)
+  local damaged = { bytes:byte(1, #bytes) }
+  local function get16(at) return damaged[at] + damaged[at + 1] * 256 end
+  local function get32(at) return damaged[at] + damaged[at + 1] * 256 +
+    damaged[at + 2] * 65536 + damaged[at + 3] * 16777216 end
+  local function visit(base)
+    local nconst, at = get16(base + 10), base + 16
+    for _ = 1, nconst do
+      local tag = damaged[at]; at = at + 1
+      if tag == 1 then at = at + 1
+      elseif tag == 2 or tag == 3 then at = at + 8
+      elseif tag == 4 then local n = get16(at); at = at + 2 + n
+      elseif tag == 5 then
+        local plen, p = get32(at), at + 4
+        local child_len, nup = get32(p), get16(p + 4)
+        local desc, child = p + 6, p + 6 + nup * 3
+        if visit(child) then return true end
+        for i = 0, nup - 1 do
+          local d = desc + i * 3
+          if damaged[d] == 2 then
+            damaged[d + 1], damaged[d + 2] = 255, 255
+            return true
+          end
+        end
+        if child + child_len > p + plen then error("malformed test serializer layout") end
+        at = p + plen
+      elseif tag ~= 0 then error("unknown test serializer constant") end
+    end
+    return false
+  end
+  assert(visit(1), "test fixture had no parent-upvalue capture to corrupt")
+  local out = {}
+  for i, b in ipairs(damaged) do out[i] = string.char(b) end
+  local f = assert(io.open(path, "wb")); f:write(table.concat(out)); f:close()
+end
 local function gen_blob(name, source)
   local okg, blob = pcall(function()
     local chunk = parser.parse(source, "=jit_test")
@@ -154,6 +193,21 @@ else
       ok("callable C IR closure matches PUC Lua 5.4")
     else
       fail("callable C IR closure", T.exit_label(code) .. " " .. out .. " " .. herr)
+    end
+    local malformed_path = work .. "/malformed-grandchild-capture.lncir"
+    local malformed_ok, malformed_msg = pcall(malformed_deep_capture,
+      "SIDE=1; local function outer() local shared=0; return function() " ..
+      "return function(n) shared=shared+n; return shared end end end; local factory=outer(); return factory",
+      malformed_path)
+    if malformed_ok then
+      local bad_code, bad_out, bad_err = run_harness("--ir-reject " .. T.shquote(malformed_path), 10)
+      if bad_code == "0" and bad_out:find("OK malformed nested capture rejected before effects", 1, true) then
+        ok("deep malformed upvalue descriptor rejected before effects")
+      else
+        fail("deep malformed upvalue descriptor", T.exit_label(bad_code) .. " " .. bad_out .. " " .. bad_err)
+      end
+    else
+      fail("build malformed nested-capture fixture", tostring(malformed_msg))
     end
   else
     fail("experimental C IR interpreter fixture", tostring(ir_msg))

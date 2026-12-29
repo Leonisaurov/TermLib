@@ -5281,7 +5281,8 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
  * RETURNVARARGS copies the fixed prefix at x (count y), then forwards all
  * incoming call arguments; the serializer only emits it for a direct open
  * return of the top-level chunk's varargs. VARARGFIXED copies exactly imm
- * incoming arguments to x, padding missing values with nil.
+ * incoming varargs to x, padding missing values with nil. ARGFIXED initializes
+ * a nested closure's fixed parameter registers from the same rooted call window.
  * All integers are little endian. Validation completes before execution. */
 static uint16_t lnc_ir_u16(const unsigned char *p) {
   return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -5331,6 +5332,8 @@ static int lnc_ir_constant(const unsigned char *p, size_t len, size_t *at,
 static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t len,
                                          uint16_t nup, unsigned depth,
                                          const char **why);
+#define LNC_IR_MAX_CLOSURE_DEPTH 8u
+#define LNC_IR_MAX_PROGRAM_BYTES (1024u * 1024u)
 static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
                                lnc_value *args, int nargs,
                                lnc_value *out, int outcap);
@@ -5356,6 +5359,7 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   if (err) *err = lnc_nilv();
   if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
     goto invalid;
+  if (len > LNC_IR_MAX_PROGRAM_BYTES) goto invalid;
   if (outcap < 0 || (outcap > 0 && !out) || nargs < 0 || (nargs > 0 && !args)) goto invalid;
   if (!lnc_ir_validate_bytes_context(program, len, ncaptures, 0, &why)) goto invalid;
   nregs = lnc_ir_u16(program + 8);
@@ -5422,6 +5426,10 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     if (op == LNC_IR_LOADK) {
       size_t cp = cpos[imm];
       if (!lnc_ir_constant(program, len, &cp, S, &regs[x])) { why = "invalid LNCIR1 constant"; status = -1; break; }
+    } else if (op == LNC_IR_ARGFIXED) {
+      uint16_t i;
+      for (i = 0; i < imm; i++)
+        regs[x + i] = i < nargs ? S->temp_roots[savedtemp + i] : lnc_nilv();
     } else if (op == LNC_IR_MOVE) regs[x] = regs[y];
     else if (op == LNC_IR_ADD) regs[x] = lnc_add(S, regs[y], regs[z]);
     else if (op == LNC_IR_SUB) regs[x] = lnc_sub(S, regs[y], regs[z]);
@@ -5489,10 +5497,15 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       nc->upvals[0] = lnc_newupval(S, child_code);
       nc->upvals[1] = lnc_newupval(S, regs[0]);
       for (i = 0; i < child_nup; i++) {
-        uint16_t slot = lnc_ir_u16(desc + (size_t)i * 3u + 1);
-        if (desc[(size_t)i * 3u] != 1 || slot >= nregs || !cells[slot])
+        const unsigned char *d = desc + (size_t)i * 3u;
+        uint16_t slot = lnc_ir_u16(d + 1);
+        if (d[0] == 1 && slot < nregs && cells[slot])
+          nc->upvals[i + 2] = cells[slot];
+        else if (d[0] == 2 && cl && slot < ncaptures &&
+                 (uint32_t)slot + 2u < (uint32_t)cl->nup && cl->upvals[slot + 2])
+          nc->upvals[i + 2] = cl->upvals[slot + 2];
+        else
           lnc_runtime_error(S, "invalid LNCIR1 closure capture source");
-        nc->upvals[i + 2] = cells[slot];
       }
       regs[x] = child_cl;
       lnc_poproot(S);
@@ -5545,16 +5558,16 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       }
       copied = total < (uint64_t)outcap ? (size_t)total : (size_t)outcap;
       copied_args = copied > y ? copied - y : 0;
-      /* lnc_call may pass overlapping input/output windows. Move the
-       * forwarded arguments first, then write the fixed prefix in front. */
-      if (copied_args) memmove(out + y, args, copied_args * sizeof *out);
+      /* Args are rooted before the interpreter stack allocation, which can
+       * relocate the caller's stack window. Copy the rooted snapshot first. */
+      for (i = 0; i < copied_args; i++) out[y + i] = S->temp_roots[savedtemp + i];
       for (i = 0; i < y && i < copied; i++) out[i] = regs[x + i];
       if (outn) *outn = (int)total;
       status = 1; break;
     } else if (op == LNC_IR_VARARGFIXED) {
       uint16_t i;
       for (i = 0; i < imm; i++)
-        regs[x + i] = i < nargs ? args[i] : lnc_nilv();
+        regs[x + i] = i < nargs ? S->temp_roots[savedtemp + i] : lnc_nilv();
     }
     pc++;
   }
@@ -5631,7 +5644,8 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
   uint32_t nins, pc;
   size_t at = 16, ins_at;
   unsigned char ctags[4096];
-  if (!program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0) goto invalid;
+  if (!program || len < 16 || len > LNC_IR_MAX_PROGRAM_BYTES ||
+      depth > LNC_IR_MAX_CLOSURE_DEPTH || memcmp(program, "LNCIR1\0\0", 8) != 0) goto invalid;
   nregs = lnc_ir_u16(program + 8);
   nconst = lnc_ir_u16(program + 10);
   nins = lnc_ir_u32(program + 12);
@@ -5665,10 +5679,12 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if (child_nup > 255 || expected != package_len) goto invalid;
       for (i = 0; i < child_nup; i++) {
         const unsigned char *d = program + package_at + 6u + (size_t)i * 3u;
-        if (d[0] != 1 || lnc_ir_u16(d + 1) >= nregs) goto invalid;
+        uint16_t slot = lnc_ir_u16(d + 1);
+        if ((d[0] == 1 && slot >= nregs) || (d[0] == 2 && slot >= nup) ||
+            (d[0] != 1 && d[0] != 2)) goto invalid;
       }
       child_at = package_at + 6u + (size_t)child_nup * 3u;
-      if (depth >= 1 ||
+      if (depth >= LNC_IR_MAX_CLOSURE_DEPTH ||
           !lnc_ir_validate_bytes_context(program + child_at, child_len,
                                          child_nup, depth + 1, why)) goto invalid;
       at += package_len; continue;
@@ -5714,6 +5730,8 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_VARARGFIXED) {
       if (x == 0 || x >= nregs || (uint32_t)x + imm > nregs || y != 0 || z != 0) goto invalid;
+    } else if (op == LNC_IR_ARGFIXED) {
+      if (x == 0 || (uint32_t)x + imm > nregs || y != 0 || z != 0) goto invalid;
     } else if (op == LNC_IR_GETUPVAL) {
       if (x == 0 || x >= nregs || y >= nup || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_SETUPVAL) {

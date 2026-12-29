@@ -275,6 +275,24 @@ int main(int argc, char **argv) {
                "FAIL LNCIR1 varargs and bounded open call results in two states");
     return ok ? 0 : 1;
   }
+  if (argc >= 3 && strcmp(argv[1], "--ir-reject") == 0) {
+    size_t nbytes = 0;
+    unsigned char *program = read_all(argv[2], &nbytes);
+    lnc_state *R = lnc_newstate();
+    lnc_value env = lnc_newtable(R), key, err = lnc_nilv(), loaded, side;
+    int ok;
+    lnc_pushroot(R, env);
+    key = lnc_newstr_c(R, "SIDE"); lnc_pushroot(R, key);
+    loaded = program ? lnc_ir_new_closure(R, program, nbytes, env, &err) : lnc_nilv();
+    side = lnc_getfield(R, env, key);
+    ok = program && loaded.tag == LNC_TNIL && err.tag == LNC_TSTR && side.tag == LNC_TNIL;
+    free(program);
+    lnc_poproot(R); lnc_poproot(R);
+    lnc_closestate(R);
+    puts(ok ? "OK malformed nested capture rejected before effects" :
+             "FAIL malformed nested capture rejection/effect boundary");
+    return ok ? 0 : 1;
+  }
   if (argc >= 2 && strcmp(argv[1], "--policy") == 0) {
     lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
     lnc_value err = lnc_nilv(), loaded;

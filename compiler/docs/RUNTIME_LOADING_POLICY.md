@@ -33,7 +33,7 @@ native functions, C state, memory exhaustion, or process resources.
 
 The current interpreter policy is experimental and supports a narrow source
 subset through the embedded fast frontend's `load-ir` dispatch. It serializes
-verified lowered IR for a top-level chunk and its direct nested leaf closures
+verified lowered IR for a top-level chunk and nested closures through depth eight
 to LNCIR1, validates the complete payload
 before returning a GC-managed callable closure, and executes it in the same
 state and environment. Constant/move, arithmetic/comparison, control-flow,
@@ -43,17 +43,21 @@ consume a fixed number of its incoming varargs into local/register slots,
 with Lua nil padding when fewer arguments are supplied, and truncation after
 the requested count. It can also forward incoming varargs only as its final
 open return (`return ...` or a fixed prefix followed by `...`). A loaded
-top-level chunk may create directly nested leaf closures that capture its
-local cells. Sibling closures share a captured cell, so writes are visible to
-each other and survive after the loaded chunk returns. Captured `_ENV` uses
-the same cell and explicit load environment. Other vararg forms beyond
-fixed-count reads and final-return forwarding, general open-argument calls,
-TAILCALL, closure nesting beyond one level, unsupported operations, and binary
-chunks are rejected. Open call results are supported only when a fixed-arity
-call (at most 16 arguments) is the final return suffix, including from a
-supported leaf closure. Parentheses retain Lua's one-result adjustment.
+chunk may create lexical closures up to eight levels deep. A capture
+descriptor refers either to a parent local cell or to an upvalue already owned
+by the parent closure, preserving shared mutation across sibling and descendant
+closures after each creating frame returns. Fixed arguments are copied into
+parameter registers with nil padding when fewer arguments are supplied.
+Captured `_ENV` uses the same cell and explicit load environment. Other vararg
+forms beyond fixed-count reads and final-return forwarding, general
+open-argument calls, TAILCALL, closure nesting deeper than eight levels,
+unsupported operations, and binary chunks are rejected. Open call results are
+supported only when a fixed-arity call (at most 16 arguments) is the final
+return suffix, including from a supported nested closure. Parentheses retain
+Lua's one-result adjustment.
 The runtime forwards the actual result count through the caller's bounded
-output window; it does not invent a count from capacity. Calls resolve through the explicit environment supplied to `load`;
+output window; it does not invent a count from capacity. Calls resolve through
+the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
 LuaNC or C function closures; callable objects and their `__call` handlers
 are not invoked. The loaded source is not emitted as native code and does not
@@ -62,7 +66,7 @@ code loaded by the Native Dynamic host; this experiment does not claim that
 loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
-closures nested inside loaded closures, variable-arity calls, open results
+closures deeper than eight levels, variable-arity calls, open results
 outside the final return suffix, tail calls,
 callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails

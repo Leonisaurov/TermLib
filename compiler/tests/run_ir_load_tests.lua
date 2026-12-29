@@ -118,6 +118,30 @@ assert(oracle_open_zero.n == 1 and oracle_open_zero[1] == 9 and
   oracle_nested_open.n == 5 and oracle_nested_open[1] == "nested-oracle" and
   oracle_nested_open[2] == 7 and oracle_nested_open[3] == nil and
   oracle_nested_open[4] == 3 and oracle_nested_open[5] == nil)
+local oracle_multi_source = [[
+local function outer()
+  local shared = 0
+  return function(seed, bump)
+    shared = shared + bump
+    local localv = seed
+    local function add(n) shared = shared + n; localv = localv + n; return shared, localv, STEP end
+    local function read() return shared, localv, STEP end
+    return add, read
+  end
+end
+return outer(), outer()
+]]
+local oracle_env1, oracle_env2 = { STEP = 2 }, { STEP = 10 }
+local oracle_outer1a, oracle_outer1b = assert(load(oracle_multi_source, "=PUC-grandchild-one", "t", oracle_env1))()
+local oracle_outer2a = assert(load(oracle_multi_source, "=PUC-grandchild-two", "t", oracle_env2))()
+local oracle_add1, oracle_read1 = oracle_outer1a(10, 1)
+local oracle_add1b, oracle_read1b = oracle_outer1a(100, 4)
+local oracle_add2, oracle_read2 = oracle_outer1b(50, 3)
+local oracle_add3, oracle_read3 = oracle_outer2a(20, 2)
+assert(oracle_read1() == 5 and select(2, oracle_read1()) == 10 and select(3, oracle_read1()) == 2 and
+  oracle_add1(2) == 7 and select(2, oracle_read1b()) == 100 and oracle_read2() == 3 and
+  oracle_read3() == 2 and oracle_add1b(1) == 8 and oracle_add2(2) == 5 and oracle_add3(3) == 5,
+  "PUC Lua 5.4.9 multilevel closure oracle mismatch")
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -199,11 +223,14 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
   return
 end
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
-local src = "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
-local f1, e1 = load(src, "=runtime-ir-one", "t", env1)
+local src = os.getenv("LUANC_IR_TEST_SOURCE") or "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
+local function runtime_load(code, name, mode, env)
+  return load(code, name, mode, env)
+end
+local f1, e1 = runtime_load(src, "=runtime-ir-one", "t", env1)
 assert(f1, e1)
-assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure")
-local f2, e2 = load(src, "=runtime-ir-two", "t", env2)
+assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure: " .. tostring(debug.getinfo(f1).what))
+local f2, e2 = runtime_load(src, "=runtime-ir-two", "t", env2)
 assert(f2, e2)
 local vararg_source = string.sub("xSEEN = ID; return ID, ...", 2)
 local vararg_env1, vararg_env2 = { ID = "one" }, { ID = "two" }
@@ -321,13 +348,62 @@ assert(nested_open_values.n == 5 and nested_open_values[1] == "nested-open" and
   nested_open_values[2] == 7 and nested_open_values[3] == nil and
   nested_open_values[4] == 3 and nested_open_values[5] == nil,
   "open results from an escaped leaf closure were not forwarded")
-local side = {}
-local unsupported_src = "SIDE = 1; local function outer() local function inner() return 4 end; return inner end; return outer()"
-local bad, berr = load(unsupported_src, "=unsupported", "t", side)
-assert(bad == nil and type(berr) == "string" and
-  berr:find("LNCIR1: nested closures inside loaded closures are unsupported", 1, true),
-  "unsupported source result: " .. type(bad) .. " / " .. tostring(berr))
-assert(side.SIDE == nil)
+local multi_source = [=[
+local function outer()
+  local shared = 0
+  return function(seed, bump)
+    shared = shared + bump
+    local localv = seed
+    local function add(n)
+      shared = shared + n
+      localv = localv + n
+      return shared, localv, STEP
+    end
+    local function read() return shared, localv, STEP end
+    return add, read
+  end
+end
+SIDE = 1
+return outer(), outer()
+]=]
+local multi_env1, multi_env2 = { STEP = 2 }, { STEP = 10 }
+local multi1 = assert(load(multi_source, "=runtime-ir-grandchildren-one", "t", multi_env1))
+local multi2 = assert(load(multi_source, "=runtime-ir-grandchildren-two", "t", multi_env2))
+assert(debug.getupvalue(multi1, 5) == nil,
+  "multi-level closure chunk escaped the IR-only JIT eligibility gate")
+local outerA1, outerB1 = multi1()
+local outerA2, outerB2 = multi2()
+local addA1, readA1 = outerA1(10, 1)
+local addA1b, readA1b = outerA1(100, 4)
+local addB1, readB1 = outerB1(50, 3)
+local addA2, readA2 = outerA2(20, 2)
+assert(readA1() == 5 and select(2, readA1()) == 10 and select(3, readA1()) == 2)
+local shared, localv, step = addA1(2)
+assert(shared == 7 and localv == 12 and step == 2 and readA1b() == 7 and
+  select(2, readA1b()) == 100 and readB1() == 3 and select(2, readB1()) == 50 and
+  readA2() == 2 and select(2, readA2()) == 20 and multi_env1.SIDE == 1 and multi_env2.SIDE == 1,
+  "grandchild captures lost shared cells, lexical locals, environment, or state isolation")
+assert(addA1b(1) == 8 and readA1() == 8 and addB1(2) == 5 and addA2(3) == 5)
+local grand_ok, grand_err = pcall(addA1, "bad")
+assert(not grand_ok and type(grand_err) == "string" and addA1(1) == 9 and readA1() == 9,
+  "grandchild error cleanup damaged shared captured state")
+local parameter_probe = assert(runtime_load(
+  "local function pair(a,b) return a,b end; return pair",
+  "=runtime-ir-fixed-parameters", "t", {}))()
+local pa, pb = parameter_probe(7)
+local qa, qb = parameter_probe(7, 8, 9)
+assert(pa == 7 and pb == nil and qa == 7 and qb == 8,
+  "fixed parameter registers did not apply Lua nil-padding/truncation: " ..
+  tostring(pa) .. "," .. tostring(pb) .. "; " .. tostring(qa) .. "," .. tostring(qb))
+local deep_parts = { "SIDE=1; " }
+for i = 1, 9 do deep_parts[#deep_parts + 1] = "local function f" .. i .. "() " end
+deep_parts[#deep_parts + 1] = "return 1; "
+for _ = 1, 9 do deep_parts[#deep_parts + 1] = "end; " end
+deep_parts[#deep_parts + 1] = "return f1()"
+local deep_env = {}
+local too_deep, deep_err = load(table.concat(deep_parts), "=runtime-ir-depth-limit", "t", deep_env)
+assert(too_deep == nil and type(deep_err) == "string" and deep_env.SIDE == nil,
+  "over-depth nested closure tree was not rejected before effects")
 local syntax_src = "local = nope"
 local syntax, serr = load(syntax_src, "=syntax", "t", {})
 assert(syntax == nil and type(serr) == "string")

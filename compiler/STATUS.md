@@ -4,6 +4,21 @@ Updated for branch `feat/lua-native-compiler` in the independent worktree
 `../TermLib-luanc`. See `git log` for the exact HEAD; this file describes
 what is verified today, not a promise.
 
+**LuaNC multilevel interpreter captures** (dedicated branch
+`feat/luanc-ir-multilevel-captures`, based on
+`e6b38daec08d1b3701821152d9afc0d6141c5565`): LNCIR1 supports validated
+lexical capture chains through depth 8, including shared parent-upvalue cells
+and fixed-argument register setup; depth-9 and malformed nested descriptors
+fail before effects. With official PUC Lua 5.4.9, generated x64 host tests
+passed normal and full `LUANC_GCSTRESS=1`; the C/JIT harness passed 7/7 in
+both modes, including a malformed grandchild capture test, 23 direct JIT
+programs and 15 malformed blobs. Focused vararg/open-result C checks passed
+normal and stress. Strict AOT audit passed with no Lua VM or opcode dispatch.
+These local results do not qualify the new code on ARM64 yet; the dedicated
+native Termux PRoot job is configured for the feature branch and awaits its
+push. Next semantic milestone: general variable-result calls beyond the
+existing final-return suffix.
+
 **G14 stabilization, performance and portability checkpoint** (branch
 `feat/lua-native-compiler`): the direct x86-64 Native Dynamic JIT is
 hardened (closure-credit GC race fix, validated blob metadata/fixups, W^X

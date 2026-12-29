@@ -2,6 +2,34 @@
 
 Read this first if you continue the work in a new session.
 
+## LuaNC multilevel interpreter captures
+
+- Dedicated branch `feat/luanc-ir-multilevel-captures`, based on the verified
+  ARM64 PRoot candidate `e6b38daec08d1b3701821152d9afc0d6141c5565`.
+  The LNCIR1 capture descriptor now distinguishes parent-local cells from
+  parent-owned upvalues, with an 8-level lexical-depth and 1 MiB program cap.
+  The runtime validates nested packages before execution and forwards shared
+  cell identity through grandchildren. A fixed-parameter prelude populates
+  closure parameter registers and reads its argument snapshot from GC roots;
+  fixed/open vararg paths keep using that snapshot too.
+- Local proof used the official Lua 5.4.9 source archive (SHA-256
+  `2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6`):
+  generated x64 host normal and `LUANC_GCSTRESS=1` passed. The real host load
+  fixture covers escaped grandchildren, parent-upvalue forwarding, shared
+  sibling cells, separate activations/states/environments, protected failure
+  recovery, fixed-parameter nil padding/truncation, and depth-9 rejection
+  before `SIDE` changes. Full C/JIT harness passed 7/7 normal and 7/7 global
+  stress, including 23 JIT programs, 15 malformed blob mutations, and a
+  malformed grandchild capture rejected before effects. Focused vararg/open
+  call C gate passed normal and stress; strict AOT audit passed with no VM or
+  opcode dispatch. These are local x86-64 results; native ARM64 PRoot CI for
+  this branch is configured and pending the branch push.
+- The prior ARM64 PRoot result at base `e6b38da` remains evidence only for that
+  earlier candidate. No claim is made here until the new branch's target job
+  reports its exact Termux Lua/Bionic versions and outcome. Next semantic
+  milestone: general variable-result calls outside the existing final-return
+  suffix, after checking/open-result count and error behavior against PUC 5.4.
+
 ## G14 continuation - stabilization, AArch64, bounded cache and performance
 
 - Branch `feat/lua-native-compiler`; baseline checkpoint pushed: `007d5f4`
