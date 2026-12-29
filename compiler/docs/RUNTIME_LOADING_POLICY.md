@@ -33,7 +33,8 @@ native functions, C state, memory exhaustion, or process resources.
 
 The current interpreter policy is experimental and supports a narrow source
 subset through the embedded fast frontend's `load-ir` dispatch. It serializes
-verified single-function lowered IR to LNCIR1, validates the complete payload
+verified lowered IR for a top-level chunk and its direct nested leaf closures
+to LNCIR1, validates the complete payload
 before returning a GC-managed callable closure, and executes it in the same
 state and environment. Constant/move, arithmetic/comparison, control-flow,
 environment access, ordinary table construction/field/index operations, and
@@ -47,7 +48,11 @@ local cells. Sibling closures share a captured cell, so writes are visible to
 each other and survive after the loaded chunk returns. Captured `_ENV` uses
 the same cell and explicit load environment. Other vararg use, variable-result
 calls, TAILCALL, closure nesting beyond one level, unsupported operations,
-and binary chunks are rejected. Calls resolve through the explicit environment supplied to `load`;
+and binary chunks are rejected. A fixed-arity call (at most 16 arguments)
+may forward its open results only as the final return suffix, including from
+a supported leaf closure. Parentheses retain Lua's one-result adjustment.
+The runtime forwards the actual result count through the caller's bounded
+output window; it does not invent a count from capacity. Calls resolve through the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
 LuaNC or C function closures; callable objects and their `__call` handlers
 are not invoked. The loaded source is not emitted as native code and does not
@@ -56,7 +61,8 @@ code loaded by the Native Dynamic host; this experiment does not claim that
 loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
-closures nested inside loaded closures, general variable-result/tail calls,
+closures nested inside loaded closures, variable-arity calls, open results
+outside the final return suffix, tail calls,
 callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode

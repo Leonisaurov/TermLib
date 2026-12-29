@@ -2,7 +2,7 @@ name: matrix
 
 on:
   push:
-    branches-ignore: [feat/luanc-bionic-ir-load-validation, feat/luanc-jit-tiered-load, feat/luanc-ir-vararg-consume, feat/luanc-ir-nested-closures]
+    branches-ignore: [feat/luanc-bionic-ir-load-validation, feat/luanc-jit-tiered-load, feat/luanc-ir-vararg-consume, feat/luanc-ir-nested-closures, feat/luanc-ir-open-call-results]
   pull_request:
   workflow_dispatch:
 

@@ -1380,8 +1380,8 @@ static int lnc_call_lua(lnc_luafn fn, lnc_state *S, lnc_closure *cl,
   return fn(S, cl, args, nargs, out, outcap);
 }
 
-int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
-  lnc_value *outbase = base;
+static int lnc_call_into(lnc_state *S, lnc_value *base, int nargs, int nres,
+                         lnc_value *outbase, int explicit_outcap) {
   lnc_frame *outowner;
   int outcap;
   int have_tailframe = 0;
@@ -1415,6 +1415,8 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
   outowner = lnc_owner_frame(S, outbase);
   if (nres >= 0) {
     outcap = nres;
+  } else if (explicit_outcap >= 0) {
+    outcap = explicit_outcap;
   } else if (lnc_in_stack(S, outbase)) {
     /* All results: the shared stack is the bound, not the frame. */
     outcap = S->stacksize - (int)(outbase - S->stack);
@@ -1582,6 +1584,10 @@ int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
     }
     return n;
   }
+}
+
+int lnc_call(lnc_state *S, lnc_value *base, int nargs, int nres) {
+  return lnc_call_into(S, base, nargs, nres, base, -1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -5497,6 +5503,27 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (lnc_call(S, &regs[x], (int)y, (int)z) != (int)z) {
         why = "LNCIR1 fixed call returned an invalid result count"; status = -1; break;
       }
+    } else if (op == LNC_IR_CALLRETURN) {
+      uint32_t callbase = (uint32_t)x + y;
+      uint32_t prefix = y;
+      int prefix_copy, callcap, ncall;
+      size_t i;
+      lnc_value discard;
+      lnc_value *callout;
+      if (callbase >= nregs || regs[callbase].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR open-result call requires a function closure");
+      prefix_copy = prefix < (uint32_t)outcap ? (int)prefix : outcap;
+      for (i = 0; i < (size_t)prefix_copy; i++) {
+        out[i] = regs[x + i];
+        lnc_pushroot(S, out[i]);
+      }
+      callcap = outcap > (int)prefix ? outcap - (int)prefix : 0;
+      callout = callcap > 0 ? out + prefix : &discard;
+      ncall = lnc_call_into(S, &regs[callbase], (int)z, -1, callout, callcap);
+      if (ncall < 0 || (uint64_t)prefix + (uint64_t)ncall > INT_MAX)
+        lnc_runtime_error(S, "LNCIR1 open-result call count overflow");
+      if (outn) *outn = (int)prefix + ncall;
+      status = 1; break;
     } else if (op == LNC_IR_JMP) { pc = imm; continue; }
     else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
       int truthy = regs[x].tag != LNC_TNIL && !(regs[x].tag == LNC_TBOOL && !regs[x].u.b);
@@ -5679,6 +5706,10 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
     } else if (op == LNC_IR_CALL) {
       if (x == 0 || y > 16 || z > 8 ||
           (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
+    } else if (op == LNC_IR_CALLRETURN) {
+      uint32_t callbase = (uint32_t)x + y;
+      if (x == 0 || z > 16 || imm != 0 || callbase == 0 ||
+          callbase + z + 2u > nregs) goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_VARARGFIXED) {

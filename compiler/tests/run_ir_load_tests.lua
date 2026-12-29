@@ -96,6 +96,28 @@ local oracle_inc2, oracle_read2 = oracle_make2()
 assert(oracle_inc1() == 2 and oracle_read1() == 2 and oracle_inc2() == 10 and
   oracle_read2() == 10 and oracle_inc1() == 4 and oracle_read1() == 4 and oracle_read2() == 10,
   "PUC Lua 5.4 nested closure oracle mismatch")
+local oracle_open_source = "return ID, select(2, 1, nil, 3, nil)"
+local oracle_open_env1, oracle_open_env2 = { ID = "open-one", select = select }, { ID = "open-two", select = select }
+local oracle_open1 = table.pack(assert(load(oracle_open_source, "=PUC-open-results-one", "t", oracle_open_env1))())
+local oracle_open2 = table.pack(assert(load(oracle_open_source, "=PUC-open-results-two", "t", oracle_open_env2))())
+assert(oracle_open1.n == 4 and oracle_open1[1] == "open-one" and oracle_open1[2] == nil and
+  oracle_open1[3] == 3 and oracle_open1[4] == nil and oracle_open2[1] == "open-two")
+local oracle_open_zero = table.pack(assert(load("return 9, select(3, 'a', 'b')",
+  "=PUC-open-zero", "t", { select = select }))())
+local oracle_open_adjusted = table.pack(assert(load("return 9, (select(2, 1, nil, 3))",
+  "=PUC-open-adjusted", "t", { select = select }))())
+local oracle_open_limit = table.pack(assert(load(
+  "return 9, select(1, 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)",
+  "=PUC-open-limit", "t", { select = select }))())
+local oracle_nested_open = table.pack(assert(load(
+  "local function get() return 7, select(2, 1, nil, 3, nil) end; return ID, get()",
+  "=PUC-nested-open", "t", { ID = "nested-oracle", select = select }))())
+assert(oracle_open_zero.n == 1 and oracle_open_zero[1] == 9 and
+  oracle_open_adjusted.n == 2 and oracle_open_adjusted[1] == 9 and oracle_open_adjusted[2] == nil and
+  oracle_open_limit.n == 16 and oracle_open_limit[1] == 9 and oracle_open_limit[16] == 15 and
+  oracle_nested_open.n == 5 and oracle_nested_open[1] == "nested-oracle" and
+  oracle_nested_open[2] == 7 and oracle_nested_open[3] == nil and
+  oracle_nested_open[4] == 3 and oracle_nested_open[5] == nil)
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -256,6 +278,49 @@ local error_closure = assert(load(
 local closure_ok, closure_err = pcall(error_closure, "bad")
 assert(not closure_ok and type(closure_err) == "string" and error_closure(3) == 3,
   "nested closure error cleanup damaged captured state or later calls")
+local open_source = string.sub("xreturn ID, select(2, 1, nil, 3, nil)", 2)
+local open_env1, open_env2 = { ID = "open-one", select = select }, { ID = "open-two", select = select }
+local open1 = assert(load(open_source, "=runtime-ir-open-results-one", "t", open_env1))
+local open2 = assert(load(open_source, "=runtime-ir-open-results-two", "t", open_env2))
+assert(debug.getupvalue(open1, 5) == nil and debug.getupvalue(open2, 5) == nil,
+  "open-result call escaped the interpreter tier")
+local open_values1, open_values2 = table.pack(open1()), table.pack(open2())
+assert(open_values1.n == 4 and open_values1[1] == "open-one" and open_values1[2] == nil and
+  open_values1[3] == 3 and open_values1[4] == nil and open_values2.n == 4 and
+  open_values2[1] == "open-two" and open_values2[2] == nil and open_values2[3] == 3 and open_values2[4] == nil)
+local open_zero = assert(load(string.sub("xreturn 9, select(3, 'a', 'b')", 2),
+  "=runtime-ir-open-zero", "t", { select = select }))
+local open_adjusted = assert(load(string.sub("xreturn 9, (select(2, 1, nil, 3))", 2),
+  "=runtime-ir-open-adjusted", "t", { select = select }))
+local open_zero_values, adjusted_values = table.pack(open_zero()), table.pack(open_adjusted())
+assert(open_zero_values.n == 1 and open_zero_values[1] == 9 and
+  adjusted_values.n == 2 and adjusted_values[1] == 9 and adjusted_values[2] == nil)
+local open_limit = assert(load(string.sub(
+  "xreturn 9, select(1, 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)", 2),
+  "=runtime-ir-open-limit", "t", { select = select }))
+local open_limit_values = table.pack(open_limit())
+assert(open_limit_values.n == 16 and open_limit_values[1] == 9 and
+  open_limit_values[16] == 15, "maximum supported fixed call arity lost open results")
+local unsupported_open_env = { SIDE = nil, select = select }
+local unsupported_open = load(string.sub(
+  "xSIDE=1; return 9,select(1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16)", 2),
+  "=runtime-ir-open-too-many-args", "t", unsupported_open_env)
+assert(unsupported_open == nil and unsupported_open_env.SIDE == nil,
+  "open-result call over the fixed argument bound was accepted")
+local open_error = assert(load(string.sub("xreturn 9, error('open result error')", 2),
+  "=runtime-ir-open-error", "t", { error = error }))
+local open_error_ok, open_error_value = pcall(open_error)
+assert(not open_error_ok and type(open_error_value) == "string" and table.pack(open1()).n == 4,
+  "open-result call error damaged its output or later interpreter calls")
+local nested_open_source = string.sub(
+  "xlocal function get() return 7, select(2, 1, nil, 3, nil) end; return ID, get()", 2)
+local nested_open = assert(load(nested_open_source, "=runtime-ir-nested-open", "t",
+  { ID = "nested-open", select = select }))
+local nested_open_values = table.pack(nested_open())
+assert(nested_open_values.n == 5 and nested_open_values[1] == "nested-open" and
+  nested_open_values[2] == 7 and nested_open_values[3] == nil and
+  nested_open_values[4] == 3 and nested_open_values[5] == nil,
+  "open results from an escaped leaf closure were not forwarded")
 local side = {}
 local unsupported_src = "SIDE = 1; local function outer() local function inner() return 4 end; return inner end; return outer()"
 local bad, berr = load(unsupported_src, "=unsupported", "t", side)
@@ -335,6 +400,7 @@ if tier_name ~= nil then
   print("OK tiered IR-to-native promotion")
 end
 print("OK experimental source-to-LNCIR1 load")
+print("OK fixed-arity open-result calls")
 ]]
 
 phase = os.clock()
@@ -364,7 +430,8 @@ local cache_list = io.popen("find " .. T.shquote(work .. "/chunks") .. " -type f
 local chunk_sos = cache_list and cache_list:read("*a") or ""
 if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
-local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and no_tools and no_chunk_cache
+local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
+  output:find("OK fixed%-arity open%-result calls") and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)

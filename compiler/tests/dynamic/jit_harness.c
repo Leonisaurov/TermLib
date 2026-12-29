@@ -48,6 +48,17 @@ static int result_string_is(lnc_value v, const char *want) {
     memcmp(((lnc_str *)v.u.gc)->data, want, n) == 0;
 }
 
+static int many_result_call_count;
+static int fixed_game_many(lnc_state *S, lnc_value *args, int nargs,
+                           lnc_value *out, int outcap) {
+  lnc_value values[4] = { lnc_intv(11), lnc_nilv(), lnc_intv(33), lnc_nilv() };
+  int i;
+  (void)S; (void)args; (void)nargs;
+  many_result_call_count++;
+  for (i = 0; i < 4 && i < outcap; i++) out[i] = values[i];
+  return 4;
+}
+
 static int run_ir_vararg(void) {
   /* SETENV allocates/looks up the key before RETURNVARARGS forwards args.
    * Arguments passed through C arrays must stay GC-rooted across that work. */
@@ -64,6 +75,63 @@ static int run_ir_vararg(void) {
   lnc_value err = lnc_nilv(), fn1, fn2, call1[5], call2[5], arg1, arg2;
   int ok = 1;
   lnc_pushroot(S1, env1); lnc_pushroot(S2, env2);
+  {
+    /* The call writes the fixed prefix plus a variable result suffix into
+     * the caller's explicitly bounded output window. */
+    static const unsigned char open_call_program[] = {
+      'L','N','C','I','R','1',0,0, 4,0, 4,0, 5,0,0,0,
+      2, 9,0,0,0,0,0,0,0,
+      4, 4,0, 'S','I','D','E',
+      1, 1,
+      4, 3,0, 'a','p','i',
+      LNC_IR_LOADK, 1,0, 0,0, 0,0, 0,0,
+      LNC_IR_LOADK, 2,0, 2,0, 0,0, 0,0,
+      LNC_IR_SETENV, 2,0, 0,0, 0,0, 1,0,
+      LNC_IR_GETENV, 2,0, 0,0, 0,0, 3,0,
+      LNC_IR_CALLRETURN, 1,0, 1,0, 0,0, 0,0
+    };
+    unsigned char bad[sizeof open_call_program];
+    lnc_value many1, many2, out[8], call[1], baderr = lnc_nilv();
+    lnc_value side;
+    int before;
+    {
+      lnc_value key1 = lnc_newstr_c(S1, "api"), key2 = lnc_newstr_c(S2, "api");
+      lnc_value api1, api2;
+      lnc_pushroot(S1, key1); lnc_pushroot(S2, key2);
+      api1 = lnc_newcclosure(S1, fixed_game_many, 0);
+      api2 = lnc_newcclosure(S2, fixed_game_many, 0);
+      lnc_pushroot(S1, api1); lnc_pushroot(S2, api2);
+      lnc_setfield(S1, env1, key1, api1); lnc_setfield(S2, env2, key2, api2);
+      lnc_poproot(S1); lnc_poproot(S2);
+      lnc_poproot(S1); lnc_poproot(S2);
+    }
+    many1 = lnc_ir_new_closure(S1, open_call_program, sizeof open_call_program, env1, &err);
+    many2 = lnc_ir_new_closure(S2, open_call_program, sizeof open_call_program, env2, &err);
+    if (many1.tag != LNC_TFUNC || many2.tag != LNC_TFUNC) ok = 0;
+    if (many1.tag == LNC_TFUNC) lnc_pushroot(S1, many1);
+    if (many2.tag == LNC_TFUNC) lnc_pushroot(S2, many2);
+    many_result_call_count = 0;
+    call[0] = many1;
+    if (ok && (lnc_call_into(S1, call, 0, -1, out, 8) != 5 ||
+          out[0].tag != LNC_TINT || out[0].u.i != 9 ||
+          out[1].tag != LNC_TINT || out[1].u.i != 11 || out[2].tag != LNC_TNIL ||
+          out[3].tag != LNC_TINT || out[3].u.i != 33 || out[4].tag != LNC_TNIL)) ok = 0;
+    call[0] = many2;
+    if (ok && (lnc_call_into(S2, call, 0, -1, out, 2) != 5 ||
+          out[0].tag != LNC_TINT || out[0].u.i != 9 ||
+          out[1].tag != LNC_TINT || out[1].u.i != 11)) ok = 0;
+    before = many_result_call_count;
+    lnc_setfield(S1, env1, lnc_newstr_c(S1, "SIDE"), lnc_nilv());
+    memcpy(bad, open_call_program, sizeof bad);
+    bad[sizeof bad - 4] = 17; /* CALLRETURN nargs exceeds its validated bound. */
+    if (lnc_ir_new_closure(S1, bad, sizeof bad, env1, &baderr).tag != LNC_TNIL ||
+        baderr.tag != LNC_TSTR || many_result_call_count != before) ok = 0;
+    side = lnc_getfield(S1, env1, lnc_newstr_c(S1, "SIDE"));
+    if (side.tag != LNC_TNIL) ok = 0; /* malformed bytecode rejected before SETENV */
+    if (many2.tag == LNC_TFUNC) lnc_poproot(S2);
+    if (many1.tag == LNC_TFUNC) lnc_poproot(S1);
+    if (ok && many_result_call_count != 2) ok = 0;
+  }
   {
     /* The outer program writes SIDE before the nested package use, but its
      * embedded child has a truncated header and must be rejected at load. */
@@ -203,8 +271,8 @@ int main(int argc, char **argv) {
   char errbuf[256];
   if (argc >= 2 && strcmp(argv[1], "--ir-vararg") == 0) {
     int ok = run_ir_vararg();
-    puts(ok ? "OK LNCIR1 fixed and open varargs in two states" :
-             "FAIL LNCIR1 fixed and open varargs in two states");
+    puts(ok ? "OK LNCIR1 varargs and bounded open call results in two states" :
+               "FAIL LNCIR1 varargs and bounded open call results in two states");
     return ok ? 0 : 1;
   }
   if (argc >= 2 && strcmp(argv[1], "--policy") == 0) {
