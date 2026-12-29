@@ -5537,6 +5537,24 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
         lnc_runtime_error(S, "LNCIR1 open-result call count overflow");
       if (outn) *outn = (int)prefix + ncall;
       status = 1; break;
+    } else if (op == LNC_IR_CALLTAIL) {
+      lnc_value values[16];
+      uint32_t innerbase = (uint32_t)x + y + 1u;
+      int nvalues, i;
+      if (regs[x].tag != LNC_TFUNC || regs[innerbase].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR open-argument call requires function closures (%u,%u at %u,%u)",
+                          (unsigned)regs[x].tag, (unsigned)regs[innerbase].tag,
+                          (unsigned)x, (unsigned)innerbase);
+      nvalues = lnc_call_into(S, &regs[innerbase], (int)z, -1, values, 16);
+      if (nvalues < 0 || nvalues > 16 - (int)y)
+        lnc_runtime_error(S, "LNCIR1 open argument result count exceeds 16-value window");
+      for (i = 0; i < nvalues; i++) {
+        lnc_pushroot(S, values[i]);
+        regs[innerbase + (uint32_t)i] = values[i];
+      }
+      if (lnc_call(S, &regs[x], (int)y + nvalues, (int)imm) != (int)imm)
+        lnc_runtime_error(S, "LNCIR1 outer call returned an invalid result count");
+      for (i = 0; i < nvalues; i++) lnc_poproot(S);
     } else if (op == LNC_IR_JMP) { pc = imm; continue; }
     else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
       int truthy = regs[x].tag != LNC_TNIL && !(regs[x].tag == LNC_TBOOL && !regs[x].u.b);
@@ -5726,6 +5744,9 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       uint32_t callbase = (uint32_t)x + y;
       if (x == 0 || z > 16 || imm != 0 || callbase == 0 ||
           callbase + z + 2u > nregs) goto invalid;
+    } else if (op == LNC_IR_CALLTAIL) {
+      uint32_t innerbase = (uint32_t)x + y + 1u;
+      if (x == 0 || y > 15 || z > 16 || imm > 8 || innerbase + 18u > nregs) goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_VARARGFIXED) {

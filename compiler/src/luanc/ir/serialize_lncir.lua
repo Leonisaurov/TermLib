@@ -11,7 +11,7 @@ local OP = {
   NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
   RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
-  CALLRETURN=35, ARGFIXED=36,
+  CALLRETURN=35, ARGFIXED=36, CALLTAIL=37,
 }
 
 local function fail(message)
@@ -148,9 +148,10 @@ function M.serialize(lowered)
   if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
     fail("fixed parameter window is outside supported bounds")
   end
-  local return_calls, open_call_returns = {}, {}
+  local return_calls, open_call_returns, open_arg_calls, consumed_calls = {}, {}, {}, {}
   -- Fixed-count top-level vararg reads have statically bounded register
-  -- windows. Open results remain supported only as a direct open return.
+  -- windows. Open results are supported as direct final returns and as the
+  -- final argument suffix of a bounded fixed-result call.
   -- Fold the adjacent VARARG(-1)/RETURN(-1) pair into one runtime opcode so
   -- the interpreter can copy the incoming argument window without inventing
   -- general dynamic-top/register semantics.
@@ -170,12 +171,21 @@ function M.serialize(lowered)
         end
       elseif i.op == "CALL" and i.nres == -1 then
         local ret = block.instrs[at + 1]
-        if not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.base then
-          fail("open call results are supported only in the final return position")
+        if ret and ret.op == "CALL" and ret.nargs == -1 and ret.nres >= 0 and ret.nres <= 8 and
+           i.nargs >= 0 and i.nargs <= 16 and ret.base < i.base and
+           i.base - ret.base >= 1 and i.base - ret.base <= 16 then
+          local prefix = i.base - ret.base - 1
+          open_arg_calls[ret] = { inner = i, prefix = prefix }
+          consumed_calls[i] = true
         end
-        if i.base - ret.base > 65535 then fail("open call prefix is outside supported bounds") end
-        return_calls[ret] = i
-        open_call_returns[i] = ret
+        if not consumed_calls[i] and (not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.base) then
+          fail("open call results are supported only in the final return or final call argument")
+        end
+        if not consumed_calls[i] and ret and ret.op == "RETURN" then
+          if i.base - ret.base > 65535 then fail("open call prefix is outside supported bounds") end
+          return_calls[ret] = i
+          open_call_returns[i] = ret
+        end
       elseif i.op == "RETURN" and i.n == -1 and not return_varargs[i] then
         local prev = block.instrs[at - 1]
         if return_calls[i] then
@@ -192,7 +202,7 @@ function M.serialize(lowered)
   for _, block in ipairs(fn.blocks) do
     pc_by_block[block.id] = #ins
     for _, i in ipairs(block.instrs) do
-      if not open_varargs[i] and not return_calls[i] then
+      if not open_varargs[i] and not return_calls[i] and not consumed_calls[i] then
         ins[#ins + 1] = { ir = i, block = block }
       end
     end
@@ -204,12 +214,20 @@ function M.serialize(lowered)
   -- call window. Reserve that space in the serialized register window too.
   for _, rec in ipairs(ins) do
     local i = rec.ir
-    if i.op == "CALL" then
+    if i.op == "CALL" and not consumed_calls[i] then
       local base = u16(i.base, "call base")
-      local nargs = u16(i.nargs, "call argument count")
+      local nargs = open_arg_calls[i] and (open_arg_calls[i].prefix + 1) or
+        u16(i.nargs, "call argument count")
       local callbase = base + roff
       if base == 0 or nargs > 16 then fail("call arity is outside supported bounds") end
-      if i.nres == -1 then
+      if open_arg_calls[i] then
+        local rec = open_arg_calls[i]
+        local innerbase = rec.inner.base + roff
+        if callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 or rec.inner.nargs > 16 then
+          fail("open final call argument is not in a bounded adjacent register window")
+        end
+        nregs = math.max(nregs, innerbase + 18)
+      elseif i.nres == -1 then
         if not open_call_returns[i] then fail("open-result calls are supported only in the final return position") end
         if callbase + nargs + 2 > 4096 then fail("call register window is outside supported bounds") end
         nregs = math.max(nregs, callbase + nargs + 2)
@@ -261,7 +279,10 @@ function M.serialize(lowered)
     elseif op == "SETFIELD" then x, y, imm = i.obj + roff, i.src + roff, i.k - 1
     elseif op == "CALL" then
       local ret = open_call_returns[i]
-      if ret then
+      local openarg = open_arg_calls[i]
+      if openarg then
+        x, y, z, imm, op = i.base + roff, openarg.prefix, openarg.inner.nargs, i.nres, "CALLTAIL"
+      elseif ret then
         if i.nargs < 0 or i.nargs > 16 then fail("open-result call argument count is outside supported bounds") end
         x, y, z, imm, op = ret.base + roff, i.base - ret.base, i.nargs, 0, "CALLRETURN"
       else

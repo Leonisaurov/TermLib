@@ -2,7 +2,7 @@ name: luanc-ir-nested-closures
 
 on:
   push:
-    branches: [feat/luanc-ir-nested-closures, feat/luanc-ir-multilevel-captures]
+    branches: [feat/luanc-ir-nested-closures, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2]
 
 permissions:
   contents: read

@@ -348,6 +348,20 @@ assert(nested_open_values.n == 5 and nested_open_values[1] == "nested-open" and
   nested_open_values[2] == 7 and nested_open_values[3] == nil and
   nested_open_values[4] == 3 and nested_open_values[5] == nil,
   "open results from an escaped leaf closure were not forwarded")
+local function collect(...) return table.pack(...) end
+local function many_open() return 11, nil, 33, nil end
+local function no_open() return end
+local calltail_env = { collect = collect, many_open = many_open, no_open = no_open }
+local calltail_fn = assert(load(string.sub("xlocal result=collect('prefix', many_open()); return result.n,result[1],result[2],result[3],result[4],result[5]", 2),
+  "=runtime-ir-open-final-call-argument", "t", calltail_env))
+local calltail_values = table.pack(calltail_fn())
+assert(calltail_values.n == 6 and calltail_values[1] == 5 and calltail_values[2] == "prefix" and
+  calltail_values[3] == 11 and calltail_values[4] == nil and calltail_values[5] == 33 and calltail_values[6] == nil)
+local calltail_zero = assert(load(string.sub("xlocal result=collect('prefix', no_open()); return result.n,result[1]", 2),
+  "=runtime-ir-zero-final-call-argument", "t", calltail_env))
+local calltail_zero_values = table.pack(calltail_zero())
+assert(calltail_zero_values.n == 2 and calltail_zero_values[1] == 1 and
+  calltail_zero_values[2] == "prefix")
 local multi_source = [=[
 local function outer()
   local shared = 0
@@ -436,11 +450,13 @@ local tail_src = "SIDE = 1; return find('gold coin', 'coin')"
 local tail_fn, tail_err = load(tail_src, "=unsupported-variable-call", "t", tail_env)
 assert(tail_fn == nil and type(tail_err) == "string" and tail_env.SIDE == nil,
   "variable-result/tail call was not rejected before effects")
-local variable_env = { find = find_api }
+local variable_env = { find = find_api, select = select }
 local variable_src = "SIDE = 1; local value = select(1, find('gold coin', 'coin')); return value"
 local variable_fn, variable_err = load(variable_src, "=unsupported-variable-arity", "t", variable_env)
-assert(variable_fn == nil and type(variable_err) == "string" and variable_env.SIDE == nil,
-  "variable-arity/result call was not rejected before effects")
+assert(variable_fn, variable_err)
+assert(variable_env.SIDE == nil, "loading open final call argument ran chunk effects")
+assert(variable_fn() == 6 and variable_env.SIDE == 1,
+  "open final call argument did not expand the inner result list")
 local hidden_side_effect = false
 hidden_game_api = function() hidden_side_effect = true; return 99 end
 local missing_src = "local value = hidden_game_api(); return value"

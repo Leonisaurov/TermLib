@@ -49,14 +49,18 @@ by the parent closure, preserving shared mutation across sibling and descendant
 closures after each creating frame returns. Fixed arguments are copied into
 parameter registers with nil padding when fewer arguments are supplied.
 Captured `_ENV` uses the same cell and explicit load environment. Other vararg
-forms beyond fixed-count reads and final-return forwarding, general
-open-argument calls, TAILCALL, closure nesting deeper than eight levels,
+forms beyond fixed-count reads and final-return forwarding, open-argument
+expansion outside a final argument position, TAILCALL, closure nesting deeper than eight levels,
 unsupported operations, and binary chunks are rejected. Open call results are
-supported only when a fixed-arity call (at most 16 arguments) is the final
-return suffix, including from a supported nested closure. Parentheses retain
-Lua's one-result adjustment.
-The runtime forwards the actual result count through the caller's bounded
-output window; it does not invent a count from capacity. Calls resolve through
+supported when a fixed-arity call (at most 16 arguments) is the final return
+suffix, or when the final argument of a fixed-result outer call has an open
+result suffix. The latter expands `outer(prefix, inner())`, with a fixed
+prefix of at most 15 arguments, an inner call of at most 16 fixed arguments,
+at most 16 combined arguments, and at most 8 outer results. Zero inner results
+retain the prefix; nil holes remain values. Parentheses retain Lua's
+one-result adjustment. Tail calls and open-result calls in other contexts
+remain unsupported. The runtime uses the inner call's actual result count
+and rejects expansion above the bounded argument window. Calls resolve through
 the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
 LuaNC or C function closures; callable objects and their `__call` handlers
@@ -67,7 +71,7 @@ loading the frontend itself is interpreter-free.
 
 This is not full Lua compatibility or a sandbox. It does not implement
 closures deeper than eight levels, variable-arity calls, open results
-outside the final return suffix, tail calls,
+outside final returns and final argument suffixes, tail calls,
 callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
