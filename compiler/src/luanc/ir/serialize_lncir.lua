@@ -11,7 +11,7 @@ local OP = {
   NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
   RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
   NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
-  CALLRETURN=35, ARGFIXED=36, CALLTAIL=37,
+  CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
 }
 
 local function fail(message)
@@ -148,10 +148,12 @@ function M.serialize(lowered)
   if fn.params < 0 or fn.params > 65535 or fn.params + roff > nregs then
     fail("fixed parameter window is outside supported bounds")
   end
-  local return_calls, open_call_returns, open_arg_calls, consumed_calls = {}, {}, {}, {}
+  local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, consumed_calls = {}, {}, {}, {}, {}
   -- Fixed-count top-level vararg reads have statically bounded register
-  -- windows. Open results are supported as direct final returns and as the
-  -- final argument suffix of a bounded fixed-result call.
+  -- windows. Open results are supported as direct final returns, as the final
+  -- argument suffix of a fixed-result call, and in the same suffix when the
+  -- outer call is the returned call. Only that recognized TAILCALL shape is
+  -- serialized; this opcode does not implement frame-replacing tail calls.
   -- Fold the adjacent VARARG(-1)/RETURN(-1) pair into one runtime opcode so
   -- the interpreter can copy the incoming argument window without inventing
   -- general dynamic-top/register semantics.
@@ -177,6 +179,12 @@ function M.serialize(lowered)
           local prefix = i.base - ret.base - 1
           open_arg_calls[ret] = { inner = i, prefix = prefix }
           consumed_calls[i] = true
+        elseif ret and ret.op == "TAILCALL" and ret.nargs == -1 and
+               i.nargs >= 0 and i.nargs <= 16 and ret.base < i.base and
+               i.base - ret.base >= 1 and i.base - ret.base <= 16 then
+          local prefix = i.base - ret.base - 1
+          open_arg_tailreturns[ret] = { inner = i, prefix = prefix }
+          consumed_calls[i] = true
         end
         if not consumed_calls[i] and (not ret or ret.op ~= "RETURN" or ret.n ~= -1 or ret.base > i.base) then
           fail("open call results are supported only in the final return or final call argument")
@@ -185,6 +193,14 @@ function M.serialize(lowered)
           if i.base - ret.base > 65535 then fail("open call prefix is outside supported bounds") end
           return_calls[ret] = i
           open_call_returns[i] = ret
+        end
+      elseif i.op == "CALL" and i.nres == 1 then
+        local ret = block.instrs[at + 1]
+        if ret and ret.op == "TAILCALL" and ret.nargs >= 0 and ret.nargs <= 16 and
+           ret.base < i.base and i.base - ret.base >= 1 and i.base - ret.base <= 16 and
+           ret.nargs == i.base - ret.base then
+          open_arg_tailreturns[ret] = { inner = i, prefix = ret.nargs - 1, one = true }
+          consumed_calls[i] = true
         end
       elseif i.op == "RETURN" and i.n == -1 and not return_varargs[i] then
         local prev = block.instrs[at - 1]
@@ -237,6 +253,16 @@ function M.serialize(lowered)
         if callbase + nargs + 2 > 4096 or callbase + nres > 4096 then fail("call register window is outside supported bounds") end
         nregs = math.max(nregs, callbase + nargs + 2, callbase + nres)
       end
+    elseif i.op == "TAILCALL" and open_arg_tailreturns[i] then
+      local rec = open_arg_tailreturns[i]
+      local callbase = u16(i.base, "tail-return call base") + roff
+      local innerbase = rec.inner.base + roff
+      if callbase == 0 or callbase + rec.prefix + 18 > 4096 or
+         callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 or rec.inner.nargs > 16 or
+         (rec.one and i.nargs ~= rec.prefix + 1) or (not rec.one and i.nargs ~= -1) then
+        fail("open final tail-return argument is outside the bounded call window")
+      end
+      nregs = math.max(nregs, innerbase + 18)
     end
   end
   if nregs > 4096 then fail("register count is outside supported bounds") end
@@ -289,6 +315,11 @@ function M.serialize(lowered)
         x, y, z = i.base + roff, i.nargs, i.nres
         if y < 0 or z < 0 then fail("variable-arity calls are unsupported") end
       end
+    elseif op == "TAILCALL" then
+      local openarg = open_arg_tailreturns[i]
+      if not openarg then fail("TAILCALL is unsupported") end
+      x, y, z, imm, op = i.base + roff, openarg.prefix, openarg.inner.nargs,
+        openarg.one and 1 or 0, "CALLTAILRETURN"
     elseif op == "GETUPVAL" then x, y = i.dst + roff, i.index - 1
     elseif op == "SETUPVAL" then x, y = i.index - 1, i.src + roff
     elseif op == "NEWCELL" then

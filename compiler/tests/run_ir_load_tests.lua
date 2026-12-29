@@ -88,6 +88,29 @@ assert(oracle_fixed_values.n == 10 and oracle_fixed_values[1] == "oracle-fixed" 
 local oracle_fixed_short = table.pack(oracle_fixed_vararg("only"))
 assert(oracle_fixed_short.n == 7 and oracle_fixed_short[4] == "only" and
   oracle_fixed_short[5] == nil and oracle_fixed_short[6] == nil and oracle_fixed_short[7] == "only")
+local oracle_open_return = assert(load([=[
+  local function outer(...) return ... end
+  local function inner() return {}, "kept", nil, {} end
+  return outer("prefix", inner())
+]=], "=PUC-open-tail-return-oracle", "t", {}))
+local oracle_open_return_values = table.pack(oracle_open_return())
+assert(oracle_open_return_values.n == 5 and oracle_open_return_values[1] == "prefix" and
+  type(oracle_open_return_values[2]) == "table" and oracle_open_return_values[3] == "kept" and
+  oracle_open_return_values[4] == nil and type(oracle_open_return_values[5]) == "table")
+local oracle_parenthesized_return = assert(load([=[
+  local function outer(...) return ... end
+  local function none() return end
+  return outer("prefix", (none()))
+]=], "=PUC-parenthesized-tail-return-oracle", "t", {}))
+local oracle_parenthesized_values = table.pack(oracle_parenthesized_return())
+assert(oracle_parenthesized_values.n == 2 and oracle_parenthesized_values[1] == "prefix" and
+  oracle_parenthesized_values[2] == nil)
+local oracle_zero_outer_return = table.pack(assert(load([=[
+  local function outer(...) return end
+  local function none() return end
+  return outer("prefix", none())
+]=], "=PUC-zero-outer-tail-return-oracle", "t", {}))())
+assert(oracle_zero_outer_return.n == 0)
 local oracle_closure_source = "local shared=0; local function inc() shared=shared+STEP; return shared end; local function read() return shared end; return inc,read"
 local oracle_make1 = assert(load(oracle_closure_source, "=PUC-ir-closure-one", "t", { STEP = 2 }))
 local oracle_make2 = assert(load(oracle_closure_source, "=PUC-ir-closure-two", "t", { STEP = 10 }))
@@ -354,14 +377,86 @@ local function no_open() return end
 local calltail_env = { collect = collect, many_open = many_open, no_open = no_open }
 local calltail_fn = assert(load(string.sub("xlocal result=collect('prefix', many_open()); return result.n,result[1],result[2],result[3],result[4],result[5]", 2),
   "=runtime-ir-open-final-call-argument", "t", calltail_env))
+assert(debug.getinfo(calltail_fn).what == "C", "open-argument fixture did not load as an interpreter closure")
 local calltail_values = table.pack(calltail_fn())
 assert(calltail_values.n == 6 and calltail_values[1] == 5 and calltail_values[2] == "prefix" and
   calltail_values[3] == 11 and calltail_values[4] == nil and calltail_values[5] == 33 and calltail_values[6] == nil)
 local calltail_zero = assert(load(string.sub("xlocal result=collect('prefix', no_open()); return result.n,result[1]", 2),
   "=runtime-ir-zero-final-call-argument", "t", calltail_env))
+assert(debug.getinfo(calltail_zero).what == "C", "zero-result fixture did not load as an interpreter closure")
 local calltail_zero_values = table.pack(calltail_zero())
 assert(calltail_zero_values.n == 2 and calltail_zero_values[1] == 1 and
   calltail_zero_values[2] == "prefix")
+local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
+local open_return_source = [=[
+local function outer(...)
+  SIDE = SIDE + 1
+  return ...
+end
+local function inner() return {}, "kept", nil, {} end
+return outer("prefix", inner())
+]=]
+local open_return_fn = assert(runtime_load(open_return_source,
+  "=runtime-ir-open-tail-return", "t", return_env))
+local open_return_fn2 = assert(runtime_load(open_return_source,
+  "=runtime-ir-open-tail-return-two", "t", return_env2))
+assert(debug.getinfo(open_return_fn).what == "C" and debug.getinfo(open_return_fn2).what == "C" and
+  return_env.SIDE == 0 and return_env2.SIDE == 0,
+  "open tail-return program did not produce an interpreter closure before effects")
+local open_return_values, open_return_values2 = table.pack(open_return_fn()), table.pack(open_return_fn2())
+assert(open_return_values.n == 5 and open_return_values[1] == "prefix" and
+  type(open_return_values[2]) == "table" and open_return_values[3] == "kept" and
+  open_return_values[4] == nil and type(open_return_values[5]) == "table" and
+  open_return_values2.n == 5 and open_return_values2[1] == "prefix" and
+  type(open_return_values2[2]) == "table" and open_return_values2[3] == "kept" and
+  open_return_values2[4] == nil and type(open_return_values2[5]) == "table" and
+  open_return_values[2] ~= open_return_values2[2] and open_return_values[5] ~= open_return_values2[5] and
+  return_env.SIDE == 1 and return_env2.SIDE == 1,
+  "open-result final argument was not forwarded through the returned outer call")
+local return_zero_env = { SIDE = 0 }
+local return_zero_source = "local function outer(...) SIDE=SIDE+1; return ... end; local function none() return end; return outer('prefix',none())"
+local return_zero = assert(runtime_load(return_zero_source,
+  "=runtime-ir-open-tail-return-zero", "t", return_zero_env))
+local return_zero_values = table.pack(return_zero())
+assert(debug.getinfo(return_zero).what == "C" and return_zero_values.n == 1 and
+  return_zero_values[1] == "prefix" and return_zero_env.SIDE == 1,
+  "zero inner results changed the returned prefix (n=" .. tostring(return_zero_values.n) ..
+  ", value=" .. tostring(return_zero_values[1]) .. ", side=" .. tostring(return_zero_env.SIDE) .. ")")
+local overflow_env = { SIDE = 0 }
+local overflow_source = [=[
+local function outer(...) SIDE = SIDE + 1; return ... end
+local function too_many() return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17 end
+return outer(too_many())
+]=]
+local open_overflow = assert(runtime_load(overflow_source,
+  "=runtime-ir-open-tail-return-overflow", "t", overflow_env))
+assert(debug.getinfo(open_overflow).what == "C" and overflow_env.SIDE == 0)
+local overflow_ok, overflow_error = pcall(open_overflow)
+assert(not overflow_ok and type(overflow_error) == "string" and overflow_env.SIDE == 0,
+  "over-window inner result invoked the outer call before rejection")
+local recovered_return_values = table.pack(open_return_fn())
+assert(recovered_return_values.n == 5 and recovered_return_values[1] == "prefix" and
+  return_env.SIDE == 2, "protected over-window error damaged a later open-return call")
+local boundary16_source = "local function outer(...) return ... end; local function sixteen() return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 end; return outer(sixteen())"
+local boundary16 = assert(runtime_load(boundary16_source,
+  "=runtime-ir-open-tail-return-16", "t", {}))
+local boundary16_values = table.pack(boundary16())
+assert(debug.getinfo(boundary16).what == "C" and boundary16_values.n == 16 and
+  boundary16_values[1] == 1 and boundary16_values[16] == 16,
+  "sixteen-result open-return boundary did not preserve its count")
+local parenthesized_source = "local function none() return end; return collect('prefix',(none()))"
+local parenthesized_return = assert(runtime_load(parenthesized_source,
+  "=runtime-ir-open-tail-return-parenthesized", "t", calltail_env))
+assert(debug.getinfo(parenthesized_return).what == "C")
+local parenthesized_values = parenthesized_return()
+assert(parenthesized_values.n == 2 and parenthesized_values[1] == "prefix" and
+  parenthesized_values[2] == nil,
+  "parenthesized inner call did not apply Lua's one-result adjustment")
+local zero_outer_source = "local function outer(...) return end; local function none() return end; return outer('prefix',none())"
+local zero_outer_return = assert(runtime_load(zero_outer_source,
+  "=runtime-ir-open-tail-return-zero-outer", "t", {}))
+assert(debug.getinfo(zero_outer_return).what == "C" and table.pack(zero_outer_return()).n ==
+  0, "returned outer call did not preserve zero results")
 local multi_source = [=[
 local function outer()
   local shared = 0
@@ -493,6 +588,7 @@ if tier_name ~= nil then
 end
 print("OK experimental source-to-LNCIR1 load")
 print("OK fixed-arity open-result calls")
+print("OK open-result call return composition")
 ]]
 
 phase = os.clock()
@@ -523,7 +619,8 @@ local chunk_sos = cache_list and cache_list:read("*a") or ""
 if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
-  output:find("OK fixed%-arity open%-result calls") and no_tools and no_chunk_cache
+  output:find("OK fixed%-arity open%-result calls") and
+  output:find("OK open%-result call return composition") and no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)

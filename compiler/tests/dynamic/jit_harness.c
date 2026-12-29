@@ -59,6 +59,26 @@ static int fixed_game_many(lnc_state *S, lnc_value *args, int nargs,
   return 4;
 }
 
+static int tail_return_inner_count;
+static int tail_return_inner_calls;
+static int tail_return_outer_calls;
+static int tail_return_inner(lnc_state *S, lnc_value *args, int nargs,
+                             lnc_value *out, int outcap) {
+  int i;
+  (void)S; (void)args; (void)nargs;
+  tail_return_inner_calls++;
+  for (i = 0; i < tail_return_inner_count && i < outcap; i++) out[i] = lnc_intv(i + 1);
+  return tail_return_inner_count;
+}
+
+static int tail_return_outer(lnc_state *S, lnc_value *args, int nargs,
+                             lnc_value *out, int outcap) {
+  (void)S; (void)args;
+  tail_return_outer_calls++;
+  if (outcap > 0) out[0] = lnc_intv(nargs);
+  return outcap > 0 ? 1 : 0;
+}
+
 static int run_ir_vararg(void) {
   /* SETENV allocates/looks up the key before RETURNVARARGS forwards args.
    * Arguments passed through C arrays must stay GC-rooted across that work. */
@@ -131,6 +151,108 @@ static int run_ir_vararg(void) {
     if (many2.tag == LNC_TFUNC) lnc_poproot(S2);
     if (many1.tag == LNC_TFUNC) lnc_poproot(S1);
     if (ok && many_result_call_count != 2) ok = 0;
+  }
+  {
+    static const unsigned char tail_return_program[] = {
+      'L','N','C','I','R','1',0,0, 21,0, 3,0, 4,0,0,0,
+      4,3,0,'a','p','i',
+      4,5,0,'i','n','n','e','r',
+      4,6,0,'p','r','e','f','i','x',
+      LNC_IR_LOADK, 2,0, 0,0, 0,0, 2,0,
+      LNC_IR_GETENV, 1,0, 0,0, 0,0, 0,0,
+      LNC_IR_GETENV, 3,0, 0,0, 0,0, 1,0,
+      LNC_IR_CALLTAILRETURN, 1,0, 1,0, 0,0, 0,0
+    };
+    unsigned char malformed[sizeof tail_return_program];
+    unsigned char one_result_program[sizeof tail_return_program];
+    lnc_value outer_key = lnc_newstr_c(S1, "api");
+    lnc_value inner_key;
+    lnc_value outer_fn, inner_fn, tail_fn, call[1], out[8], protected_out[2];
+    lnc_value outer_calls_before_error;
+    int n;
+    lnc_pushroot(S1, outer_key);
+    inner_key = lnc_newstr_c(S1, "inner");
+    lnc_pushroot(S1, inner_key);
+    outer_fn = lnc_newcclosure(S1, tail_return_outer, 0);
+    lnc_pushroot(S1, outer_fn);
+    inner_fn = lnc_newcclosure(S1, tail_return_inner, 0);
+    lnc_pushroot(S1, inner_fn);
+    lnc_setfield(S1, env1, outer_key, outer_fn);
+    lnc_setfield(S1, env1, inner_key, inner_fn);
+    lnc_poproot(S1); lnc_poproot(S1);
+    lnc_poproot(S1); lnc_poproot(S1);
+    tail_fn = lnc_ir_new_closure(S1, tail_return_program,
+                                 sizeof tail_return_program, env1, &err);
+    if (tail_fn.tag != LNC_TFUNC) { fprintf(stderr, "tail-return closure rejected: %d\n", tail_fn.tag); ok = 0; }
+    if (tail_fn.tag == LNC_TFUNC) lnc_pushroot(S1, tail_fn);
+    tail_return_inner_calls = tail_return_outer_calls = 0;
+    tail_return_inner_count = 15; /* prefix plus the maximum 15-value suffix is 16. */
+    call[0] = tail_fn;
+    n = ok ? lnc_call_into(S1, call, 0, -1, out, 8) : -1;
+    if (n != 1 || out[0].tag != LNC_TINT || out[0].u.i != 16 ||
+        tail_return_inner_calls != 1 || tail_return_outer_calls != 1) {
+      fprintf(stderr, "tail-return max-window n=%d tag=%d value=%lld inner=%d outer=%d\n",
+        n, out[0].tag, (long long)out[0].u.i, tail_return_inner_calls, tail_return_outer_calls);
+      ok = 0;
+    }
+    memcpy(one_result_program, tail_return_program, sizeof one_result_program);
+    one_result_program[73] = 1; /* Parenthesized inner call is adjusted to one result. */
+    {
+      lnc_value one_fn = lnc_ir_new_closure(S1, one_result_program,
+        sizeof one_result_program, env1, &err);
+      if (one_fn.tag != LNC_TFUNC) ok = 0;
+      if (one_fn.tag == LNC_TFUNC) lnc_pushroot(S1, one_fn);
+      tail_return_inner_count = 0;
+      call[0] = one_fn;
+      n = one_fn.tag == LNC_TFUNC ? lnc_call_into(S1, call, 0, -1, out, 8) : -1;
+      if (n != 1 || out[0].tag != LNC_TINT || out[0].u.i != 2 ||
+          tail_return_inner_calls != 2 || tail_return_outer_calls != 2) {
+        fprintf(stderr, "tail-return parenthesized n=%d tag=%d value=%lld inner=%d outer=%d\n",
+          n, out[0].tag, (long long)out[0].u.i, tail_return_inner_calls, tail_return_outer_calls);
+        ok = 0;
+      }
+      if (one_fn.tag == LNC_TFUNC) lnc_poproot(S1);
+    }
+    memcpy(malformed, tail_return_program, sizeof malformed);
+    malformed[69] = 16; /* CALLTAILRETURN prefix exceeds its validated bound. */
+    outer_calls_before_error = lnc_intv(tail_return_outer_calls);
+    if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || tail_return_outer_calls != (int)outer_calls_before_error.u.i) {
+      fprintf(stderr, "tail-return malformed rejected incorrectly err=%d outer=%d before=%lld\n",
+        err.tag, tail_return_outer_calls, (long long)outer_calls_before_error.u.i);
+      ok = 0;
+    }
+    memcpy(malformed, one_result_program, sizeof malformed);
+    malformed[73] = 2; /* Only exact one-result adjustment is accepted. */
+    if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err).tag != LNC_TNIL ||
+        err.tag != LNC_TSTR || tail_return_outer_calls != 2) ok = 0;
+    tail_return_inner_count = 17; /* Runtime actual count exceeds the 16-slot argument bound. */
+    {
+      int savedtop = S1->stacktop;
+      lnc_value *pargs = lnc_stack_alloc(S1, 2);
+      pargs[0] = tail_fn;
+      n = lnc_pcall(S1, pargs, 1, protected_out, 2);
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TSTR || tail_return_outer_calls != 2 ||
+          tail_return_inner_calls != 3) {
+        fprintf(stderr, "tail-return overflow pcall n=%d ok=%d err=%d inner=%d outer=%d\n",
+          n, protected_out[0].u.b, protected_out[1].tag,
+          tail_return_inner_calls, tail_return_outer_calls);
+        ok = 0;
+      }
+      tail_return_inner_count = 0;
+      n = lnc_pcall(S1, pargs, 1, protected_out, 2);
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TINT || protected_out[1].u.i != 1 ||
+          tail_return_outer_calls != 3 || tail_return_inner_calls != 4) {
+        fprintf(stderr, "tail-return recovery pcall n=%d ok=%d tag=%d value=%lld inner=%d outer=%d\n",
+          n, protected_out[0].u.b, protected_out[1].tag, (long long)protected_out[1].u.i,
+          tail_return_inner_calls, tail_return_outer_calls);
+        ok = 0;
+      }
+      S1->stacktop = savedtop;
+    }
+    if (tail_fn.tag == LNC_TFUNC) lnc_poproot(S1);
   }
   {
     /* The outer program writes SIDE before the nested package use, but its

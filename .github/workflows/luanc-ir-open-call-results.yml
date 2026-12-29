@@ -2,7 +2,7 @@ name: luanc-ir-open-call-results
 
 on:
   push:
-    branches: [feat/luanc-ir-open-call-results]
+    branches: [feat/luanc-ir-open-call-results, feat/luanc-ir-open-return-call]
 
 permissions:
   contents: read
