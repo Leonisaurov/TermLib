@@ -41,9 +41,13 @@ fixed-arity/fixed-result calls are supported. A loaded top-level chunk can
 consume a fixed number of its incoming varargs into local/register slots,
 with Lua nil padding when fewer arguments are supplied, and truncation after
 the requested count. It can also forward incoming varargs only as its final
-open return (`return ...` or a fixed prefix followed by `...`). Other vararg use, variable-result calls,
-TAILCALL, nested functions, unsupported operations, and binary chunks are
-rejected. Calls resolve through the explicit environment supplied to `load`;
+open return (`return ...` or a fixed prefix followed by `...`). A loaded
+top-level chunk may create directly nested leaf closures that capture its
+local cells. Sibling closures share a captured cell, so writes are visible to
+each other and survive after the loaded chunk returns. Captured `_ENV` uses
+the same cell and explicit load environment. Other vararg use, variable-result
+calls, TAILCALL, closure nesting beyond one level, unsupported operations,
+and binary chunks are rejected. Calls resolve through the explicit environment supplied to `load`;
 an absent key does not fall through to the host globals. Call targets must be
 LuaNC or C function closures; callable objects and their `__call` handlers
 are not invoked. The loaded source is not emitted as native code and does not
@@ -51,8 +55,9 @@ use the dynamic chunk cache. The prebuilt fast frontend module is still native
 code loaded by the Native Dynamic host; this experiment does not claim that
 loading the frontend itself is interpreter-free.
 
-This is not full Lua compatibility or a sandbox. It does not implement nested
-closures, general variable-result/tail calls, callable-object behavior, coroutine behavior, capability
+This is not full Lua compatibility or a sandbox. It does not implement
+closures nested inside loaded closures, general variable-result/tail calls,
+callable-object behavior, coroutine behavior, capability
 allowlists, or resource isolation. An unsupported or malformed program fails
 at `load` before the loaded chunk can perform effects. Normal Native mode
 continues to use the native compiler path.

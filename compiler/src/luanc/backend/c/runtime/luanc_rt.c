@@ -5322,8 +5322,16 @@ static int lnc_ir_constant(const unsigned char *p, size_t len, size_t *at,
   return 1;
 }
 
+static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t len,
+                                         uint16_t nup, unsigned depth,
+                                         const char **why);
+static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
+                               lnc_value *args, int nargs,
+                               lnc_value *out, int outcap);
+
 static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
-                                   size_t len, lnc_value env,
+                                   size_t len, lnc_closure *cl, lnc_value env,
+                                   uint16_t ncaptures,
                                    lnc_value *args, int nargs,
                                    lnc_value *out, int outcap, int *outn,
                                    lnc_value *err, uint32_t max_steps) {
@@ -5334,6 +5342,8 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   size_t cpos[4096];
   int savedtop, savedtemp, status = 0;
   int root_i;
+  lnc_upval *cells[4096];
+  lnc_frame irframe, *savedframes;
   lnc_value *regs;
   const char *why = "invalid LNCIR1 program";
   if (outn) *outn = 0;
@@ -5341,6 +5351,7 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
     goto invalid;
   if (outcap < 0 || (outcap > 0 && !out) || nargs < 0 || (nargs > 0 && !args)) goto invalid;
+  if (!lnc_ir_validate_bytes_context(program, len, ncaptures, 0, &why)) goto invalid;
   nregs = lnc_ir_u16(program + 8);
   nconst = lnc_ir_u16(program + 10);
   nins = lnc_ir_u32(program + 12);
@@ -5363,49 +5374,18 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (len - at < n) goto invalid;
       at += n; continue;
     }
+    if (tag == 5) {
+      uint32_t n;
+      if (len - at < 4) goto invalid;
+      n = lnc_ir_u32(program + at); at += 4;
+      if (len - at < n) goto invalid;
+      at += n; continue;
+    }
     goto invalid;
   }
   ins_at = at;
   if ((uint64_t)nins * 9u > (uint64_t)(len - ins_at) || len - ins_at != (size_t)nins * 9u)
     goto invalid;
-  /* Validate every instruction, including unreachable code. */
-  for (pc = 0; pc < nins; pc++) {
-    const unsigned char *q = program + ins_at + (size_t)pc * 9;
-    unsigned op = q[0];
-    uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
-    uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
-    if (op == LNC_IR_LOADK) { if (x == 0 || x >= nregs || imm >= nconst) goto invalid; }
-    else if (op == LNC_IR_MOVE) { if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid; }
-    else if (op >= LNC_IR_ADD && op <= LNC_IR_LE) {
-      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
-    } else if (op == LNC_IR_GETENV) {
-      if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
-    } else if (op == LNC_IR_SETENV) {
-      if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
-    } else if (op == LNC_IR_JMP) { if (imm >= nins) goto invalid; }
-    else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
-      if (x == 0 || x >= nregs || z >= nins || imm >= nins) goto invalid;
-    } else if (op == LNC_IR_SCRUB) {
-      if (x == 0 || (uint32_t)x + imm > nregs) goto invalid;
-    } else if (op == LNC_IR_RETURN) {
-      if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
-    } else if (op == LNC_IR_UNM) {
-      if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
-    } else if (op == LNC_IR_NEWTABLE) {
-      if (x == 0 || x >= nregs) goto invalid;
-    } else if (op == LNC_IR_GETTABLE || op == LNC_IR_SETTABLE) {
-      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
-    } else if (op == LNC_IR_GETFIELD || op == LNC_IR_SETFIELD) {
-      if (x == 0 || x >= nregs || y == 0 || y >= nregs || imm >= nconst || ctags[imm] != 4) goto invalid;
-    } else if (op == LNC_IR_CALL) {
-      if (x == 0 || y > 16 || z > 8 ||
-          (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
-    } else if (op == LNC_IR_RETURNVARARGS) {
-      if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
-    } else if (op == LNC_IR_VARARGFIXED) {
-      if (x == 0 || x >= nregs || (uint32_t)x + imm > nregs || y != 0 || z != 0) goto invalid;
-    } else goto invalid;
-  }
   if (S->stacktop + nregs > S->stacksize) { why = "LNCIR1 register stack overflow"; goto invalid; }
   /* C callers may pass arguments in an unscanned local array. Preserve them
    * across allocations performed by environment/table operations before an
@@ -5417,6 +5397,13 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   regs = lnc_stack_alloc(S, nregs);
   lnc_initregs(regs, nregs);
   regs[0] = env;
+  memset(cells, 0, sizeof cells);
+  memset(&irframe, 0, sizeof irframe);
+  savedframes = S->frames;
+  irframe.r = regs; irframe.n = nregs; irframe.base = (int)(regs - S->stack);
+  irframe.cells = cells; irframe.ncells = nregs; irframe.cl = cl;
+  irframe.tbc_base = S->ntbc; irframe.callwhere = S->where; irframe.prev = savedframes;
+  S->frames = &irframe;
   if (!max_steps) max_steps = 100000;
   pc = 0;
   while (pc < nins) {
@@ -5460,6 +5447,50 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (op == LNC_IR_GETFIELD) regs[x] = lnc_getfield(S, regs[y], key);
       else lnc_setfield(S, regs[x], key, regs[y]);
       lnc_poproot(S);
+    } else if (op == LNC_IR_GETUPVAL || op == LNC_IR_SETUPVAL) {
+      uint16_t index = op == LNC_IR_GETUPVAL ? y : x;
+      if (!cl || index >= ncaptures || (uint32_t)index + 2u >= (uint32_t)cl->nup ||
+          !cl->upvals[index + 2])
+        lnc_runtime_error(S, "invalid LNCIR1 captured upvalue");
+      if (op == LNC_IR_GETUPVAL) regs[x] = cl->upvals[index + 2]->v;
+      else cl->upvals[index + 2]->v = regs[y];
+    } else if (op == LNC_IR_NEWCELL) {
+      cells[x] = lnc_newupval(S, z ? regs[y] : lnc_nilv());
+    } else if (op == LNC_IR_GETCELL) {
+      if (!cells[y]) lnc_runtime_error(S, "invalid LNCIR1 local capture cell");
+      regs[x] = cells[y]->v;
+    } else if (op == LNC_IR_SETCELL) {
+      if (!cells[x]) lnc_runtime_error(S, "invalid LNCIR1 local capture cell");
+      cells[x]->v = regs[y];
+    } else if (op == LNC_IR_CLOSE) {
+      uint16_t i;
+      for (i = x; i < nregs; i++) cells[i] = NULL;
+    } else if (op == LNC_IR_CLOSURE) {
+      size_t p = cpos[imm] + 1;
+      uint32_t package_len = lnc_ir_u32(program + p); p += 4;
+      uint32_t child_len = lnc_ir_u32(program + p);
+      uint16_t child_nup = lnc_ir_u16(program + p + 4), i;
+      const unsigned char *desc = program + p + 6;
+      const unsigned char *child = desc + (size_t)child_nup * 3u;
+      lnc_value child_code = lnc_newstr(S, (const char *)child, child_len);
+      lnc_value child_cl;
+      lnc_closure *nc;
+      (void)package_len; /* The complete package was checked before execution. */
+      lnc_pushroot(S, child_code);
+      child_cl = lnc_newcclosure_up(S, lnc_ir_closure_call, (int)child_nup + 2);
+      lnc_pushroot(S, child_cl);
+      nc = (lnc_closure *)child_cl.u.gc;
+      nc->upvals[0] = lnc_newupval(S, child_code);
+      nc->upvals[1] = lnc_newupval(S, regs[0]);
+      for (i = 0; i < child_nup; i++) {
+        uint16_t slot = lnc_ir_u16(desc + (size_t)i * 3u + 1);
+        if (desc[(size_t)i * 3u] != 1 || slot >= nregs || !cells[slot])
+          lnc_runtime_error(S, "invalid LNCIR1 closure capture source");
+        nc->upvals[i + 2] = cells[slot];
+      }
+      regs[x] = child_cl;
+      lnc_poproot(S);
+      lnc_poproot(S);
     } else if (op == LNC_IR_CALL) {
       if (regs[x].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR calls require a function closure");
@@ -5500,6 +5531,7 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     }
     pc++;
   }
+  S->frames = savedframes;
   S->stacktop = savedtop;
   S->ntemp = savedtemp;
   if (status == 0) { why = "LNCIR1 fell off end without RETURN"; status = -1; }
@@ -5513,7 +5545,7 @@ invalid:
 int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
                        lnc_value env, lnc_value *out, int outcap, int *outn,
                        lnc_value *err, uint32_t max_steps) {
-  return lnc_ir_eval_subset_args(S, program, len, env, NULL, 0, out, outcap,
+  return lnc_ir_eval_subset_args(S, program, len, NULL, env, 0, NULL, 0, out, outcap,
                                  outn, err, max_steps);
 }
 
@@ -5539,7 +5571,9 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
     int status;
     S->errjmp = &jb;
     status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
-                                    lnc_strlen(code), env, args, nargs, out,
+                                    lnc_strlen(code), cl, env,
+                                    cl->nup >= 2 ? (uint16_t)(cl->nup - 2) : 0,
+                                    args, nargs, out,
                                     outcap, &n, &err, 100000);
     S->errjmp = olderr;
     S->nny = oldnny;
@@ -5563,8 +5597,9 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   return 0;
 }
 
-static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
-                                 const char **why) {
+static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t len,
+                                         uint16_t nup, unsigned depth,
+                                         const char **why) {
   uint16_t nregs, nconst;
   uint32_t nins, pc;
   size_t at = 16, ins_at;
@@ -5589,6 +5624,28 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
       if (len - at < n) goto invalid;
       at += n; continue;
     }
+    if (tag == 5) {
+      uint32_t package_len, child_len;
+      uint16_t child_nup, i;
+      size_t package_at, child_at, expected;
+      if (len - at < 4) goto invalid;
+      package_len = lnc_ir_u32(program + at); at += 4;
+      if (len - at < package_len || package_len < 6) goto invalid;
+      package_at = at;
+      child_len = lnc_ir_u32(program + package_at);
+      child_nup = lnc_ir_u16(program + package_at + 4);
+      expected = 6u + (size_t)child_nup * 3u + child_len;
+      if (child_nup > 255 || expected != package_len) goto invalid;
+      for (i = 0; i < child_nup; i++) {
+        const unsigned char *d = program + package_at + 6u + (size_t)i * 3u;
+        if (d[0] != 1 || lnc_ir_u16(d + 1) >= nregs) goto invalid;
+      }
+      child_at = package_at + 6u + (size_t)child_nup * 3u;
+      if (depth >= 1 ||
+          !lnc_ir_validate_bytes_context(program + child_at, child_len,
+                                         child_nup, depth + 1, why)) goto invalid;
+      at += package_len; continue;
+    }
     goto invalid;
   }
   ins_at = at;
@@ -5598,7 +5655,7 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
     unsigned op = q[0];
     uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
     uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
-    if (op == LNC_IR_LOADK) { if (x == 0 || x >= nregs || imm >= nconst) goto invalid; }
+    if (op == LNC_IR_LOADK) { if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] > 4) goto invalid; }
     else if (op == LNC_IR_MOVE) { if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid; }
     else if (op >= LNC_IR_ADD && op <= LNC_IR_LE) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs) goto invalid;
@@ -5626,12 +5683,31 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_VARARGFIXED) {
       if (x == 0 || x >= nregs || (uint32_t)x + imm > nregs || y != 0 || z != 0) goto invalid;
+    } else if (op == LNC_IR_GETUPVAL) {
+      if (x == 0 || x >= nregs || y >= nup || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_SETUPVAL) {
+      if (x >= nup || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_NEWCELL) {
+      if (x >= nregs || z > 1 || (z && y >= nregs) || (!z && y != 0) || imm != 0) goto invalid;
+    } else if (op == LNC_IR_GETCELL) {
+      if (x == 0 || x >= nregs || y >= nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_SETCELL) {
+      if (x >= nregs || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_CLOSE) {
+      if (x > nregs || y != 0 || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_CLOSURE) {
+      if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 5 || y != 0 || z != 0) goto invalid;
     } else goto invalid;
   }
   return 1;
 invalid:
   if (why) *why = "invalid LNCIR1 program";
   return 0;
+}
+
+static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
+                                 const char **why) {
+  return lnc_ir_validate_bytes_context(program, len, 0, 0, why);
 }
 
 /* The tiered JIT slice promotes only source chunks that are statically
@@ -5737,7 +5813,7 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
     }
     {
       int status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
-                                           lnc_strlen(code), env, args, nargs, out,
+                                           lnc_strlen(code), cl, env, 0, args, nargs, out,
                                            outcap, &n, &err, 100000);
       if (status != 1) {
         S->errjmp = olderr;

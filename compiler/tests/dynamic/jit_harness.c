@@ -65,6 +65,24 @@ static int run_ir_vararg(void) {
   int ok = 1;
   lnc_pushroot(S1, env1); lnc_pushroot(S2, env2);
   {
+    /* The outer program writes SIDE before the nested package use, but its
+     * embedded child has a truncated header and must be rejected at load. */
+    static const unsigned char malformed_child[] = {
+      'L','N','C','I','R','1',0,0, 2,0, 3,0, 4,0,0,0,
+      4,4,0,'S','I','D','E',
+      2,1,0,0,0,0,0,0,0,
+      5,7,0,0,0, 1,0,0,0, 0,0, 0,
+      LNC_IR_LOADK, 1,0, 0,0, 0,0, 1,0,
+      LNC_IR_SETENV, 1,0, 0,0, 0,0, 0,0,
+      LNC_IR_CLOSURE, 1,0, 0,0, 0,0, 2,0,
+      LNC_IR_RETURN, 1,0, 0,0, 0,0, 1,0
+    };
+    lnc_value rejected = lnc_ir_new_closure(S1, malformed_child,
+      sizeof malformed_child, env1, &err);
+    lnc_value untouched = lnc_getfield(S1, env1, lnc_newstr_c(S1, "SIDE"));
+    if (rejected.tag != LNC_TNIL || err.tag != LNC_TSTR || untouched.tag != LNC_TNIL) ok = 0;
+  }
+  {
     unsigned char bad[sizeof program];
     lnc_value rejected, untouched;
     memcpy(bad, program, sizeof bad);

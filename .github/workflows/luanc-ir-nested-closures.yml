@@ -1,0 +1,43 @@
+name: luanc-ir-nested-closures
+
+on:
+  push:
+    branches: [feat/luanc-ir-nested-closures]
+
+permissions:
+  contents: read
+
+jobs:
+  x64-closure-load:
+    name: x86-64 Lua 5.4.9 nested IR closures
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Run generated-host normal and GC-stress gates
+        run: |
+          set -eu
+          lua -v
+          cc --version | head -1
+          env -u LUANC_GCSTRESS LUA=lua CC=cc LUANC_EXPERIMENTAL_IR_INTERP=1 LUANC_IR_BUILD_TIMEOUT=180 \
+            LUANC_IR_WORK="$RUNNER_TEMP/luanc-nested-normal" \
+            lua compiler/tests/run_ir_load_tests.lua
+          env -u LUANC_GCSTRESS LUA=lua CC=cc LUANC_EXPERIMENTAL_IR_INTERP=1 LUANC_IR_RUN_GCSTRESS=1 \
+            LUANC_IR_WORK="$RUNNER_TEMP/luanc-nested-gcstress" \
+            lua compiler/tests/run_ir_load_tests.lua
+      - name: Run focused C interpreter runtime checks
+        run: |
+          set -eu
+          env -u LUANC_GCSTRESS LUA=lua LUANC_IR_VARARG_ONLY=1 CC=cc \
+            lua compiler/tests/run_jit_backend_tests.lua
+      - name: Verify ordinary dynamic loading policy harness
+        env:
+          LUA: lua
+        run: lua compiler/tests/run_jit_backend_tests.lua
+      - name: Audit strict AOT with PUC Lua 5.4.9
+        env:
+          LUA: lua
+        run: lua compiler/tools/aot_audit.lua

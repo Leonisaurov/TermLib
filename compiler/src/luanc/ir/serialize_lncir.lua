@@ -7,7 +7,8 @@ local OP = {
   EQ=9, LT=10, LE=11, GETENV=12, SETENV=13, JMP=14,
   JMPIF=15, JMPIFNOT=16, SCRUB=17, RETURN=18, UNM=19,
   NEWTABLE=20, GETTABLE=21, SETTABLE=22, GETFIELD=23, SETFIELD=24, CALL=25,
-  RETURNVARARGS=26, VARARGFIXED=27,
+  RETURNVARARGS=26, VARARGFIXED=27, GETUPVAL=28, SETUPVAL=29,
+  NEWCELL=30, GETCELL=31, SETCELL=32, CLOSE=33, CLOSURE=34,
 }
 
 local function fail(message)
@@ -63,13 +64,63 @@ local function u16(v, field)
 end
 
 function M.serialize(lowered)
-  if type(lowered) ~= "table" or type(lowered.functions) ~= "table" or #lowered.functions ~= 1 then
-    fail("nested or multiple functions are unsupported")
+  if type(lowered) ~= "table" or type(lowered.functions) ~= "table" or #lowered.functions == 0 then
+    fail("no function to serialize")
   end
-  local fn = lowered.functions[1]
-  local nregs = u16(fn.nslots, "register count")
-  if nregs < 2 or nregs > 4096 then fail("register count is outside supported bounds") end
-  if #fn.consts > 4096 then fail("too many constants") end
+  local byid = {}
+  for _, fn in ipairs(lowered.functions) do byid[fn.id] = fn end
+  local root = lowered.functions[1]
+  if root.parent ~= nil then fail("interpreter root cannot be nested") end
+  for _, fn in ipairs(lowered.functions) do
+    if fn ~= root and fn.parent ~= root.id then
+      fail("nested closures inside loaded closures are unsupported")
+    end
+  end
+
+  local function serialize_fn(fn, depth, parent_nregs)
+  if depth > 1 then fail("nested closures inside loaded closures are unsupported") end
+  local roff = depth == 0 and 0 or 1
+  local closure_consts, consts = {}, {}
+  for i, c in ipairs(fn.consts) do consts[i] = c end
+  if depth == 0 and #fn.upvalues > 0 and not
+      (#fn.upvalues == 1 and fn.upvalues[1].name == "_ENV" and fn.upvalues[1].from_upvalue == 1) then
+    fail("root function upvalues are unsupported")
+  end
+  local nregs = u16(fn.nslots + roff, "register count")
+  if nregs < 2 or nregs > 4096 then fail("register count is outside supported bounds for F" .. tostring(fn.id)) end
+  if depth == 0 then parent_nregs = nregs end
+  if #consts > 4096 then fail("too many constants") end
+
+  for _, block in ipairs(fn.blocks) do
+    for _, i in ipairs(block.instrs) do
+      if i.op == "CLOSURE" then
+        local child = byid[i.fid]
+        if depth ~= 0 or not child or child.parent ~= fn.id then
+          fail("closure target is not a directly nested leaf function")
+        end
+        for _, cb in ipairs(child.blocks) do
+          for _, ci in ipairs(cb.instrs) do
+            if ci.op == "CLOSURE" then fail("nested closures inside loaded closures are unsupported") end
+          end
+        end
+        if #child.upvalues > 255 then fail("nested closure has too many captures") end
+        local child_code = serialize_fn(child, depth + 1, nregs)
+        local desc = {}
+        for _, uv in ipairs(child.upvalues) do
+          if uv.from_local == nil or uv.from_local < 0 or uv.from_local >= parent_nregs then
+            fail("nested closures may capture only parent locals")
+          end
+          desc[#desc + 1] = string.char(1) .. string.pack("<I2", u16(uv.from_local, "capture slot"))
+        end
+        local payload = string.pack("<I4I2", #child_code, #child.upvalues) ..
+          table.concat(desc) .. child_code
+        if #payload > 1024 * 1024 then fail("nested closure package exceeds size limit") end
+        consts[#consts + 1] = { kind = "closure", value = payload }
+        closure_consts[i] = #consts - 1
+        if #consts > 4096 then fail("too many constants") end
+      end
+    end
+  end
 
   local ins, pc_by_block, return_varargs, open_varargs = {}, {}, {}, {}
   -- Fixed-count top-level vararg reads have statically bounded register
@@ -123,8 +174,8 @@ function M.serialize(lowered)
   end
   if nregs > 4096 then fail("register count is outside supported bounds") end
 
-  local chunks = { "LNCIR1\0\0", string.pack("<I2I2I4", nregs, #fn.consts, #ins) }
-  for _, c in ipairs(fn.consts) do
+  local chunks = { "LNCIR1\0\0", string.pack("<I2I2I4", nregs, #consts, #ins) }
+  for _, c in ipairs(consts) do
     if c.kind == "nil" then chunks[#chunks + 1] = "\0"
     elseif c.kind == "bool" then chunks[#chunks + 1] = "\1" .. string.char(c.value and 1 or 0)
     elseif c.kind == "int" then chunks[#chunks + 1] = "\2" .. pack_i64(c.text)
@@ -132,6 +183,8 @@ function M.serialize(lowered)
     elseif c.kind == "str" then
       if #c.value > 65535 then fail("string constant is too long") end
       chunks[#chunks + 1] = "\4" .. string.pack("<I2", #c.value) .. c.value
+    elseif c.kind == "closure" then
+      chunks[#chunks + 1] = "\5" .. string.pack("<I4", #c.value) .. c.value
     else fail("unsupported constant kind " .. tostring(c.kind)) end
   end
   local first_ins = #table.concat(chunks)
@@ -139,34 +192,45 @@ function M.serialize(lowered)
   for _, rec in ipairs(ins) do
     local i, block = rec.ir, rec.block
     local op, x, y, z, imm = i.op, 0, 0, 0, 0
-    if op == "LOADK" then x, imm = i.dst, i.k - 1
-    elseif op == "MOVE" then x, y = i.dst, i.src
+    if op == "LOADK" then x, imm = i.dst + roff, i.k - 1
+    elseif op == "MOVE" then x, y = i.dst + roff, i.src + roff
     elseif op == "ADD" or op == "SUB" or op == "MUL" or op == "DIV" or
            op == "IDIV" or op == "MOD" or op == "EQ" or op == "LT" or op == "LE" then
-      x, y, z = i.dst, i.a, i.b
-    elseif op == "UNM" then x, y = i.dst, i.src or i.a
-    elseif op == "GETFIELD" and i.obj == 0 then x, imm, op = i.dst, i.k - 1, "GETENV"
-    elseif op == "SETFIELD" and i.obj == 0 then x, imm, op = i.src, i.k - 1, "SETENV"
-    elseif op == "NEWTABLE" then x = i.dst
-    elseif op == "GETTABLE" then x, y, z = i.dst, i.obj, i.key
-    elseif op == "SETTABLE" then x, y, z = i.table, i.key, i.value
-    elseif op == "GETFIELD" then x, y, imm = i.dst, i.obj, i.k - 1
-    elseif op == "SETFIELD" then x, y, imm = i.obj, i.src, i.k - 1
+      x, y, z = i.dst + roff, i.a + roff, i.b + roff
+    elseif op == "UNM" then x, y = i.dst + roff, (i.src or i.a) + roff
+    elseif op == "GETFIELD" and depth == 0 and i.obj == 0 then x, imm, op = i.dst + roff, i.k - 1, "GETENV"
+    elseif op == "SETFIELD" and depth == 0 and i.obj == 0 then x, imm, op = i.src + roff, i.k - 1, "SETENV"
+    elseif op == "NEWTABLE" then x = i.dst + roff
+    elseif op == "GETTABLE" then x, y, z = i.dst + roff, i.obj + roff, i.key + roff
+    elseif op == "SETTABLE" then x, y, z = i.table + roff, i.key + roff, i.value + roff
+    elseif op == "GETFIELD" then x, y, imm = i.dst + roff, i.obj + roff, i.k - 1
+    elseif op == "SETFIELD" then x, y, imm = i.obj + roff, i.src + roff, i.k - 1
     elseif op == "CALL" then
-      x, y, z = i.base, i.nargs, i.nres
+      x, y, z = i.base + roff, i.nargs, i.nres
       if y < 0 or z < 0 then fail("variable-arity calls are unsupported") end
+    elseif op == "GETUPVAL" then x, y = i.dst + roff, i.index - 1
+    elseif op == "SETUPVAL" then x, y = i.index - 1, i.src + roff
+    elseif op == "NEWCELL" then
+      x, y, z = i.dst + roff, i.src and (i.src + roff) or 0, i.src ~= nil and 1 or 0
+    elseif op == "GETCELL" then x, y = i.dst + roff, i.cell + roff
+    elseif op == "SETCELL" then x, y = i.cell + roff, i.src + roff
+    elseif op == "CLOSE" then x = i.level + roff
+    elseif op == "CLOSURE" then
+      local ci = closure_consts[i]
+      if ci == nil then fail("closure has no validated package") end
+      x, imm = i.dst + roff, ci
     elseif op == "VARARG" then
       if i.n < 0 then fail("unsupported open vararg instruction") end
-      x, imm, op = i.dst, i.n, "VARARGFIXED"
+      x, imm, op = i.dst + roff, i.n, "VARARGFIXED"
     elseif op == "JMP" then imm = pc_by_block[i.target.id]
     elseif op == "JMPIF" or op == "JMPIFNOT" then
-      x = i.cond
+      x = i.cond + roff
       z = block.next and pc_by_block[block.next.id]
       imm = pc_by_block[i.target.id]
       if z == nil then fail("conditional branch has no fallthrough block") end
-    elseif op == "SCRUB" then x, imm = i.base, i.count
+    elseif op == "SCRUB" then x, imm = i.base + roff, i.count
     elseif op == "RETURN" then
-      x = i.base
+      x = i.base + roff
       if i.n == -1 then
         local va = return_varargs[i]
         if not va or va.dst < i.base then fail("invalid open vararg return") end
@@ -180,6 +244,8 @@ function M.serialize(lowered)
       u16(x, "x operand"), u16(y, "y operand"), u16(z, "z operand"), u16(imm, "immediate"))
   end
   return table.concat(chunks), first_ins
+  end
+  return serialize_fn(root, 0)
 end
 
 return M

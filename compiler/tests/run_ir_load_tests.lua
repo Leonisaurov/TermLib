@@ -88,6 +88,14 @@ assert(oracle_fixed_values.n == 10 and oracle_fixed_values[1] == "oracle-fixed" 
 local oracle_fixed_short = table.pack(oracle_fixed_vararg("only"))
 assert(oracle_fixed_short.n == 7 and oracle_fixed_short[4] == "only" and
   oracle_fixed_short[5] == nil and oracle_fixed_short[6] == nil and oracle_fixed_short[7] == "only")
+local oracle_closure_source = "local shared=0; local function inc() shared=shared+STEP; return shared end; local function read() return shared end; return inc,read"
+local oracle_make1 = assert(load(oracle_closure_source, "=PUC-ir-closure-one", "t", { STEP = 2 }))
+local oracle_make2 = assert(load(oracle_closure_source, "=PUC-ir-closure-two", "t", { STEP = 10 }))
+local oracle_inc1, oracle_read1 = oracle_make1()
+local oracle_inc2, oracle_read2 = oracle_make2()
+assert(oracle_inc1() == 2 and oracle_read1() == 2 and oracle_inc2() == 10 and
+  oracle_read2() == 10 and oracle_inc1() == 4 and oracle_read1() == 4 and oracle_read2() == 10,
+  "PUC Lua 5.4 nested closure oracle mismatch")
 local phase = os.clock()
 local ok, err = pcall(function()
   if not T.readfile(cli) then
@@ -231,11 +239,28 @@ local badtable = assert(load("local n = 1; return n.missing", "=runtime-ir-table
 local btok, bterr = pcall(badtable)
 assert(not btok and type(bterr) == "string")
 assert(select(3, t1()) == 6, "valid table closure failed after protected table error")
+local closure_src = "local shared = 0; local function inc() shared = shared + STEP; return shared end; local function read() return shared end; return inc, read"
+local closure_env1, closure_env2 = { STEP = 2 }, { STEP = 10 }
+local make1 = assert(load(closure_src, "=runtime-ir-closures-one", "t", closure_env1))
+local make2 = assert(load(closure_src, "=runtime-ir-closures-two", "t", closure_env2))
+assert(debug.getupvalue(make1, 5) == nil, "nested closure chunk escaped the IR-only JIT eligibility gate")
+local inc1, read1 = make1()
+local inc2, read2 = make2()
+assert(debug.getinfo(inc1).what == "C" and debug.getinfo(read1).what == "C")
+assert(inc1() == 2 and read1() == 2 and inc2() == 10 and read2() == 10 and
+  inc1() == 4 and read1() == 4 and read2() == 10,
+  "escaped closures lost shared or per-load captured state")
+local error_closure = assert(load(
+  "local count=0; local function bump(v) count=count+v; return count end; return bump",
+  "=runtime-ir-closure-error", "t", {}))()
+local closure_ok, closure_err = pcall(error_closure, "bad")
+assert(not closure_ok and type(closure_err) == "string" and error_closure(3) == 3,
+  "nested closure error cleanup damaged captured state or later calls")
 local side = {}
-local unsupported_src = "SIDE = 1; local function nested() return 4 end; return nested()"
+local unsupported_src = "SIDE = 1; local function outer() local function inner() return 4 end; return inner end; return outer()"
 local bad, berr = load(unsupported_src, "=unsupported", "t", side)
 assert(bad == nil and type(berr) == "string" and
-  berr:find("LNCIR1: nested or multiple functions are unsupported", 1, true),
+  berr:find("LNCIR1: nested closures inside loaded closures are unsupported", 1, true),
   "unsupported source result: " .. type(bad) .. " / " .. tostring(berr))
 assert(side.SIDE == nil)
 local syntax_src = "local = nope"
