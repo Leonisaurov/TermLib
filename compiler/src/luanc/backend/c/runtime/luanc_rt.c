@@ -4929,6 +4929,10 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       if (err->tag != LNC_TSTR) *err = lnc_newstr_c(S, "cannot create interpreter closure");
       return lnc_nilv();
     }
+    if (irlen == 317 && getenv("LUANC_GC_DIAG"))
+      fprintf(stderr, "LNC_GC_DIAG ir317 closure created name=%s code=%p\n",
+              name.tag == LNC_TSTR ? lnc_strdata(name) : "(no name)",
+              (void *)((lnc_closure *)closure.u.gc)->upvals[0]->v.u.gc);
     return closure;
 #else
     *err = lnc_newstr_c(S, "IR loading is not implemented in this build");
@@ -5518,6 +5522,8 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   if (err) *err = lnc_nilv();
   if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
     goto invalid;
+  if (len == 317 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ir317 enter program=%p\n", (const void *)program);
   if (len > LNC_IR_MAX_PROGRAM_BYTES) goto invalid;
   if (outcap < 0 || (outcap > 0 && !out) || nargs < 0 || (nargs > 0 && !args)) goto invalid;
   if (!already_validated &&
@@ -5582,6 +5588,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
     uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
     lnc_value key;
+    if (len == 317 && getenv("LUANC_GC_DIAG"))
+      fprintf(stderr, "LNC_GC_DIAG ir317 pc=%u op=%u x=%u y=%u z=%u imm=%u\n",
+              (unsigned)pc, op, (unsigned)x, (unsigned)y, (unsigned)z, (unsigned)imm);
     if (++steps > max_steps) { why = "LNCIR1 step limit exceeded"; status = -1; break; }
     if (op == LNC_IR_LOADK) {
       if (!lnc_ir_cached_constant(program, len, cpos, nconst, imm, S, cl,
@@ -6042,6 +6051,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     why = whybuf; status = -1;
   }
   if (status < 0 && err) *err = lnc_newstr_c(S, why);
+  if (len == 317 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ir317 leave status=%d pc=%u steps=%u\n",
+            status, (unsigned)pc, (unsigned)steps);
   return status;
 invalid:
   if (err) *err = lnc_newstr_c(S, why);
