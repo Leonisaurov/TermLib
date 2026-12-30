@@ -16,6 +16,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
+          repository: Leonisaurov/LuaWebFramework
+          ref: e27a86ce3f567756479b0024be668ce21ad5ffde
+          path: _tooling/LuaWebFramework
+      - uses: actions/checkout@v4
+        with:
           repository: Leonisaurov/proot-termux
           ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
           path: _tooling/proot-termux
@@ -61,16 +66,19 @@ jobs:
           "$runtime" run --arch aarch64 --backend proot -- bash -lc '
             set -eu
             cd /host
+            sha256sum _tooling/LuaWebFramework/request.lua
             normal=/host/.tmp/luanc-arm64-normal
             stress=/host/.tmp/luanc-arm64-gcstress
             rm -rf "$normal" "$stress"
             env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang LUANC_EXPERIMENTAL_IR_INTERP=1 \
+              LUANC_IR_PROJECT_SOURCE=/host/_tooling/LuaWebFramework/request.lua \
               LUANC_IR_BUILD_TIMEOUT=240 LUANC_IR_KEEP=1 LUANC_IR_WORK="$normal" \
               lua5.4 compiler/tests/run_ir_load_tests.lua
             file "$normal/host" "$normal/fastlib.so"
             readelf -h "$normal/host" | grep -E "Class:|Machine:"
             readelf -l "$normal/host" | grep -E "Requesting program interpreter|INTERP"
             env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang LUANC_EXPERIMENTAL_IR_INTERP=1 \
+              LUANC_IR_PROJECT_SOURCE=/host/_tooling/LuaWebFramework/request.lua \
               LUANC_IR_BUILD_TIMEOUT=240 LUANC_IR_KEEP=1 LUANC_IR_RUN_GCSTRESS=1 \
               LUANC_IR_WORK="$stress" lua5.4 compiler/tests/run_ir_load_tests.lua
             file "$stress/host" "$stress/fastlib.so"

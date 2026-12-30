@@ -147,6 +147,49 @@ local nested_close_oracle_summary =
   "normal=inner:normal,outer:normal;error=inner:body-error,outer:body-error;" ..
   "close-error=inner:body-error,outer:inner-close-error;recovery=inner:normal,outer:normal"
 local generic_arity_oracle_summary = "zero=0;one=one:_:_;holes=first:_:third;nil-first=0"
+local project_source_path = os.getenv("LUANC_IR_PROJECT_SOURCE")
+local project_oracle_summary = ""
+local project_requests = tonumber(os.getenv("LUANC_IR_PROJECT_REQUESTS") or "25") or 25
+assert(project_requests >= 1 and project_requests <= 1000000 and project_requests % 1 == 0,
+  "LUANC_IR_PROJECT_REQUESTS must be an integer from 1 through 1000000")
+if project_source_path and project_source_path ~= "" then
+  local file = assert(io.open(project_source_path, "rb"))
+  local project_source = file:read("*a")
+  file:close()
+  local project_env = { print = function() end, setmetatable = setmetatable }
+  local project_module = assert(load(project_source, "@LuaWebFramework/request.lua", "t", project_env))()
+  local checksum = 0
+  local project_started = os.clock()
+  for i = 1, project_requests do
+    local path = "/asset/" .. tostring(i % 257) .. ".html"
+    local lines = {
+      "GET " .. path .. " HTTP/1.1",
+      "Host: example.test",
+      "Accept: text/html,application/xhtml+xml",
+      "User-Agent: LuaWebFramework-bench/1",
+      "Connection: close",
+      "X-Request-Id: " .. tostring(i),
+      "X-Route-Bucket: " .. tostring(i % 17),
+      "",
+    }
+    local index, client = 0, {}
+    function client:receive(pattern)
+      assert(pattern == "*l")
+      index = index + 1
+      return lines[index]
+    end
+    local request = project_module.get_request(client)
+    assert(request.req.method == "GET" and request.req.path == path and request.req.protocol == "HTTP/1.1" and
+      request.headers.Host == "example.test")
+    checksum = checksum + #request.req.path + #request.req.method + #request.req.protocol +
+      #request.headers.Host + #request.headers["X-Request-Id"] +
+      #request.headers["X-Route-Bucket"]
+  end
+  local project_elapsed = math.max(os.clock() - project_started, 0.000001)
+  project_oracle_summary = "requests=" .. tostring(project_requests) .. ";checksum=" .. tostring(checksum)
+  io.write(string.format("LuaWebFramework request.lua PUC Lua 5.4.9 oracle: %s run_ms=%.3f requests_per_sec=%.0f\n",
+    project_oracle_summary, project_elapsed * 1000, project_requests / project_elapsed))
+end
 local work = os.getenv("LUANC_IR_WORK") or
   ((os.getenv("TMPDIR") or "/tmp") .. "/luanc-ir-load-" .. tostring(os.time()))
 assert(T.run("mkdir -p " .. T.shquote(work)))
@@ -672,13 +715,72 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
   return
 end
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
+local project_requests = tonumber(os.getenv("LUANC_IR_PROJECT_REQUESTS") or "25") or 25
 local src = assert(os.getenv("LUANC_IR_TEST_SOURCE"), "generated-host test source was not provided dynamically")
 local function runtime_load(code, name, mode, env)
   return load(code, name, mode, env)
 end
+do
+local project_path = os.getenv("LUANC_IR_PROJECT_SOURCE")
+if project_path and project_path ~= "" then
+  local file = assert(io.open(project_path, "rb"))
+  local project_source = file:read("*a")
+  file:close()
+  local project_env = { print = function() end, setmetatable = setmetatable }
+  local project_load_started = os.clock()
+  local project_loader, project_error = runtime_load(project_source,
+    "@LuaWebFramework/request.lua", "t", project_env)
+  assert(project_loader, project_error)
+  assert(debug.getinfo(project_loader).what == "C",
+    "LuaWebFramework request module did not use the IR interpreter")
+  local project_module = project_loader()
+  local project_load_ms = (os.clock() - project_load_started) * 1000
+  local checksum = 0
+  local project_started = os.clock()
+  for i = 1, project_requests do
+    local path = "/asset/" .. tostring(i % 257) .. ".html"
+    local lines = {
+      "GET " .. path .. " HTTP/1.1",
+      "Host: example.test",
+      "Accept: text/html,application/xhtml+xml",
+      "User-Agent: LuaWebFramework-bench/1",
+      "Connection: close",
+      "X-Request-Id: " .. tostring(i),
+      "X-Route-Bucket: " .. tostring(i % 17),
+      "",
+    }
+    local index, client = 0, {}
+    function client:receive(pattern)
+      assert(pattern == "*l")
+      index = index + 1
+      return lines[index]
+    end
+    local request = project_module.get_request(client)
+    assert(request.req.method == "GET" and request.req.path == path and request.req.protocol == "HTTP/1.1" and
+      request.headers.Host == "example.test")
+    checksum = checksum + #request.req.path + #request.req.method + #request.req.protocol +
+      #request.headers.Host + #request.headers["X-Request-Id"] +
+      #request.headers["X-Route-Bucket"]
+  end
+  local project_elapsed = math.max(os.clock() - project_started, 0.000001)
+  local summary = "requests=" .. tostring(project_requests) .. ";checksum=" .. tostring(checksum)
+  assert(summary == os.getenv("LUANC_IR_PROJECT_EXPECTED"),
+    "LuaWebFramework request parser output differs from the PUC oracle: " .. summary)
+  local policy = os.getenv("LUANC_LOAD_POLICY") or "interpreter"
+  local tier_name, tier_target = debug.getupvalue(project_loader, 5)
+  if policy == "jit" then
+    assert(tier_name == nil and tier_target == nil,
+      "request module was not rejected from native JIT eligibility at load")
+  end
+  print(string.format("LNC_OWNER_PROJECT_RESULT policy=%s %s load_ms=%.3f run_ms=%.3f requests_per_sec=%.0f closure=C promotion=%s",
+    policy, summary, project_load_ms, project_elapsed * 1000,
+    project_requests / project_elapsed, tostring(type(tier_target) == "function")))
+end
+end
 local f1, e1 = runtime_load(src, "=runtime-ir-one", "t", env1)
 assert(f1, e1)
 assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure: " .. tostring(debug.getinfo(f1).what))
+do
 local not_ir = assert(runtime_load("return not false", "=runtime-ir-not", "t", {}))
 assert(debug.getinfo(not_ir).what == "C" and not_ir() == true,
   "basic Lua NOT opcode did not run as an interpreted closure")
@@ -687,6 +789,69 @@ assert(assert(runtime_load("return not nil", "=runtime-ir-not-nil", "t", {}))() 
   assert(runtime_load("return not ''", "=runtime-ir-not-string", "t", {}))() == false,
   "interpreter NOT did not match Lua truthiness")
 print("OK interpreted NOT matches Lua truthiness for false, nil, zero, and empty string")
+local concat_source = [=[return "v=" .. 42 .. ":" .. 2.5]=]
+local concat_oracle = assert(load(concat_source, "=PUC-concat-coercion", "t", {}))()
+local concat_env = {}
+local concat_ir = assert(runtime_load(concat_source, "=runtime-ir-concat-coercion", "t", concat_env))
+assert(debug.getinfo(concat_ir).what == "C" and concat_ir() == concat_oracle and
+  concat_oracle == "v=42:2.5", "interpreter CONCAT string/number conversion differed from PUC")
+local concat_order = {}
+local function concat_operand(tag)
+  return setmetatable({}, { __concat = function(_, right)
+    concat_order[#concat_order + 1] = tag
+    return tag .. (type(right) == "table" and "" or tostring(right))
+  end })
+end
+local concat_assoc_env = { A = concat_operand("A"), B = concat_operand("B"), C = concat_operand("C") }
+local concat_assoc = assert(runtime_load("return A .. B .. C", "=runtime-ir-concat-assoc", "t", concat_assoc_env))
+local concat_assoc_result = concat_assoc()
+assert(concat_assoc_result == "AB" and table.concat(concat_order, ",") == "B,A",
+  "interpreter CONCAT changed Lua's right-associative metamethod order: result=" ..
+  tostring(concat_assoc_result) .. " calls=" .. table.concat(concat_order, ","))
+local concat_failure_env = { fail = true, calls = 0 }
+concat_failure_env.left = setmetatable({}, { __concat = function()
+  concat_failure_env.calls = concat_failure_env.calls + 1
+  if concat_failure_env.fail then error("concat callback failure") end
+  return "recovered"
+end })
+local concat_failure = assert(runtime_load("return left .. 'right'",
+  "=runtime-ir-concat-error", "t", concat_failure_env))
+local concat_ok, concat_error = pcall(concat_failure)
+assert(not concat_ok and tostring(concat_error):find("concat callback failure", 1, true) and
+  concat_failure_env.calls == 1, "interpreter CONCAT did not propagate a metamethod error")
+concat_failure_env.fail = false
+assert(concat_failure() == "recovered" and concat_failure_env.calls == 2,
+  "interpreter CONCAT did not recover after a protected metamethod error")
+local concat_alloc = assert(runtime_load("return ('prefix-' .. VALUE) .. '-suffix'",
+  "=runtime-ir-concat-allocation", "t", { VALUE = string.rep("x", 256) }))
+for _ = 1, 80 do
+  local value = concat_alloc()
+  assert(#value == 270 and value:sub(1, 7) == "prefix-" and value:sub(-7) == "-suffix")
+end
+collectgarbage("collect")
+assert(concat_alloc():sub(-7) == "-suffix", "interpreter CONCAT result did not survive collection")
+print("OK interpreted CONCAT matches PUC for coercion, right-associative metamethod order, errors, and GC")
+local tail_return_source = [=[
+local function values(a, b) return a, b, nil end
+local function empty() return end
+if MODE == 1 then return values(5, 6) end
+if MODE == 2 then return (values(5, 6)) end
+return empty()
+]=]
+local tail_env = { MODE = 1 }
+local tail_return = assert(runtime_load(tail_return_source, "=runtime-ir-final-call", "t", tail_env))
+local tail_values = table.pack(tail_return())
+assert(debug.getinfo(tail_return).what == "C" and tail_values.n == 3 and
+  tail_values[1] == 5 and tail_values[2] == 6 and tail_values[3] == nil,
+  "bounded final call did not forward actual results and trailing nil")
+tail_env.MODE = 2
+local tail_one = table.pack(tail_return())
+assert(tail_one.n == 1 and tail_one[1] == 5,
+  "parenthesized final call did not adjust to one result")
+tail_env.MODE = 3
+assert(table.pack(tail_return()).n == 0, "zero-result final call produced a value")
+print("OK bounded final call forwards zero/multiple results and honors parentheses")
+end
 local validation_env = { SIDE = 0 }
 local replaceable = assert(runtime_load("SIDE = SIDE + 1; return 73",
   "=runtime-ir-validation-cache", "t", validation_env))
@@ -933,13 +1098,23 @@ local vararg_overflow_env = { SIDE = 0, SHARED = {} }
 local vararg_overflow_factory = assert(runtime_load(vararg_table_list_source,
   "=runtime-ir-open-vararg-table-list-overflow", "t", vararg_overflow_env))
 local vararg_overflow = vararg_overflow_factory()
-local unsupported_vararg_env = {}
-local vararg_overflow_chunk, vararg_overflow_error = runtime_load(
-  "SIDE=1; local function f(head, ...) local t={'prefix', ...}; return t[1] end; return f(1,2)",
-  "=runtime-ir-open-vararg-table-list-overflow-bound", "t", unsupported_vararg_env)
-assert(vararg_overflow_chunk == nil and type(vararg_overflow_error) == "string" and
-  unsupported_vararg_env.SIDE == nil,
-  "unsupported fixed-parameter/open-vararg window was not rejected at load")
+local fixed_parameter_vararg_source =
+  "SIDE=1; local function f(head, ...) local t={'prefix', ...}; return head,t[2] end; return f(1,2)"
+local fixed_parameter_vararg_env = {}
+local fixed_parameter_vararg_expected = table.pack(assert(load(fixed_parameter_vararg_source,
+  "=PUC-fixed-parameter-open-vararg", "t", {}))())
+local fixed_parameter_vararg_chunk = assert(runtime_load(fixed_parameter_vararg_source,
+  "=runtime-ir-fixed-parameter-open-vararg", "t", fixed_parameter_vararg_env))
+assert(debug.getinfo(fixed_parameter_vararg_chunk).what == "C" and fixed_parameter_vararg_env.SIDE == nil,
+  "fixed-parameter/open-vararg chunk ran at load or fell back from the interpreter")
+local fixed_parameter_vararg_actual = table.pack(fixed_parameter_vararg_chunk())
+assert(fixed_parameter_vararg_actual.n == fixed_parameter_vararg_expected.n and
+  fixed_parameter_vararg_actual[1] == fixed_parameter_vararg_expected[1] and
+  fixed_parameter_vararg_actual[2] == fixed_parameter_vararg_expected[2] and
+  fixed_parameter_vararg_actual[1] == 1 and fixed_parameter_vararg_actual[2] == 2 and
+  fixed_parameter_vararg_env.SIDE == 1,
+  "fixed-parameter/open-vararg final call differed from PUC")
+print("OK fixed-parameter open-vararg table and final call match PUC")
 local vararg_wide_values = table.pack(pcall(vararg_overflow,
   vararg_overflow_env.SHARED, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"))
 print("LNC_WIDE_TABLE status=" .. tostring(vararg_wide_values[1]) .. " count=" ..
@@ -1853,9 +2028,12 @@ first, last = find_fn()
 assert(first == 6 and last == 9, "C-call error left the interpreter state damaged")
 local tail_env = { find = find_api }
 local tail_src = "SIDE = 1; return find('gold coin', 'coin')"
-local tail_fn, tail_err = load(tail_src, "=unsupported-variable-call", "t", tail_env)
-assert(tail_fn == nil and type(tail_err) == "string" and tail_env.SIDE == nil,
-  "variable-result/tail call was not rejected before effects")
+local tail_fn, tail_err = load(tail_src, "=runtime-ir-variable-result-tail-call", "t", tail_env)
+assert(tail_fn, tail_err)
+assert(tail_env.SIDE == nil, "variable-result tail-call source ran at load")
+local tail_values = table.pack(tail_fn())
+assert(tail_values.n == 2 and tail_values[1] == 6 and tail_values[2] == 9 and tail_env.SIDE == 1,
+  "variable-result tail-call forwarding differed from PUC")
 local variable_env = { find = find_api, select = select }
 local variable_src = "SIDE = 1; local value = select(1, find('gold coin', 'coin')); return value"
 local variable_fn, variable_err = load(variable_src, "=unsupported-variable-arity", "t", variable_env)
@@ -1986,8 +2164,10 @@ T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  gc_env, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
+local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
+  project_requests,
+  T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
   T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
   T.shquote(numeric_sources.idiv), T.shquote(numeric_sources.mod), T.shquote(fastlib),
   T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
@@ -1996,12 +2176,18 @@ phase = os.clock()
 local ran, runerr = T.run(run)
 elapsed("generated host runtime", phase)
 local output = T.readfile(work .. "/host.out") or ""
+local function emit_project_result(text)
+  for line in text:gmatch("[^\n]+") do
+    if line:find("LNC_OWNER_PROJECT_RESULT ", 1, true) then io.write(line .. "\n") end
+  end
+end
 local no_tools = not T.readfile(trace)
 local cache_list = io.popen("find " .. T.shquote(work .. "/chunks") .. " -type f -name '*.so' -print 2>/dev/null")
 local chunk_sos = cache_list and cache_list:read("*a") or ""
 if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
+  (not project_source_path or output:find("LNC_OWNER_PROJECT_RESULT policy=interpreter " .. project_oracle_summary, 1, true)) and
   output:find("OK validated LNCIR cache rechecks replaced bytecode", 1, true) and
   output:find("OK reentrant valid%-bytecode replacement keeps active constants isolated") and
   output:find("OK fixed%-arity open%-result calls") and
@@ -2024,6 +2210,7 @@ report(passed, "generated Lua load uses interpreter bytes without native chunk b
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
 if passed then
+  emit_project_result(output)
   io.write("event PUC 5.4.9 / generated host: " .. event_oracle_summary .. "\n")
   io.write("generic-for PUC 5.4.9 / generated host: " .. generic_for_oracle_summary .. "\n")
   io.write("nested close PUC 5.4.9 / generated host: " .. nested_close_oracle_summary .. "\n")
@@ -2042,8 +2229,9 @@ if passed then
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
   local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-    jit_gc, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
+local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+    jit_gc, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary), project_requests,
+    T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
     T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
     T.shquote(numeric_sources.idiv), T.shquote(numeric_sources.mod), T.shquote(fastlib),
     T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
@@ -2056,7 +2244,9 @@ local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s L
     work .. "/jit-files.out", work .. "/jit-files.err", work .. "/jit-files.code")
   local jit_trace_empty = not T.readfile(jit_trace)
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
-  local jit_ok = jit_ran and jit_stdout:find("OK tiered IR%-to%-native promotion") and
+  local jit_ok = jit_ran and
+    (not project_source_path or jit_stdout:find("LNC_OWNER_PROJECT_RESULT policy=jit " .. project_oracle_summary, 1, true)) and
+    jit_stdout:find("OK tiered IR%-to%-native promotion") and
     jit_stdout:find("LNC_NUMERIC_RESULT policy=jit overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
     jit_stdout:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
     jit_stdout:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=jit", 1, true) and
@@ -2067,6 +2257,7 @@ local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s L
     not jit_ok and ((jit_runerr or "run failed") .. " output=" .. jit_stdout ..
       " stderr=" .. jit_stderr .. " trace=" .. tostring(T.readfile(jit_trace)) ..
       " files=" .. tostring(T.readfile(work .. "/jit-files.out"))) or nil)
+  if jit_ok then emit_project_result(jit_stdout) end
   all_passed = all_passed and jit_ok
   if all_passed and not stress then
     local game_puc_samples = {}

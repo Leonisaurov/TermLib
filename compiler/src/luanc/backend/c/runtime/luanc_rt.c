@@ -5556,6 +5556,7 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     else if (op == LNC_IR_NOT)
       regs[x] = lnc_boolv(regs[y].tag == LNC_TNIL ||
                           (regs[y].tag == LNC_TBOOL && !regs[y].u.b));
+    else if (op == LNC_IR_CONCAT) regs[x] = lnc_concat(S, regs[y], regs[z]);
     else if (op == LNC_IR_EQ) regs[x] = lnc_boolv(lnc_equal(S, regs[y], regs[z]));
     else if (op == LNC_IR_LT) regs[x] = lnc_boolv(lnc_lt(S, regs[y], regs[z]));
     else if (op == LNC_IR_LE) regs[x] = lnc_boolv(lnc_le(S, regs[y], regs[z]));
@@ -5888,6 +5889,16 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (nresults < 0) lnc_runtime_error(S, "LNCIR1 open vararg return call failed");
       if (outn) *outn = nresults;
       status = 1; break;
+    } else if (op == LNC_IR_TAILCALL) {
+      lnc_value discard;
+      lnc_value *callout = outcap > 0 ? out : &discard;
+      int nresults;
+      if (regs[x].tag != LNC_TFUNC)
+        lnc_runtime_error(S, "experimental IR final call requires a function closure");
+      nresults = lnc_call_into(S, &regs[x], (int)y, -1, callout, outcap);
+      if (nresults < 0) lnc_runtime_error(S, "LNCIR1 final call failed");
+      if (outn) *outn = nresults;
+      status = 1; break;
     } else if (op == LNC_IR_JMP) { pc = imm; continue; }
     else if (op == LNC_IR_JMPIF || op == LNC_IR_JMPIFNOT) {
       int truthy = regs[x].tag != LNC_TNIL && !(regs[x].tag == LNC_TBOOL && !regs[x].u.b);
@@ -6107,6 +6118,9 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
     } else if (op == LNC_IR_NOT) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_CONCAT) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z == 0 || z >= nregs || imm != 0)
+        goto invalid;
     } else if (op == LNC_IR_NEWTABLE) {
       if (x == 0 || x >= nregs) goto invalid;
     } else if (op == LNC_IR_SETLIST) {
@@ -6206,6 +6220,9 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if (x >= nregs || y > 1 || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_CLOSE) {
       if (x > nregs || y != 0 || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_TAILCALL) {
+      if (x == 0 || y > 16 || (uint32_t)x + y + 1u > nregs || z != 0 || imm != 0)
+        goto invalid;
     } else if (op == LNC_IR_CLOSURE) {
       if (x == 0 || x >= nregs || imm >= nconst || ctags[imm] != 5 || y != 0 || z != 0) goto invalid;
     } else goto invalid;
