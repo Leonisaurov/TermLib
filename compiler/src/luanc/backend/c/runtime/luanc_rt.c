@@ -2968,6 +2968,7 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
  * whole to-be-closed chain on an uncaught error, prints the message and
  * records the exit code, like the reference standalone interpreter. */
 int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
+  const char *gcdiag = getenv("LUANC_GC_DIAG");
   jmp_buf jb;
   jmp_buf *olderr = S->errjmp;
   lnc_frame *oldframes = S->frames;
@@ -2978,6 +2979,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
   lnc_value oldhandler = S->errhandler;
   int oldne = S->errhandling;
   const char *oldwhere = S->where;
+  if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG callmain enter\n");
   /* In the reference the main chunk is called by a C function (lua.c's
    * pmain): that unnamed C level is the bottom of every main-thread
    * traceback ("[C]: in ?") and shows up in debug.getinfo.  Represent it
@@ -3000,6 +3002,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
     S->errhandler = oldhandler;
     S->errhandling = oldne;
     S->frames = rootfr.prev;
+    if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG callmain return n=%d\n", n);
     return n;
   } else {
     lnc_value err = S->error_value;
@@ -3025,6 +3028,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
       else fprintf(stderr, "lua: (error object is a %s value)\n", lnc_typename(err));
     }
     S->exit_code = 1;
+    if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG callmain error exit\n");
     return 0;
   }
 }
