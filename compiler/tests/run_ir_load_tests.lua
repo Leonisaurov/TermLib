@@ -891,6 +891,73 @@ assert(not missing_api_ok and type(missing_api_error) == "string" and #missing_m
   "missing explicit API did not preserve prior effect, stop before later effect, or isolate globals")
 _G.hidden_game_api = previous_hidden_api
 print("OK open-result composed return: PUC 5.4 counts, nils, limits, and recovery")
+local generic_for_source = [=[
+local total = 0
+for key, value in iterator, 3, 0, closer do
+  total = total + key
+  if key == 2 and value == "value-2" then total = total + 10 end
+  if MODE == "break" then break end
+  if MODE == "error" then error("generic-for-body-error") end
+end
+return total
+]=]
+local function make_generic_for_env()
+  local env = { MODE = "normal", EVENTS = {}, ITER = {}, error = error }
+  env.iterator = function(state, control)
+    env.ITER[#env.ITER + 1] = tostring(control)
+    local next_key = control + 1
+    if next_key > state then return nil, "ignored-after-nil" end
+    return next_key, "value-" .. next_key
+  end
+  env.closer = setmetatable({ events = env.EVENTS }, {
+    __close = function(self, err)
+      self.events[#self.events + 1] = err == nil and "normal" or "error"
+    end,
+  })
+  return env
+end
+local generic_puc_env, generic_ir_env = make_generic_for_env(), make_generic_for_env()
+local generic_puc_fn = assert(load(generic_for_source, "=puc-generic-for-close", "t", generic_puc_env))
+local generic_ir_fn, generic_ir_error = runtime_load(generic_for_source,
+  "=runtime-generic-for-close", "t", generic_ir_env)
+assert(generic_ir_fn, generic_ir_error)
+assert(debug.getinfo(generic_ir_fn).what == "C", "generic-for fixture did not use the IR interpreter")
+local generic_for_scenarios = {}
+local function generic_for_case(mode, want_total, want_close)
+  generic_puc_env.MODE, generic_ir_env.MODE = mode, mode
+  local puc_ok, puc_value = pcall(generic_puc_fn)
+  local ir_ok, ir_value = pcall(generic_ir_fn)
+  assert(puc_ok == ir_ok, "generic-for PUC/interpreter status mismatch for " .. mode)
+  assert(#generic_ir_env.EVENTS == #generic_puc_env.EVENTS and
+    generic_ir_env.EVENTS[#generic_ir_env.EVENTS] == want_close and
+    generic_puc_env.EVENTS[#generic_puc_env.EVENTS] == want_close,
+    "generic-for fourth-value close mismatch for " .. mode)
+  if mode == "error" then
+    assert(not ir_ok and type(ir_value) == "string" and type(puc_value) == "string" and
+      string.find(ir_value, "generic%-for%-body%-error") and
+      string.find(puc_value, "generic%-for%-body%-error"),
+      "generic-for body error was not preserved")
+  else
+    assert(ir_ok and ir_value == want_total and puc_value == want_total,
+      "generic-for multiple iterator results/exit mismatch for " .. mode ..
+      ": PUC=" .. tostring(puc_ok) .. "/" .. tostring(puc_value) ..
+      " IR=" .. tostring(ir_ok) .. "/" .. tostring(ir_value) ..
+      " closes=" .. #generic_puc_env.EVENTS .. "/" .. #generic_ir_env.EVENTS ..
+      " iter=" .. table.concat(generic_puc_env.ITER, ",") .. "/" ..
+      table.concat(generic_ir_env.ITER, ","))
+  end
+  generic_for_scenarios[#generic_for_scenarios + 1] = mode .. "=" .. tostring(ir_value)
+end
+generic_for_case("normal", 16, "normal")
+generic_for_case("break", 1, "normal")
+generic_for_case("error", nil, "error")
+generic_for_case("normal", 16, "normal") -- recovery after protected iterator-body error
+assert(#generic_ir_env.EVENTS == 4 and generic_ir_env.EVENTS[1] == "normal" and
+  generic_ir_env.EVENTS[2] == "normal" and generic_ir_env.EVENTS[3] == "error" and
+  generic_ir_env.EVENTS[4] == "normal", "generic-for closers did not run exactly once per exit")
+print("LNC_GENERIC_FOR_RESULT " .. table.concat(generic_for_scenarios, ";") ..
+  ";close=normal,normal,error,normal")
+print("OK generic-for multiple results and to-be-closed cleanup: normal, break, error, recovery")
 end
 local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
 local open_return_source = [=[

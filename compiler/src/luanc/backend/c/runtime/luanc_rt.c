@@ -5542,7 +5542,14 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     } else if (op == LNC_IR_SETCELL) {
       if (!cells[x]) lnc_runtime_error(S, "invalid LNCIR1 local capture cell");
       cells[x]->v = regs[y];
+    } else if (op == LNC_IR_TBC) {
+      if (x >= nregs || y > 1 || (y && !cells[x]))
+        lnc_runtime_error(S, "invalid LNCIR1 to-be-closed slot");
+      lnc_tbc_register(S, &irframe, (int)x, (int)y);
     } else if (op == LNC_IR_CLOSE) {
+      if (x > (uint16_t)nregs)
+        lnc_runtime_error(S, "invalid LNCIR1 close level");
+      lnc_close_to(S, &irframe, (int)x);
       uint16_t i;
       for (i = x; i < nregs; i++) cells[i] = NULL;
     } else if (op == LNC_IR_CLOSURE) {
@@ -6077,6 +6084,8 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if (x == 0 || x >= nregs || y >= nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_SETCELL) {
       if (x >= nregs || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_TBC) {
+      if (x >= nregs || y > 1 || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_CLOSE) {
       if (x > nregs || y != 0 || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_CLOSURE) {

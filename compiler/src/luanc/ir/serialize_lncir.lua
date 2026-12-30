@@ -14,7 +14,7 @@ local OP = {
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
   SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
   CALLVARARGS=43, CALLTAILVARARGSCALL=44, CALLTAILVARARGSCALLRETURN=45,
-  CALLTOP=46, SETLISTTOP=47, RETURN_TOP=48,
+  CALLTOP=46, SETLISTTOP=47, RETURN_TOP=48, TBC=49,
 }
 
 local function fail(message)
@@ -479,7 +479,7 @@ function M.serialize(lowered)
       1, 0, 0, u16(fn.params, "fixed parameter count"))
   end
 
-  for _, rec in ipairs(ins) do
+  for pc, rec in ipairs(ins) do
     local i, block = rec.ir, rec.block
     local op, x, y, z, imm = i.op, 0, 0, 0, 0
     if op == "LOADK" then x, imm = i.dst + roff, i.k - 1
@@ -560,7 +560,12 @@ function M.serialize(lowered)
       x, y, z = i.dst + roff, i.src and (i.src + roff) or 0, i.src ~= nil and 1 or 0
     elseif op == "GETCELL" then x, y = i.dst + roff, i.cell + roff
     elseif op == "SETCELL" then x, y = i.cell + roff, i.src + roff
-    elseif op == "CLOSE" then x = i.level + roff
+    elseif op == "TBC" then
+      x, y, op = i.slot + roff, i.iscell and 1 or 0, "TBC"
+    elseif op == "CLOSE" then
+      -- `level` counts live to-be-closed entries in this frame; the child
+      -- register offset applies to TBC slots, not to this relative count.
+      x, op = i.level, "CLOSE"
     elseif op == "CLOSURE" then
       local ci = closure_consts[i]
       if ci == nil then fail("closure has no validated package") end
@@ -571,7 +576,12 @@ function M.serialize(lowered)
     elseif op == "JMP" then imm = pc_by_block[i.target.id] + prelude_n
     elseif op == "JMPIF" or op == "JMPIFNOT" then
       x = i.cond + roff
-      z = block.next and pc_by_block[block.next.id] + prelude_n
+      local nextrec = ins[pc + 1]
+      if nextrec and nextrec.block == block then
+        z = pc + prelude_n
+      else
+        z = block.next and pc_by_block[block.next.id] + prelude_n
+      end
       imm = pc_by_block[i.target.id] + prelude_n
       if z == nil then fail("conditional branch has no fallthrough block") end
     elseif op == "SCRUB" then x, imm = i.base + roff, i.count
