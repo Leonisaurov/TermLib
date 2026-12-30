@@ -105,6 +105,7 @@ struct lnc_closure {
   int nslots;           /* static register count (debug.getlocal) */
   int nparams;          /* declared parameters (debug.getinfo 'u') */
   int isvararg;
+  int ir_active_calls; /* nested LNCIR1 calls on this closure; protects outer validation identity */
   lnc_gcobj *ir_validated_code; /* strong reference to validated immutable LNCIR1 bytes */
   lnc_gcobj *ir_string_cache_code; /* byte string owning the shared decoded-constant cache */
   lnc_value *ir_string_constants; /* lazily decoded string constants for that code */

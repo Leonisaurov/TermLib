@@ -1195,6 +1195,7 @@ lnc_value lnc_newclosure(lnc_state *S, lnc_luafn fn, int nup) {
   c->nslots = 0;
   c->nparams = 0;
   c->isvararg = 1;  /* C functions receive any number of arguments */
+  c->ir_active_calls = 0;
   c->ir_validated_code = NULL;
   c->ir_string_cache_code = NULL;
   c->ir_string_constants = NULL;
@@ -1219,6 +1220,7 @@ lnc_value lnc_newcclosure(lnc_state *S, lnc_cfn fn, int nup) {
   c->nslots = 0;
   c->nparams = 0;
   c->isvararg = 1;  /* C functions receive any number of arguments */
+  c->ir_active_calls = 0;
   c->ir_validated_code = NULL;
   c->ir_string_cache_code = NULL;
   c->ir_string_constants = NULL;
@@ -1243,6 +1245,7 @@ lnc_value lnc_newcclosure_up(lnc_state *S, lnc_cfn_up fn, int nup) {
   c->nslots = 0;
   c->nparams = 0;
   c->isvararg = 1;  /* C functions receive any number of arguments */
+  c->ir_active_calls = 0;
   c->ir_validated_code = NULL;
   c->ir_string_cache_code = NULL;
   c->ir_string_constants = NULL;
@@ -5948,12 +5951,16 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   const char *oldwhere = S->where;
   lnc_value code = cl->upvals[0]->v;
   lnc_value env = cl->upvals[1]->v;
+  int old_ir_active_calls = cl->ir_active_calls;
+  int root_code;
   int n = 0;
   lnc_value err = lnc_nilv();
   if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
     lnc_runtime_error(S, "invalid experimental IR closure state");
+  root_code = old_ir_active_calls > 0 || cl->ir_validated_code != code.u.gc;
   if (cl->ir_validated_code != code.u.gc) lnc_ir_clear_string_constants(S, cl);
-  lnc_pushroot(S, code);
+  if (root_code) lnc_pushroot(S, code);
+  cl->ir_active_calls = old_ir_active_calls + 1;
   if (setjmp(jb) == 0) {
     int status;
     S->errjmp = &jb;
@@ -5963,11 +5970,12 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
                                     args, nargs, out,
                                     outcap, &n, &err, 100000,
                                     cl->ir_validated_code == code.u.gc);
-    if (status == 1) cl->ir_validated_code = code.u.gc;
+    if (status == 1 && old_ir_active_calls == 0) cl->ir_validated_code = code.u.gc;
     S->errjmp = olderr;
     S->nny = oldnny;
     S->where = oldwhere;
-    lnc_poproot(S);
+    if (root_code) lnc_poproot(S);
+    cl->ir_active_calls = old_ir_active_calls;
     if (status != 1) lnc_error(S, err);
     return n;
   }
@@ -5983,6 +5991,7 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   S->calltail = 0;
   S->where = oldwhere;
   S->errhandling = oldne;
+  cl->ir_active_calls = old_ir_active_calls;
   lnc_error(S, err);
   return 0;
 }
@@ -6265,12 +6274,16 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
   lnc_value source = cl->upvals[2]->v;
   lnc_value name = cl->upvals[3]->v;
   lnc_value native = cl->upvals[4]->v;
+  int old_ir_active_calls = cl->ir_active_calls;
+  int root_code;
   int n = 0;
   lnc_value err = lnc_nilv();
   if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
     lnc_runtime_error(S, "invalid tiered IR closure state");
+  root_code = old_ir_active_calls > 0 || cl->ir_validated_code != code.u.gc;
   if (cl->ir_validated_code != code.u.gc) lnc_ir_clear_string_constants(S, cl);
-  lnc_pushroot(S, code);
+  if (root_code) lnc_pushroot(S, code);
+  cl->ir_active_calls = old_ir_active_calls + 1;
   if (setjmp(jb) == 0) {
     S->errjmp = &jb;
     if (native.tag == LNC_TFUNC) {
@@ -6283,7 +6296,8 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
       S->errjmp = olderr;
       S->nny = oldnny;
       S->where = oldwhere;
-      lnc_poproot(S);
+      if (root_code) lnc_poproot(S);
+      cl->ir_active_calls = old_ir_active_calls;
       return 1;
     }
     {
@@ -6292,12 +6306,14 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
                                            outcap, &n, &err, 100000,
                                            cl->ir_validated_code == code.u.gc);
       if (status != 1) {
+        if (root_code) lnc_poproot(S);
+        cl->ir_active_calls = old_ir_active_calls;
         S->errjmp = olderr;
         S->nny = oldnny;
         S->where = oldwhere;
         lnc_error(S, err);
       }
-      cl->ir_validated_code = code.u.gc;
+      if (old_ir_active_calls == 0) cl->ir_validated_code = code.u.gc;
     }
     {
       lnc_value calls = cl->upvals[5]->v;
@@ -6314,7 +6330,8 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
     S->errjmp = olderr;
     S->nny = oldnny;
     S->where = oldwhere;
-    lnc_poproot(S);
+    if (root_code) lnc_poproot(S);
+    cl->ir_active_calls = old_ir_active_calls;
     return n;
   }
   err = S->error_value;
@@ -6329,6 +6346,7 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
   S->calltail = 0;
   S->where = oldwhere;
   S->errhandling = oldne;
+  cl->ir_active_calls = old_ir_active_calls;
   lnc_error(S, err);
   return 0;
 }
