@@ -1430,6 +1430,12 @@ static int lnc_call_into(lnc_state *S, lnc_value *base, int nargs, int nres,
   int have_tailframe = 0;
   lnc_frame tailfr;
   const char *tailwhere_kept = NULL;
+  int diag17 = nargs == 17 && nres == 2 && explicit_outcap == 2 &&
+               getenv("LUANC_GC_DIAG") != NULL;
+  if (diag17)
+    fprintf(stderr, "LNC_GC_DIAG call_into17 enter base=%p out=%p stack=%p top=%d in_stack=%d\n",
+            (void *)base, (void *)outbase, (void *)S->stack, S->stacktop,
+            lnc_in_stack(S, base));
   {
     /* Lua calls are C calls: detect C stack exhaustion before it crashes.
      * While a message handler runs after an overflow, the reference still
@@ -1452,9 +1458,12 @@ static int lnc_call_into(lnc_state *S, lnc_value *base, int nargs, int nres,
      * collection below: no frame exists yet to keep them alive. */
     int i;
     for (i = 0; i <= nargs; i++) lnc_pushroot(S, base[i]);
+    if (diag17) fprintf(stderr, "LNC_GC_DIAG call_into17 rooted temp=%d\n", S->ntemp);
     lnc_checkgc(S);
+    if (diag17) fprintf(stderr, "LNC_GC_DIAG call_into17 gc complete temp=%d\n", S->ntemp);
     for (i = 0; i <= nargs; i++) lnc_poproot(S);
   }
+  if (diag17) fprintf(stderr, "LNC_GC_DIAG call_into17 dispatch top=%d\n", S->stacktop);
   outowner = lnc_owner_frame(S, outbase);
   if (nres >= 0) {
     outcap = nres;
