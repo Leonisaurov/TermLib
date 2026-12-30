@@ -5576,6 +5576,17 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     else if (op == LNC_IR_IDIV) regs[x] = lnc_idiv(S, regs[y], regs[z]);
     else if (op == LNC_IR_MOD) regs[x] = lnc_mod(S, regs[y], regs[z]);
     else if (op == LNC_IR_UNM) regs[x] = lnc_unm(S, regs[y]);
+    else if (op == LNC_IR_LEN) regs[x] = lnc_len(S, regs[y]);
+    else if (op == LNC_IR_FORPREP) {
+      if (!lnc_forprep(S, &regs[x])) pc = imm;
+      else pc++;
+      continue;
+    } else if (op == LNC_IR_FORLOOP) {
+      if (S->hookmask) lnc_hook_count(S);
+      if (lnc_fornext(S, &regs[x])) pc = imm;
+      else pc++;
+      continue;
+    } else if (op == LNC_IR_SCRUBCELL) cells[x] = NULL;
     else if (op == LNC_IR_NOT)
       regs[x] = lnc_boolv(regs[y].tag == LNC_TNIL ||
                           (regs[y].tag == LNC_TBOOL && !regs[y].u.b));
@@ -5679,8 +5690,6 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (x > (uint16_t)nregs)
         lnc_runtime_error(S, "invalid LNCIR1 close level");
       lnc_close_to(S, &irframe, (int)x);
-      uint16_t i;
-      for (i = x; i < nregs; i++) cells[i] = NULL;
     } else if (op == LNC_IR_CLOSURE) {
       size_t p = cpos[imm] + 1;
       uint32_t package_len = lnc_ir_u32(program + p); p += 4;
@@ -6161,6 +6170,12 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_UNM) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
+    } else if (op == LNC_IR_LEN) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
+    } else if (op == LNC_IR_FORPREP || op == LNC_IR_FORLOOP) {
+      if (x == 0 || (uint32_t)x + 4 >= nregs || y != 0 || z != 0 || imm >= nins) goto invalid;
+    } else if (op == LNC_IR_SCRUBCELL) {
+      if (x == 0 || x >= nregs || y != 0 || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_NOT) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_CONCAT) {

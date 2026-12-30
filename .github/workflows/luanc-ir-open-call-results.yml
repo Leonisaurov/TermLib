@@ -2,7 +2,7 @@ name: luanc-ir-open-call-results
 
 on:
   push:
-    branches: [feat/luanc-ir-open-call-results, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows, feat/luanc-real-project-workload, feat/luanc-ir-runtime-open-results]
+    branches: [feat/luanc-ir-open-call-results, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows, feat/luanc-real-project-workload, feat/luanc-ir-runtime-open-results, feat/luanc-indexed-document-ir-len]
 
 permissions:
   contents: read

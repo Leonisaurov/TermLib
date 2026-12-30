@@ -16,6 +16,11 @@ local driver = require("luanc.driver")
 local backend = require("luanc.backend.c")
 local T = require("support")
 local srcdir = root .. "/src"
+local document_case = {
+  source_path = root .. "/../src/termlib/document_indexed.lua",
+  trace_path = here .. "/fixtures/ir_document_indexed_trace.lua",
+  close_path = here .. "/fixtures/ir_len_for_close.lua",
+}
 local runtime = srcdir .. "/luanc/backend/c/runtime"
 local cli_source = here .. "/../tools/luanc.lua"
 local event_fixture = assert(T.readfile(here .. "/fixtures/ir_event_open_results.lua"))
@@ -30,6 +35,22 @@ local numeric_sources = {
   idiv = "local a,b = ...; return a // b",
   mod = "local a,b = ...; return a % b",
 }
+do
+  local document_source = assert(T.readfile(document_case.source_path))
+  local document_trace_source = assert(T.readfile(document_case.trace_path))
+  local document_puc_module = assert(load(document_source, "@termlib/document_indexed.lua", "t", _G))()
+  local document_puc_env = setmetatable({ DOC_DOCUMENT = document_puc_module }, { __index = _G })
+  local document_puc_trace = assert(load(document_trace_source,
+    "@ir_document_indexed_trace.lua", "t", document_puc_env))()
+  document_case.summary = document_puc_trace(3)
+  assert(document_case.summary == "iterations=3;checksum=270;final_bytes=22;lines=4;nodes=2;lua_heap_estimate=2336",
+    "PUC Lua 5.4.9 indexed-document trace oracle changed: " .. document_case.summary)
+  local close_source = assert(T.readfile(document_case.close_path))
+  local a, b, c, d = assert(load(close_source, "@ir_len_for_close.lua", "t", _G))()
+  document_case.close_summary = table.concat({ tostring(a), tostring(b), tostring(c), tostring(d) }, ":")
+  assert(document_case.close_summary == "2:8:1:10",
+    "PUC Lua 5.4.9 LEN/FOR/CLOSE capture oracle changed: " .. document_case.close_summary)
+end
 do
   local function oracle(source, ...)
     return assert(load(source, "=PUC-numeric-jit-oracle", "t", {}))(...)
@@ -719,6 +740,50 @@ local project_requests = tonumber(os.getenv("LUANC_IR_PROJECT_REQUESTS") or "25"
 local src = assert(os.getenv("LUANC_IR_TEST_SOURCE"), "generated-host test source was not provided dynamically")
 local function runtime_load(code, name, mode, env)
   return load(code, name, mode, env)
+end
+do
+  local document_path = assert(os.getenv("LUANC_IR_DOCUMENT_SOURCE"),
+    "indexed document source path was not passed to generated host")
+  local file = assert(io.open(document_path, "rb"))
+  local source = file:read("*a")
+  file:close()
+  local chunk, err = runtime_load(source, "@termlib/document_indexed.lua", "t", _G)
+  assert(chunk, err)
+  assert(debug.getinfo(chunk).what == "C",
+    "indexed document module did not load as an interpreter closure")
+  local module = chunk()
+  local trace_path = assert(os.getenv("LUANC_IR_DOCUMENT_TRACE_SOURCE"),
+    "indexed document trace path was not passed to generated host")
+  file = assert(io.open(trace_path, "rb"))
+  local trace_source = file:read("*a")
+  file:close()
+  local old_document = DOC_DOCUMENT
+  DOC_DOCUMENT = module
+  local trace_chunk = assert(runtime_load(trace_source, "@ir_document_indexed_trace.lua", "t", _G))
+  assert(debug.getinfo(trace_chunk).what == "C",
+    "indexed document trace chunk did not load as an interpreter closure")
+  local trace = trace_chunk()
+  assert(type(trace) == "function" and debug.getinfo(trace).what == "C",
+    "indexed document trace function did not remain an interpreter closure")
+  local summary = trace(3)
+  DOC_DOCUMENT = old_document
+  assert(summary == os.getenv("LUANC_IR_DOCUMENT_EXPECTED"),
+    "indexed document interpreter trace differs from PUC: " .. tostring(summary))
+  file = assert(io.open(os.getenv("LUANC_IR_CLOSE_SOURCE"), "rb"))
+  local close_source = file:read("*a")
+  file:close()
+  local close_chunk = assert(runtime_load(close_source, "@ir_len_for_close.lua", "t", _G))
+  assert(debug.getinfo(close_chunk).what == "C",
+    "LEN/FOR/CLOSE regression did not load as an interpreter closure")
+  local a, b, c, d = close_chunk()
+  local close_summary = table.concat({ tostring(a), tostring(b), tostring(c), tostring(d) }, ":")
+  assert(close_summary == os.getenv("LUANC_IR_CLOSE_EXPECTED"),
+    "LEN/FOR/CLOSE interpreter result differs from PUC: " .. close_summary)
+  print("LNC_DOCUMENT_INDEXED_RESULT policy=" ..
+    tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") .. " " .. summary ..
+    " module=C trace=C")
+  print("LNC_LEN_FOR_CLOSE_RESULT policy=" .. tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") ..
+    " values=" .. close_summary .. " closure=C")
 end
 do
 local project_path = os.getenv("LUANC_IR_PROJECT_SOURCE")
@@ -2256,9 +2321,11 @@ T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
   gc_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
   project_requests,
+  T.shquote(document_case.source_path), T.shquote(document_case.trace_path), T.shquote(document_case.summary),
+  T.shquote(document_case.close_path), T.shquote(document_case.close_summary),
   T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
   T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
   T.shquote(numeric_sources.idiv), T.shquote(numeric_sources.mod), T.shquote(fastlib),
@@ -2280,6 +2347,8 @@ if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   (not project_source_path or output:find("LNC_OWNER_PROJECT_RESULT policy=interpreter " .. project_oracle_summary, 1, true)) and
+  output:find("LNC_DOCUMENT_INDEXED_RESULT policy=interpreter " .. document_case.summary .. " module=C trace=C", 1, true) and
+  output:find("LNC_LEN_FOR_CLOSE_RESULT policy=interpreter values=" .. document_case.close_summary .. " closure=C", 1, true) and
   output:find("OK validated LNCIR cache rechecks replaced bytecode", 1, true) and
   output:find("OK reentrant valid%-bytecode replacement keeps active constants isolated") and
   output:find("OK fixed%-arity open%-result calls") and
@@ -2309,6 +2378,8 @@ if passed then
   io.write("iterator arities PUC 5.4.9 / generated host: " .. generic_arity_oracle_summary .. "\n")
   io.write("mixed game PUC 5.4.9 / generated host interpreter: " .. mixed.trace .. " state=3:41:123\n")
   io.write("numeric PUC 5.4.9 / generated host interpreter: overflow wrap, coercion, zero-divisor, metamethod and call-window cases matched\n")
+  io.write("indexed document PUC 5.4.9 / generated host interpreter: " .. document_case.summary .. " module=C trace=C\n")
+  io.write("PUC Lua 5.4.9 / generated host interpreter LEN/FOR/CLOSE: " .. document_case.close_summary .. " closure=C\n")
 end
 if passed then
   local all_passed = passed
@@ -2321,8 +2392,10 @@ if passed then
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
   local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
     jit_gc, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary), project_requests,
+    T.shquote(document_case.source_path), T.shquote(document_case.trace_path), T.shquote(document_case.summary),
+    T.shquote(document_case.close_path), T.shquote(document_case.close_summary),
     T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
     T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
     T.shquote(numeric_sources.idiv), T.shquote(numeric_sources.mod), T.shquote(fastlib),
@@ -2338,6 +2411,8 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
   local jit_ok = jit_ran and
     (not project_source_path or jit_stdout:find("LNC_OWNER_PROJECT_RESULT policy=jit " .. project_oracle_summary, 1, true)) and
+    jit_stdout:find("LNC_DOCUMENT_INDEXED_RESULT policy=jit " .. document_case.summary .. " module=C trace=C", 1, true) and
+    jit_stdout:find("LNC_LEN_FOR_CLOSE_RESULT policy=jit values=" .. document_case.close_summary .. " closure=C", 1, true) and
     jit_stdout:find("OK tiered IR%-to%-native promotion") and
     jit_stdout:find("LNC_NUMERIC_RESULT policy=jit overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
     jit_stdout:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and

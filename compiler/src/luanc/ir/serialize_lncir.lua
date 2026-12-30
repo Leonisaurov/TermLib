@@ -15,6 +15,7 @@ local OP = {
   SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
   CALLVARARGS=43, CALLTAILVARARGSCALL=44, CALLTAILVARARGSCALLRETURN=45,
   CALLTOP=46, SETLISTTOP=47, RETURN_TOP=48, TBC=49, NOT=50, CONCAT=51, TAILCALL=52,
+  LEN=53, FORPREP=54, FORLOOP=55, SCRUBCELL=56,
 }
 
 local function fail(message)
@@ -503,8 +504,12 @@ function M.serialize(lowered)
            op == "IDIV" or op == "MOD" or op == "EQ" or op == "LT" or op == "LE" then
       x, y, z = i.dst + roff, i.a + roff, i.b + roff
     elseif op == "UNM" then x, y = i.dst + roff, (i.src or i.a) + roff
+    elseif op == "LEN" then x, y = i.dst + roff, i.a + roff
     elseif op == "NOT" then x, y = i.dst + roff, i.a + roff
     elseif op == "CONCAT" then x, y, z = i.dst + roff, i.a + roff, i.b + roff
+    elseif op == "FORPREP" or op == "FORLOOP" then
+      x, imm = i.base + roff, pc_by_block[i.target.id] + prelude_n
+    elseif op == "SCRUBCELL" then x = i.slot + roff
     elseif op == "GETFIELD" and depth == 0 and i.obj == 0 then x, imm, op = i.dst + roff, i.k - 1, "GETENV"
     elseif op == "SETFIELD" and depth == 0 and i.obj == 0 then x, imm, op = i.src + roff, i.k - 1, "SETENV"
     elseif op == "NEWTABLE" then x = i.dst + roff
