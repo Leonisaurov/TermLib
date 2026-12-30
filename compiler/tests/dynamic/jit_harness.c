@@ -767,7 +767,9 @@ static int run_ir_setlist(const char *path, size_t first_ins) {
     lnc_poproot(S1); lnc_poproot(S2);
     lnc_poproot(S1); lnc_poproot(S2);
     for (at = first_ins; at + 9 <= nbytes; at += 9) {
-      if (program[at] == LNC_IR_SETLISTCALL) { setlist_at = at; break; }
+      if (program[at] == LNC_IR_SETLISTCALL || program[at] == LNC_IR_SETLISTTOP) {
+        setlist_at = at; break;
+      }
     }
     if (setlist_at == nbytes) ok = 0;
   }
