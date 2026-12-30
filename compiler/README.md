@@ -22,10 +22,11 @@ Lua source -> lexer -> parser -> AST -> scope resolution -> IR (CFG)
 | IR: slot CFG, verifier, dumper, type inference, `--explain` | implemented |
 | Backend: C emitter + native runtime | implemented (Linux/POSIX) |
 | Native executables without a Lua VM | implemented (mode C, strict) |
-| Differential tests against `lua5.4` | 20 programs passing |
-| Multi-module projects (static `require`, manifests, assets) | implemented; 2 project tests passing |
+| Differential tests against `lua5.4` | see current corpus and CI logs; counts change by revision |
+| Multi-module projects (static `require`, manifests, assets) | implemented; see project test runner |
 | Standard library | base, string (with patterns), table, math, os, io (file handles), utf8, coroutine |
-| `load`, `debug` | not yet (a strict-mode contract exists for `load`) |
+| `load` | runtime loading is implemented in Native Dynamic; experimental IR loading is a bounded opt-in subset |
+| `debug` | implemented with documented Lua 5.4 differences in [docs/limitations.md](docs/limitations.md) |
 | Self-hosting | stage 2: a native compiler rebuilds itself byte-identically |
 | Bundle / compat modes, LLVM/WASM backends | roadmap |
 
@@ -56,6 +57,53 @@ lua tools/luanc.lua compile examples/hello.lua --emit=c --explain
 
 Any Lua host works: `lua`, `lua5.4`, `lua5.5`, `luajit`.
 
+## Dynamic loading policies
+
+`--aot=strict` is the default. It produces an executable without an embedded
+Lua VM or dynamic loader; source that requires dynamic loading is rejected at
+compile time. `--aot=dynamic` keeps the established native loader as its
+default. Dynamic executables require the LuaNC compiler and the platform's
+supported toolchain at run time to compile newly loaded chunks.
+
+An experimental, in-process IR interpreter can be included when building a
+dynamic host. It is separately enabled at build time and selected per runtime
+state:
+
+```sh
+# Build this host with the experimental IR loader compiled in.
+LUANC_EXPERIMENTAL_IR_INTERP=1 lua tools/luanc.lua compile game.lua \
+  --aot=dynamic -o game
+
+# Opt into interpretation for dynamic load() calls in this process.
+LUANC_LOAD_POLICY=interpreter ./game
+```
+
+The default policy remains native when `LUANC_LOAD_POLICY` is unset. A
+fail-closed experimental JIT policy is also available on Linux x86-64 and
+AArch64:
+
+```sh
+LUANC_LOAD_POLICY=jit ./game
+```
+
+In JIT policy, each loaded chunk starts in the IR evaluator. Only the
+documented pure numeric subset promotes after three successful calls; other
+accepted chunks stay interpreted. The JIT is an optional tier for that subset,
+not LuaJIT compatibility or a general speed guarantee. For games, one state
+can load a pure numeric helper and an effectful event script into the same
+explicit environment: the helper can promote while the event script remains
+interpreted. See
+[docs/RUNTIME_LOADING_POLICY.md](docs/RUNTIME_LOADING_POLICY.md) for an
+embedding example and policy behavior, and
+[docs/IR_EVAL_COMPATIBILITY.md](docs/IR_EVAL_COMPATIBILITY.md) for the tested
+interpreter subset and unsupported cases.
+
+The explicit `_ENV` passed to `load` controls global name lookup. It is not a
+security sandbox: it does not isolate native functions, C state, memory use,
+or process resources. The experimental interpreter/JIT subset is not general
+Lua 5.4 compatibility. Unsupported source and binary chunks fail rather than
+silently switching to native compilation.
+
 ## Tests
 
 ```sh
@@ -67,15 +115,23 @@ lua5.4 tests/run_selfhost.lua       # the compiler's own modules, compiled
 lua5.4 tests/run_dynamic_tests.lua  # Native Dynamic JIT, binary chunks, lifetime
 lua5.4 tests/run_dynamic_cache_tests.lua  # cache identity/budget/ABI contracts
 lua5.4 tests/run_jit_backend_tests.lua    # x64/AArch64 embedded-blob harness
+LUANC_EXPERIMENTAL_IR_INTERP=1 lua5.4 tests/run_ir_load_tests.lua # experimental generated-host path
+lua5.4 tests/run_luamake_tests.lua        # LuaMake integration
+lua5.4 tests/run_dist_tests.lua           # installable archive in a clean prefix
 lua5.4 tests/fuzz.lua --seed=1 --count=20   # deterministic differential fuzzing
-lua5.4 tools/aot_audit.lua          # strict-AOT artifact audit
-lua5.4 tools/selfhost_audit.lua     # self-compilation inventory
+lua5.4 ../compiler/tools/aot_audit.lua      # strict-AOT artifact audit
+lua5.4 ../compiler/tools/selfhost_audit.lua # self-compilation inventory
 lua5.4 benchmarks/jit.lua           # direct JIT vs C backend/PUC/LuaJIT
 ```
 
 `LUANC_OPTIMIZE=0|1|2` runs the corpus at another optimization level and
 `LUANC_GCSTRESS=N` forces a full collection every N allocations to
 surface missing GC roots.
+
+For the generated-host IR loader test, set
+`LUANC_EXPERIMENTAL_IR_INTERP=1` while the test builds its dynamic host. The
+runner can also use `LUANC_IR_RUN_GCSTRESS=1` to stress the already-built host
+without forcing slow GC during the frontend build.
 
 The differential runner needs a reference interpreter (`LUA` env var,
 default `lua5.4`) and a C compiler (`CC`, default `cc`). Cross-execution in
