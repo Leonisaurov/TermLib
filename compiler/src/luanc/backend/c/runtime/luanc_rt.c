@@ -675,11 +675,6 @@ int lnc_get_load_policy(const lnc_state *S) {
 
 void lnc_closestate(lnc_state *S) {
   lnc_gcobj *o;
-  const char *gcdiag = getenv("LUANC_GC_DIAG");
-  int gcdiag_index = 0;
-  if (gcdiag && gcdiag[0])
-    fprintf(stderr, "LNC_GC_DIAG close begin objects=%p nfin=%d ntbc=%d ntemp=%d\n",
-            (void *)S->objects, S->nfin, S->ntbc, S->ntemp);
   /* Closing the state runs every pending finalizer, reachable or not, in
    * reverse registration order (like lua_close).  A finalizer may register
    * new ones, so drain the list; the guard bounds pathological re-registration. */
@@ -688,22 +683,12 @@ void lnc_closestate(lnc_state *S) {
     int guard = 0;
     while (S->nfin > 0 && guard++ < 100000) {
       lnc_gcobj *fin = S->finobj[--S->nfin];
-      if (gcdiag && gcdiag[0])
-        fprintf(stderr, "LNC_GC_DIAG finalizer index=%d obj=%p type=%d\n",
-                guard - 1, (void *)fin, fin ? fin->type : -1);
       lnc_call_finalizer(S, fin);
     }
   }
-  if (gcdiag && gcdiag[0])
-    fprintf(stderr, "LNC_GC_DIAG finalizers done objects=%p nfin=%d ntbc=%d ntemp=%d\n",
-            (void *)S->objects, S->nfin, S->ntbc, S->ntemp);
   o = S->objects;
   while (o) {
     lnc_gcobj *next = o->next;
-    if (gcdiag && gcdiag[0])
-      fprintf(stderr, "LNC_GC_DIAG object index=%d obj=%p type=%d next=%p\n",
-              gcdiag_index, (void *)o, o->type, (void *)next);
-    gcdiag_index++;
     switch (o->type) {
       case LNC_GCSTR: lnc_freestr(S, (lnc_str *)o); break;
       case LNC_GCTABLE: lnc_freetable(S, (lnc_table *)o); break;
@@ -717,15 +702,11 @@ void lnc_closestate(lnc_state *S) {
     }
     o = next;
   }
-  if (gcdiag && gcdiag[0])
-    fprintf(stderr, "LNC_GC_DIAG objects done count=%d\n", gcdiag_index);
   while (S->rootblocks) {
     lnc_rootblock *n = S->rootblocks;
     S->rootblocks = n->next;
     free(n);
   }
-  if (gcdiag && gcdiag[0])
-    fprintf(stderr, "LNC_GC_DIAG rootblocks done\n");
 #ifdef LNC_JIT
   lnc_jit_closestate(S);
 #endif
@@ -752,7 +733,6 @@ void lnc_closestate(lnc_state *S) {
       }
     }
   }
-  if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG state free\n");
   free(S);
 }
 
@@ -1430,12 +1410,6 @@ static int lnc_call_into(lnc_state *S, lnc_value *base, int nargs, int nres,
   int have_tailframe = 0;
   lnc_frame tailfr;
   const char *tailwhere_kept = NULL;
-  int diag17 = nargs == 17 && nres == 2 && explicit_outcap == 2 &&
-               getenv("LUANC_GC_DIAG") != NULL;
-  if (diag17)
-    fprintf(stderr, "LNC_GC_DIAG call_into17 enter base=%p out=%p stack=%p top=%d in_stack=%d\n",
-            (void *)base, (void *)outbase, (void *)S->stack, S->stacktop,
-            lnc_in_stack(S, base));
   {
     /* Lua calls are C calls: detect C stack exhaustion before it crashes.
      * While a message handler runs after an overflow, the reference still
@@ -1458,12 +1432,9 @@ static int lnc_call_into(lnc_state *S, lnc_value *base, int nargs, int nres,
      * collection below: no frame exists yet to keep them alive. */
     int i;
     for (i = 0; i <= nargs; i++) lnc_pushroot(S, base[i]);
-    if (diag17) fprintf(stderr, "LNC_GC_DIAG call_into17 rooted temp=%d\n", S->ntemp);
     lnc_checkgc(S);
-    if (diag17) fprintf(stderr, "LNC_GC_DIAG call_into17 gc complete temp=%d\n", S->ntemp);
     for (i = 0; i <= nargs; i++) lnc_poproot(S);
   }
-  if (diag17) fprintf(stderr, "LNC_GC_DIAG call_into17 dispatch top=%d\n", S->stacktop);
   outowner = lnc_owner_frame(S, outbase);
   if (nres >= 0) {
     outcap = nres;
@@ -2977,7 +2948,6 @@ int lnc_xpcall(lnc_state *S, lnc_value *args, int nargs, lnc_value *out, int out
  * whole to-be-closed chain on an uncaught error, prints the message and
  * records the exit code, like the reference standalone interpreter. */
 int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
-  const char *gcdiag = getenv("LUANC_GC_DIAG");
   jmp_buf jb;
   jmp_buf *olderr = S->errjmp;
   lnc_frame *oldframes = S->frames;
@@ -2988,7 +2958,6 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
   lnc_value oldhandler = S->errhandler;
   int oldne = S->errhandling;
   const char *oldwhere = S->where;
-  if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG callmain enter\n");
   /* In the reference the main chunk is called by a C function (lua.c's
    * pmain): that unnamed C level is the bottom of every main-thread
    * traceback ("[C]: in ?") and shows up in debug.getinfo.  Represent it
@@ -3011,7 +2980,6 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
     S->errhandler = oldhandler;
     S->errhandling = oldne;
     S->frames = rootfr.prev;
-    if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG callmain return n=%d\n", n);
     return n;
   } else {
     lnc_value err = S->error_value;
@@ -3037,7 +3005,6 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
       else fprintf(stderr, "lua: (error object is a %s value)\n", lnc_typename(err));
     }
     S->exit_code = 1;
-    if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG callmain error exit\n");
     return 0;
   }
 }
@@ -4938,10 +4905,6 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       if (err->tag != LNC_TSTR) *err = lnc_newstr_c(S, "cannot create interpreter closure");
       return lnc_nilv();
     }
-    if (irlen == 317 && getenv("LUANC_GC_DIAG"))
-      fprintf(stderr, "LNC_GC_DIAG ir317 closure created name=%s code=%p\n",
-              name.tag == LNC_TSTR ? lnc_strdata(name) : "(no name)",
-              (void *)((lnc_closure *)closure.u.gc)->upvals[0]->v.u.gc);
     return closure;
 #else
     *err = lnc_newstr_c(S, "IR loading is not implemented in this build");
@@ -5531,10 +5494,6 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   if (err) *err = lnc_nilv();
   if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
     goto invalid;
-  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ir106 enter program=%p\n", (const void *)program);
-  if (len == 317 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ir317 enter program=%p\n", (const void *)program);
   if (len > LNC_IR_MAX_PROGRAM_BYTES) goto invalid;
   if (outcap < 0 || (outcap > 0 && !out) || nargs < 0 || (nargs > 0 && !args)) goto invalid;
   if (!already_validated &&
@@ -5579,13 +5538,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
    * open return copies them to its result window. */
   savedtemp = S->ntemp;
   for (root_i = 0; root_i < nargs; root_i++) lnc_pushroot(S, args[root_i]);
-  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ir106 args rooted temp=%d\n", S->ntemp);
   lnc_pushroot(S, env);
   savedtop = S->stacktop;
   regs = lnc_stack_alloc(S, nregs);
-  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ir106 regs allocated nregs=%u top=%d\n", (unsigned)nregs, S->stacktop);
   lnc_initregs(regs, nregs);
   regs[0] = env;
   memset(cells, 0, sizeof cells);
@@ -5603,12 +5558,6 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
     uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
     lnc_value key;
-    if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-      fprintf(stderr, "LNC_GC_DIAG ir106 pc=%u op=%u x=%u y=%u z=%u imm=%u\n",
-              (unsigned)pc, op, (unsigned)x, (unsigned)y, (unsigned)z, (unsigned)imm);
-    if (len == 317 && getenv("LUANC_GC_DIAG"))
-      fprintf(stderr, "LNC_GC_DIAG ir317 pc=%u op=%u x=%u y=%u z=%u imm=%u\n",
-              (unsigned)pc, op, (unsigned)x, (unsigned)y, (unsigned)z, (unsigned)imm);
     if (++steps > max_steps) { why = "LNCIR1 step limit exceeded"; status = -1; break; }
     if (op == LNC_IR_LOADK) {
       if (!lnc_ir_cached_constant(program, len, cpos, nconst, imm, S, cl,
@@ -5870,35 +5819,19 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       int nresults;
       if (regs[x].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR non-tail vararg call requires a function closure");
-      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs before stage top=%d y=%u z=%u nvar=%u\n",
-                S->stacktop, (unsigned)y, (unsigned)z, (unsigned)nvarargs);
       callargs = lnc_ir_stage_window(S, &regs[x], (uint32_t)y + 1u,
                                      nvarargs ? S->temp_roots + savedtemp + z : NULL,
                                      nvarargs);
-      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs staged count=%d top=%d\n",
-                callargs.count, S->stacktop);
       results = lnc_stack_alloc(S, (int)imm);
-      /* GC marks every value through stacktop, including this fixed-result
-       * window while lnc_call_into collects. Initialize it before publishing
-       * the slots on the shared stack. */
+      /* GC scans every value below stacktop, including these result slots
+       * while lnc_call_into runs. Initialize them before publishing them. */
       for (i = 0; i < imm; i++) results[i] = lnc_nilv();
-      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs results top=%d imm=%u\n",
-                S->stacktop, (unsigned)imm);
-      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs call-enter\n");
       nresults = lnc_call_into(S, callargs.values, callargs.count - 1,
                                (int)imm, results, (int)imm);
-      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs call-return n=%d\n", nresults);
       if (nresults != (int)imm)
         lnc_runtime_error(S, "LNCIR1 non-tail open vararg call returned an invalid result count");
       for (i = 0; i < imm; i++) regs[x + i] = results[i];
       lnc_ir_restore_window(S, &callargs);
-      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs restored top=%d\n", S->stacktop);
     } else if (op == LNC_IR_CALLTAILVARARGSCALL ||
                op == LNC_IR_CALLTAILVARARGSCALLRETURN) {
       lnc_ir_window innerargs, values, outerargs;
@@ -6088,12 +6021,6 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     why = whybuf; status = -1;
   }
   if (status < 0 && err) *err = lnc_newstr_c(S, why);
-  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ir106 leave status=%d pc=%u steps=%u\n",
-            status, (unsigned)pc, (unsigned)steps);
-  if (len == 317 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ir317 leave status=%d pc=%u steps=%u\n",
-            status, (unsigned)pc, (unsigned)steps);
   return status;
 invalid:
   if (err) *err = lnc_newstr_c(S, why);
@@ -6127,23 +6054,13 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   lnc_value err = lnc_nilv();
   if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
     lnc_runtime_error(S, "invalid experimental IR closure state");
-  if (getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ircall enter cl=%p code=%p len=%lu nargs=%d outcap=%d\n",
-            (void *)cl, code.tag == LNC_TSTR ? (void *)code.u.gc : NULL,
-            (unsigned long)(code.tag == LNC_TSTR ? lnc_strlen(code) : 0), nargs, outcap);
-  if (code.tag == LNC_TSTR && lnc_strlen(code) == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ircall target validated=%p\n", (void *)cl->ir_validated_code);
   root_code = old_ir_active_calls > 0 || cl->ir_validated_code != code.u.gc;
   if (cl->ir_validated_code != code.u.gc) lnc_ir_clear_string_constants(S, cl);
-  if (code.tag == LNC_TSTR && lnc_strlen(code) == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-    fprintf(stderr, "LNC_GC_DIAG ircall target cache-cleared root=%d\n", root_code);
   if (root_code) lnc_pushroot(S, code);
   cl->ir_active_calls = old_ir_active_calls + 1;
   if (setjmp(jb) == 0) {
     int status;
     S->errjmp = &jb;
-    if (code.tag == LNC_TSTR && lnc_strlen(code) == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
-      fprintf(stderr, "LNC_GC_DIAG ircall target eval-start\n");
     status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
                                     lnc_strlen(code), cl, code.u.gc, env,
                                     cl->nup >= 2 ? (uint16_t)(cl->nup - 2) : 0,
@@ -6156,9 +6073,6 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
     S->where = oldwhere;
     if (root_code) lnc_poproot(S);
     cl->ir_active_calls = old_ir_active_calls;
-    if (getenv("LUANC_GC_DIAG"))
-      fprintf(stderr, "LNC_GC_DIAG ircall return cl=%p status=%d n=%d\n",
-              (void *)cl, status, n);
     if (status != 1) lnc_error(S, err);
     return n;
   }
@@ -6175,7 +6089,6 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   S->where = oldwhere;
   S->errhandling = oldne;
   cl->ir_active_calls = old_ir_active_calls;
-  if (getenv("LUANC_GC_DIAG")) fprintf(stderr, "LNC_GC_DIAG ircall caught cl=%p\n", (void *)cl);
   lnc_error(S, err);
   return 0;
 }

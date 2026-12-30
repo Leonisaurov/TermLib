@@ -2324,14 +2324,12 @@ T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REA
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
-if os.getenv("LUANC_GC_DIAG") == "1" then io.write("LNC_GC_DIAG runner environment enabled\n") end
 local document_marker = stress and
   "LNC_DOCUMENT_INDEXED_STRESS skipped full project trace; focused LEN/FOR/CLOSE stress continues" or
   ("LNC_DOCUMENT_INDEXED_RESULT policy=interpreter " .. document_case.summary .. " module=C trace=C")
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%s%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  gc_env, (os.getenv("LUANC_GC_DIAG") == "1" and "LUANC_GC_DIAG=1 " or ""),
-  T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
+local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
   project_requests,
   T.shquote(document_case.source_path), T.shquote(document_case.trace_path), T.shquote(document_case.summary),
   T.shquote(document_case.close_path), T.shquote(document_case.close_summary),
@@ -2354,12 +2352,6 @@ local cache_list = io.popen("find " .. T.shquote(work .. "/chunks") .. " -type f
 local chunk_sos = cache_list and cache_list:read("*a") or ""
 if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
-if os.getenv("LUANC_GC_DIAG") == "1" then
-  local diagnostics = T.readfile(work .. "/host.err") or ""
-  for line in diagnostics:gmatch("[^\r\n]+") do
-    if line:find("LNC_GC_DIAG", 1, true) then io.write(line .. "\n") end
-  end
-end
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   (not project_source_path or output:find("LNC_OWNER_PROJECT_RESULT policy=interpreter " .. project_oracle_summary, 1, true)) and
   output:find(document_marker, 1, true) and
