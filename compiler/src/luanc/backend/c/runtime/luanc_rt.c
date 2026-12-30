@@ -5880,6 +5880,10 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
         fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs staged count=%d top=%d\n",
                 callargs.count, S->stacktop);
       results = lnc_stack_alloc(S, (int)imm);
+      /* GC marks every value through stacktop, including this fixed-result
+       * window while lnc_call_into collects. Initialize it before publishing
+       * the slots on the shared stack. */
+      for (i = 0; i < imm; i++) results[i] = lnc_nilv();
       if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
         fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs results top=%d imm=%u\n",
                 S->stacktop, (unsigned)imm);
