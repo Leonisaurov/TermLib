@@ -14,11 +14,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: Leonisaurov/LuaWebFramework
-          ref: e27a86ce3f567756479b0024be668ce21ad5ffde
-          path: _tooling/LuaWebFramework
       - uses: leafo/gh-actions-lua@v13
         with:
           luaVersion: "5.4.9"
@@ -27,13 +22,10 @@ jobs:
           set -eu
           lua -v
           cc --version | head -1
-          sha256sum _tooling/LuaWebFramework/request.lua
           env -u LUANC_GCSTRESS LUA=lua CC=cc LUANC_EXPERIMENTAL_IR_INTERP=1 LUANC_IR_BUILD_TIMEOUT=180 \
-            LUANC_IR_PROJECT_SOURCE="$GITHUB_WORKSPACE/_tooling/LuaWebFramework/request.lua" \
             LUANC_IR_WORK="$RUNNER_TEMP/luanc-open-call-normal" \
             lua compiler/tests/run_ir_load_tests.lua
           env -u LUANC_GCSTRESS LUA=lua CC=cc LUANC_EXPERIMENTAL_IR_INTERP=1 LUANC_IR_RUN_GCSTRESS=1 \
-            LUANC_IR_PROJECT_SOURCE="$GITHUB_WORKSPACE/_tooling/LuaWebFramework/request.lua" \
             LUANC_IR_WORK="$RUNNER_TEMP/luanc-open-call-gcstress" \
             lua compiler/tests/run_ir_load_tests.lua
       - name: Run focused C result-count and malformed-byte checks
