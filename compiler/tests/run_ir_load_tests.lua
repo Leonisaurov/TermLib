@@ -1884,7 +1884,6 @@ assert(generic_arity_summary == "zero=0;one=one:_:_;holes=first:_:third;nil-firs
 print("LNC_GENERIC_ARITY_RESULT " .. generic_arity_summary)
 print("OK generic-for zero, one, nil-hole, and nil-first iterator results")
 end
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture after-generic-for") end
 local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
 local open_return_source = [=[
 local function outer(...)
@@ -1896,15 +1895,12 @@ return outer("prefix", inner())
 ]=]
 local open_return_fn = assert(runtime_load(open_return_source,
   "=runtime-ir-open-tail-return", "t", return_env))
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture open-return-loaded-one") end
 local open_return_fn2 = assert(runtime_load(open_return_source,
   "=runtime-ir-open-tail-return-two", "t", return_env2))
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture open-return-loaded-two") end
 assert(debug.getinfo(open_return_fn).what == "C" and debug.getinfo(open_return_fn2).what == "C" and
   return_env.SIDE == 0 and return_env2.SIDE == 0,
   "open tail-return program did not produce an interpreter closure before effects")
 local open_return_values, open_return_values2 = table.pack(open_return_fn()), table.pack(open_return_fn2())
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture open-return-called-two") end
 assert(open_return_values.n == 5 and open_return_values[1] == "prefix" and
   type(open_return_values[2]) == "table" and open_return_values[3] == "kept" and
   open_return_values[4] == nil and type(open_return_values[5]) == "table" and
@@ -1923,7 +1919,6 @@ assert(debug.getinfo(return_zero).what == "C" and return_zero_values.n == 1 and
   return_zero_values[1] == "prefix" and return_zero_env.SIDE == 1,
   "zero inner results changed the returned prefix (n=" .. tostring(return_zero_values.n) ..
   ", value=" .. tostring(return_zero_values[1]) .. ", side=" .. tostring(return_zero_env.SIDE) .. ")")
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture open-return-zero passed") end
 local overflow_env = { SIDE = 0 }
 local overflow_oracle_env = { SIDE = 0 }
 local overflow_source = [=[
@@ -1946,7 +1941,6 @@ for i = 1, overflow_expected.n do
   assert(overflow_actual[i] == overflow_expected[i],
     "17-value open return differs from PUC at result " .. i)
 end
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture open-return-17 passed") end
 local recovered_return_values = table.pack(open_return_fn())
 assert(recovered_return_values.n == 5 and recovered_return_values[1] == "prefix" and
   return_env.SIDE == 2, "wide open-return recovery call changed its earlier result window")
@@ -1957,7 +1951,6 @@ local boundary16_values = table.pack(boundary16())
 assert(debug.getinfo(boundary16).what == "C" and boundary16_values.n == 16 and
   boundary16_values[1] == 1 and boundary16_values[16] == 16,
   "sixteen-result open-return boundary did not preserve its count")
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture open-return-16 passed") end
 local parenthesized_source = "local function none() return end; return collect('prefix',(none()))"
 local parenthesized_return = assert(runtime_load(parenthesized_source,
   "=runtime-ir-open-tail-return-parenthesized", "t", calltail_env))
@@ -1966,13 +1959,11 @@ local parenthesized_values = parenthesized_return()
 assert(parenthesized_values.n == 2 and parenthesized_values[1] == "prefix" and
   parenthesized_values[2] == nil,
   "parenthesized inner call did not apply Lua's one-result adjustment")
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture parenthesized-return passed") end
 local zero_outer_source = "local function outer(...) return end; local function none() return end; return outer('prefix',none())"
 local zero_outer_return = assert(runtime_load(zero_outer_source,
   "=runtime-ir-open-tail-return-zero-outer", "t", {}))
 assert(debug.getinfo(zero_outer_return).what == "C" and table.pack(zero_outer_return()).n ==
   0, "returned outer call did not preserve zero results")
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture zero-outer-return passed") end
 local multi_source = [=[
 local function outer()
   local shared = 0
@@ -2009,7 +2000,6 @@ assert(shared == 7 and localv == 12 and step == 2 and readA1b() == 7 and
   readA2() == 2 and select(2, readA2()) == 20 and multi_env1.SIDE == 1 and multi_env2.SIDE == 1,
   "grandchild captures lost shared cells, lexical locals, environment, or state isolation")
 assert(addA1b(1) == 8 and readA1() == 8 and addB1(2) == 5 and addA2(3) == 5)
-if os.getenv("LUANC_GC_DIAG") == "1" then print("LNC_GC_DIAG fixture grandchild-closures passed") end
 local grand_ok, grand_err = pcall(addA1, "bad")
 assert(not grand_ok and type(grand_err) == "string" and addA1(1) == 9 and readA1() == 9,
   "grandchild error cleanup damaged shared captured state")
