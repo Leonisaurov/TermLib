@@ -153,9 +153,10 @@ function M.serialize(lowered)
   end
   local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_arg_vararg_tailreturns, open_arg_vararg_calls, open_list_calls, open_list_varargs, consumed_calls, open_arg_composed_varargs = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
   local top_producers, top_inputs, top_lists, top_returns = {}, {}, {}, {}
-  -- Keep open results as a short-lived register window between adjacent IR
-  -- consumers. The same runtime top window composes nested call arguments,
-  -- fixed-result assignment, table-list expansion, and multi-value returns.
+  -- Keep the adjacency/layout metadata in registers, but keep the actual
+  -- runtime-sized result tuple on the VM stack. This permits more than the
+  -- register-file's former 16-value scratch window without overwriting live
+  -- IR registers.
   for _, block in ipairs(fn.blocks) do
     for at, producer in ipairs(block.instrs) do
       if producer.op == "CALL" and producer.nres == -1 and
@@ -352,10 +353,10 @@ function M.serialize(lowered)
       elseif open_arg_calls[i] then
         local rec = open_arg_calls[i]
         local innerbase = rec.inner.base + roff
-        if callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 or rec.inner.nargs > 16 then
+        if callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 then
           fail("open final call argument is not in a bounded adjacent register window")
         end
-        nregs = math.max(nregs, innerbase + 18)
+        nregs = math.max(nregs, innerbase + rec.inner.nargs + 2)
       elseif top_inputs[i] or top_producers[i] then
         local input = top_inputs[i]
         local prefix = input and input.prefix or 0
@@ -368,7 +369,10 @@ function M.serialize(lowered)
         if i.nres ~= -1 and (i.nres < 0 or i.nres > 8) then
           fail("open-result call fixed result count is outside supported bounds")
         end
-        nregs = math.max(nregs, i.base + roff + prefix + 18,
+        local input_window = i.base + roff + prefix + 1
+        local fixed_input_window = not input and i.nargs >= 0 and
+          (i.base + roff + i.nargs + 1) or 0
+        nregs = math.max(nregs, input_window, fixed_input_window,
           i.base + roff + math.max(0, i.nres))
       elseif i.nres == -1 then
         if not open_call_returns[i] then fail("open-result calls are supported only in the final return position") end
@@ -383,10 +387,10 @@ function M.serialize(lowered)
     elseif i.op == "TAILCALL" and top_inputs[i] then
       local input = top_inputs[i]
       if input.prefix > 15 or input.producer.base ~= i.base + input.prefix + 1 or
-         i.base + input.prefix + 18 > 4096 then
+         i.base + input.prefix + 2 > 4096 then
         fail("open-result tail-call input is outside the bounded top window")
       end
-      nregs = math.max(nregs, i.base + input.prefix + 18)
+      nregs = math.max(nregs, i.base + input.prefix + 2)
     elseif i.op == "TAILCALL" and open_arg_composed_varargs[i] then
       local rec = open_arg_composed_varargs[i]
       local callbase = u16(i.base, "composed open-return call base") + roff
@@ -397,28 +401,28 @@ function M.serialize(lowered)
          rec.inner.nargs ~= -1 or
          (rec.inner_one and i.nargs ~= rec.prefix + 1) or
          (not rec.inner_one and i.nargs ~= -1) or
-         innerbase + rec.inner_prefix + 18 > 4096 then
+         innerbase + rec.inner_prefix + 2 > 4096 then
         fail("composed open-vararg return is outside the bounded call window")
       end
-      nregs = math.max(nregs, innerbase + rec.inner_prefix + 18)
+      nregs = math.max(nregs, innerbase + rec.inner_prefix + 2)
     elseif i.op == "TAILCALL" and open_arg_vararg_tailreturns[i] then
       local rec = open_arg_vararg_tailreturns[i]
       local callbase = u16(i.base, "tail-return call base") + roff
-      if callbase == 0 or rec.prefix > 15 or callbase + rec.prefix + 18 > 4096 or
+      if callbase == 0 or rec.prefix > 15 or callbase + rec.prefix + 2 > 4096 or
          rec.vararg.dst + roff ~= callbase + rec.prefix + 1 or i.nargs ~= -1 then
         fail("open vararg tail-return is outside the bounded call window")
       end
-      nregs = math.max(nregs, callbase + rec.prefix + 18)
+      nregs = math.max(nregs, callbase + rec.prefix + 2)
     elseif i.op == "TAILCALL" and open_arg_tailreturns[i] then
       local rec = open_arg_tailreturns[i]
       local callbase = u16(i.base, "tail-return call base") + roff
       local innerbase = rec.inner.base + roff
-      if callbase == 0 or callbase + rec.prefix + 18 > 4096 or
-         callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 or rec.inner.nargs > 16 or
+      if callbase == 0 or callbase + rec.prefix + 2 > 4096 or
+         callbase + rec.prefix + 1 ~= innerbase or rec.inner.nargs < 0 or
          (rec.one and i.nargs ~= rec.prefix + 1) or (not rec.one and i.nargs ~= -1) then
         fail("open final tail-return argument is outside the bounded call window")
       end
-      nregs = math.max(nregs, innerbase + 18)
+      nregs = math.max(nregs, innerbase + rec.inner.nargs + 2)
     elseif i.op == "SETLIST" then
       local opentop = top_lists[i]
       local openlist = open_list_calls[i]
@@ -429,15 +433,15 @@ function M.serialize(lowered)
       if opentop then
         local producer = opentop.producer
         if opentop.prefix > 49 or producer.base ~= i.base + opentop.prefix or
-           producer.nres ~= -1 or i.start < 1 or i.start + opentop.prefix + 16 > 65536 then
+           producer.nres ~= -1 or i.start < 1 or i.start + opentop.prefix > 65536 then
           fail("open table-list top window is outside supported bounds")
         end
-        nregs = math.max(nregs, producer.base + roff + 18)
+        nregs = math.max(nregs, producer.base + roff + 1)
       elseif openlist then
         local callbase = u16(openlist.inner.base, "table list call base") + roff
         local nargs = u16(openlist.inner.nargs, "table list call argument count")
         local base = u16(i.base, "table list base") + roff
-        if openlist.prefix > 49 or nargs > 16 or callbase == 0 or
+        if openlist.prefix > 49 or callbase == 0 or
            callbase < openlist.prefix or callbase - openlist.prefix ~= base or
            callbase + nargs + 2 > 4096 then
           fail("open table-list call is outside the bounded register window")
@@ -447,7 +451,7 @@ function M.serialize(lowered)
         local varargbase = u16(openva.vararg.dst, "table list vararg base") + roff
         local base = u16(i.base, "table list base") + roff
         if openva.prefix > 49 or varargbase < openva.prefix or
-           varargbase - openva.prefix ~= base or start + openva.prefix + 16 > 65536 then
+           varargbase - openva.prefix ~= base or start + openva.prefix > 65536 then
           fail("open vararg table-list suffix is outside the bounded list window")
         end
         nregs = math.max(nregs, varargbase + 1)
@@ -462,10 +466,10 @@ function M.serialize(lowered)
     elseif i.op == "RETURN" and top_returns[i] then
       local producer = top_returns[i].producer
       if top_returns[i].prefix > 15 or producer.base ~= i.base + top_returns[i].prefix or
-         producer.nres ~= -1 or producer.base + roff + 16 > 4096 then
+         producer.nres ~= -1 then
         fail("open return top window is outside supported bounds")
       end
-      nregs = math.max(nregs, producer.base + roff + 16)
+      nregs = math.max(nregs, producer.base + roff + 1)
     end
   end
   if nregs > 4096 then fail("register count is outside supported bounds") end

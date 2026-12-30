@@ -5441,6 +5441,27 @@ static void lnc_ir_restore_window(lnc_state *S, lnc_ir_window *w) {
   w->count = 0;
 }
 
+/* Call-produced open results live in the shared Lua stack, outside the
+ * serialized register file. lnc_call_into writes a returned tuple into the
+ * unused stack tail and publishes that tail only after the callee returns;
+ * this keeps the result window GC-visible without preallocating an arbitrary
+ * result count or leaving uninitialized values on the GC-scanned stack. */
+static lnc_ir_window lnc_ir_call_window(lnc_state *S, lnc_value *base,
+                                        int nargs, int want) {
+  lnc_ir_window w;
+  int cap;
+  w.saved_top = S->stacktop;
+  cap = S->stacksize - w.saved_top;
+  if (want >= 0 && want > cap)
+    lnc_runtime_error(S, "LNCIR1 fixed result window exceeds available stack");
+  w.values = &S->stack[w.saved_top];
+  w.count = lnc_call_into(S, base, nargs, want, w.values, cap);
+  if (w.count < 0 || w.count > cap)
+    lnc_runtime_error(S, "LNCIR1 call result exceeds available stack window");
+  S->stacktop = w.saved_top + w.count;
+  return w;
+}
+
 static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
                                lnc_value *args, int nargs,
                                lnc_value *out, int outcap);
@@ -5460,7 +5481,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   size_t cpos[4096];
   int savedtop, savedtemp, status = 0;
   int root_i;
-  uint32_t open_base = 0, open_count = 0;
+  uint32_t open_base = 0;
+  int open_count = 0, open_saved_top = 0;
+  lnc_value *open_values = NULL;
   int open_live = 0;
   lnc_upval *cells[4096];
   lnc_frame irframe, *savedframes;
@@ -5574,38 +5597,37 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     } else if (op == LNC_IR_SETLIST) {
       lnc_setlist(S, regs[x], (int)imm, &regs[y], (int)z);
     } else if (op == LNC_IR_SETLISTTOP) {
-      lnc_value list[65];
-      uint32_t i, total;
-      if (!open_live || open_base != (uint32_t)y + z || open_count > 16 || z > 49 ||
+      lnc_ir_window list;
+      uint64_t total;
+      if (!open_live || open_base != (uint32_t)y + z || z > 49 ||
           (uint64_t)imm + z + open_count > 65536u || regs[x].tag != LNC_TTABLE)
         lnc_runtime_error(S, "LNCIR1 invalid open table-list result window");
       total = (uint32_t)z + open_count;
-      for (i = 0; i < z; i++) list[i] = regs[y + i];
-      for (i = 0; i < open_count; i++) list[z + i] = regs[open_base + i];
-      for (i = 0; i < total; i++) lnc_pushroot(S, list[i]);
-      lnc_setlist(S, regs[x], (int)imm, list, (int)total);
-      for (i = 0; i < total; i++) lnc_poproot(S);
+      if (total > INT_MAX) lnc_runtime_error(S, "LNCIR1 open table-list count overflow");
+      list = lnc_ir_stage_window(S, &regs[y], z, open_values, (uint32_t)open_count);
+      lnc_setlist(S, regs[x], (int)imm, list.values, list.count);
+      lnc_ir_restore_window(S, &list);
+      S->stacktop = open_saved_top;
       open_count = 0;
       open_live = 0;
+      open_values = NULL;
     } else if (op == LNC_IR_SETLISTCALL) {
-      lnc_value values[16], list[65];
+      lnc_ir_window values, list;
       uint32_t prefix = (uint32_t)(z & 255u);
       uint32_t callnargs = (uint32_t)(z >> 8);
       uint32_t listbase = (uint32_t)y - prefix;
-      int nvalues, nlist, i;
+      uint64_t nlist;
       if (regs[x].tag != LNC_TTABLE || regs[y].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR open table-list call requires table and function closures");
-      nvalues = lnc_call_into(S, &regs[y], (int)callnargs, -1, values, 16);
-      if (nvalues < 0) lnc_runtime_error(S, "LNCIR1 open table-list call failed");
-      if (nvalues > 16) lnc_runtime_error(S, "LNCIR1 open table-list result count exceeds 16-value window");
-      nlist = (int)prefix + nvalues;
-      if ((uint32_t)imm + (uint32_t)nlist > 65536u)
+      values = lnc_ir_call_window(S, &regs[y], (int)callnargs, -1);
+      nlist = (uint64_t)prefix + (uint64_t)values.count;
+      if ((uint64_t)imm + nlist > 65536u || nlist > INT_MAX)
         lnc_runtime_error(S, "LNCIR1 open table-list index overflow");
-      for (i = 0; i < (int)prefix; i++) list[i] = regs[listbase + (uint32_t)i];
-      for (i = 0; i < nvalues; i++) list[(int)prefix + i] = values[i];
-      for (i = 0; i < nlist; i++) lnc_pushroot(S, list[i]);
-      lnc_setlist(S, regs[x], (int)imm, list, nlist);
-      for (i = 0; i < nlist; i++) lnc_poproot(S);
+      list = lnc_ir_stage_window(S, &regs[listbase], prefix,
+                                 values.values, (uint32_t)values.count);
+      lnc_setlist(S, regs[x], (int)imm, list.values, list.count);
+      lnc_ir_restore_window(S, &list);
+      lnc_ir_restore_window(S, &values);
     } else if (op == LNC_IR_SETLISTVARARGS) {
       lnc_ir_window list;
       uint32_t prefix = (uint32_t)(z & 63u);
@@ -5692,54 +5714,87 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       lnc_poproot(S);
       lnc_poproot(S);
     } else if (op == LNC_IR_CALLTOP) {
-      lnc_value results[16], discard;
+      lnc_value results[8], discard;
+      lnc_ir_window callargs, result_window;
+      int have_callargs = 0;
+      int old_open_saved_top = open_saved_top;
       int callnargs, want, nresults, callcap;
       lnc_value *callout;
       if (z > 1 || y > 16 || regs[x].tag != LNC_TFUNC)
         lnc_runtime_error(S, "LNCIR1 invalid open-result call window");
       if (z) {
-        if (!open_live || open_base != (uint32_t)x + y + 1u || open_count > 16 ||
-            (uint32_t)y + open_count > 16)
+        if (!open_live || open_base != (uint32_t)x + y + 1u ||
+            (uint64_t)y + (uint64_t)open_count > INT_MAX)
           lnc_runtime_error(S, "LNCIR1 open-result argument window does not match top");
         callnargs = (int)y + (int)open_count;
+        callargs = lnc_ir_stage_window(S, &regs[x], (uint32_t)y + 1u,
+                                       open_values, (uint32_t)open_count);
+        have_callargs = 1;
       } else {
         if (open_live) lnc_runtime_error(S, "LNCIR1 unconsumed open-result window");
         callnargs = (int)y;
       }
+      {
+        lnc_value *callbase = have_callargs ? callargs.values : &regs[x];
       if (imm == 0xfffeu) {
         want = -1;
         callout = outcap > 0 ? out : &discard;
         callcap = outcap;
       } else if (imm == 0xffffu) {
         want = -1;
-        callout = results;
-        callcap = 16;
+        callout = &S->stack[S->stacktop];
+        callcap = S->stacksize - S->stacktop;
       } else {
         if (imm > 8) lnc_runtime_error(S, "LNCIR1 fixed result count is invalid");
         want = (int)imm;
         callout = results;
         callcap = want;
       }
-      nresults = lnc_call_into(S, &regs[x], callnargs, want, callout, callcap);
+      nresults = lnc_call_into(S, callbase, callnargs, want, callout, callcap);
       if (nresults < 0)
         lnc_runtime_error(S, "LNCIR1 open-window call failed or exceeded its result bound");
       if (imm == 0xfffeu) {
+        if (have_callargs) {
+          lnc_ir_restore_window(S, &callargs);
+          S->stacktop = old_open_saved_top;
+          open_count = 0;
+          open_live = 0;
+          open_values = NULL;
+        }
         if (outn) *outn = nresults;
-        open_count = 0;
-        open_live = 0;
         status = 1;
         break;
       } else if (imm == 0xffffu) {
-        if (nresults > 16) lnc_runtime_error(S, "LNCIR1 open result exceeds 16-value window");
-        for (int i = 0; i < nresults; i++) regs[x + (uint32_t)i] = results[i];
+        if (nresults > callcap)
+          lnc_runtime_error(S, "LNCIR1 open result exceeds available stack window");
+        result_window.values = callout;
+        result_window.count = nresults;
+        result_window.saved_top = have_callargs ? callargs.saved_top : S->stacktop - nresults;
+        if (have_callargs) {
+          memmove(&S->stack[old_open_saved_top], result_window.values,
+                  (size_t)nresults * sizeof(lnc_value));
+          S->stacktop = old_open_saved_top + nresults;
+          result_window.values = &S->stack[old_open_saved_top];
+          result_window.saved_top = old_open_saved_top;
+        } else {
+          S->stacktop = result_window.saved_top + nresults;
+        }
         open_base = x;
-        open_count = (uint32_t)nresults;
+        open_saved_top = result_window.saved_top;
+        open_values = result_window.values;
+        open_count = nresults;
         open_live = 1;
       } else {
         if (nresults != want) lnc_runtime_error(S, "LNCIR1 fixed result count mismatch");
         for (int i = 0; i < nresults; i++) regs[x + (uint32_t)i] = results[i];
+        if (have_callargs) {
+          lnc_ir_restore_window(S, &callargs);
+          S->stacktop = old_open_saved_top;
+        }
         open_count = 0;
         open_live = 0;
+        open_values = NULL;
+      }
       }
     } else if (op == LNC_IR_CALL) {
       if (regs[x].tag != LNC_TFUNC)
@@ -5767,40 +5822,30 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       lnc_ir_restore_window(S, &callargs);
     } else if (op == LNC_IR_CALLTAILVARARGSCALL ||
                op == LNC_IR_CALLTAILVARARGSCALLRETURN) {
-      lnc_value innerargs[17], values[16], outerargs[17], results[8];
+      lnc_ir_window innerargs, values, outerargs;
+      lnc_value results[8];
       lnc_value discard;
       uint32_t innerbase = (uint32_t)x + y + 1u;
       uint32_t innerprefix = z & 15u;
       uint32_t paramoff = z >> 4;
       uint32_t nvarargs = nargs > paramoff ? (uint32_t)nargs - paramoff : 0;
-      uint32_t innerargc = innerprefix + nvarargs;
-      uint32_t outerargc, i;
-      int nvalues, nresults;
+      uint32_t outerargc;
+      int nresults;
       int return_all = op == LNC_IR_CALLTAILVARARGSCALLRETURN;
       int inner_one = (imm & 0x8000u) != 0;
       uint32_t outer_nres = imm & 0x7fffu;
       lnc_value *callout = return_all ? (outcap > 0 ? out : &discard) : results;
       int callcap = return_all ? outcap : (int)outer_nres;
-      if (innerargc > 16)
-        lnc_runtime_error(S, "LNCIR1 composed inner call exceeds 16-argument window");
       if (regs[x].tag != LNC_TFUNC || regs[innerbase].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR composed open call requires function closures");
-      innerargs[0] = regs[innerbase];
-      for (i = 0; i < innerprefix; i++) innerargs[i + 1] = regs[innerbase + 1u + i];
-      for (i = 0; i < nvarargs; i++)
-        innerargs[innerprefix + 1u + i] = S->temp_roots[savedtemp + paramoff + i];
-      nvalues = lnc_call_into(S, innerargs, (int)innerargc,
-        inner_one ? 1 : -1, values, inner_one ? 1 : 16);
-      if (nvalues < 0 || nvalues > 16 - (int)y)
-        lnc_runtime_error(S, "LNCIR1 composed open result exceeds 16-value window");
-      outerargs[0] = regs[x];
-      for (i = 0; i < y; i++) outerargs[i + 1] = regs[x + 1u + i];
-      for (i = 0; i < (uint32_t)nvalues; i++) {
-        lnc_pushroot(S, values[i]);
-        outerargs[y + 1u + i] = values[i];
-      }
-      outerargc = y + (uint32_t)nvalues;
-      nresults = lnc_call_into(S, outerargs, (int)outerargc,
+      innerargs = lnc_ir_stage_window(S, &regs[innerbase], innerprefix + 1u,
+        nvarargs ? S->temp_roots + savedtemp + paramoff : NULL, nvarargs);
+      values = lnc_ir_call_window(S, innerargs.values, innerargs.count - 1,
+                                  inner_one ? 1 : -1);
+      outerargs = lnc_ir_stage_window(S, &regs[x], (uint32_t)y + 1u,
+                                      values.values, (uint32_t)values.count);
+      outerargc = (uint32_t)outerargs.count - 1u;
+      nresults = lnc_call_into(S, outerargs.values, (int)outerargc,
         return_all ? -1 : (int)outer_nres, callout, callcap);
       if ((!return_all && nresults != (int)outer_nres) || (return_all && nresults < 0))
         lnc_runtime_error(S, "LNCIR1 composed outer call returned an invalid result count");
@@ -5808,9 +5853,12 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
         if (outn) *outn = nresults;
         status = 1;
       } else {
+        uint32_t i;
         for (i = 0; i < outer_nres; i++) regs[x + i] = results[i];
       }
-      for (i = 0; i < (uint32_t)nvalues; i++) lnc_poproot(S);
+      lnc_ir_restore_window(S, &outerargs);
+      lnc_ir_restore_window(S, &values);
+      lnc_ir_restore_window(S, &innerargs);
       if (return_all) break;
     } else if (op == LNC_IR_CALLRETURN) {
       uint32_t callbase = (uint32_t)x + y;
@@ -5834,42 +5882,36 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       if (outn) *outn = (int)prefix + ncall;
       status = 1; break;
     } else if (op == LNC_IR_CALLTAIL) {
-      lnc_value values[16];
+      lnc_ir_window values, outerargs;
       uint32_t innerbase = (uint32_t)x + y + 1u;
-      int nvalues, i;
       if (regs[x].tag != LNC_TFUNC || regs[innerbase].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR open-argument call requires function closures (%u,%u at %u,%u)",
                           (unsigned)regs[x].tag, (unsigned)regs[innerbase].tag,
                           (unsigned)x, (unsigned)innerbase);
-      nvalues = lnc_call_into(S, &regs[innerbase], (int)z, -1, values, 16);
-      if (nvalues < 0 || nvalues > 16 - (int)y)
-        lnc_runtime_error(S, "LNCIR1 open argument result count exceeds 16-value window");
-      for (i = 0; i < nvalues; i++) {
-        lnc_pushroot(S, values[i]);
-        regs[innerbase + (uint32_t)i] = values[i];
-      }
-      if (lnc_call(S, &regs[x], (int)y + nvalues, (int)imm) != (int)imm)
+      values = lnc_ir_call_window(S, &regs[innerbase], (int)z, -1);
+      outerargs = lnc_ir_stage_window(S, &regs[x], (uint32_t)y + 1u,
+                                      values.values, (uint32_t)values.count);
+      if (lnc_call_into(S, outerargs.values, outerargs.count - 1, (int)imm,
+                        &regs[x], -1) != (int)imm)
         lnc_runtime_error(S, "LNCIR1 outer call returned an invalid result count");
-      for (i = 0; i < nvalues; i++) lnc_poproot(S);
+      lnc_ir_restore_window(S, &outerargs);
+      lnc_ir_restore_window(S, &values);
     } else if (op == LNC_IR_CALLTAILRETURN) {
-      lnc_value values[16], discard;
+      lnc_ir_window values, outerargs;
+      lnc_value discard;
       uint32_t innerbase = (uint32_t)x + y + 1u;
-      int nvalues, nresults;
-      int i;
+      int nresults;
       lnc_value *callout = outcap > 0 ? out : &discard;
       if (regs[x].tag != LNC_TFUNC || regs[innerbase].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR open-return call requires function closures");
-      nvalues = imm ? lnc_call_into(S, &regs[innerbase], (int)z, 1, values, 1) :
-        lnc_call_into(S, &regs[innerbase], (int)z, -1, values, 16);
-      if (nvalues < 0 || nvalues > 16 - (int)y)
-        lnc_runtime_error(S, "LNCIR1 open return argument count exceeds 16-value window");
-      for (i = 0; i < nvalues; i++) {
-        lnc_pushroot(S, values[i]);
-        regs[innerbase + (uint32_t)i] = values[i];
-      }
-      nresults = lnc_call_into(S, &regs[x], (int)y + nvalues, -1, callout, outcap);
+      values = lnc_ir_call_window(S, &regs[innerbase], (int)z, imm ? 1 : -1);
+      outerargs = lnc_ir_stage_window(S, &regs[x], (uint32_t)y + 1u,
+                                      values.values, (uint32_t)values.count);
+      nresults = lnc_call_into(S, outerargs.values, outerargs.count - 1,
+                               -1, callout, outcap);
       if (nresults < 0) lnc_runtime_error(S, "LNCIR1 open return call failed");
-      for (i = 0; i < nvalues; i++) lnc_poproot(S);
+      lnc_ir_restore_window(S, &outerargs);
+      lnc_ir_restore_window(S, &values);
       if (outn) *outn = nresults;
       status = 1; break;
     } else if (op == LNC_IR_CALLTAILVARARGS) {
@@ -5914,15 +5956,17 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       status = 1; break;
     } else if (op == LNC_IR_RETURN_TOP) {
       uint32_t i, total;
-      if (!open_live || z != open_base || z != (uint32_t)x + y || open_count > 16 || y > 15)
+      if (!open_live || z != open_base || z != (uint32_t)x + y || y > 15)
         lnc_runtime_error(S, "LNCIR1 invalid open return result window");
       total = (uint32_t)y + open_count;
       for (i = 0; i < y && i < (uint32_t)outcap; i++) out[i] = regs[x + i];
       for (i = 0; i < open_count && (uint64_t)y + i < (uint32_t)outcap; i++)
-        out[y + i] = regs[z + i];
+        out[y + i] = open_values[i];
       if (outn) *outn = (int)total;
+      S->stacktop = open_saved_top;
       open_count = 0;
       open_live = 0;
+      open_values = NULL;
       status = 1; break;
     } else if (op == LNC_IR_RETURNVARARGS) {
       uint32_t nvarargs = nargs > z ? (uint32_t)nargs - z : 0;
@@ -5933,10 +5977,11 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       }
       copied = total < (uint64_t)outcap ? (size_t)total : (size_t)outcap;
       copied_args = copied > y ? copied - y : 0;
-      /* Args are rooted before the interpreter stack allocation, which can
-       * relocate the caller's stack window. Copy the rooted snapshot first. */
-      for (i = 0; i < copied_args; i++) out[y + i] = S->temp_roots[savedtemp + z + i];
+      /* Copy the fixed prefix first: out may start at the same Lua stack
+       * address as this frame's regs, and an open-vararg suffix can overlap
+       * those source registers. The varargs come from rooted temp storage. */
       for (i = 0; i < y && i < copied; i++) out[i] = regs[x + i];
+      for (i = 0; i < copied_args; i++) out[y + i] = S->temp_roots[savedtemp + z + i];
       if (outn) *outn = (int)total;
       status = 1; break;
     } else if (op == LNC_IR_VARARGFIXED) {
@@ -6039,8 +6084,8 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
 static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t len,
                                          uint16_t nup, unsigned depth,
                                          const char **why) {
-  uint16_t nregs, nconst;
-  uint32_t nins, pc;
+  uint16_t nregs = 0, nconst = 0;
+  uint32_t nins = 0, pc = 0;
   size_t at = 16, ins_at;
   unsigned char ctags[4096];
   uint32_t top_base = 0;
@@ -6128,17 +6173,17 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
           z > 50 || imm == 0 || (uint32_t)imm + z > 65536u) goto invalid;
     } else if (op == LNC_IR_SETLISTTOP) {
       if (!top_live || x == 0 || x >= nregs || z > 49 || y == 0 ||
-          (uint32_t)y + z != top_base || (uint64_t)imm + z + 16u > 65536u ||
-          top_base + 16u > nregs) goto invalid;
+          (uint32_t)y + z != top_base || (uint64_t)imm + z > 65536u ||
+          top_base >= nregs) goto invalid;
       top_live = 0;
     } else if (op == LNC_IR_RETURN_TOP) {
       if (!top_live || x == 0 || y > 15 || z != (uint32_t)x + y ||
-          z != top_base || z + 16u > nregs || imm != 0) goto invalid;
+          z != top_base || z >= nregs || imm != 0) goto invalid;
       top_live = 0;
     } else if (op == LNC_IR_SETLISTCALL) {
       uint32_t prefix = (uint32_t)(z & 255u);
       uint32_t callnargs = (uint32_t)(z >> 8);
-      if (prefix > 49 || callnargs > 16 || y < prefix || x == 0 || x >= nregs ||
+      if (prefix > 49 || y < prefix || x == 0 || x >= nregs ||
           y == 0 || (uint32_t)y + callnargs + 2u > nregs || imm == 0) goto invalid;
     } else if (op == LNC_IR_SETLISTVARARGS) {
       uint32_t prefix = (uint32_t)(z & 63u);
@@ -6153,13 +6198,12 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
           (uint32_t)x + y + 2u > nregs || (uint32_t)x + z > nregs) goto invalid;
     } else if (op == LNC_IR_CALLTOP) {
       if (x == 0 || x >= nregs || y > 16 || z > 1 ||
-          (uint32_t)x + y + 2u > nregs) goto invalid;
+          (uint32_t)x + y + 1u > nregs) goto invalid;
       if (z) {
         if (!top_live || y > 15 || top_base != (uint32_t)x + y + 1u ||
-            (uint32_t)x + y + 18u > nregs) goto invalid;
+            (uint32_t)x + y + 2u > nregs) goto invalid;
       } else if (top_live) goto invalid;
       if (imm == 0xffffu) {
-        if ((uint32_t)x + 16u > nregs) goto invalid;
         top_live = 1;
         top_base = x;
       } else if (imm == 0xfffeu) {
@@ -6175,13 +6219,13 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
           callbase + z + 2u > nregs) goto invalid;
     } else if (op == LNC_IR_CALLTAIL) {
       uint32_t innerbase = (uint32_t)x + y + 1u;
-      if (x == 0 || y > 15 || z > 16 || imm > 8 || innerbase + 18u > nregs) goto invalid;
+      if (x == 0 || y > 15 || imm > 8 || innerbase + z + 1u > nregs) goto invalid;
     } else if (op == LNC_IR_CALLTAILRETURN) {
       uint32_t innerbase = (uint32_t)x + y + 1u;
-      if (x == 0 || y > 15 || z > 16 || imm > 1 || innerbase + 18u > nregs) goto invalid;
+      if (x == 0 || y > 15 || imm > 1 || innerbase + z + 1u > nregs) goto invalid;
     } else if (op == LNC_IR_CALLTAILVARARGS) {
       if (x == 0 || y > 15 || z > 1023 || imm != 0 ||
-          (uint32_t)x + y + 1u > nregs || (uint32_t)x + y + 18u > nregs) goto invalid;
+          (uint32_t)x + y + 1u > nregs) goto invalid;
     } else if (op == LNC_IR_CALLVARARGS) {
       if (x == 0 || y > 15 || z > 1023 || imm > 8 ||
           (uint32_t)x + y + 1u > nregs || (uint32_t)x + imm > nregs) goto invalid;
@@ -6198,7 +6242,7 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       uint32_t innerprefix = z & 15u;
       uint32_t paramoff = z >> 4;
       if (x == 0 || y > 15 || paramoff > 1023 || (imm & 0x7fffu) != 0 ||
-          innerbase + innerprefix + 2u > nregs || innerbase + innerprefix + 18u > nregs)
+          innerbase + innerprefix + 2u > nregs)
         goto invalid;
     } else if (op == LNC_IR_RETURNVARARGS) {
       if (x == 0 || x >= nregs || (uint32_t)x + y > nregs || z > 1023 || imm != 0) goto invalid;
@@ -6230,6 +6274,20 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
   if (top_live) goto invalid;
   return 1;
 invalid:
+  if (getenv("LUANC_IR_DEBUG")) {
+    const unsigned char *bad = (program && ins_at <= len && pc < nins &&
+      (uint64_t)nins * 9u <= (uint64_t)(len - ins_at)) ?
+      program + ins_at + (size_t)pc * 9u : NULL;
+    if (bad)
+      fprintf(stderr, "luanc ir: invalid serialized window program len=%lu regs=%u consts=%u ins=%u pc=%u op=%u x=%u y=%u z=%u imm=%u top=%u base=%u\n",
+              (unsigned long)len, (unsigned)nregs, (unsigned)nconst, (unsigned)nins,
+              (unsigned)pc, (unsigned)bad[0], (unsigned)lnc_ir_u16(bad + 1),
+              (unsigned)lnc_ir_u16(bad + 3), (unsigned)lnc_ir_u16(bad + 5),
+              (unsigned)lnc_ir_u16(bad + 7), (unsigned)top_live, (unsigned)top_base);
+    else
+      fprintf(stderr, "luanc ir: invalid serialized window program len=%lu regs=%u consts=%u ins=%u pc=%u\n",
+              (unsigned long)len, (unsigned)nregs, (unsigned)nconst, (unsigned)pc);
+  }
   if (why) *why = "invalid LNCIR1 program";
   return 0;
 }

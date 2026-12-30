@@ -1045,6 +1045,61 @@ local list16_values = table.pack(list16())
 assert(debug.getinfo(list16).what == "C" and list16_values.n == 2 and
   list16_values[1] == 1 and list16_values[2] == 16,
   "table-list 16-result boundary failed")
+local wide_items = {}
+for i = 1, 96 do
+  if i == 11 or i == 22 or i == 96 then wide_items[i] = "nil"
+  elseif i == 64 then wide_items[i] = "SHARED"
+  elseif i == 95 then wide_items[i] = "'tail-value'"
+  else wide_items[i] = tostring(i) end
+end
+local wide_values_source = table.concat(wide_items, ",")
+local wide_return_source = "local function inner() return " .. wide_values_source ..
+  " end; return 'prefix', inner()"
+local wide_return_env1, wide_return_env2 = { SHARED = {} }, { SHARED = {} }
+local wide_return_puc = assert(load(wide_return_source, "=puc-ir-wide-open-return", "t", wide_return_env1))
+local wide_return_ir = assert(runtime_load(wide_return_source,
+  "=runtime-ir-wide-open-return", "t", wide_return_env2))
+local wide_return_ref = table.pack(wide_return_puc())
+local wide_return_actual = table.pack(wide_return_ir())
+assert(debug.getinfo(wide_return_ir).what == "C" and wide_return_ref.n == 97 and
+  wide_return_actual.n == wide_return_ref.n and wide_return_actual[1] == "prefix" and
+  wide_return_actual[12] == nil and wide_return_actual[23] == nil and
+  wide_return_actual[65] == wide_return_env2.SHARED and wide_return_actual[96] == "tail-value" and
+  wide_return_actual[97] == nil,
+  "runtime-sized CALLTOP/RETURN_TOP lost >16 results, holes, trailing nil, or identity")
+for i = 1, wide_return_ref.n do
+  local expected = wide_return_ref[i]
+  if i == 65 then expected = wide_return_env2.SHARED end
+  assert(wide_return_actual[i] == expected, "wide open return differs from PUC at result " .. i)
+end
+local wide_table_source = "local function inner() return " .. wide_values_source ..
+  " end; return { 'prefix', inner() }"
+local wide_table_ir = assert(runtime_load(wide_table_source,
+  "=runtime-ir-wide-table-list", "t", { SHARED = wide_return_env2.SHARED }))
+local wide_table_actual = wide_table_ir()
+assert(debug.getinfo(wide_table_ir).what == "C" and wide_table_actual[1] == "prefix" and
+  wide_table_actual[12] == nil and wide_table_actual[23] == nil and
+  wide_table_actual[65] == wide_return_env2.SHARED and wide_table_actual[96] == "tail-value" and
+  wide_table_actual[97] == nil,
+  "runtime-sized SETLISTCALL lost >16 values, nil holes, trailing nil, or identity")
+local wide_forward_env = {
+  SHARED = wide_return_env2.SHARED,
+  forward = function(...) return table.pack(...) end,
+}
+local wide_forward_source = "local function inner() return " .. wide_values_source ..
+  " end; return forward('prefix', inner())"
+local wide_forward_puc = assert(load(wide_forward_source, "=puc-ir-wide-open-call", "t", wide_forward_env))
+local wide_forward_ir = assert(runtime_load(wide_forward_source,
+  "=runtime-ir-wide-open-call", "t", wide_forward_env))
+local wide_forward_ref = wide_forward_puc()
+local wide_forward_actual = wide_forward_ir()
+assert(debug.getinfo(wide_forward_ir).what == "C" and wide_forward_ref.n == 97 and
+  wide_forward_actual.n == wide_forward_ref.n and wide_forward_actual[1] == "prefix" and
+  wide_forward_actual[12] == nil and wide_forward_actual[23] == nil and
+  wide_forward_actual[65] == wide_forward_env.SHARED and wide_forward_actual[96] == "tail-value" and
+  wide_forward_actual[97] == nil,
+  "runtime-sized CALLTAIL lost >16 arguments, nil holes, trailing nil, or identity")
+print("OK runtime-sized ordinary call results: 96 values through return, table, and nested call")
 local overflow_list_env = { SIDE = 0 }
 local overflow_list = assert(runtime_load([=[
   local function inner()
@@ -1052,16 +1107,16 @@ local overflow_list = assert(runtime_load([=[
     return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
   end
   local t = { "prefix", inner() }
-  return t[1]
-]=], "=runtime-ir-open-table-list-overflow", "t", overflow_list_env))
-local list_overflow_ok, list_overflow_err = pcall(overflow_list)
-assert(debug.getinfo(overflow_list).what == "C" and not list_overflow_ok and
-  type(list_overflow_err) == "string" and overflow_list_env.SIDE == 1 and
+  return t[1], t[18]
+]=], "=runtime-ir-open-table-list-wide", "t", overflow_list_env))
+local wide_list_prefix, wide_list_last = overflow_list()
+assert(debug.getinfo(overflow_list).what == "C" and wide_list_prefix == "prefix" and
+  wide_list_last == 17 and overflow_list_env.SIDE == 1 and
   list_values1.n == 9 and list_values1[2] == open_list_env1.SHARED,
-  "open table-list overflow did not error before list write or damaged later interpreter state")
+  "17-result table-list did not execute or damaged prior interpreter state")
 local list_recovery = table.pack(open_table_list1())
 assert(list_recovery.n == 9 and open_list_env1.SIDE == 1212 and list_recovery[2] == open_list_env1.SHARED,
-  "open table-list protected overflow damaged a later nested interpreter call")
+  "wide table-list call damaged a later nested interpreter call")
 end
 open_table_list_tests()
 do
@@ -1304,6 +1359,9 @@ end
 ]=]
 local composed_env1 = { SIDE = 0, pack = table.pack }
 local composed_env2 = { SIDE = 0, pack = table.pack }
+local composed_oracle_env = { SIDE = 0, pack = table.pack }
+local composed_oracle = assert(load(composed_source,
+  "=puc-runtime-ir-open-vararg-call-composition", "t", composed_oracle_env))()
 local composed_fn1, composed_discard1 = assert(runtime_load(composed_source,
   "=runtime-ir-open-vararg-call-composition-one", "t", composed_env1))()
 local composed_fn2, composed_discard2 = assert(runtime_load(composed_source,
@@ -1327,18 +1385,25 @@ local composed_max = table.pack(composed_fn1(table.unpack(composed_max_args, 1, 
 assert(composed_max.n == 4 and composed_max[1] == 16 and composed_max[2] == "outer-prefix" and
   composed_max[3] == 1 and composed_max[4] == 2,
   "composed open-vararg call lost the 16-argument boundary")
-local composed_overflow_ok, composed_overflow_message = pcall(composed_fn1,
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
-assert(not composed_overflow_ok and type(composed_overflow_message) == "string" and
-  composed_env1.SIDE == 2,
-  "composed over-window inner results invoked the outer closure")
+local composed_wide = table.pack(composed_fn1(
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
+local composed_wide_oracle = table.pack(composed_oracle(
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
+assert(composed_wide.n == 4 and composed_wide[1] == 17 and
+  composed_wide[2] == "outer-prefix" and composed_wide[3] == 1 and
+  composed_wide[4] == 2 and composed_env1.SIDE == 3 and composed_wide.n == composed_wide_oracle.n,
+  "composed 17-argument call lost its dynamically produced suffix")
+for i = 1, composed_wide_oracle.n do
+  assert(composed_wide[i] == composed_wide_oracle[i],
+    "composed 17-argument call differs from PUC at result " .. i)
+end
 local composed_recovered = table.pack(composed_fn1(7, nil, 9))
 assert(composed_recovered.n == 4 and composed_recovered[1] == 5 and composed_recovered[3] == 7 and
-  composed_recovered[4] == nil and composed_env1.SIDE == 3,
-  "protected composed-call overflow damaged later interpreter calls")
+  composed_recovered[4] == nil and composed_env1.SIDE == 4,
+  "composed wide call damaged later interpreter calls")
 composed_discard1(11, nil, 33)
 composed_discard2()
-assert(composed_env1.SIDE == 4 and composed_env2.SIDE == 2,
+assert(composed_env1.SIDE == 5 and composed_env2.SIDE == 2,
   "discarded composed call did not execute once per isolated environment")
 print("OK composed open-vararg/open-result call: PUC 5.4 counts, nils, bounds, and recovery")
 end
@@ -1395,22 +1460,11 @@ composed_return_case("16-argument composed open-return boundary",
 assert(composed_return_reference_env.SIDE == composed_return_interpreter_env.SIDE and
   composed_return_reference_env.INNER == composed_return_interpreter_env.INNER,
   "successful composed open-return calls diverged from PUC side effects")
-local composed_return_before_outer = composed_return_interpreter_env.SIDE
-local composed_return_before_inner = composed_return_interpreter_env.INNER
-local composed_return_overflow_ok, composed_return_overflow_error =
-  pcall(composed_return_interpreter, table.unpack((function()
-    local values = {}
-    for i = 1, 15 do values[i] = i end
-    return values
-  end)(), 1, 15))
-assert(not composed_return_overflow_ok and type(composed_return_overflow_error) == "string" and
-  composed_return_interpreter_env.SIDE == composed_return_before_outer,
-  "17-argument composed open-return invoked the outer closure")
-assert(type(composed_return_overflow_error) == "string" and
-  composed_return_interpreter_env.INNER == composed_return_before_inner + 1,
-  "inner-call effect was not preserved before bounded outer-argument rejection")
-composed_return_reference_env.INNER = composed_return_reference_env.INNER + 1
-composed_return_case("post-overflow recovery", 7, nil, 9)
+local composed_return_wide_args = {}
+for i = 1, 15 do composed_return_wide_args[i] = i end
+composed_return_case("17-argument composed open-return window",
+  table.unpack(composed_return_wide_args, 1, 15))
+composed_return_case("post-wide-call recovery", 7, nil, 9)
 assert(composed_return_reference_env.SIDE == composed_return_interpreter_env.SIDE and
   composed_return_reference_env.INNER == composed_return_interpreter_env.INNER,
   "protected recovery diverged from PUC side effects")
@@ -1435,6 +1489,20 @@ local event_chunk = assert(runtime_load(event_source, "=runtime-open-result-even
   event_interpreter_env))
 assert(debug.getinfo(event_chunk).what == "C", "event matrix chunk did not use the IR closure")
 local event_actual = table.pack(event_chunk())
+local function event_pack_summary(values)
+  local fields = { tostring(values.n) }
+  for i = 1, values.n do
+    local item = values[i]
+    if type(item) == "table" then
+      local pieces = { tostring(item.n) }
+      for j = 1, item.n do pieces[#pieces + 1] = item[j] == nil and "_" or tostring(item[j]) end
+      fields[#fields + 1] = table.concat(pieces, ":")
+    else fields[#fields + 1] = tostring(item) end
+  end
+  return table.concat(fields, ";")
+end
+print("LNC_EVENT_RAW " .. event_pack_summary(event_actual) .. " state=" ..
+  tostring(event_interpreter_env.EVENT) .. ":" .. tostring(event_interpreter_env.EMIT))
 for event_index = 1, 3 do
   assert(type(event_actual[event_index]) == "table", "event result is not a packed argument record")
 end
@@ -1457,16 +1525,6 @@ assert(event_actual[1].n == 5 and event_actual[1][1] == "pickup" and
   event_interpreter_env.EVENT == 6 and event_interpreter_env.EMIT == 4 and
   event_interpreter_env.ORDER,
   "event list expansion, parenthesized adjustment, first-argument adjustment, or order diverged")
-local function event_pack_summary(values)
-  local fields = { tostring(values.n) }
-  for i = 1, values.n do
-    local item = values[i]
-    local pieces = { tostring(item.n) }
-    for j = 1, item.n do pieces[#pieces + 1] = item[j] == nil and "_" or tostring(item[j]) end
-    fields[#fields + 1] = table.concat(pieces, ":")
-  end
-  return table.concat(fields, ";")
-end
 print("LNC_EVENT_RESULT " .. event_pack_summary(event_actual))
 local mixed_helper_source = assert(os.getenv("LUANC_MIXED_HELPER_SOURCE"),
   "mixed numeric helper source was not provided")
@@ -1793,20 +1851,30 @@ assert(debug.getinfo(return_zero).what == "C" and return_zero_values.n == 1 and
   "zero inner results changed the returned prefix (n=" .. tostring(return_zero_values.n) ..
   ", value=" .. tostring(return_zero_values[1]) .. ", side=" .. tostring(return_zero_env.SIDE) .. ")")
 local overflow_env = { SIDE = 0 }
+local overflow_oracle_env = { SIDE = 0 }
 local overflow_source = [=[
 local function outer(...) SIDE = SIDE + 1; return ... end
 local function too_many() return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17 end
 return outer(too_many())
 ]=]
+local overflow_oracle = assert(load(overflow_source,
+  "=puc-ir-open-tail-return-17", "t", overflow_oracle_env))
 local open_overflow = assert(runtime_load(overflow_source,
   "=runtime-ir-open-tail-return-overflow", "t", overflow_env))
 assert(debug.getinfo(open_overflow).what == "C" and overflow_env.SIDE == 0)
-local overflow_ok, overflow_error = pcall(open_overflow)
-assert(not overflow_ok and type(overflow_error) == "string" and overflow_env.SIDE == 0,
-  "over-window inner result invoked the outer call before rejection")
+local overflow_expected = table.pack(overflow_oracle())
+local overflow_actual = table.pack(open_overflow())
+assert(overflow_actual.n == overflow_expected.n and overflow_actual.n == 17 and
+  overflow_actual[1] == 1 and overflow_actual[17] == 17 and
+  overflow_env.SIDE == 1 and overflow_oracle_env.SIDE == 1,
+  "17-value call-produced open return did not match PUC")
+for i = 1, overflow_expected.n do
+  assert(overflow_actual[i] == overflow_expected[i],
+    "17-value open return differs from PUC at result " .. i)
+end
 local recovered_return_values = table.pack(open_return_fn())
 assert(recovered_return_values.n == 5 and recovered_return_values[1] == "prefix" and
-  return_env.SIDE == 2, "protected over-window error damaged a later open-return call")
+  return_env.SIDE == 2, "wide open-return recovery call changed its earlier result window")
 local boundary16_source = "local function outer(...) return ... end; local function sixteen() return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 end; return outer(sixteen())"
 local boundary16 = assert(runtime_load(boundary16_source,
   "=runtime-ir-open-tail-return-16", "t", {}))
