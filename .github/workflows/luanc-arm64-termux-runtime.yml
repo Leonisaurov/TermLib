@@ -155,9 +155,13 @@ jobs:
               chmod +x "$work/no-runtime-tool"
               LUANC_EXPERIMENTAL_IR_INTERP=1 LUA=lua5.4 CC=clang \
                 "$prefix/bin/luanc" compile "$work/mixed.lua" --aot=dynamic -o "$work/mixed-host"
+              echo "$ LUANC_EXPERIMENTAL_IR_INTERP=1 LUA=lua5.4 CC=clang $prefix/bin/luanc compile $prefix/share/luanc/lib/src/luanc/backend/arm64/fastlib.lua --root $prefix/share/luanc/lib/src --aot=dynamic --emit=dynamic -O0 -o $work/fastlib.so"
+              LUANC_EXPERIMENTAL_IR_INTERP=1 LUA=lua5.4 CC=clang \
+                "$prefix/bin/luanc" compile "$prefix/share/luanc/lib/src/luanc/backend/arm64/fastlib.lua" \
+                --root "$prefix/share/luanc/lib/src" --aot=dynamic --emit=dynamic -O0 -o "$work/fastlib.so"
               export LNC_HELPER_TAIL="return speed*speed+mass*3"
               export LNC_EVENT_SOURCE="local e=event; local d=helper(e.speed,e.mass); e.score=e.score+d; return e.score"
-              export LUANC_BIN="$work/no-runtime-tool" CC="$work/no-runtime-tool"
+              export LUANC_FASTLIB="$work/fastlib.so" LUANC_BIN="$work/no-runtime-tool" CC="$work/no-runtime-tool"
               if env LUANC_LOAD_POLICY=interpreter "$work/mixed-host" > "$work/interpreter.out" 2> "$work/interpreter.err"; then
                 interpreter_status=0
               else
