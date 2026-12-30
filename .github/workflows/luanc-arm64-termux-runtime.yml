@@ -108,3 +108,77 @@ jobs:
             cd /host
             CC=clang LUA=lua5.4 lua5.4 compiler/tools/aot_audit.lua
           '
+      - name: Build and qualify installable ARM64 Bionic distribution
+        run: |
+          set -eu
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          cd "$GITHUB_WORKSPACE"
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -euo pipefail
+            cd /host
+            work=/host/build/arm64-bionic-dist
+            rm -rf "$work"
+            mkdir -p "$work/out" "$work/stage" "$work/home/.cache"
+            {
+              echo "$ env -u LUANC_GCSTRESS LUANC_EXPERIMENTAL_IR_INTERP=1 LUA=lua5.4 CC=clang lua5.4 compiler/tools/dist.lua --out build/arm64-bionic-dist/out --stage build/arm64-bionic-dist/stage"
+              env -u LUANC_GCSTRESS LUANC_EXPERIMENTAL_IR_INTERP=1 LUA=lua5.4 CC=clang \
+                lua5.4 compiler/tools/dist.lua --out "$work/out" --stage "$work/stage"
+              archive=$(find "$work/out" -maxdepth 1 -type f -name "luanc-*-linux-aarch64.tar.gz" -print -quit)
+              test -n "$archive"
+              sha256sum "$archive"
+              file "$archive"
+              prefix="$work/smoke-prefix"
+              mkdir -p "$prefix"
+              tar -xzf "$archive" -C "$prefix"
+              (cd "$prefix" && sha256sum -c share/luanc/SHA256SUMS)
+              "$prefix/bin/luanc" --version
+              readelf -h "$prefix/bin/luanc" | grep -E "Class:|Machine:"
+              readelf -l "$prefix/bin/luanc" | grep -E "Requesting program interpreter|INTERP"
+              cat > "$work/mixed.lua" <<LUA
+            local helper_tail = assert(os.getenv("LNC_HELPER_TAIL"))
+            local env = {}
+            env.helper = assert(load("local speed,mass=...;" .. helper_tail, "=physics", "t", env))
+            env.event = { score=0, speed=2, mass=4 }
+            local event_source = assert(os.getenv("LNC_EVENT_SOURCE"))
+            local step = assert(load(event_source, "=event", "t", env))
+            local scores = {}
+            for i=1,3 do scores[i] = step() end
+            assert(table.concat(scores, ",") == "16,32,48")
+            print("LNC_BIONIC_MIXED scores=" .. table.concat(scores, ","))
+          LUA
+              cat > "$work/no-runtime-tool" <<EOF
+            #!/system/bin/sh
+            echo invoked >> "$work/runtime-tool-calls"
+            exit 99
+          EOF
+              chmod +x "$work/no-runtime-tool"
+              LUANC_EXPERIMENTAL_IR_INTERP=1 LUA=lua5.4 CC=clang \
+                "$prefix/bin/luanc" compile "$work/mixed.lua" --aot=dynamic -o "$work/mixed-host"
+              export LNC_HELPER_TAIL="return speed*speed+mass*3"
+              export LNC_EVENT_SOURCE="local e=event; local d=helper(e.speed,e.mass); e.score=e.score+d; return e.score"
+              export LUANC_BIN="$work/no-runtime-tool" CC="$work/no-runtime-tool"
+              env LUANC_LOAD_POLICY=interpreter "$work/mixed-host" > "$work/interpreter.out" 2> "$work/interpreter.err"
+              env LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 "$work/mixed-host" > "$work/jit.out" 2> "$work/jit.err"
+              cat "$work/interpreter.out" "$work/jit.out" "$work/jit.err"
+              test "$(cat "$work/interpreter.out")" = "LNC_BIONIC_MIXED scores=16,32,48"
+              test "$(cat "$work/jit.out")" = "LNC_BIONIC_MIXED scores=16,32,48"
+              grep -q "tiered-jit: promotion=ok" "$work/jit.err"
+              grep -q "tiered-jit: dispatch=native" "$work/jit.err"
+              test ! -s "$work/runtime-tool-calls"
+              echo "installed CLI mixed-policy smoke passed; interpreter and promoted JIT results match; no external runtime compiler call"
+              export HOME="$work/home"
+              export XDG_CACHE_HOME="$work/home/.cache"
+              echo "$ LUA=lua5.4 CC=clang LUANC_DIST=$archive lua5.4 compiler/tests/run_dist_tests.lua"
+              LUA=lua5.4 CC=clang LUANC_DIST="$archive" lua5.4 compiler/tests/run_dist_tests.lua
+            } 2>&1 | tee "$work/package-qualification.log"
+          '
+      - name: Upload ARM64 Bionic package candidate and transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: luanc-0.1.0-alpha.1-termux-arm64-bionic
+          path: |
+            build/arm64-bionic-dist/out/*.tar.gz
+            build/arm64-bionic-dist/package-qualification.log
+          if-no-files-found: ignore
