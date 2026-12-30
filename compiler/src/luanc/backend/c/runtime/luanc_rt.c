@@ -6087,6 +6087,10 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   lnc_value err = lnc_nilv();
   if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
     lnc_runtime_error(S, "invalid experimental IR closure state");
+  if (getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ircall enter cl=%p code=%p len=%lu nargs=%d outcap=%d\n",
+            (void *)cl, code.tag == LNC_TSTR ? (void *)code.u.gc : NULL,
+            (unsigned long)(code.tag == LNC_TSTR ? lnc_strlen(code) : 0), nargs, outcap);
   root_code = old_ir_active_calls > 0 || cl->ir_validated_code != code.u.gc;
   if (cl->ir_validated_code != code.u.gc) lnc_ir_clear_string_constants(S, cl);
   if (root_code) lnc_pushroot(S, code);
@@ -6106,6 +6110,9 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
     S->where = oldwhere;
     if (root_code) lnc_poproot(S);
     cl->ir_active_calls = old_ir_active_calls;
+    if (getenv("LUANC_GC_DIAG"))
+      fprintf(stderr, "LNC_GC_DIAG ircall return cl=%p status=%d n=%d\n",
+              (void *)cl, status, n);
     if (status != 1) lnc_error(S, err);
     return n;
   }
@@ -6122,6 +6129,7 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   S->where = oldwhere;
   S->errhandling = oldne;
   cl->ir_active_calls = old_ir_active_calls;
+  if (getenv("LUANC_GC_DIAG")) fprintf(stderr, "LNC_GC_DIAG ircall caught cl=%p\n", (void *)cl);
   lnc_error(S, err);
   return 0;
 }
