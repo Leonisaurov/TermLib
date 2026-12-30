@@ -484,6 +484,47 @@ collectgarbage("collect")
 assert(replaceable() == 73 and validation_env.SIDE == 1,
   "restored validated code did not execute after collection")
 print("OK validated LNCIR cache rechecks replaced bytecode")
+do
+-- Both valid programs put their final environment key at constant index 1.
+-- Reenter with ALT's bytes while the outer RESULT program is suspended.
+local reentrant_env = { RESULT = "outer", ALT = "nested" }
+local reentrant_outer = assert(runtime_load("CALLBACK(); return RESULT",
+  "=runtime-ir-reentrant-outer", "t", reentrant_env))
+local reentrant_inner = assert(runtime_load("return CALLBACK, ALT",
+  "=runtime-ir-reentrant-inner", "t", reentrant_env))
+local reentrant_error = assert(runtime_load("local ignored = ALT; FAIL()",
+  "=runtime-ir-reentrant-error", "t", reentrant_env))
+local _, outer_ir = debug.getupvalue(reentrant_outer, 1)
+local _, inner_ir = debug.getupvalue(reentrant_inner, 1)
+local _, error_ir = debug.getupvalue(reentrant_error, 1)
+assert(type(outer_ir) == "string" and type(inner_ir) == "string" and type(error_ir) == "string")
+reentrant_env.FAIL = function() error("nested replacement error") end
+reentrant_env.CALLBACK = function()
+  debug.setupvalue(reentrant_outer, 1, inner_ir)
+  local nested_callback, nested_value = reentrant_outer()
+  assert(nested_callback == reentrant_env.CALLBACK and nested_value == "nested")
+  debug.setupvalue(reentrant_outer, 1, outer_ir)
+  debug.setupvalue(reentrant_outer, 1, error_ir)
+  local nested_ok, nested_error = pcall(reentrant_outer)
+  assert(not nested_ok and tostring(nested_error):find("nested replacement error", 1, true))
+  debug.setupvalue(reentrant_outer, 1, outer_ir)
+  collectgarbage("collect")
+end
+local reentrant_result = reentrant_outer()
+assert(reentrant_result == "outer",
+  "nested bytecode replacement mixed the active evaluator's constant cache: " ..
+  tostring(reentrant_result))
+local reentrant_tier_name, reentrant_tier_target = debug.getupvalue(reentrant_outer, 5)
+if reentrant_tier_name ~= nil then
+  assert(reentrant_tier_name == "jit" and reentrant_tier_target == nil,
+    "effectful reentrant closure did not start in the IR tier")
+  assert(reentrant_outer() == "outer", "tiered reentrant closure changed its result")
+  reentrant_tier_name, reentrant_tier_target = debug.getupvalue(reentrant_outer, 5)
+  assert(reentrant_tier_name == "jit" and reentrant_tier_target == nil,
+    "effectful reentrant closure unexpectedly promoted to native code")
+end
+print("OK reentrant valid-bytecode replacement keeps active constants isolated")
+end
 local f2, e2 = runtime_load(src, "=runtime-ir-two", "t", env2)
 assert(f2, e2)
 local vararg_source = string.sub("xSEEN = ID; return ID, ...", 2)
@@ -1552,6 +1593,7 @@ if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   output:find("OK validated LNCIR cache rechecks replaced bytecode", 1, true) and
+  output:find("OK reentrant valid%-bytecode replacement keeps active constants isolated") and
   output:find("OK fixed%-arity open%-result calls") and
   output:find("OK open%-result call return composition") and
   output:find("OK open%-result final table%-list expansion") and

@@ -106,6 +106,7 @@ struct lnc_closure {
   int nparams;          /* declared parameters (debug.getinfo 'u') */
   int isvararg;
   lnc_gcobj *ir_validated_code; /* strong reference to validated immutable LNCIR1 bytes */
+  lnc_gcobj *ir_string_cache_code; /* byte string owning the shared decoded-constant cache */
   lnc_value *ir_string_constants; /* lazily decoded string constants for that code */
   uint16_t ir_string_constant_count;
   lnc_upval *upvals[1];
