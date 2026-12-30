@@ -1884,6 +1884,11 @@ assert(generic_arity_summary == "zero=0;one=one:_:_;holes=first:_:third;nil-firs
 print("LNC_GENERIC_ARITY_RESULT " .. generic_arity_summary)
 print("OK generic-for zero, one, nil-hole, and nil-first iterator results")
 end
+local gc_diag = os.getenv("LUANC_GC_DIAG") == "1"
+local function gc_diag_mark(label)
+  if gc_diag then print("LNC_GC_DIAG fixture " .. label) end
+end
+gc_diag_mark("after-generic-for")
 local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
 local open_return_source = [=[
 local function outer(...)
@@ -1895,12 +1900,15 @@ return outer("prefix", inner())
 ]=]
 local open_return_fn = assert(runtime_load(open_return_source,
   "=runtime-ir-open-tail-return", "t", return_env))
+gc_diag_mark("open-return-loaded-one")
 local open_return_fn2 = assert(runtime_load(open_return_source,
   "=runtime-ir-open-tail-return-two", "t", return_env2))
+gc_diag_mark("open-return-loaded-two")
 assert(debug.getinfo(open_return_fn).what == "C" and debug.getinfo(open_return_fn2).what == "C" and
   return_env.SIDE == 0 and return_env2.SIDE == 0,
   "open tail-return program did not produce an interpreter closure before effects")
 local open_return_values, open_return_values2 = table.pack(open_return_fn()), table.pack(open_return_fn2())
+gc_diag_mark("open-return-called-two")
 assert(open_return_values.n == 5 and open_return_values[1] == "prefix" and
   type(open_return_values[2]) == "table" and open_return_values[3] == "kept" and
   open_return_values[4] == nil and type(open_return_values[5]) == "table" and
@@ -2324,12 +2332,14 @@ T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REA
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
+local diag_env = os.getenv("LUANC_GC_DIAG") == "1" and "LUANC_GC_DIAG=1 " or ""
+if diag_env ~= "" then io.write("LNC_GC_DIAG runner environment enabled\n") end
 local document_marker = stress and
   "LNC_DOCUMENT_INDEXED_STRESS skipped full project trace; focused LEN/FOR/CLOSE stress continues" or
   ("LNC_DOCUMENT_INDEXED_RESULT policy=interpreter " .. document_case.summary .. " module=C trace=C")
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  gc_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
+local run = string.format("%s%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, diag_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
   project_requests,
   T.shquote(document_case.source_path), T.shquote(document_case.trace_path), T.shquote(document_case.summary),
   T.shquote(document_case.close_path), T.shquote(document_case.close_summary),
