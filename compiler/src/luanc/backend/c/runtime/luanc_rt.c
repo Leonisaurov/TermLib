@@ -5861,16 +5861,31 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
       int nresults;
       if (regs[x].tag != LNC_TFUNC)
         lnc_runtime_error(S, "experimental IR non-tail vararg call requires a function closure");
+      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs before stage top=%d y=%u z=%u nvar=%u\n",
+                S->stacktop, (unsigned)y, (unsigned)z, (unsigned)nvarargs);
       callargs = lnc_ir_stage_window(S, &regs[x], (uint32_t)y + 1u,
                                      nvarargs ? S->temp_roots + savedtemp + z : NULL,
                                      nvarargs);
+      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs staged count=%d top=%d\n",
+                callargs.count, S->stacktop);
       results = lnc_stack_alloc(S, (int)imm);
+      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs results top=%d imm=%u\n",
+                S->stacktop, (unsigned)imm);
+      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs call-enter\n");
       nresults = lnc_call_into(S, callargs.values, callargs.count - 1,
                                (int)imm, results, (int)imm);
+      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs call-return n=%d\n", nresults);
       if (nresults != (int)imm)
         lnc_runtime_error(S, "LNCIR1 non-tail open vararg call returned an invalid result count");
       for (i = 0; i < imm; i++) regs[x + i] = results[i];
       lnc_ir_restore_window(S, &callargs);
+      if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+        fprintf(stderr, "LNC_GC_DIAG ir106 callvarargs restored top=%d\n", S->stacktop);
     } else if (op == LNC_IR_CALLTAILVARARGSCALL ||
                op == LNC_IR_CALLTAILVARARGSCALLRETURN) {
       lnc_ir_window innerargs, values, outerargs;
