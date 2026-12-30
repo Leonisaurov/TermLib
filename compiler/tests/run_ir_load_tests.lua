@@ -391,6 +391,38 @@ local oracle_open_adjusted = table.pack(assert(load("return 9, (select(2, 1, nil
 local oracle_open_limit = table.pack(assert(load(
   "return 9, select(1, 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)",
   "=PUC-open-limit", "t", { select = select }))())
+do
+local wide_fixture_source = [[
+local function bounce(...) return ... end
+local function packed(...) local values = pack(...); return values.n, values[1], values[64], values[96] end
+local function listed(...) return { "prefix", ... } end
+local function failing(...) fail(...); return 1 end
+return bounce, packed, listed, failing
+]]
+local wide_oracle_make = assert(load(wide_fixture_source, "=PUC-wide-vararg-oracle", "t",
+  { pack = table.pack, fail = function() error("wide call failure") end }))
+local wide_oracle_bounce, wide_oracle_packed, wide_oracle_listed, wide_oracle_failing = wide_oracle_make()
+local wide_oracle_args = {}
+for i = 1, 96 do
+  if i % 11 == 0 then wide_oracle_args[i] = nil
+  elseif i == 64 then wide_oracle_args[i] = { marker = "rooted-table" }
+  elseif i == 96 then wide_oracle_args[i] = "trailing-value"
+  else wide_oracle_args[i] = i end
+end
+local wide_oracle_results = table.pack(wide_oracle_bounce(table.unpack(wide_oracle_args, 1, 96)))
+local wide_oracle_packed_results = table.pack(wide_oracle_packed(table.unpack(wide_oracle_args, 1, 96)))
+local wide_oracle_list = wide_oracle_listed(table.unpack(wide_oracle_args, 1, 96))
+assert(wide_oracle_results.n == 96 and wide_oracle_results[11] == nil and
+  wide_oracle_results[64] == wide_oracle_args[64] and wide_oracle_results[96] == "trailing-value" and
+  wide_oracle_packed_results.n == 4 and wide_oracle_packed_results[1] == 96 and
+  wide_oracle_packed_results[3] == wide_oracle_args[64] and wide_oracle_list[97] == "trailing-value" and
+  table.pack(wide_oracle_bounce()).n == 0,
+  "PUC Lua 5.4.9 scalable vararg oracle mismatch")
+local wide_oracle_error = table.pack(pcall(wide_oracle_failing, table.unpack(wide_oracle_args, 1, 96)))
+assert(not wide_oracle_error[1] and type(wide_oracle_error[2]) == "string" and
+  table.pack(wide_oracle_bounce(table.unpack(wide_oracle_args, 1, 96))).n == 96,
+  "PUC Lua 5.4.9 scalable vararg error/recovery oracle mismatch")
+end
 local oracle_nested_open = table.pack(assert(load(
   "local function get() return 7, select(2, 1, nil, 3, nil) end; return ID, get()",
   "=PUC-nested-open", "t", { ID = "nested-oracle", select = select }))())
@@ -900,11 +932,18 @@ local vararg_overflow_chunk, vararg_overflow_error = runtime_load(
 assert(vararg_overflow_chunk == nil and type(vararg_overflow_error) == "string" and
   unsupported_vararg_env.SIDE == nil,
   "unsupported fixed-parameter/open-vararg window was not rejected at load")
-local vararg_overflow_ok, vararg_overflow_message = pcall(vararg_overflow,
-  vararg_overflow_env.SHARED, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p")
-assert(not vararg_overflow_ok and type(vararg_overflow_message) == "string" and
-  vararg_overflow_env.SIDE == 1,
-  "open vararg overflow did not fail before table-list write (after keyed field effects)")
+local vararg_wide_values = table.pack(pcall(vararg_overflow,
+  vararg_overflow_env.SHARED, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"))
+print("LNC_WIDE_TABLE status=" .. tostring(vararg_wide_values[1]) .. " count=" ..
+  tostring(vararg_wide_values.n - 1) .. " sample=" .. tostring(vararg_wide_values[2]) .. ":" ..
+  tostring(vararg_wide_values[4]) .. ":" .. tostring(vararg_wide_values[7]) .. ":" ..
+  tostring(vararg_wide_values[8]) .. ":" .. tostring(vararg_wide_values[9]) .. ":" ..
+  tostring(vararg_wide_values[10]))
+assert(vararg_wide_values[1] and vararg_wide_values.n == 10 and vararg_wide_values[2] == "prefix" and
+  vararg_wide_values[3] == vararg_overflow_env.SHARED and vararg_wide_values[4] == "a" and
+  vararg_wide_values[7] == "d" and vararg_wide_values[8] == "marked" and
+  vararg_wide_values[9] == 1 and vararg_wide_values[10] == true,
+  "17+ open-vararg table-list values lost their count, order, or rooted prefix")
 local vararg_recovery = table.pack(vararg_table_list1("recovered"))
 assert(vararg_recovery.n == 9 and vararg_recovery[2] == "recovered" and
   vararg_table_list_env.SIDE == 111,
@@ -990,6 +1029,57 @@ assert(debug.getinfo(calltail_zero).what == "C", "zero-result fixture did not lo
 local calltail_zero_values = table.pack(calltail_zero())
 assert(calltail_zero_values.n == 2 and calltail_zero_values[1] == 1 and
   calltail_zero_values[2] == "prefix")
+do
+local wide_source = [=[
+local function bounce(...) return ... end
+local function packed(...)
+  local values = pack(...)
+  return values.n, values[1], values[64], values[96]
+end
+local function listed(...) return { "prefix", ... } end
+local function failing(...) fail(...); return 1 end
+return bounce, packed, listed, failing
+]=]
+local wide_env = { pack = table.pack, fail = function() error("wide call failure") end }
+local wide_make = assert(runtime_load(wide_source, "=runtime-ir-wide-varargs", "t", wide_env))
+assert(debug.getinfo(wide_make).what == "C", "wide-vararg fixture did not load as an interpreter closure")
+if os.getenv("LUANC_LOAD_POLICY") == "jit" then
+  local tier_name = debug.getupvalue(wide_make, 5)
+  assert(tier_name == nil, "wide vararg/closure chunk became JIT eligible")
+end
+local wide_bounce, wide_packed_fn, wide_listed_fn, wide_failing = wide_make()
+assert(debug.getinfo(wide_bounce).what == "C" and debug.getinfo(wide_packed_fn).what == "C" and
+  debug.getinfo(wide_listed_fn).what == "C" and debug.getinfo(wide_failing).what == "C",
+  "wide-vararg helper escaped the interpreter tier")
+local wide_args = {}
+for i = 1, 96 do
+  if i % 11 == 0 then wide_args[i] = nil
+  elseif i == 64 then wide_args[i] = { marker = "rooted-table" }
+  elseif i == 96 then wide_args[i] = "trailing-value"
+  else wide_args[i] = i end
+end
+local wide_values = table.pack(wide_bounce(table.unpack(wide_args, 1, 96)))
+assert(wide_values.n == 96 and wide_values[1] == 1 and wide_values[11] == nil and
+  wide_values[64] == wide_args[64] and wide_values[96] == "trailing-value",
+  "wide open-vararg tail forwarding lost arity, nils, or rooted values")
+local wide_packed = table.pack(wide_packed_fn(table.unpack(wide_args, 1, 96)))
+assert(wide_packed.n == 4 and wide_packed[1] == 96 and wide_packed[2] == 1 and
+  wide_packed[3] == wide_args[64] and wide_packed[4] == "trailing-value",
+  "wide non-tail vararg call lost argument count or object roots")
+local wide_list = wide_listed_fn(table.unpack(wide_args, 1, 96))
+assert(wide_list[1] == "prefix" and wide_list[2] == 1 and wide_list[12] == nil and
+  wide_list[65] == wide_args[64] and wide_list[97] == "trailing-value",
+  "wide vararg table-list lost nil holes or object roots")
+local wide_zero = table.pack(wide_bounce())
+local wide_zero_list = wide_listed_fn()
+assert(wide_zero.n == 0 and wide_zero_list[1] == "prefix" and wide_zero_list[2] == nil,
+  "zero-argument open-vararg call or table-list changed Lua result count")
+local wide_error = table.pack(pcall(wide_failing, table.unpack(wide_args, 1, 96)))
+assert(not wide_error[1] and type(wide_error[2]) == "string" and
+  table.pack(wide_bounce(table.unpack(wide_args, 1, 96))).n == 96,
+  "wide vararg call error did not restore the Lua stack for later calls")
+print("OK scalable vararg windows: 96 arguments/results, nil holes, zero args, rooted table")
+end
 local function test_composed_open_varargs()
 local composed_source = [=[
 local function inner(fixed, ...) return fixed, ... end
@@ -1686,12 +1776,13 @@ return function(head, ...) return copy(head, ...) end
 local overflow_forward = overflow_factory()
 local too_many = {}
 for i = 1, 16 do too_many[i] = i end
-local overflow_ok, overflow_err = pcall(overflow_forward, "head", table.unpack(too_many, 1, 16))
-assert(debug.getinfo(overflow_forward).what == "C" and not overflow_ok and
-  type(overflow_err) == "string" and overflow_env.SIDE == 0,
-  "17th open call argument was not rejected before invoking the outer closure")
-assert(overflow_forward("head", 11, nil, 33) == "head" and overflow_env.SIDE == 1,
-  "bounded fixed-parameter open call did not recover after overflow")
+local overflow_results = table.pack(pcall(overflow_forward, "head", table.unpack(too_many, 1, 16)))
+assert(debug.getinfo(overflow_forward).what == "C" and overflow_results[1] and
+  overflow_results.n == 18 and overflow_results[2] == "head" and overflow_results[3] == 1 and
+  overflow_results[18] == 16 and overflow_env.SIDE == 1,
+  "17-argument fixed-prefix vararg tail call lost its result count or order")
+assert(overflow_forward("head", 11, nil, 33) == "head" and overflow_env.SIDE == 2,
+  "wide fixed-prefix vararg call did not recover on a later narrow call")
 local non_tail_overflow_env = { SIDE = 0 }
 local non_tail_overflow_factory = assert(runtime_load([=[
 local function invoke(...)
@@ -1706,14 +1797,15 @@ end
 local non_tail_overflow = non_tail_overflow_factory()
 local too_many_non_tail = {}
 for i = 1, 16 do too_many_non_tail[i] = i end
-local non_tail_ok, non_tail_err = pcall(non_tail_overflow, "head", table.unpack(too_many_non_tail, 1, 16))
-assert(debug.getinfo(non_tail_overflow).what == "C" and not non_tail_ok and
-  type(non_tail_err) == "string" and non_tail_overflow_env.SIDE == 0,
-  "non-tail open-vararg overflow invoked the callee before rejecting its 17-argument window")
+local non_tail_results = table.pack(pcall(non_tail_overflow, "head", table.unpack(too_many_non_tail, 1, 16)))
+assert(debug.getinfo(non_tail_overflow).what == "C" and non_tail_results[1] and
+  non_tail_results.n == 3 and non_tail_results[2] == "head" and non_tail_results[3] == 1 and
+  non_tail_overflow_env.SIDE == 1,
+  "17-argument non-tail vararg call lost fixed results or order")
 local non_tail_values = table.pack(non_tail_overflow("head", 11, nil, 33))
 assert(non_tail_values.n == 2 and non_tail_values[1] == "head" and non_tail_values[2] == 11 and
-  non_tail_overflow_env.SIDE == 1,
-  "non-tail open-vararg call did not recover with fixed multiple-result assignment")
+  non_tail_overflow_env.SIDE == 2,
+  "wide non-tail open-vararg call did not recover with fixed multiple-result assignment")
 end
 local deep_parts = { "SIDE=1; " }
 for i = 1, 9 do deep_parts[#deep_parts + 1] = "local function f" .. i .. "() " end
@@ -1908,6 +2000,8 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK open%-result call return composition") and
   output:find("OK open%-result final table%-list expansion") and
   output:find("OK open%-vararg final table%-list expansion") and
+  output:find("OK scalable vararg windows: 96 arguments/results, nil holes, zero args, rooted table", 1, true) and
+  output:find("LNC_WIDE_TABLE status=true count=9 sample=prefix:a:d:marked:1:true", 1, true) and
   output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and
   output:find("LNC_NUMERIC_RESULT policy=interpreter overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
   output:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and

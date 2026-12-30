@@ -2,7 +2,7 @@ name: luanc-arm64-termux-runtime
 
 on:
   push:
-    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose]
+    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows]
 
 permissions:
   contents: read
