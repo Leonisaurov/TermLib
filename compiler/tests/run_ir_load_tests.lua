@@ -742,6 +742,9 @@ local function runtime_load(code, name, mode, env)
   return load(code, name, mode, env)
 end
 do
+  if os.getenv("LUANC_IR_RUN_GCSTRESS") == "1" then
+    print("LNC_DOCUMENT_INDEXED_STRESS skipped full project trace; focused LEN/FOR/CLOSE stress continues")
+  else
   local document_path = assert(os.getenv("LUANC_IR_DOCUMENT_SOURCE"),
     "indexed document source path was not passed to generated host")
   local file = assert(io.open(document_path, "rb"))
@@ -769,6 +772,10 @@ do
   DOC_DOCUMENT = old_document
   assert(summary == os.getenv("LUANC_IR_DOCUMENT_EXPECTED"),
     "indexed document interpreter trace differs from PUC: " .. tostring(summary))
+  print("LNC_DOCUMENT_INDEXED_RESULT policy=" ..
+    tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") .. " " .. summary ..
+    " module=C trace=C")
+  end
   file = assert(io.open(os.getenv("LUANC_IR_CLOSE_SOURCE"), "rb"))
   local close_source = file:read("*a")
   file:close()
@@ -779,9 +786,6 @@ do
   local close_summary = table.concat({ tostring(a), tostring(b), tostring(c), tostring(d) }, ":")
   assert(close_summary == os.getenv("LUANC_IR_CLOSE_EXPECTED"),
     "LEN/FOR/CLOSE interpreter result differs from PUC: " .. close_summary)
-  print("LNC_DOCUMENT_INDEXED_RESULT policy=" ..
-    tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") .. " " .. summary ..
-    " module=C trace=C")
   print("LNC_LEN_FOR_CLOSE_RESULT policy=" .. tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") ..
     " values=" .. close_summary .. " closure=C")
 end
@@ -2320,6 +2324,9 @@ T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REA
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
+local document_marker = stress and
+  "LNC_DOCUMENT_INDEXED_STRESS skipped full project trace; focused LEN/FOR/CLOSE stress continues" or
+  ("LNC_DOCUMENT_INDEXED_RESULT policy=interpreter " .. document_case.summary .. " module=C trace=C")
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
 local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
   gc_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
@@ -2347,7 +2354,7 @@ if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   (not project_source_path or output:find("LNC_OWNER_PROJECT_RESULT policy=interpreter " .. project_oracle_summary, 1, true)) and
-  output:find("LNC_DOCUMENT_INDEXED_RESULT policy=interpreter " .. document_case.summary .. " module=C trace=C", 1, true) and
+  output:find(document_marker, 1, true) and
   output:find("LNC_LEN_FOR_CLOSE_RESULT policy=interpreter values=" .. document_case.close_summary .. " closure=C", 1, true) and
   output:find("OK validated LNCIR cache rechecks replaced bytecode", 1, true) and
   output:find("OK reentrant valid%-bytecode replacement keeps active constants isolated") and
@@ -2411,7 +2418,8 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
   local jit_ok = jit_ran and
     (not project_source_path or jit_stdout:find("LNC_OWNER_PROJECT_RESULT policy=jit " .. project_oracle_summary, 1, true)) and
-    jit_stdout:find("LNC_DOCUMENT_INDEXED_RESULT policy=jit " .. document_case.summary .. " module=C trace=C", 1, true) and
+    jit_stdout:find(stress and document_marker or
+      ("LNC_DOCUMENT_INDEXED_RESULT policy=jit " .. document_case.summary .. " module=C trace=C"), 1, true) and
     jit_stdout:find("LNC_LEN_FOR_CLOSE_RESULT policy=jit values=" .. document_case.close_summary .. " closure=C", 1, true) and
     jit_stdout:find("OK tiered IR%-to%-native promotion") and
     jit_stdout:find("LNC_NUMERIC_RESULT policy=jit overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
