@@ -247,14 +247,15 @@ static int run_ir_vararg(void) {
     malformed[73] = 2; /* Only exact one-result adjustment is accepted. */
     if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &err).tag != LNC_TNIL ||
         err.tag != LNC_TSTR || tail_return_outer_calls != 2) ok = 0;
-    tail_return_inner_count = 17; /* Runtime actual count exceeds the 16-slot argument bound. */
+    tail_return_inner_count = 17; /* Runtime-sized result suffix now exceeds the old scratch cap. */
     {
       int savedtop = S1->stacktop;
       lnc_value *pargs = lnc_stack_alloc(S1, 2);
       pargs[0] = tail_fn;
       n = lnc_pcall(S1, pargs, 1, protected_out, 2);
-      if (n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
-          protected_out[1].tag != LNC_TSTR || tail_return_outer_calls != 2 ||
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TINT || protected_out[1].u.i != 18 ||
+          tail_return_outer_calls != 3 ||
           tail_return_inner_calls != 3) {
         fprintf(stderr, "tail-return overflow pcall n=%d ok=%d err=%d inner=%d outer=%d\n",
           n, protected_out[0].u.b, protected_out[1].tag,
@@ -262,10 +263,11 @@ static int run_ir_vararg(void) {
         ok = 0;
       }
       tail_return_inner_count = 0;
+      pargs[0] = tail_fn; pargs[1] = lnc_nilv();
       n = lnc_pcall(S1, pargs, 1, protected_out, 2);
       if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
           protected_out[1].tag != LNC_TINT || protected_out[1].u.i != 1 ||
-          tail_return_outer_calls != 3 || tail_return_inner_calls != 4) {
+          tail_return_outer_calls != 4 || tail_return_inner_calls != 4) {
         fprintf(stderr, "tail-return recovery pcall n=%d ok=%d tag=%d value=%lld inner=%d outer=%d\n",
           n, protected_out[0].u.b, protected_out[1].tag, (long long)protected_out[1].u.i,
           tail_return_inner_calls, tail_return_outer_calls);
@@ -377,18 +379,19 @@ static int run_ir_vararg(void) {
       pargs[0] = composed_fn;
       for (i = 0; i < 17; i++) pargs[i + 1] = lnc_intv(i);
       n = lnc_pcall(S1, pargs, 18, protected_out, 2);
-      if (n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
-          protected_out[1].tag != LNC_TSTR || tail_return_outer_calls != (int)before_outer.u.i) {
-        fprintf(stderr, "composed overflow n=%d ok=%d err=%d outer=%d before=%lld\n",
-          n, protected_out[0].u.b, protected_out[1].tag, tail_return_outer_calls,
-          (long long)before_outer.u.i);
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
+          protected_out[1].tag != LNC_TINT || protected_out[1].u.i != 17 ||
+          tail_return_outer_calls != (int)before_outer.u.i + 1) {
+        fprintf(stderr, "composed wide call n=%d ok=%d value=%lld outer=%d before=%lld\n",
+          n, protected_out[0].u.b, (long long)protected_out[1].u.i,
+          tail_return_outer_calls, (long long)before_outer.u.i);
         ok = 0;
       }
       pargs[0] = composed_fn; pargs[1] = lnc_intv(7);
       n = lnc_pcall(S1, pargs, 2, protected_out, 2);
       if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
           protected_out[1].tag != LNC_TINT || protected_out[1].u.i != 1 ||
-          tail_return_outer_calls != (int)before_outer.u.i + 1) {
+          tail_return_outer_calls != (int)before_outer.u.i + 2) {
         fprintf(stderr, "composed recovery n=%d ok=%d errtag=%d errvalue=%lld outer=%d\n",
           n, protected_out[0].u.b, protected_out[1].tag,
           (long long)protected_out[1].u.i, tail_return_outer_calls);
@@ -476,9 +479,9 @@ static int run_ir_vararg(void) {
       pargs[0] = composed_fn;
       for (j = 0; j < 16; j++) pargs[j + 1] = lnc_intv((int64_t)j);
       n = lnc_pcall(S1, pargs, 17, protected_out, 2);
-      if (n != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
-          protected_out[1].tag != LNC_TSTR || open_vararg_call_count != before + 1) {
-        fprintf(stderr, "composed-return overflow n=%d status=%d err=%d callbacks=%d/%d\n",
+      if (n != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
+          !result_string_is(protected_out[1], "prefix") || open_vararg_call_count != before + 2) {
+        fprintf(stderr, "composed-return wide results n=%d status=%d value-tag=%d callbacks=%d/%d\n",
           n, protected_out[0].tag == LNC_TBOOL ? protected_out[0].u.b : -1,
           protected_out[1].tag, open_vararg_call_count, before);
         ok = 0;
