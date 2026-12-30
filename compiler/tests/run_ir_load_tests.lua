@@ -808,6 +808,30 @@ local concat_assoc_result = concat_assoc()
 assert(concat_assoc_result == "AB" and table.concat(concat_order, ",") == "B,A",
   "interpreter CONCAT changed Lua's right-associative metamethod order: result=" ..
   tostring(concat_assoc_result) .. " calls=" .. table.concat(concat_order, ","))
+local concat_eval_source = "return operand('A') .. operand('B') .. operand('C')"
+local function make_concat_eval_env()
+  local trace = {}
+  local env = { setmetatable = setmetatable }
+  env.operand = function(tag)
+    trace[#trace + 1] = "eval:" .. tag
+    return setmetatable({}, { __concat = function(_, right)
+      trace[#trace + 1] = "concat:" .. tag
+      return tag .. (type(right) == "table" and "" or tostring(right))
+    end })
+  end
+  return env, trace
+end
+local concat_puc_env, concat_puc_trace = make_concat_eval_env()
+local concat_ir_env, concat_ir_trace = make_concat_eval_env()
+local concat_puc_fn = assert(load(concat_eval_source, "=PUC-concat-evaluation-order", "t", concat_puc_env))
+local concat_ir_fn = assert(runtime_load(concat_eval_source,
+  "=runtime-ir-concat-evaluation-order", "t", concat_ir_env))
+local concat_puc_result, concat_ir_result = concat_puc_fn(), concat_ir_fn()
+assert(debug.getinfo(concat_ir_fn).what == "C" and concat_ir_result == concat_puc_result and
+  table.concat(concat_ir_trace, ",") == table.concat(concat_puc_trace, ",") and
+  table.concat(concat_ir_trace, ",") == "eval:A,eval:B,eval:C,concat:B,concat:A",
+  "interpreter CONCAT changed operand evaluation or metamethod order: " ..
+  table.concat(concat_ir_trace, ","))
 local concat_failure_env = { fail = true, calls = 0 }
 concat_failure_env.left = setmetatable({}, { __concat = function()
   concat_failure_env.calls = concat_failure_env.calls + 1
@@ -830,7 +854,7 @@ for _ = 1, 80 do
 end
 collectgarbage("collect")
 assert(concat_alloc():sub(-7) == "-suffix", "interpreter CONCAT result did not survive collection")
-print("OK interpreted CONCAT matches PUC for coercion, right-associative metamethod order, errors, and GC")
+print("OK interpreted CONCAT matches PUC for coercion, operand evaluation, metamethod order, errors, and GC")
 local tail_return_source = [=[
 local function values(a, b) return a, b, nil end
 local function empty() return end
