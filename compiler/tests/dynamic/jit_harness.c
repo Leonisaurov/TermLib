@@ -764,10 +764,11 @@ static int table_list_many(lnc_state *S, lnc_value *args, int nargs,
   lnc_pushroot(S, kept);
   last = lnc_newtable(S);
   lnc_pushroot(S, last);
-  for (i = 0; i < outcap && i < 5; i++) out[i] = lnc_nilv();
+  for (i = 0; i < outcap && i < table_list_return_count; i++) out[i] = lnc_nilv();
   if (outcap > 0) out[0] = first;
   if (outcap > 1) out[1] = kept;
   if (outcap > 3) out[3] = last;
+  if (outcap > 16 && table_list_return_count > 16) out[16] = lnc_intv(17);
   lnc_poproot(S); lnc_poproot(S); lnc_poproot(S);
   return table_list_return_count;
 }
@@ -827,10 +828,10 @@ static int run_ir_setlist(const char *path, size_t first_ins) {
     call1[0] = fn1; call2[0] = fn2;
     n1 = ok ? lnc_call_into(S1, call1, 0, -1, out1, 8) : -1;
     n2 = ok ? lnc_call_into(S2, call2, 0, -1, out2, 8) : -1;
-    if (n1 != 6 || n2 != 6 || !result_string_is(out1[0], "prefix") ||
+    if (n1 != 7 || n2 != 7 || !result_string_is(out1[0], "prefix") ||
         !result_string_is(out2[0], "prefix") || out1[1].tag != LNC_TTABLE ||
         !result_string_is(out1[2], "kept") || out1[3].tag != LNC_TNIL ||
-        out1[4].tag != LNC_TTABLE || out1[5].tag != LNC_TNIL ||
+        out1[4].tag != LNC_TTABLE || out1[5].tag != LNC_TNIL || out1[6].tag != LNC_TNIL ||
         out2[1].tag != LNC_TTABLE || out2[4].tag != LNC_TTABLE ||
         out1[1].u.gc == out2[1].u.gc || out1[4].u.gc == out2[4].u.gc || table_list_calls != 2) ok = 0;
     table_list_return_count = 17;
@@ -840,14 +841,19 @@ static int run_ir_setlist(const char *path, size_t first_ins) {
       args[0] = fn1;
       n1 = lnc_pcall(S1, args, 1, protected_out, 2);
     }
-    if (n1 != 2 || protected_out[0].tag != LNC_TBOOL || protected_out[0].u.b ||
-        protected_out[1].tag != LNC_TSTR || table_list_calls != 3) ok = 0;
+    if (n1 != 2 || protected_out[0].tag != LNC_TBOOL || !protected_out[0].u.b ||
+        !result_string_is(protected_out[1], "prefix") || table_list_calls != 3) ok = 0;
     S1->stacktop = savedtop;
     table_list_return_count = 5;
     call1[0] = fn1;
     n1 = lnc_call_into(S1, call1, 0, -1, out1, 8);
-    if (n1 != 6 || !result_string_is(out1[0], "prefix") ||
+    if (n1 != 7 || !result_string_is(out1[0], "prefix") ||
         out1[1].tag != LNC_TTABLE || out1[4].tag != LNC_TTABLE || table_list_calls != 4) ok = 0;
+    table_list_return_count = 17;
+    call1[0] = fn1;
+    n1 = lnc_call_into(S1, call1, 0, -1, out1, 8);
+    if (n1 != 7 || !result_string_is(out1[0], "prefix") || out1[6].tag != LNC_TINT ||
+        out1[6].u.i != 17 || table_list_calls != 5) ok = 0;
     if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
     if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
   }

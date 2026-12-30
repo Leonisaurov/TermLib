@@ -158,7 +158,7 @@ if os.getenv("LUANC_IR_SETLIST_ONLY") == "1" then
   else
     local path = work .. "/runtime-open-table-list.lncir"
     local first = write_ir_fixture(
-      "local t = { 'prefix', many() }; return t[1], t[2], t[3], t[4], t[5], t[6]", path)
+      "local t = { 'prefix', many() }; return t[1], t[2], t[3], t[4], t[5], t[6], t[18]", path)
     local code, out, herr = run_harness("--ir-setlist " .. T.shquote(path) .. " " .. tostring(first), 10)
     if code == "0" and out:find("OK LNCIR1 open table%-list calls preserve values and roots in two states") then
       ok("LNCIR1 open table-list preserves nil holes, allocated values, bounds, and state isolation")
