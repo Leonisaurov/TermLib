@@ -44,6 +44,10 @@ assert(event_oracle_summary == "6;5:pickup:coin:_:7:_;2:pickup:coin;2:coin:picku
   "PUC Lua 5.4.9 open-result event fixture oracle mismatch")
 local generic_for_oracle_summary =
   "normal=16;break=1;error=generic-for-body-error;normal=16;close=normal,normal,error,normal"
+local nested_close_oracle_summary =
+  "normal=inner:normal,outer:normal;error=inner:body-error,outer:body-error;" ..
+  "close-error=inner:body-error,outer:inner-close-error;recovery=inner:normal,outer:normal"
+local generic_arity_oracle_summary = "zero=0;one=one:_:_;holes=first:_:third;nil-first=0"
 local work = os.getenv("LUANC_IR_WORK") or
   ((os.getenv("TMPDIR") or "/tmp") .. "/luanc-ir-load-" .. tostring(os.time()))
 assert(T.run("mkdir -p " .. T.shquote(work)))
@@ -960,6 +964,147 @@ assert(#generic_ir_env.EVENTS == 4 and generic_ir_env.EVENTS[1] == "normal" and
 print("LNC_GENERIC_FOR_RESULT " .. table.concat(generic_for_scenarios, ";") ..
   ";close=normal,normal,error,normal")
 print("OK generic-for multiple results and to-be-closed cleanup: normal, break, error, recovery")
+local nested_close_source = [=[
+for outer in outer_iterator, 1, 0, outer_closer do
+  for inner in inner_iterator, 1, 0, inner_closer do
+    if MODE == "normal" then break end
+    error("body-error")
+  end
+  break
+end
+return "ok"
+]=]
+local function error_tail(value)
+  local tail = tostring(value):match("([^:]+)$") or tostring(value)
+  return tail:match("^%s*(.-)%s*$")
+end
+local function make_nested_close_env(mode)
+  local env = { MODE = mode, EVENTS = {}, error = error }
+  env.outer_iterator = function(_, control) if control == 0 then return 1 end end
+  env.inner_iterator = function(_, control) if control == 0 then return 1 end end
+  local function make_closer(name, raise_during_error)
+    return setmetatable({}, {
+      __close = function(_, close_error)
+        local label = close_error == nil and "normal" or error_tail(close_error)
+        env.EVENTS[#env.EVENTS + 1] = name .. ":" .. label
+        if raise_during_error and close_error ~= nil then error("inner-close-error") end
+      end,
+    })
+  end
+  env.outer_closer = make_closer("outer", false)
+  env.inner_closer = make_closer("inner", mode == "close-error")
+  return env
+end
+local nested_close_results = {}
+for _, mode in ipairs({ "normal", "error", "close-error" }) do
+  local nested_puc_env = make_nested_close_env(mode)
+  local nested_ir_env = make_nested_close_env(mode)
+  local nested_puc = assert(load(nested_close_source, "=puc-nested-close", "t", nested_puc_env))
+  local nested_ir, nested_ir_load_error = runtime_load(nested_close_source,
+    "=runtime-nested-close", "t", nested_ir_env)
+  assert(nested_ir, nested_ir_load_error)
+  assert(debug.getinfo(nested_ir).what == "C", "nested close fixture did not use the IR interpreter")
+  local nested_puc_ok, nested_puc_value = pcall(nested_puc)
+  local nested_ir_ok, nested_ir_value = pcall(nested_ir)
+  assert(nested_puc_ok == nested_ir_ok, "nested close status mismatch for " .. mode)
+  if mode == "normal" then
+    assert(nested_puc_ok and nested_puc_value == "ok" and nested_ir_value == "ok",
+      "nested normal close changed the return value")
+  else
+    local puc_message, ir_message = error_tail(nested_puc_value), error_tail(nested_ir_value)
+    local expected_error = mode == "close-error" and "inner-close-error" or "body-error"
+    assert(not nested_puc_ok and puc_message == expected_error and ir_message == expected_error,
+      "nested close error propagation mismatch for " .. mode ..
+      ": PUC=" .. tostring(nested_puc_value) .. " IR=" .. tostring(nested_ir_value))
+  end
+  local puc_events, ir_events = table.concat(nested_puc_env.EVENTS, ","),
+    table.concat(nested_ir_env.EVENTS, ",")
+  assert(puc_events == ir_events, "nested close order/error mismatch for " .. mode ..
+    ": PUC=" .. puc_events .. " IR=" .. ir_events)
+  nested_close_results[#nested_close_results + 1] = mode .. "=" .. puc_events
+  if mode == "close-error" then
+    nested_puc_env.MODE, nested_ir_env.MODE = "normal", "normal"
+    nested_puc_env.EVENTS, nested_ir_env.EVENTS = {}, {}
+    local recovery_puc_ok, recovery_puc_value = pcall(nested_puc)
+    local recovery_ir_ok, recovery_ir_value = pcall(nested_ir)
+    local recovery_puc_events, recovery_ir_events = table.concat(nested_puc_env.EVENTS, ","),
+      table.concat(nested_ir_env.EVENTS, ",")
+    assert(recovery_puc_ok and recovery_ir_ok and recovery_puc_value == "ok" and
+      recovery_ir_value == "ok" and recovery_puc_events == "inner:normal,outer:normal" and
+      recovery_ir_events == recovery_puc_events,
+      "nested close-error recovery failed: PUC=" .. recovery_puc_events ..
+      " IR=" .. recovery_ir_events)
+    nested_close_results[#nested_close_results + 1] = "recovery=" .. recovery_ir_events
+  end
+end
+local nested_close_summary = table.concat(nested_close_results, ";")
+assert(nested_close_summary ==
+  "normal=inner:normal,outer:normal;error=inner:body-error,outer:body-error;" ..
+  "close-error=inner:body-error,outer:inner-close-error;" ..
+  "recovery=inner:normal,outer:normal", "PUC nested close oracle mismatch")
+print("LNC_NESTED_CLOSE_RESULT " .. nested_close_summary)
+print("OK nested close order and replacement error propagation")
+local generic_arity_source = [=[
+for first, second, third in iterator, MODE, 0 do
+  record(first, second, third)
+end
+return "done"
+]=]
+local function make_generic_arity_env()
+  local env = { MODE = "zero", ROWS = {} }
+  env.iterator = function(mode, control)
+    if control ~= 0 then return nil, "ignored-after-first", "ignored-third" end
+    if mode == "zero" then return end
+    if mode == "one" then return "one" end
+    if mode == "holes" then return "first", nil, "third" end
+    if mode == "nil-first" then return nil, "ignored", "tail" end
+  end
+  env.record = function(first, second, third)
+    env.ROWS[#env.ROWS + 1] = table.pack(first, second, third)
+  end
+  return env
+end
+local arity_puc_env, arity_ir_env = make_generic_arity_env(), make_generic_arity_env()
+local arity_puc = assert(load(generic_arity_source, "=puc-generic-arity", "t", arity_puc_env))
+local arity_ir, arity_ir_load_error = runtime_load(generic_arity_source,
+  "=runtime-generic-arity", "t", arity_ir_env)
+assert(arity_ir, arity_ir_load_error)
+assert(debug.getinfo(arity_ir).what == "C", "generic arity fixture did not use the IR interpreter")
+local generic_arity_cases = {}
+local function generic_arity_case(mode, expected)
+  arity_puc_env.MODE, arity_ir_env.MODE = mode, mode
+  arity_puc_env.ROWS, arity_ir_env.ROWS = {}, {}
+  local puc_ok, puc_value = pcall(arity_puc)
+  local ir_ok, ir_value = pcall(arity_ir)
+  assert(puc_ok and ir_ok and puc_value == "done" and ir_value == "done",
+    "generic iterator arity status mismatch for " .. mode)
+  local puc_rows, ir_rows = arity_puc_env.ROWS, arity_ir_env.ROWS
+  assert(#puc_rows == #ir_rows and #ir_rows == #expected,
+    "generic iterator arity count mismatch for " .. mode)
+  for i, row in ipairs(expected) do
+    assert(puc_rows[i].n == 3 and ir_rows[i].n == 3 and
+      puc_rows[i][1] == row[1] and puc_rows[i][2] == row[2] and puc_rows[i][3] == row[3] and
+      ir_rows[i][1] == row[1] and ir_rows[i][2] == row[2] and ir_rows[i][3] == row[3],
+      "generic iterator nil-hole/arity mismatch for " .. mode)
+  end
+  if #expected == 0 then
+    generic_arity_cases[#generic_arity_cases + 1] = mode .. "=0"
+  else
+    local row = ir_rows[1]
+    local function show(value) return value == nil and "_" or tostring(value) end
+    generic_arity_cases[#generic_arity_cases + 1] = mode .. "=" ..
+      show(row[1]) .. ":" .. show(row[2]) .. ":" .. show(row[3])
+  end
+end
+generic_arity_case("zero", {})
+generic_arity_case("one", { { "one", nil, nil } })
+generic_arity_case("holes", { { "first", nil, "third" } })
+generic_arity_case("nil-first", {})
+local generic_arity_summary = table.concat(generic_arity_cases, ";")
+assert(generic_arity_summary == "zero=0;one=one:_:_;holes=first:_:third;nil-first=0",
+  "PUC generic iterator arity oracle mismatch")
+print("LNC_GENERIC_ARITY_RESULT " .. generic_arity_summary)
+print("OK generic-for zero, one, nil-hole, and nil-first iterator results")
 end
 local return_env, return_env2 = { SIDE = 0 }, { SIDE = 0 }
 local open_return_source = [=[
@@ -1343,6 +1488,8 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("LNC_EVENT_RESULT " .. event_oracle_summary, 1, true) and
   output:find("LNC_GENERIC_FOR_RESULT " .. generic_for_oracle_summary, 1, true) and
   output:find("OK generic-for multiple results and to-be-closed cleanup: normal, break, error, recovery", 1, true) and
+  output:find("LNC_NESTED_CLOSE_RESULT " .. nested_close_oracle_summary, 1, true) and
+  output:find("LNC_GENERIC_ARITY_RESULT " .. generic_arity_oracle_summary, 1, true) and
   no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
@@ -1350,6 +1497,8 @@ report(passed, "generated Lua load uses interpreter bytes without native chunk b
 if passed then
   io.write("event PUC 5.4.9 / generated host: " .. event_oracle_summary .. "\n")
   io.write("generic-for PUC 5.4.9 / generated host: " .. generic_for_oracle_summary .. "\n")
+  io.write("nested close PUC 5.4.9 / generated host: " .. nested_close_oracle_summary .. "\n")
+  io.write("iterator arities PUC 5.4.9 / generated host: " .. generic_arity_oracle_summary .. "\n")
 end
 if passed then
   local all_passed = passed
