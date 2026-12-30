@@ -42,6 +42,8 @@ assert(event_oracle_summary == "6;5:pickup:coin:_:7:_;2:pickup:coin;2:coin:picku
   "7:pickup:middle:inner:coin:_:7:_" and event_oracle_env.EVENT == 6 and
   event_oracle_env.EMIT == 4 and event_oracle_env.ORDER,
   "PUC Lua 5.4.9 open-result event fixture oracle mismatch")
+local generic_for_oracle_summary =
+  "normal=16;break=1;error=generic-for-body-error;normal=16;close=normal,normal,error,normal"
 local work = os.getenv("LUANC_IR_WORK") or
   ((os.getenv("TMPDIR") or "/tmp") .. "/luanc-ir-load-" .. tostring(os.time()))
 assert(T.run("mkdir -p " .. T.shquote(work)))
@@ -1338,12 +1340,16 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK open%-result final table%-list expansion") and
   output:find("OK open%-vararg final table%-list expansion") and
   output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and
-  output:find("LNC_EVENT_RESULT " .. event_oracle_summary, 1, true) and no_tools and no_chunk_cache
+  output:find("LNC_EVENT_RESULT " .. event_oracle_summary, 1, true) and
+  output:find("LNC_GENERIC_FOR_RESULT " .. generic_for_oracle_summary, 1, true) and
+  output:find("OK generic-for multiple results and to-be-closed cleanup: normal, break, error, recovery", 1, true) and
+  no_tools and no_chunk_cache
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
 if passed then
   io.write("event PUC 5.4.9 / generated host: " .. event_oracle_summary .. "\n")
+  io.write("generic-for PUC 5.4.9 / generated host: " .. generic_for_oracle_summary .. "\n")
 end
 if passed then
   local all_passed = passed
