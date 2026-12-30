@@ -675,6 +675,11 @@ int lnc_get_load_policy(const lnc_state *S) {
 
 void lnc_closestate(lnc_state *S) {
   lnc_gcobj *o;
+  const char *gcdiag = getenv("LUANC_GC_DIAG");
+  int gcdiag_index = 0;
+  if (gcdiag && gcdiag[0])
+    fprintf(stderr, "LNC_GC_DIAG close begin objects=%p nfin=%d ntbc=%d ntemp=%d\n",
+            (void *)S->objects, S->nfin, S->ntbc, S->ntemp);
   /* Closing the state runs every pending finalizer, reachable or not, in
    * reverse registration order (like lua_close).  A finalizer may register
    * new ones, so drain the list; the guard bounds pathological re-registration. */
@@ -683,12 +688,22 @@ void lnc_closestate(lnc_state *S) {
     int guard = 0;
     while (S->nfin > 0 && guard++ < 100000) {
       lnc_gcobj *fin = S->finobj[--S->nfin];
+      if (gcdiag && gcdiag[0])
+        fprintf(stderr, "LNC_GC_DIAG finalizer index=%d obj=%p type=%d\n",
+                guard - 1, (void *)fin, fin ? fin->type : -1);
       lnc_call_finalizer(S, fin);
     }
   }
+  if (gcdiag && gcdiag[0])
+    fprintf(stderr, "LNC_GC_DIAG finalizers done objects=%p nfin=%d ntbc=%d ntemp=%d\n",
+            (void *)S->objects, S->nfin, S->ntbc, S->ntemp);
   o = S->objects;
   while (o) {
     lnc_gcobj *next = o->next;
+    if (gcdiag && gcdiag[0])
+      fprintf(stderr, "LNC_GC_DIAG object index=%d obj=%p type=%d next=%p\n",
+              gcdiag_index, (void *)o, o->type, (void *)next);
+    gcdiag_index++;
     switch (o->type) {
       case LNC_GCSTR: lnc_freestr(S, (lnc_str *)o); break;
       case LNC_GCTABLE: lnc_freetable(S, (lnc_table *)o); break;
@@ -702,11 +717,15 @@ void lnc_closestate(lnc_state *S) {
     }
     o = next;
   }
+  if (gcdiag && gcdiag[0])
+    fprintf(stderr, "LNC_GC_DIAG objects done count=%d\n", gcdiag_index);
   while (S->rootblocks) {
     lnc_rootblock *n = S->rootblocks;
     S->rootblocks = n->next;
     free(n);
   }
+  if (gcdiag && gcdiag[0])
+    fprintf(stderr, "LNC_GC_DIAG rootblocks done\n");
 #ifdef LNC_JIT
   lnc_jit_closestate(S);
 #endif
@@ -733,6 +752,7 @@ void lnc_closestate(lnc_state *S) {
       }
     }
   }
+  if (gcdiag && gcdiag[0]) fprintf(stderr, "LNC_GC_DIAG state free\n");
   free(S);
 }
 

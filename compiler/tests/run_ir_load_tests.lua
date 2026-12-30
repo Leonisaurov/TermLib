@@ -2352,6 +2352,12 @@ local cache_list = io.popen("find " .. T.shquote(work .. "/chunks") .. " -type f
 local chunk_sos = cache_list and cache_list:read("*a") or ""
 if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
+if os.getenv("LUANC_GC_DIAG") == "1" then
+  local diagnostics = T.readfile(work .. "/host.err") or ""
+  for line in diagnostics:gmatch("[^\r\n]+") do
+    if line:find("LNC_GC_DIAG", 1, true) then io.write(line .. "\n") end
+  end
+end
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
   (not project_source_path or output:find("LNC_OWNER_PROJECT_RESULT policy=interpreter " .. project_oracle_summary, 1, true)) and
   output:find(document_marker, 1, true) and
