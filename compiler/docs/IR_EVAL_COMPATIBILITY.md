@@ -5,6 +5,7 @@ This matrix describes the opt-in in-process LNCIR1 interpreter's bounded tested 
 | Lua behavior | Status in the tested subset | Bounds and notes |
 |---|---|---|
 | Fixed-result calls and returns | Supported | Fixed return windows are bounded; nil padding follows the caller's requested result count. |
+| Boolean `not` | Supported | Truthiness matches Lua for `nil`, `false`, numbers (including `0`), and strings (including empty strings). It is an interpreter opcode and does not expand the tested JIT promotion set. |
 | Fixed parameters with `...` | Supported | Missing fixed arguments nil-pad; only actual arguments after the fixed prefix are forwarded. |
 | Arithmetic helper reading a fixed count from incoming `...` under JIT policy | Supported after three successful calls | `VARARGFIXED` copies inputs to registers; direct environment/table/call/closure/string-load opcodes remain ineligible. Arithmetic uses the same runtime helpers in IR and native tiers and can dynamically convert numeric strings or invoke metamethods. Tested with integer wrap, mixed numbers, numeric strings, zero division/modulo, table `__add` success/error callbacks, and 16/22 argument windows with GC stress. Other metamethods/userdata are not exhaustively established. |
 | Runtime-sized `...` forwarding through final vararg calls, non-tail vararg calls, and table-list suffixes | Supported in recognized lowered shapes | The suffix uses a checked, GC-visible window on the shared Lua value stack and is bounded by the available VM stack (`LNC_MAXSTACK`, currently 1,000,000 values), not a 16-value interpreter cap. Fixed register prefixes remain bounded by the encoded IR shape (up to 15 for these call forms and 49 for a table-list prefix); the fixed parameter offset remains at most 1023. Non-tail `CALLVARARGS` still requests 0–8 fixed results. |
@@ -28,6 +29,14 @@ The generic-for fixtures in `tests/run_ir_load_tests.lua` are shared between PUC
 ## Qualification boundary
 
 The compatibility claims above must be paired with the exact source SHA and test logs. x64 and ARM64 Bionic PRoot results from earlier branch heads do not automatically qualify later commits. PRoot evidence is userspace execution on the named runner, not physical-device or kernel-isolation evidence.
+
+## Owner-project workload check
+
+The first downstream application workload uses the unchanged `request.lua` module from Marvin's `Leonisaurov/LuaWebFramework` repository, source commit `e27a86ce3f567756479b0024be668ce21ad5ffde` (blob `0a4980d412c72869f1f9df63a07c2dde1840ef94`, local SHA-256 `c92b3b5724bfe74904b260810db238d56bd9a74d462cf8bbf95974e6eada7754`). `compiler/benchmarks/luawebframework/make.lua` builds the same generated Lua source for PUC and strict AOT from a caller-provided copy; the upstream module is not vendored or modified. The fixture drives the actual `get_request` parser with 50,000 deterministic HTTP request records and checks parsed method, path, protocol, and host before accumulating checksum `2188033`.
+
+On this x86-64 workspace, an initial five-sample series returned the same checksum at 87,989 / 83,153 / 80,884 / 77,324 / 78,939 requests/s in PUC, and 47,214 / 88,647 / 88,206 / 92,542 / 53,562 in strict AOT. A fresh-cache compile followed by a three-sample series measured 145,115 / 124,042 / 113,073 requests/s in PUC versus 77,017 / 96,051 / 75,298 requests/s in AOT; medians were 124,042 and 77,017 respectively. The runs varied substantially and do not support a general speed claim. A clean strict-AOT compile of the 50,000-request generated workload took 5.442 s wall time on this host. The workload is a parser-module exercise with deterministic fake clients, not a full server or device benchmark.
+
+The module's current interpreter load is rejected during LNCIR1 serialization at `CONCAT`; adding Boolean `NOT` removed the earlier first rejection, but string concatenation is still unsupported. The interpreter and tiered-JIT rates for this application are therefore **not measured**. `luajit` is not installed in this workspace, so LuaJIT comparison is also outstanding. Peak RSS and workload-specific GC counts were not collected. The existing x64 and ARM64 Bionic gates cover interpreter runtime behavior generally, not this owner-project module. LuaJIT would need an explicit 5.1 versus 5.4 semantic note if run on another host.
 
 ## Representative game-loop performance check
 

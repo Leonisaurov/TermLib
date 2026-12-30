@@ -14,7 +14,7 @@ local OP = {
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
   SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
   CALLVARARGS=43, CALLTAILVARARGSCALL=44, CALLTAILVARARGSCALLRETURN=45,
-  CALLTOP=46, SETLISTTOP=47, RETURN_TOP=48, TBC=49,
+  CALLTOP=46, SETLISTTOP=47, RETURN_TOP=48, TBC=49, NOT=50,
 }
 
 local function fail(message)
@@ -499,6 +499,7 @@ function M.serialize(lowered)
            op == "IDIV" or op == "MOD" or op == "EQ" or op == "LT" or op == "LE" then
       x, y, z = i.dst + roff, i.a + roff, i.b + roff
     elseif op == "UNM" then x, y = i.dst + roff, (i.src or i.a) + roff
+    elseif op == "NOT" then x, y = i.dst + roff, i.a + roff
     elseif op == "GETFIELD" and depth == 0 and i.obj == 0 then x, imm, op = i.dst + roff, i.k - 1, "GETENV"
     elseif op == "SETFIELD" and depth == 0 and i.obj == 0 then x, imm, op = i.src + roff, i.k - 1, "SETENV"
     elseif op == "NEWTABLE" then x = i.dst + roff

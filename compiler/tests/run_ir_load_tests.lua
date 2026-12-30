@@ -679,6 +679,14 @@ end
 local f1, e1 = runtime_load(src, "=runtime-ir-one", "t", env1)
 assert(f1, e1)
 assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure: " .. tostring(debug.getinfo(f1).what))
+local not_ir = assert(runtime_load("return not false", "=runtime-ir-not", "t", {}))
+assert(debug.getinfo(not_ir).what == "C" and not_ir() == true,
+  "basic Lua NOT opcode did not run as an interpreted closure")
+assert(assert(runtime_load("return not nil", "=runtime-ir-not-nil", "t", {}))() == true and
+  assert(runtime_load("return not 0", "=runtime-ir-not-zero", "t", {}))() == false and
+  assert(runtime_load("return not ''", "=runtime-ir-not-string", "t", {}))() == false,
+  "interpreter NOT did not match Lua truthiness")
+print("OK interpreted NOT matches Lua truthiness for false, nil, zero, and empty string")
 local validation_env = { SIDE = 0 }
 local replaceable = assert(runtime_load("SIDE = SIDE + 1; return 73",
   "=runtime-ir-validation-cache", "t", validation_env))

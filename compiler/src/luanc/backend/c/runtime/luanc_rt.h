@@ -462,7 +462,7 @@ enum {
   LNC_IR_SETLIST, LNC_IR_SETLISTCALL, LNC_IR_SETLISTVARARGS,
   LNC_IR_CALLTAILVARARGS, LNC_IR_CALLVARARGS, LNC_IR_CALLTAILVARARGSCALL,
   LNC_IR_CALLTAILVARARGSCALLRETURN, LNC_IR_CALLTOP, LNC_IR_SETLISTTOP,
-  LNC_IR_RETURN_TOP, LNC_IR_TBC
+  LNC_IR_RETURN_TOP, LNC_IR_TBC, LNC_IR_NOT
 };
 int lnc_ir_eval_subset(lnc_state *S, const unsigned char *program, size_t len,
                        lnc_value env, lnc_value *out, int outcap, int *outn,

@@ -5553,6 +5553,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     else if (op == LNC_IR_IDIV) regs[x] = lnc_idiv(S, regs[y], regs[z]);
     else if (op == LNC_IR_MOD) regs[x] = lnc_mod(S, regs[y], regs[z]);
     else if (op == LNC_IR_UNM) regs[x] = lnc_unm(S, regs[y]);
+    else if (op == LNC_IR_NOT)
+      regs[x] = lnc_boolv(regs[y].tag == LNC_TNIL ||
+                          (regs[y].tag == LNC_TBOOL && !regs[y].u.b));
     else if (op == LNC_IR_EQ) regs[x] = lnc_boolv(lnc_equal(S, regs[y], regs[z]));
     else if (op == LNC_IR_LT) regs[x] = lnc_boolv(lnc_lt(S, regs[y], regs[z]));
     else if (op == LNC_IR_LE) regs[x] = lnc_boolv(lnc_le(S, regs[y], regs[z]));
@@ -6102,6 +6105,8 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
       if ((x == 0 && imm != 0) || (uint32_t)x + imm > nregs) goto invalid;
     } else if (op == LNC_IR_UNM) {
       if (x == 0 || x >= nregs || y == 0 || y >= nregs) goto invalid;
+    } else if (op == LNC_IR_NOT) {
+      if (x == 0 || x >= nregs || y == 0 || y >= nregs || z != 0 || imm != 0) goto invalid;
     } else if (op == LNC_IR_NEWTABLE) {
       if (x == 0 || x >= nregs) goto invalid;
     } else if (op == LNC_IR_SETLIST) {
