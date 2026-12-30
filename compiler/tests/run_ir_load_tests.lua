@@ -469,6 +469,21 @@ end
 local f1, e1 = runtime_load(src, "=runtime-ir-one", "t", env1)
 assert(f1, e1)
 assert(debug.getinfo(f1).what == "C", "opt-in load did not return the experimental IR closure: " .. tostring(debug.getinfo(f1).what))
+local validation_env = { SIDE = 0 }
+local replaceable = assert(runtime_load("SIDE = SIDE + 1; return 73",
+  "=runtime-ir-validation-cache", "t", validation_env))
+local _, original_ir = debug.getupvalue(replaceable, 1)
+assert(type(original_ir) == "string", "IR closure did not retain serialized code as its first upvalue")
+debug.setupvalue(replaceable, 1, "not LNCIR1")
+local replaced_ok, replaced_error = pcall(replaceable)
+assert(not replaced_ok and type(replaced_error) == "string" and
+  string.find(replaced_error, "invalid LNCIR1 program", 1, true) and validation_env.SIDE == 0,
+  "replaced code upvalue bypassed validation")
+debug.setupvalue(replaceable, 1, original_ir)
+collectgarbage("collect")
+assert(replaceable() == 73 and validation_env.SIDE == 1,
+  "restored validated code did not execute after collection")
+print("OK validated LNCIR cache rechecks replaced bytecode")
 local f2, e2 = runtime_load(src, "=runtime-ir-two", "t", env2)
 assert(f2, e2)
 local vararg_source = string.sub("xSEEN = ID; return ID, ...", 2)
@@ -1536,6 +1551,7 @@ local chunk_sos = cache_list and cache_list:read("*a") or ""
 if cache_list then cache_list:close() end
 local no_chunk_cache = chunk_sos == ""
 local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") and
+  output:find("OK validated LNCIR cache rechecks replaced bytecode", 1, true) and
   output:find("OK fixed%-arity open%-result calls") and
   output:find("OK open%-result call return composition") and
   output:find("OK open%-result final table%-list expansion") and
