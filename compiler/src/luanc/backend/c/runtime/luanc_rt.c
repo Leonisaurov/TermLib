@@ -5522,6 +5522,8 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
   if (err) *err = lnc_nilv();
   if (!S || !program || len < 16 || memcmp(program, "LNCIR1\0\0", 8) != 0)
     goto invalid;
+  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ir106 enter program=%p\n", (const void *)program);
   if (len == 317 && getenv("LUANC_GC_DIAG"))
     fprintf(stderr, "LNC_GC_DIAG ir317 enter program=%p\n", (const void *)program);
   if (len > LNC_IR_MAX_PROGRAM_BYTES) goto invalid;
@@ -5568,9 +5570,13 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
    * open return copies them to its result window. */
   savedtemp = S->ntemp;
   for (root_i = 0; root_i < nargs; root_i++) lnc_pushroot(S, args[root_i]);
+  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ir106 args rooted temp=%d\n", S->ntemp);
   lnc_pushroot(S, env);
   savedtop = S->stacktop;
   regs = lnc_stack_alloc(S, nregs);
+  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ir106 regs allocated nregs=%u top=%d\n", (unsigned)nregs, S->stacktop);
   lnc_initregs(regs, nregs);
   regs[0] = env;
   memset(cells, 0, sizeof cells);
@@ -5588,6 +5594,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     uint16_t x = lnc_ir_u16(q + 1), y = lnc_ir_u16(q + 3);
     uint16_t z = lnc_ir_u16(q + 5), imm = lnc_ir_u16(q + 7);
     lnc_value key;
+    if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+      fprintf(stderr, "LNC_GC_DIAG ir106 pc=%u op=%u x=%u y=%u z=%u imm=%u\n",
+              (unsigned)pc, op, (unsigned)x, (unsigned)y, (unsigned)z, (unsigned)imm);
     if (len == 317 && getenv("LUANC_GC_DIAG"))
       fprintf(stderr, "LNC_GC_DIAG ir317 pc=%u op=%u x=%u y=%u z=%u imm=%u\n",
               (unsigned)pc, op, (unsigned)x, (unsigned)y, (unsigned)z, (unsigned)imm);
@@ -6051,6 +6060,9 @@ static int lnc_ir_eval_subset_args(lnc_state *S, const unsigned char *program,
     why = whybuf; status = -1;
   }
   if (status < 0 && err) *err = lnc_newstr_c(S, why);
+  if (len == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ir106 leave status=%d pc=%u steps=%u\n",
+            status, (unsigned)pc, (unsigned)steps);
   if (len == 317 && getenv("LUANC_GC_DIAG"))
     fprintf(stderr, "LNC_GC_DIAG ir317 leave status=%d pc=%u steps=%u\n",
             status, (unsigned)pc, (unsigned)steps);
@@ -6091,13 +6103,19 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
     fprintf(stderr, "LNC_GC_DIAG ircall enter cl=%p code=%p len=%lu nargs=%d outcap=%d\n",
             (void *)cl, code.tag == LNC_TSTR ? (void *)code.u.gc : NULL,
             (unsigned long)(code.tag == LNC_TSTR ? lnc_strlen(code) : 0), nargs, outcap);
+  if (code.tag == LNC_TSTR && lnc_strlen(code) == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ircall target validated=%p\n", (void *)cl->ir_validated_code);
   root_code = old_ir_active_calls > 0 || cl->ir_validated_code != code.u.gc;
   if (cl->ir_validated_code != code.u.gc) lnc_ir_clear_string_constants(S, cl);
+  if (code.tag == LNC_TSTR && lnc_strlen(code) == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+    fprintf(stderr, "LNC_GC_DIAG ircall target cache-cleared root=%d\n", root_code);
   if (root_code) lnc_pushroot(S, code);
   cl->ir_active_calls = old_ir_active_calls + 1;
   if (setjmp(jb) == 0) {
     int status;
     S->errjmp = &jb;
+    if (code.tag == LNC_TSTR && lnc_strlen(code) == 106 && nargs == 17 && getenv("LUANC_GC_DIAG"))
+      fprintf(stderr, "LNC_GC_DIAG ircall target eval-start\n");
     status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
                                     lnc_strlen(code), cl, code.u.gc, env,
                                     cl->nup >= 2 ? (uint16_t)(cl->nup - 2) : 0,
