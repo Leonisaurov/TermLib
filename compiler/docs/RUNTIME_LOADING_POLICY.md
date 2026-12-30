@@ -127,9 +127,9 @@ continues to use the native compiler path.
 The direct x86-64/AArch64 backends emit `LNCJIT1`; the C runtime reuses
 `lnc_jit_install` / `lnc_jit_open_prog` for executable mapping and closure
 ownership. `LNC_LOAD_JIT` first follows the embedded fast frontend's LNCIR1
-loader. For an effect-free subset (numeric/boolean/nil constants, register
-moves, bounded fixed-count copies of incoming varargs, arithmetic/comparison,
-branches, and exactly one fixed result), the
+loader. For a structurally restricted subset (numeric/boolean/nil constants,
+register moves, bounded fixed-count copies of incoming varargs,
+arithmetic/comparison, branches, and exactly one fixed result), the
 returned closure interprets its first three calls. On the third completed
 call it asks the in-process fast frontend for an architecture-matched
 `LNCJIT1`, validates/installs it into that state, and retains the opened
@@ -140,6 +140,15 @@ closure in the IR tier; unsupported effectful IR uses the ordinary interpreter
 closure from the start. Unused string entries may remain in the serialized
 constant pool; any instruction that loads a string keeps the chunk interpreted.
 `LUANC_JIT_DEBUG=1` reports those choices for tests.
+
+The arithmetic opcodes call the same checked runtime helpers in IR and native
+tiers. Those helpers perform Lua numeric-string conversion and can invoke a
+runtime arithmetic metamethod, so a structurally eligible chunk is not
+guaranteed effect-free for arbitrary arguments. Differential tests cover
+integer wrap, mixed numbers, numeric strings, division/modulo edges, and table
+`__add` success/error callbacks; each callback ran once with matching results
+in interpreter and promoted tiers. This does not establish every arithmetic
+metamethod or userdata case.
 
 The same state may load a pure numeric helper and an effectful event script
 under `LNC_LOAD_JIT`. For example, the helper source

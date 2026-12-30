@@ -6191,13 +6191,15 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
   return lnc_ir_validate_bytes_context(program, len, 0, 0, why);
 }
 
-/* The tiered JIT slice promotes only source chunks that are statically
- * effect-free: numeric/boolean/nil constants, register moves, bounded copies
- * of incoming varargs, arithmetic, comparisons, branches, and exactly one
- * result from every RETURN. Unused string constants may exist in a chunk's
- * pool, but loading one, calls, environment access, tables, and all other
- * operations stay interpreted. This keeps eligibility independent of runtime
- * values and prevents promotion from changing observable side effects. */
+/* The tiered JIT slice promotes only a structurally restricted opcode set:
+ * numeric/boolean/nil constants, register moves, bounded copies of incoming
+ * varargs, arithmetic, comparisons, branches, and exactly one result from
+ * every RETURN. Unused string constants may exist in a chunk's pool, but
+ * loading one, calls, environment access, tables, and all other operations
+ * stay interpreted. Arithmetic still uses the same runtime helpers as the IR
+ * evaluator; numeric-string conversion and runtime __add/__sub/etc. methods
+ * may therefore be observable. This is not a guarantee that all inputs are
+ * effect-free or a sandbox boundary. */
 #ifdef LNC_JIT
 static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
                                const char **reason) {

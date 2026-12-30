@@ -24,6 +24,56 @@ local mixed = {
   helper_source = assert(T.readfile(here .. "/fixtures/ir_game_physics_helper.lua")),
   outer_source = assert(T.readfile(here .. "/fixtures/ir_game_mixed_outer.lua")),
 }
+local numeric_sources = {
+  add = "local a,b = ...; return a + b",
+  div = "local a,b = ...; return a / b",
+  idiv = "local a,b = ...; return a // b",
+  mod = "local a,b = ...; return a % b",
+}
+do
+  local function oracle(source, ...)
+    return assert(load(source, "=PUC-numeric-jit-oracle", "t", {}))(...)
+  end
+  assert(oracle(numeric_sources.add, math.maxinteger, 1) == math.mininteger and
+    oracle(numeric_sources.add, math.mininteger, -1) == math.maxinteger,
+    "PUC Lua 5.4 integer addition wrap oracle mismatch")
+  assert(oracle(numeric_sources.add, 1.5, 2) == 3.5 and
+    oracle(numeric_sources.add, "2.5", 4) == 6.5,
+    "PUC Lua 5.4 mixed/string numeric coercion oracle mismatch")
+  assert(oracle(numeric_sources.add, 10, 4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) == 14 and
+    oracle(numeric_sources.add, 10, 4, table.unpack({ [1] = 1, [3] = "held", [20] = 20 }, 1, 20)) == 14,
+    "PUC Lua 5.4 fixed-prefix argument-window oracle mismatch")
+  assert(oracle(numeric_sources.div, 1, 0) == math.huge and
+    oracle(numeric_sources.div, -1, 0) == -math.huge and
+    oracle(numeric_sources.div, 0, 0) ~= oracle(numeric_sources.div, 0, 0),
+    "PUC Lua 5.4 floating division by zero oracle mismatch")
+  assert(oracle(numeric_sources.idiv, -7, 3) == -3 and
+    oracle(numeric_sources.mod, -7, 3) == 2,
+    "PUC Lua 5.4 floor division/modulo oracle mismatch")
+  local add = assert(load(numeric_sources.add, "=PUC-add-oracle", "t", {}))
+  assert(not pcall(add) and not pcall(add, nil, 2) and not pcall(add, "not numeric", 2) and
+    add(6, 7) == 13, "PUC Lua 5.4 numeric error/recovery oracle mismatch")
+  local metamethod_calls = 0
+  local operand = setmetatable({}, { __add = function(_, rhs)
+    metamethod_calls = metamethod_calls + 1
+    return rhs * 2
+  end })
+  assert(add(operand, 9) == 18 and metamethod_calls == 1,
+    "PUC Lua 5.4 arithmetic metamethod oracle mismatch")
+  local error_calls = 0
+  local error_operand = setmetatable({}, { __add = function()
+    error_calls = error_calls + 1
+    error("numeric metamethod failure")
+  end })
+  local metamethod_ok = pcall(add, error_operand, 1)
+  assert(not metamethod_ok and error_calls == 1 and add(2, 3) == 5,
+    "PUC Lua 5.4 metamethod error/recovery oracle mismatch")
+  for _, op in ipairs({ "idiv", "mod" }) do
+    local fn = assert(load(numeric_sources[op], "=PUC-zero-oracle", "t", {}))
+    local ok = pcall(fn, 1, 0)
+    assert(not ok, "PUC Lua 5.4 zero divisor unexpectedly succeeded for " .. op)
+  end
+end
 local game_frames = 1000
 local game_oracle_factory = assert(load(game_fixture, "=PUC-game-script", "t", {}))
 local game_oracle_run = game_oracle_factory()
@@ -1747,6 +1797,71 @@ if tier_name ~= nil then
   assert(hot() == 42, "promoted native JIT result differs")
   print("OK tiered IR-to-native promotion")
 end
+function lnc_numeric_semantics_test()
+  local numeric_policy = os.getenv("LUANC_LOAD_POLICY") or "native"
+  local function numeric_chunk(key)
+    local src = assert(os.getenv("LUANC_NUMERIC_SOURCE_" .. key), "numeric source missing: " .. key)
+    local fn = assert(load(src, "=numeric-semantics-" .. key, "t", {}))
+    assert(debug.getinfo(fn).what == "C", "numeric probe did not use an LNC closure")
+    fn(1, 2); fn(1, 2); fn(1, 2)
+    local tier_name, target = debug.getupvalue(fn, 5)
+    if numeric_policy == "jit" then
+      assert(tier_name == "jit" and type(target) == "function",
+        "numeric helper did not promote before post-promotion probes: " .. key)
+    else
+      assert(tier_name == nil, "interpreter numeric helper unexpectedly has a JIT target: " .. key)
+    end
+    return fn
+  end
+  local add_fn = numeric_chunk("add")
+  assert(add_fn(math.maxinteger, 1) == math.mininteger and
+    add_fn(math.mininteger, -1) == math.maxinteger,
+    "integer addition did not preserve PUC wrap semantics")
+  assert(math.type(add_fn(1, 2)) == "integer" and add_fn(1.5, 2) == 3.5 and
+    math.type(add_fn(1.5, 2)) == "float" and add_fn("2.5", 4) == 6.5,
+    "mixed or numeric-string addition differs from PUC")
+  assert(add_fn(10, 4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) == 14,
+    "16-value promoted call window changed its first two arguments")
+  local many_args = { [1] = 1, [3] = "held", [20] = 20 }
+  collectgarbage("collect")
+  assert(add_fn(10, 4, table.unpack(many_args, 1, 20)) == 14,
+    "20-plus-value promoted call window lost arguments or roots")
+  local add_hits = 0
+  local add_object = setmetatable({}, { __add = function(_, rhs)
+    add_hits = add_hits + 1
+    return rhs * 2
+  end })
+  assert(add_fn(add_object, 9) == 18 and add_hits == 1,
+    "promoted addition changed table __add result or call count")
+  local add_error_hits = 0
+  local add_error_object = setmetatable({}, { __add = function()
+    add_error_hits = add_error_hits + 1
+    error("numeric metamethod failure")
+  end })
+  local add_ok, add_error = pcall(add_fn, add_error_object, 1)
+  assert(not add_ok and type(add_error) == "string" and add_error_hits == 1 and add_fn(2, 3) == 5,
+    "numeric metamethod error was repeated or left the call state damaged")
+  local nil_ok = pcall(add_fn, nil, 2)
+  local missing_ok = pcall(add_fn)
+  local bad_ok = pcall(add_fn, "not numeric", 2)
+  assert(not nil_ok and not missing_ok and not bad_ok and add_fn(6, 7) == 13,
+    "nonnumeric argument failure or recovery differs from PUC")
+  local div_fn, idiv_fn, mod_fn = numeric_chunk("div"), numeric_chunk("idiv"), numeric_chunk("mod")
+  assert(div_fn(1, 0) == math.huge and div_fn(-1, 0) == -math.huge and
+    div_fn(0, 0) ~= div_fn(0, 0) and div_fn("7.5", 2) == 3.75,
+    "floating division or numeric-string semantics differ from PUC")
+  assert(idiv_fn(-7, 3) == -3 and mod_fn(-7, 3) == 2,
+    "floor division or modulo semantics differ from PUC")
+  local idiv_zero_ok = pcall(idiv_fn, 1, 0)
+  local mod_zero_ok = pcall(mod_fn, 1, 0)
+  assert(not idiv_zero_ok and not mod_zero_ok and idiv_fn(9, 2) == 4 and mod_fn(9, 2) == 1,
+    "zero-divisor error recovery differs from PUC")
+  print("LNC_NUMERIC_RESULT policy=" .. numeric_policy ..
+    " overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2" ..
+    " metamethod-calls=1,1 arities=16,22 error-recovery=ok")
+end
+lnc_numeric_semantics_test()
+lnc_numeric_semantics_test = nil
 print("OK experimental source-to-LNCIR1 load")
 print("OK fixed-arity open-result calls")
 print("OK open-result call return composition")
@@ -1771,9 +1886,11 @@ T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
   gc_env, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
-  T.shquote(mixed.outer_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+  T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
+  T.shquote(numeric_sources.idiv), T.shquote(numeric_sources.mod), T.shquote(fastlib),
+  T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
   T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host), T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
 phase = os.clock()
 local ran, runerr = T.run(run)
@@ -1792,6 +1909,7 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK open%-result final table%-list expansion") and
   output:find("OK open%-vararg final table%-list expansion") and
   output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and
+  output:find("LNC_NUMERIC_RESULT policy=interpreter overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
   output:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
   output:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=interpreter", 1, true) and
   output:find("LNC_EVENT_RESULT " .. event_oracle_summary, 1, true) and
@@ -1809,6 +1927,7 @@ if passed then
   io.write("nested close PUC 5.4.9 / generated host: " .. nested_close_oracle_summary .. "\n")
   io.write("iterator arities PUC 5.4.9 / generated host: " .. generic_arity_oracle_summary .. "\n")
   io.write("mixed game PUC 5.4.9 / generated host interpreter: " .. mixed.trace .. " state=3:41:123\n")
+  io.write("numeric PUC 5.4.9 / generated host interpreter: overflow wrap, coercion, zero-divisor, metamethod and call-window cases matched\n")
 end
 if passed then
   local all_passed = passed
@@ -1821,9 +1940,11 @@ if passed then
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
   local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
     jit_gc, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
-    T.shquote(mixed.outer_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
+    T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
+    T.shquote(numeric_sources.idiv), T.shquote(numeric_sources.mod), T.shquote(fastlib),
+    T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
     T.shquote(jit_trace), T.shquote(jit_chunks), T.shquote(host), T.shquote(jit_out), T.shquote(jit_err))
   phase = os.clock()
   local jit_ran, jit_runerr = T.run(jit_run)
@@ -1834,6 +1955,7 @@ local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s L
   local jit_trace_empty = not T.readfile(jit_trace)
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
   local jit_ok = jit_ran and jit_stdout:find("OK tiered IR%-to%-native promotion") and
+    jit_stdout:find("LNC_NUMERIC_RESULT policy=jit overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
     jit_stdout:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
     jit_stdout:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=jit", 1, true) and
     jit_stderr:find("tiered%-jit: promotion=ok") and jit_stderr:find("tiered%-jit: dispatch=native") and
