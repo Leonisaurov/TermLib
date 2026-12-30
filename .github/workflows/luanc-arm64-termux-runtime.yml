@@ -158,8 +158,20 @@ jobs:
               export LNC_HELPER_TAIL="return speed*speed+mass*3"
               export LNC_EVENT_SOURCE="local e=event; local d=helper(e.speed,e.mass); e.score=e.score+d; return e.score"
               export LUANC_BIN="$work/no-runtime-tool" CC="$work/no-runtime-tool"
-              env LUANC_LOAD_POLICY=interpreter "$work/mixed-host" > "$work/interpreter.out" 2> "$work/interpreter.err"
-              env LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 "$work/mixed-host" > "$work/jit.out" 2> "$work/jit.err"
+              if env LUANC_LOAD_POLICY=interpreter "$work/mixed-host" > "$work/interpreter.out" 2> "$work/interpreter.err"; then
+                interpreter_status=0
+              else
+                interpreter_status=$?
+              fi
+              cat "$work/interpreter.out" "$work/interpreter.err"
+              test "$interpreter_status" -eq 0
+              if env LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 "$work/mixed-host" > "$work/jit.out" 2> "$work/jit.err"; then
+                jit_status=0
+              else
+                jit_status=$?
+              fi
+              cat "$work/jit.out" "$work/jit.err"
+              test "$jit_status" -eq 0
               cat "$work/interpreter.out" "$work/jit.out" "$work/jit.err"
               test "$(cat "$work/interpreter.out")" = "LNC_BIONIC_MIXED scores=16,32,48"
               test "$(cat "$work/jit.out")" = "LNC_BIONIC_MIXED scores=16,32,48"
