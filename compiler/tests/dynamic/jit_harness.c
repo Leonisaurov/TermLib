@@ -670,6 +670,58 @@ static int run_ir_vararg(void) {
   if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
   if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
   lnc_poproot(S1); lnc_poproot(S2);
+  {
+    /* A common top window composes an open inner result with an outer call.
+     * The malformed consumer must be rejected before either callback runs. */
+    static const unsigned char top_program[] = {
+      'L','N','C','I','R','1',0,0, 20,0, 2,0, 4,0,0,0,
+      4,5,0,'o','u','t','e','r', 4,5,0,'i','n','n','e','r',
+      LNC_IR_GETENV, 1,0, 0,0, 0,0, 0,0,
+      LNC_IR_GETENV, 2,0, 0,0, 0,0, 1,0,
+      LNC_IR_CALLTOP, 2,0, 0,0, 0,0, 0xff,0xff,
+      LNC_IR_CALLTOP, 1,0, 0,0, 1,0, 0xfe,0xff
+    };
+    unsigned char malformed[sizeof top_program];
+    lnc_value outer_key = lnc_newstr_c(S1, "outer");
+    lnc_value inner_key = lnc_newstr_c(S1, "inner");
+    lnc_value outer_fn, inner_fn, top_fn, call[1], out[8], baderr = lnc_nilv();
+    int outer_before, inner_before, n;
+    lnc_pushroot(S1, outer_key); lnc_pushroot(S1, inner_key);
+    outer_fn = lnc_newcclosure(S1, open_vararg_echo, 0); lnc_pushroot(S1, outer_fn);
+    inner_fn = lnc_newcclosure(S1, fixed_game_many, 0); lnc_pushroot(S1, inner_fn);
+    lnc_setfield(S1, env1, outer_key, outer_fn);
+    lnc_setfield(S1, env1, inner_key, inner_fn);
+    if (lnc_getfield(S1, env1, lnc_newstr_c(S1, "inner")).tag != LNC_TFUNC ||
+        lnc_getfield(S1, env1, lnc_newstr_c(S1, "outer")).tag != LNC_TFUNC) {
+      fprintf(stderr, "common top-window environment lost a registered C callback\n");
+      ok = 0;
+    }
+    many_result_call_count = open_vararg_call_count = 0;
+    top_fn = lnc_ir_new_closure(S1, top_program, sizeof top_program, env1, &err);
+    if (top_fn.tag != LNC_TFUNC) ok = 0;
+    if (top_fn.tag == LNC_TFUNC) lnc_pushroot(S1, top_fn);
+    call[0] = top_fn;
+    n = top_fn.tag == LNC_TFUNC ? lnc_call_into(S1, call, 0, -1, out, 8) : -1;
+    if (n != 4 || out[0].tag != LNC_TINT || out[0].u.i != 11 ||
+        out[1].tag != LNC_TNIL || out[2].tag != LNC_TINT || out[2].u.i != 33 ||
+        out[3].tag != LNC_TNIL || many_result_call_count != 1 ||
+        open_vararg_call_count != 1) {
+      fprintf(stderr, "common top-window nested call n=%d inner=%d outer=%d\n",
+        n, many_result_call_count, open_vararg_call_count);
+      ok = 0;
+    }
+    memcpy(malformed, top_program, sizeof malformed);
+    malformed[sizeof malformed - 4] = 0; /* Consumer discards instead of consuming top. */
+    outer_before = open_vararg_call_count; inner_before = many_result_call_count;
+    if (lnc_ir_new_closure(S1, malformed, sizeof malformed, env1, &baderr).tag != LNC_TNIL ||
+        baderr.tag != LNC_TSTR || outer_before != open_vararg_call_count ||
+        inner_before != many_result_call_count) {
+      fprintf(stderr, "malformed top-window consumer was accepted or executed\n");
+      ok = 0;
+    }
+    if (top_fn.tag == LNC_TFUNC) lnc_poproot(S1);
+    lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1); lnc_poproot(S1);
+  }
   lnc_closestate(S1); lnc_closestate(S2);
   return ok;
 }
@@ -912,8 +964,8 @@ int main(int argc, char **argv) {
   char errbuf[256];
   if (argc >= 2 && strcmp(argv[1], "--ir-vararg") == 0) {
     int ok = run_ir_vararg();
-    puts(ok ? "OK LNCIR1 varargs and bounded open calls in two states" :
-               "FAIL LNCIR1 varargs and bounded open calls in two states");
+    puts(ok ? "OK LNCIR1 varargs and common top-window calls in two states" :
+               "FAIL LNCIR1 varargs and common top-window calls in two states");
     return ok ? 0 : 1;
   }
   if (argc >= 4 && strcmp(argv[1], "--ir-setlist") == 0) {

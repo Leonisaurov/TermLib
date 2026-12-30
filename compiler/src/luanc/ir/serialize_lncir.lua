@@ -14,6 +14,7 @@ local OP = {
   CALLRETURN=35, ARGFIXED=36, CALLTAIL=37, CALLTAILRETURN=38,
   SETLIST=39, SETLISTCALL=40, SETLISTVARARGS=41, CALLTAILVARARGS=42,
   CALLVARARGS=43, CALLTAILVARARGSCALL=44, CALLTAILVARARGSCALLRETURN=45,
+  CALLTOP=46, SETLISTTOP=47, RETURN_TOP=48,
 }
 
 local function fail(message)
@@ -151,6 +152,32 @@ function M.serialize(lowered)
     fail("fixed parameter window is outside supported bounds")
   end
   local return_calls, open_call_returns, open_arg_calls, open_arg_tailreturns, open_arg_vararg_tailreturns, open_arg_vararg_calls, open_list_calls, open_list_varargs, consumed_calls, open_arg_composed_varargs = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+  local top_producers, top_inputs, top_lists, top_returns = {}, {}, {}, {}
+  -- Keep open results as a short-lived register window between adjacent IR
+  -- consumers. The same runtime top window composes nested call arguments,
+  -- fixed-result assignment, table-list expansion, and multi-value returns.
+  for _, block in ipairs(fn.blocks) do
+    for at, producer in ipairs(block.instrs) do
+      if producer.op == "CALL" and producer.nres == -1 and
+         not (at > 1 and block.instrs[at - 1].op == "VARARG" and block.instrs[at - 1].n == -1) then
+        local consumer = block.instrs[at + 1]
+        if consumer and (consumer.op == "CALL" or consumer.op == "TAILCALL") and
+           consumer.nargs == -1 and consumer.base < producer.base and
+           producer.base - consumer.base >= 1 and producer.base - consumer.base <= 16 then
+          top_producers[producer] = true
+          top_inputs[consumer] = { prefix = producer.base - consumer.base - 1, producer = producer }
+        elseif consumer and consumer.op == "SETLIST" and consumer.count == -1 and
+               producer.base >= consumer.base and producer.base - consumer.base <= 49 then
+          top_producers[producer] = true
+          top_lists[consumer] = { producer = producer, prefix = producer.base - consumer.base }
+        elseif consumer and consumer.op == "RETURN" and consumer.n == -1 and
+               producer.base >= consumer.base and producer.base - consumer.base <= 15 then
+          top_producers[producer] = true
+          top_returns[consumer] = { producer = producer, prefix = producer.base - consumer.base }
+        end
+      end
+    end
+  end
   -- Fixed-count vararg reads have statically bounded register windows and
   -- start after fn.params. Open results are supported as direct final returns,
   -- as the final argument suffix of a fixed-result call, and in the same suffix
@@ -210,7 +237,7 @@ function M.serialize(lowered)
         elseif type(i.n) ~= "number" or i.n < 0 or i.n ~= math.floor(i.n) or i.n > 65535 then
           fail("fixed vararg result count is invalid")
         end
-      elseif i.op == "CALL" and i.nres == -1 then
+      elseif i.op == "CALL" and i.nres == -1 and not top_producers[i] and not top_inputs[i] then
         local ret = block.instrs[at + 1]
         if ret and ret.op == "SETLIST" and ret.count == -1 and
            i.base >= ret.base and i.base - ret.base <= 49 and
@@ -249,7 +276,7 @@ function M.serialize(lowered)
           open_arg_tailreturns[ret] = { inner = i, prefix = ret.nargs - 1, one = true }
           consumed_calls[i] = true
         end
-      elseif i.op == "RETURN" and i.n == -1 and not return_varargs[i] then
+      elseif i.op == "RETURN" and i.n == -1 and not return_varargs[i] and not top_returns[i] then
         local prev = block.instrs[at - 1]
         if return_calls[i] then
           -- A fixed-arity call immediately before this return supplies the
@@ -281,7 +308,9 @@ function M.serialize(lowered)
       local base = u16(i.base, "call base")
       local openva = open_arg_vararg_calls[i]
       local composed = open_arg_composed_varargs[i]
-      local nargs = (open_arg_calls[i] and (open_arg_calls[i].prefix + 1)) or
+      local topin = top_inputs[i]
+      local nargs = (topin and (topin.prefix + 1)) or
+        (open_arg_calls[i] and (open_arg_calls[i].prefix + 1)) or
         (openva and (openva.prefix + 1)) or (composed and (composed.prefix + 1)) or
         u16(i.nargs, "call argument count")
       local callbase = base + roff
@@ -316,6 +345,20 @@ function M.serialize(lowered)
           fail("open final call argument is not in a bounded adjacent register window")
         end
         nregs = math.max(nregs, innerbase + 18)
+      elseif top_inputs[i] or top_producers[i] then
+        local input = top_inputs[i]
+        local prefix = input and input.prefix or 0
+        if input and (prefix > 15 or input.producer.base ~= i.base + prefix + 1) then
+          fail("open-result call input is outside the adjacent top window")
+        end
+        if i.nres == -1 and not top_producers[i] then
+          fail("open-result call output has no bounded consumer")
+        end
+        if i.nres ~= -1 and (i.nres < 0 or i.nres > 8) then
+          fail("open-result call fixed result count is outside supported bounds")
+        end
+        nregs = math.max(nregs, i.base + roff + prefix + 18,
+          i.base + roff + math.max(0, i.nres))
       elseif i.nres == -1 then
         if not open_call_returns[i] then fail("open-result calls are supported only in the final return position") end
         if callbase + nargs + 2 > 4096 then fail("call register window is outside supported bounds") end
@@ -326,6 +369,13 @@ function M.serialize(lowered)
         if callbase + nargs + 2 > 4096 or callbase + nres > 4096 then fail("call register window is outside supported bounds") end
         nregs = math.max(nregs, callbase + nargs + 2, callbase + nres)
       end
+    elseif i.op == "TAILCALL" and top_inputs[i] then
+      local input = top_inputs[i]
+      if input.prefix > 15 or input.producer.base ~= i.base + input.prefix + 1 or
+         i.base + input.prefix + 18 > 4096 then
+        fail("open-result tail-call input is outside the bounded top window")
+      end
+      nregs = math.max(nregs, i.base + input.prefix + 18)
     elseif i.op == "TAILCALL" and open_arg_composed_varargs[i] then
       local rec = open_arg_composed_varargs[i]
       local callbase = u16(i.base, "composed open-return call base") + roff
@@ -359,12 +409,20 @@ function M.serialize(lowered)
       end
       nregs = math.max(nregs, innerbase + 18)
     elseif i.op == "SETLIST" then
+      local opentop = top_lists[i]
       local openlist = open_list_calls[i]
       local openva = open_list_varargs[i]
       local table_r = u16(i.table, "table list register") + roff
       local start = u16(i.start, "table list start")
       if table_r == 0 or table_r >= 4096 then fail("table list register is outside supported bounds") end
-      if openlist then
+      if opentop then
+        local producer = opentop.producer
+        if opentop.prefix > 49 or producer.base ~= i.base + opentop.prefix or
+           producer.nres ~= -1 or i.start < 1 or i.start + opentop.prefix + 16 > 65536 then
+          fail("open table-list top window is outside supported bounds")
+        end
+        nregs = math.max(nregs, producer.base + roff + 18)
+      elseif openlist then
         local callbase = u16(openlist.inner.base, "table list call base") + roff
         local nargs = u16(openlist.inner.nargs, "table list call argument count")
         local base = u16(i.base, "table list base") + roff
@@ -390,6 +448,13 @@ function M.serialize(lowered)
         local base = u16(i.base, "table list base") + roff
         nregs = math.max(nregs, base + i.count)
       end
+    elseif i.op == "RETURN" and top_returns[i] then
+      local producer = top_returns[i].producer
+      if top_returns[i].prefix > 15 or producer.base ~= i.base + top_returns[i].prefix or
+         producer.nres ~= -1 or producer.base + roff + 16 > 4096 then
+        fail("open return top window is outside supported bounds")
+      end
+      nregs = math.max(nregs, producer.base + roff + 16)
     end
   end
   if nregs > 4096 then fail("register count is outside supported bounds") end
@@ -435,7 +500,12 @@ function M.serialize(lowered)
       local openarg = open_arg_calls[i]
       local openva = open_arg_vararg_calls[i]
       local composed = open_arg_composed_varargs[i]
-      if composed then
+      if top_inputs[i] or top_producers[i] then
+        local input = top_inputs[i]
+        x, y, z = i.base + roff, input and input.prefix or i.nargs, input and 1 or 0
+        if i.nres == -1 then imm = 0xffff else imm = i.nres end
+        op = "CALLTOP"
+      elseif composed then
         x, y, z, imm, op = i.base + roff, composed.prefix,
           fn.params * 16 + composed.inner_prefix,
           i.nres + (composed.inner_one and 0x8000 or 0), "CALLTAILVARARGSCALL"
@@ -453,7 +523,9 @@ function M.serialize(lowered)
     elseif op == "TAILCALL" then
       local composed = open_arg_composed_varargs[i]
       local openva = open_arg_vararg_tailreturns[i]
-      if composed then
+      if top_inputs[i] then
+        x, y, z, imm, op = i.base + roff, top_inputs[i].prefix, 1, 0xfffe, "CALLTOP"
+      elseif composed then
         x, y, z, imm, op = i.base + roff, composed.prefix,
           fn.params * 16 + composed.inner_prefix,
           composed.inner_one and 0x8000 or 0, "CALLTAILVARARGSCALLRETURN"
@@ -466,9 +538,12 @@ function M.serialize(lowered)
           openarg.one and 1 or 0, "CALLTAILRETURN"
       end
     elseif op == "SETLIST" then
+      local opentop = top_lists[i]
       local openlist = open_list_calls[i]
       local openva = open_list_varargs[i]
-      if openlist then
+      if opentop then
+        x, y, z, imm, op = i.table + roff, i.base + roff, opentop.prefix, i.start, "SETLISTTOP"
+      elseif openlist then
         x, y = i.table + roff, openlist.inner.base + roff
         z, imm, op = openlist.prefix + openlist.inner.nargs * 256, i.start, "SETLISTCALL"
       elseif openva then
@@ -503,8 +578,11 @@ function M.serialize(lowered)
     elseif op == "RETURN" then
       x = i.base + roff
       if i.n == -1 then
+        local top = top_returns[i]
         local va = return_varargs[i]
-        if va then
+        if top then
+          x, y, z, imm, op = i.base + roff, top.prefix, top.producer.base + roff, 0, "RETURN_TOP"
+        elseif va then
           if va.dst < i.base then fail("invalid open vararg return") end
           y, z, op = va.dst - i.base, fn.params, "RETURNVARARGS"
         elseif not return_calls[i] then

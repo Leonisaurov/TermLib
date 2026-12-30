@@ -37,8 +37,10 @@ local function event_pack_summary(values)
   return table.concat(fields, ";")
 end
 local event_oracle_summary = event_pack_summary(event_oracle_values)
-assert(event_oracle_summary == "3;5:pickup:coin:_:7:_;2:pickup:coin;2:coin:pickup" and
-  event_oracle_env.EVENT == 3 and event_oracle_env.EMIT == 3 and event_oracle_env.ORDER,
+assert(event_oracle_summary == "6;5:pickup:coin:_:7:_;2:pickup:coin;2:coin:pickup;" ..
+  "5:assignment:coin:_:7:_;6:table-prefix:table:coin:_:7:_;" ..
+  "7:pickup:middle:inner:coin:_:7:_" and event_oracle_env.EVENT == 6 and
+  event_oracle_env.EMIT == 4 and event_oracle_env.ORDER,
   "PUC Lua 5.4.9 open-result event fixture oracle mismatch")
 local work = os.getenv("LUANC_IR_WORK") or
   ((os.getenv("TMPDIR") or "/tmp") .. "/luanc-ir-load-" .. tostring(os.time()))
@@ -849,7 +851,17 @@ assert(event_actual[1].n == 5 and event_actual[1][1] == "pickup" and
   event_actual[2].n == 2 and event_actual[2][1] == "pickup" and
   event_actual[2][2] == "coin" and event_actual[3].n == 2 and
   event_actual[3][1] == "coin" and event_actual[3][2] == "pickup" and
-  event_interpreter_env.EVENT == 3 and event_interpreter_env.EMIT == 3 and
+  event_actual[4].n == 5 and event_actual[4][1] == "assignment" and
+  event_actual[4][2] == "coin" and event_actual[4][3] == nil and
+  event_actual[4][4] == 7 and event_actual[4][5] == nil and
+  event_actual[5].n == 6 and event_actual[5][1] == "table-prefix" and
+  event_actual[5][2] == "table" and event_actual[5][3] == "coin" and
+  event_actual[5][4] == nil and event_actual[5][5] == 7 and event_actual[5][6] == nil and
+  event_actual[6].n == 7 and event_actual[6][1] == "pickup" and
+  event_actual[6][2] == "middle" and event_actual[6][3] == "inner" and
+  event_actual[6][4] == "coin" and event_actual[6][5] == nil and
+  event_actual[6][6] == 7 and event_actual[6][7] == nil and
+  event_interpreter_env.EVENT == 6 and event_interpreter_env.EMIT == 4 and
   event_interpreter_env.ORDER,
   "event list expansion, parenthesized adjustment, first-argument adjustment, or order diverged")
 local function event_pack_summary(values)
@@ -1263,6 +1275,9 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
 report(passed, "generated Lua load uses interpreter bytes without native chunk build",
   not passed and ((T.readfile(work .. "/host.err") or tostring(runerr)) .. " output=" .. output ..
     " trace=" .. tostring(T.readfile(trace)) .. " chunk-cache=" .. tostring(T.readfile(work .. "/chunks"))) or nil)
+if passed then
+  io.write("event PUC 5.4.9 / generated host: " .. event_oracle_summary .. "\n")
+end
 if passed then
   local all_passed = passed
   local jit_trace = work .. "/jit-compiler.trace"
