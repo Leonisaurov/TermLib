@@ -6192,12 +6192,12 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
 }
 
 /* The tiered JIT slice promotes only source chunks that are statically
- * effect-free: numeric/boolean/nil constants, register moves, arithmetic,
- * comparisons, branches, and exactly one result from every RETURN.  Unused
- * string constants may exist in a chunk's pool, but loading one, calls,
- * environment access, tables, and all other operations stay interpreted.
- * This keeps eligibility independent of runtime values and prevents
- * promotion from changing observable side effects. */
+ * effect-free: numeric/boolean/nil constants, register moves, bounded copies
+ * of incoming varargs, arithmetic, comparisons, branches, and exactly one
+ * result from every RETURN. Unused string constants may exist in a chunk's
+ * pool, but loading one, calls, environment access, tables, and all other
+ * operations stay interpreted. This keeps eligibility independent of runtime
+ * values and prevents promotion from changing observable side effects. */
 #ifdef LNC_JIT
 static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
                                const char **reason) {
@@ -6238,6 +6238,7 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
       }
       returns++;
     } else if (op == LNC_IR_LOADK || op == LNC_IR_MOVE ||
+               op == LNC_IR_VARARGFIXED ||
                (op >= LNC_IR_ADD && op <= LNC_IR_LE) || op == LNC_IR_UNM ||
                op == LNC_IR_JMP || op == LNC_IR_JMPIF ||
                op == LNC_IR_JMPIFNOT || op == LNC_IR_SCRUB) {
@@ -6277,6 +6278,8 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
   int old_ir_active_calls = cl->ir_active_calls;
   int root_code;
   int n = 0;
+  lnc_value native_inline[17];
+  lnc_value *volatile native_heap = NULL;
   lnc_value err = lnc_nilv();
   if (code.tag != LNC_TSTR || outcap < 0 || (outcap > 0 && !out))
     lnc_runtime_error(S, "invalid tiered IR closure state");
@@ -6287,10 +6290,26 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
   if (setjmp(jb) == 0) {
     S->errjmp = &jb;
     if (native.tag == LNC_TFUNC) {
-      lnc_value base[1];
+      lnc_value *base = native_inline;
+      size_t slots;
+      if (nargs < 0 || (nargs > 0 && !args))
+        lnc_runtime_error(S, "invalid native tier argument window");
+      slots = (size_t)nargs + 1u;
+      if (slots > sizeof(native_inline) / sizeof(native_inline[0])) {
+        if (slots > SIZE_MAX / sizeof(*native_heap))
+          lnc_runtime_error(S, "native tier argument window is too large");
+        native_heap = (lnc_value *)malloc(slots * sizeof(*native_heap));
+        if (!native_heap) lnc_runtime_error(S, "cannot allocate native tier call window");
+        base = (lnc_value *)native_heap;
+      }
       base[0] = native;
-      (void)lnc_call(S, base, 0, 1);
+      if (nargs > 0) memcpy(base + 1, args, (size_t)nargs * sizeof(*args));
+      n = lnc_call(S, base, nargs, 1);
       if (outcap > 0) out[0] = base[0];
+      if (native_heap) {
+        free((void *)native_heap);
+        native_heap = NULL;
+      }
       if (getenv("LUANC_JIT_DEBUG"))
         fprintf(stderr, "luanc tiered-jit: dispatch=native\n");
       S->errjmp = olderr;
@@ -6298,7 +6317,7 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
       S->where = oldwhere;
       if (root_code) lnc_poproot(S);
       cl->ir_active_calls = old_ir_active_calls;
-      return 1;
+      return n;
     }
     {
       int status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
@@ -6346,6 +6365,7 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
   S->calltail = 0;
   S->where = oldwhere;
   S->errhandling = oldne;
+  if (native_heap) free((void *)native_heap);
   cl->ir_active_calls = old_ir_active_calls;
   lnc_error(S, err);
   return 0;

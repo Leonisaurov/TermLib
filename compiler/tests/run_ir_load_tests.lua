@@ -20,6 +20,10 @@ local runtime = srcdir .. "/luanc/backend/c/runtime"
 local cli_source = here .. "/../tools/luanc.lua"
 local event_fixture = assert(T.readfile(here .. "/fixtures/ir_event_open_results.lua"))
 local game_fixture = assert(T.readfile(here .. "/fixtures/ir_game_loop.lua"))
+local mixed = {
+  helper_source = assert(T.readfile(here .. "/fixtures/ir_game_physics_helper.lua")),
+  outer_source = assert(T.readfile(here .. "/fixtures/ir_game_mixed_outer.lua")),
+}
 local game_frames = 1000
 local game_oracle_factory = assert(load(game_fixture, "=PUC-game-script", "t", {}))
 local game_oracle_run = game_oracle_factory()
@@ -32,6 +36,38 @@ end
 local game_oracle_summary = game_result_summary(game_oracle_values)
 assert(game_oracle_summary == "1000:2500:500:250500:250:250:750:1000",
   "PUC Lua 5.4.9 representative game-loop oracle mismatch")
+do
+  local events = {
+    { id = 1, speed = 2, mass = 1 },
+    { id = 2, speed = 3, mass = 2 },
+    { id = 3, speed = 4, mass = 1 },
+  }
+  local state = { frames = 0, score = 0, order = 0 }
+  local env = { state = state }
+  env.physics = assert(load(mixed.helper_source, "=PUC-game-physics-helper", "t", env))
+  local outer = assert(load(mixed.outer_source, "=PUC-game-mixed-outer", "t", env))
+  local bad_args = { [1] = "bad", [2] = 4, [4] = 11 }
+  local ok, err = pcall(env.physics, table.unpack(bad_args, 1, 20))
+  assert(not ok and type(err) == "string" and env.physics(5, 4) == 37,
+    "PUC Lua 5.4.9 mixed helper protected-error oracle mismatch")
+  local first = {}
+  for frame = 1, 100000 do
+    env.event = events[(frame - 1) % #events + 1]
+    local actual = table.pack(outer())
+    local points = env.event.speed * env.event.speed + env.event.mass * 3
+    assert(actual.n == 3 and actual[1] == frame and actual[2] == state.score and
+      actual[3] == points, "PUC Lua 5.4.9 mixed game helper oracle mismatch")
+    if frame <= 3 then
+      first[#first + 1] = table.concat({ tostring(actual[1]), tostring(actual[2]),
+        tostring(actual[3]) }, ":")
+    end
+  end
+  mixed.trace = table.concat(first, ";")
+  mixed.summary = table.concat({ tostring(state.frames), tostring(state.score),
+    tostring(state.order), mixed.trace }, ":")
+  assert(mixed.summary == "100000:1366660:231:1:7:7;2:22:15;3:41:19",
+    "PUC Lua 5.4.9 mixed interpreter/JIT game oracle changed")
+end
 local event_oracle_env = { pack = table.pack, EVENT = 0, EMIT = 0, ORDER = true }
 local event_oracle = assert(load(event_fixture, "=PUC-open-result-event-fixture", "t", event_oracle_env))
 local event_oracle_values = table.pack(event_oracle())
@@ -417,6 +453,98 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
       policy, cold_load * 1000000, cold_first_run * 1000000,
       repetitions * frame_count / math.max(warm, 0.000001), warmup,
       repetitions, frame_count, repetitions * frame_count, expected, fallback))
+    return
+  end
+  if scenario_name == "mixed-game" then
+    local helper_source = assert(os.getenv("LUANC_MIXED_HELPER_SOURCE"), "mixed helper source missing")
+    local outer_source = assert(os.getenv("LUANC_MIXED_OUTER_SOURCE"), "mixed outer source missing")
+    local expected = assert(os.getenv("LUANC_MIXED_EXPECTED"), "mixed PUC result missing")
+    local expected_trace = assert(os.getenv("LUANC_MIXED_TRACE"), "mixed PUC trace missing")
+    local policy = os.getenv("LUANC_LOAD_POLICY") or "native"
+    local events = {
+      { id = 1, speed = 2, mass = 1 },
+      { id = 2, speed = 3, mass = 2 },
+      { id = 3, speed = 4, mass = 1 },
+    }
+    local state = { frames = 0, score = 0, order = 0 }
+    local env = { state = state }
+    local started = os.clock()
+    local physics = assert(load(helper_source, "=mixed-game-physics-helper", "t", env))
+    env.physics = physics
+    local outer = assert(load(outer_source, "=mixed-game-event-script", "t", env))
+    local cold_load = os.clock() - started
+    assert(debug.getinfo(physics).what == "C" and debug.getinfo(outer).what == "C",
+      "mixed game chunks did not use generated C closures")
+    local outer_tier = debug.getupvalue(outer, 5)
+    assert(outer_tier ~= "jit", "effectful event script entered the JIT tier")
+    local trace = {}
+    for frame = 1, 3 do
+      env.event = events[(frame - 1) % #events + 1]
+      local result = table.pack(outer())
+      local points = env.event.speed * env.event.speed + env.event.mass * 3
+      assert(result.n == 3 and result[1] == frame and result[2] == state.score and
+        result[3] == points, "mixed game cold event result diverged from Lua")
+      trace[#trace + 1] = table.concat({ tostring(result[1]), tostring(result[2]),
+        tostring(result[3]) }, ":")
+      if policy == "jit" and frame < 3 then
+        local tier_name, target = debug.getupvalue(physics, 5)
+        assert(tier_name == "jit" and target == nil,
+          "numeric helper promoted before its third successful call")
+      end
+    end
+    local trace_summary = table.concat(trace, ";")
+    assert(trace_summary == expected_trace, "mixed game cold event order or values diverged from PUC")
+    local promotion_count, promoted_after_call, native_target = 0, 0, nil
+    if policy == "jit" then
+      local tier_name, target = debug.getupvalue(physics, 5)
+      local call_name, call_count = debug.getupvalue(physics, 6)
+      assert(tier_name == "jit" and type(target) == "function" and
+        call_name == "calls" and call_count == 3,
+        "numeric helper did not promote to native after exactly three calls")
+      promotion_count, promoted_after_call, native_target = 1, call_count, target
+    else
+      local tier_name = debug.getupvalue(physics, 5)
+      assert(tier_name ~= "jit", "interpreter-only numeric helper unexpectedly has a JIT tier")
+    end
+    do
+      local extra = { [1] = 9, [3] = 11 }
+      local expanded = table.pack(physics(5, 4, table.unpack(extra, 1, 18)))
+      assert(expanded.n == 1 and expanded[1] == 37,
+        "numeric helper mishandled extra or nil-hole arguments")
+    end
+    state.frames, state.score, state.order = 0, 0, 0
+    local function run_events(count)
+      for frame = 1, count do
+        env.event = events[(frame - 1) % #events + 1]
+        local result = table.pack(outer())
+        local points = env.event.speed * env.event.speed + env.event.mass * 3
+        assert(result.n == 3 and result[1] == frame and result[2] == state.score and
+          result[3] == points, "mixed game repeated event diverged from Lua")
+      end
+    end
+    run_events(3000)
+    state.frames, state.score, state.order = 0, 0, 0
+    local measured_frames = 100000
+    started = os.clock()
+    run_events(measured_frames)
+    local warm = os.clock() - started
+    local summary = table.concat({ tostring(state.frames), tostring(state.score),
+      tostring(state.order), trace_summary }, ":")
+    assert(summary == expected, "mixed game final state differs from PUC: " .. summary)
+    local direct_rate, direct_sum = 0, 0
+    if native_target then
+      started = os.clock()
+      for frame = 1, measured_frames do
+        local event = events[(frame - 1) % #events + 1]
+        direct_sum = direct_sum + native_target(event.speed, event.mass)
+      end
+      direct_rate = measured_frames / math.max(os.clock() - started, 0.000001)
+      assert(direct_sum == 1366660, "promoted numeric target changed the PUC sum")
+    end
+    print(string.format(
+      "LUANC_MIXED_GAME policy=%s cold_load_us=%.3f warm_frames_per_sec=%.3f measured_frames=%d result=%s helper_promotion_count=%d helper_promoted_after_call=%d outer_promotion_count=0 direct_native_calls_per_sec=%.3f",
+      policy, cold_load * 1000000, measured_frames / math.max(warm, 0.000001),
+      measured_frames, summary, promotion_count, promoted_after_call, direct_rate))
     return
   end
   local scenario = assert(scenarios[scenario_name], "unknown tiered benchmark scenario")
@@ -993,6 +1121,70 @@ local function event_pack_summary(values)
   return table.concat(fields, ";")
 end
 print("LNC_EVENT_RESULT " .. event_pack_summary(event_actual))
+local mixed_helper_source = assert(os.getenv("LUANC_MIXED_HELPER_SOURCE"),
+  "mixed numeric helper source was not provided")
+local mixed_outer_source = assert(os.getenv("LUANC_MIXED_OUTER_SOURCE"),
+  "mixed event script source was not provided")
+local mixed_env = { state = { frames = 0, score = 0, order = 0 } }
+local mixed_helper = assert(runtime_load(mixed_helper_source, "=runtime-mixed-game-helper", "t", mixed_env))
+mixed_env.physics = mixed_helper
+local mixed_outer = assert(runtime_load(mixed_outer_source, "=runtime-mixed-game-outer", "t", mixed_env))
+assert(debug.getinfo(mixed_helper).what == "C" and debug.getinfo(mixed_outer).what == "C")
+local mixed_outer_tier = debug.getupvalue(mixed_outer, 5)
+assert(mixed_outer_tier ~= "jit", "effectful mixed event script unexpectedly got a JIT tier")
+local mixed_events = {
+  { id = 1, speed = 2, mass = 1 },
+  { id = 2, speed = 3, mass = 2 },
+  { id = 3, speed = 4, mass = 1 },
+}
+local mixed_first = {}
+for frame = 1, 3 do
+  mixed_env.event = mixed_events[frame]
+  local result = table.pack(mixed_outer())
+  local points = mixed_events[frame].speed * mixed_events[frame].speed + mixed_events[frame].mass * 3
+  assert(result.n == 3 and result[1] == frame and result[2] == mixed_env.state.score and result[3] == points,
+    "mixed event result differs from PUC Lua")
+  mixed_first[#mixed_first + 1] = table.concat({ tostring(result[1]), tostring(result[2]),
+    tostring(result[3]) }, ":")
+  if os.getenv("LUANC_LOAD_POLICY") == "jit" and frame < 3 then
+    local helper_name, target = debug.getupvalue(mixed_helper, 5)
+    assert(helper_name == "jit" and target == nil,
+      "pure numeric helper promoted before three successful calls")
+  end
+end
+local mixed_trace = table.concat(mixed_first, ";")
+assert(mixed_trace == "1:7:7;2:22:15;3:41:19" and mixed_env.state.frames == 3 and
+  mixed_env.state.score == 41 and mixed_env.state.order == 123,
+  "mixed event order or state does not match PUC Lua")
+local mixed_policy = os.getenv("LUANC_LOAD_POLICY")
+if mixed_policy == "jit" then
+  local helper_name, target = debug.getupvalue(mixed_helper, 5)
+  local calls_name, calls = debug.getupvalue(mixed_helper, 6)
+  local target_info = type(target) == "function" and debug.getinfo(target) or nil
+  assert(helper_name == "jit" and type(target) == "function" and
+    calls_name == "calls" and calls == 3,
+    "pure numeric helper promotion state differs: tier=" .. tostring(helper_name) ..
+    " target=" .. type(target) .. " what=" .. tostring(target_info and target_info.what) ..
+    " calls=" .. tostring(calls_name) .. "/" .. tostring(calls))
+else
+  assert(debug.getupvalue(mixed_helper, 5) ~= "jit",
+    "interpreter-only helper unexpectedly carries a JIT tier")
+end
+do
+  local extra = { [1] = 9, [3] = 11 }
+  local expanded = table.pack(mixed_helper(5, 4, table.unpack(extra, 1, 18)))
+  assert(expanded.n == 1 and expanded[1] == 37,
+    "numeric helper changed fixed-input semantics with extra or nil-hole arguments")
+end
+do
+  local bad_args = { [1] = "bad", [2] = 4, [4] = 11 }
+  local ok, err = pcall(mixed_helper, table.unpack(bad_args, 1, 20))
+  assert(not ok and type(err) == "string" and mixed_helper(5, 4) == 37,
+    "numeric helper protected error or recovery differed from PUC")
+end
+print("LNC_MIXED_GAME_FIRST " .. mixed_trace .. " state=" .. mixed_env.state.frames .. ":" ..
+  mixed_env.state.score .. ":" .. mixed_env.state.order .. " policy=" .. mixed_policy)
+print("OK effectful game event script calls an independently loaded numeric helper")
 local host_global_calls = 0
 local previous_hidden_api = _G.hidden_game_api
 _G.hidden_game_api = function() host_global_calls = host_global_calls + 1; return "leaked" end
@@ -1579,8 +1771,9 @@ T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
 local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
 local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-  gc_env, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
+local run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  gc_env, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
+  T.shquote(mixed.outer_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
   T.shquote(trace), T.shquote(work .. "/chunks"), T.shquote(host), T.shquote(work .. "/host.out"), T.shquote(work .. "/host.err"))
 phase = os.clock()
 local ran, runerr = T.run(run)
@@ -1599,6 +1792,8 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK open%-result final table%-list expansion") and
   output:find("OK open%-vararg final table%-list expansion") and
   output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and
+  output:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
+  output:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=interpreter", 1, true) and
   output:find("LNC_EVENT_RESULT " .. event_oracle_summary, 1, true) and
   output:find("LNC_GENERIC_FOR_RESULT " .. generic_for_oracle_summary, 1, true) and
   output:find("OK generic-for multiple results and to-be-closed cleanup: normal, break, error, recovery", 1, true) and
@@ -1613,6 +1808,7 @@ if passed then
   io.write("generic-for PUC 5.4.9 / generated host: " .. generic_for_oracle_summary .. "\n")
   io.write("nested close PUC 5.4.9 / generated host: " .. nested_close_oracle_summary .. "\n")
   io.write("iterator arities PUC 5.4.9 / generated host: " .. generic_arity_oracle_summary .. "\n")
+  io.write("mixed game PUC 5.4.9 / generated host interpreter: " .. mixed.trace .. " state=3:41:123\n")
 end
 if passed then
   local all_passed = passed
@@ -1625,8 +1821,9 @@ if passed then
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
   local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-  local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-    jit_gc, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
+local jit_run = string.format("%sLUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+    jit_gc, T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
+    T.shquote(mixed.outer_source), T.shquote(fastlib), T.shquote(runtime), T.shquote(jit_wrapper), T.shquote(cli), T.shquote(jit_cc_wrapper),
     T.shquote(jit_trace), T.shquote(jit_chunks), T.shquote(host), T.shquote(jit_out), T.shquote(jit_err))
   phase = os.clock()
   local jit_ran, jit_runerr = T.run(jit_run)
@@ -1637,6 +1834,8 @@ if passed then
   local jit_trace_empty = not T.readfile(jit_trace)
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
   local jit_ok = jit_ran and jit_stdout:find("OK tiered IR%-to%-native promotion") and
+    jit_stdout:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
+    jit_stdout:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=jit", 1, true) and
     jit_stderr:find("tiered%-jit: promotion=ok") and jit_stderr:find("tiered%-jit: dispatch=native") and
     jit_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode") and
     jit_trace_empty and jit_no_chunk_so
@@ -1678,14 +1877,15 @@ if passed then
     local bench_trace = work .. "/tiered-bench.trace"
     assert(T.run("mkdir -p " .. T.shquote(bench_chunks)))
     local bench_outputs = {}
-    for _, scenario in ipairs({ "tiny", "loop", "game" }) do
+    for _, scenario in ipairs({ "tiny", "loop", "game", "mixed-game" }) do
       for _, policy in ipairs({ "interpreter", "jit" }) do
         for sample = 1, 3 do
           local bench_out = work .. string.format("/bench-%s-%s-%d.out", scenario, policy, sample)
           local bench_err = work .. string.format("/bench-%s-%s-%d.err", scenario, policy, sample)
           local command = string.format(
-            "env -u LUANC_GCSTRESS -u LUANC_JIT_DEBUG LUANC_TIERED_BENCH=1 LUANC_TIERED_SCENARIO=%s LUANC_GAME_SOURCE=%s LUANC_LOAD_POLICY=%s LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-            scenario, T.shquote(game_fixture), policy, T.shquote(fastlib), T.shquote(runtime),
+            "env -u LUANC_GCSTRESS -u LUANC_JIT_DEBUG LUANC_TIERED_BENCH=1 LUANC_TIERED_SCENARIO=%s LUANC_GAME_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_MIXED_EXPECTED=%s LUANC_MIXED_TRACE=%s LUANC_LOAD_POLICY=%s LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+            scenario, T.shquote(game_fixture), T.shquote(mixed.helper_source), T.shquote(mixed.outer_source),
+            T.shquote(mixed.summary), T.shquote(mixed.trace), policy, T.shquote(fastlib), T.shquote(runtime),
             T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
             T.shquote(bench_trace), T.shquote(bench_chunks), T.shquote(host),
             T.shquote(bench_out), T.shquote(bench_err))
@@ -1701,13 +1901,25 @@ if passed then
               measured:find("measured_frames=" .. (100 * game_frames), 1, true) and
               measured:find("result=" .. game_oracle_summary, 1, true) and
               measured:find("promotion_count=0", 1, true) and measured:find(fallback, 1, true)
+          elseif scenario == "mixed-game" then
+            valid = bench_ran and measured:find("LUANC_MIXED_GAME policy=" .. policy, 1, true) and
+              measured:find("measured_frames=100000", 1, true) and
+              measured:find("result=" .. mixed.summary, 1, true) and
+              measured:find("outer_promotion_count=0", 1, true)
+            if policy == "jit" then
+              valid = valid and measured:find("helper_promotion_count=1 helper_promoted_after_call=3", 1, true) and
+                measured:find("direct_native_calls_per_sec=[1-9]", 1)
+            else
+              valid = valid and measured:find("helper_promotion_count=0 helper_promoted_after_call=0", 1, true) and
+                measured:find("direct_native_calls_per_sec=0.000", 1, true)
+            end
           else
             valid = bench_ran and
               measured:find("LUANC_TIERED_BENCH scenario=" .. scenario .. " policy=" .. policy, 1, true) and
               measured:find("iterations=100000", 1, true) and
               measured:find("result=" .. expected, 1, true)
           end
-          if policy == "jit" and scenario ~= "game" then
+          if policy == "jit" and (scenario == "tiny" or scenario == "loop") then
             valid = valid and measured:find("direct_native_calls_per_sec=[1-9]", 1)
             valid = valid and measured:find("promotion_count=1 promoted_after_call=3", 1, true)
           end
@@ -1743,7 +1955,7 @@ if passed then
       " -type f -name '*.so' -print", work .. "/bench-files.out",
       work .. "/bench-files.err", work .. "/bench-files.code") == "0" and
       (T.readfile(work .. "/bench-files.out") or "") == ""
-    local bench_ok = all_passed and #bench_outputs == 18 and #game_puc_samples == 3 and
+    local bench_ok = all_passed and #bench_outputs == 24 and #game_puc_samples == 3 and
       game_fallback_ok and trace_empty and no_files
     report(bench_ok, "same-clock interpreter, tiered JIT, and direct-native timing samples",
       not bench_ok and ("trace=" .. tostring(T.readfile(bench_trace)) ..

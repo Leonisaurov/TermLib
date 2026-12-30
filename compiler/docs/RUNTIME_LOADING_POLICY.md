@@ -128,7 +128,8 @@ The direct x86-64/AArch64 backends emit `LNCJIT1`; the C runtime reuses
 `lnc_jit_install` / `lnc_jit_open_prog` for executable mapping and closure
 ownership. `LNC_LOAD_JIT` first follows the embedded fast frontend's LNCIR1
 loader. For an effect-free subset (numeric/boolean/nil constants, register
-moves, arithmetic/comparison, branches, and exactly one fixed result), the
+moves, bounded fixed-count copies of incoming varargs, arithmetic/comparison,
+branches, and exactly one fixed result), the
 returned closure interprets its first three calls. On the third completed
 call it asks the in-process fast frontend for an architecture-matched
 `LNCJIT1`, validates/installs it into that state, and retains the opened
@@ -139,6 +140,40 @@ closure in the IR tier; unsupported effectful IR uses the ordinary interpreter
 closure from the start. Unused string entries may remain in the serialized
 constant pool; any instruction that loads a string keeps the chunk interpreted.
 `LUANC_JIT_DEBUG=1` reports those choices for tests.
+
+The same state may load a pure numeric helper and an effectful event script
+under `LNC_LOAD_JIT`. For example, the helper source
+`local speed, mass = ...; return speed * speed + mass * 3` is eligible because
+its only input operation copies a fixed number of incoming values and its
+remaining operations are arithmetic plus one return. A second loaded chunk
+may read `event.speed` and `event.mass`, call that helper, and update a state
+table; its environment/table/call operations keep the outer chunk in the IR
+interpreter. After three successful calls the helper alone installs its
+native target. `LNC_LOAD_INTERPRETER` runs both chunks through IR. The loading
+policy belongs to the state; this is per-chunk eligibility, not a per-function
+policy switch. The explicit environment is shared by the chunks as supplied
+by the host and is not a security sandbox.
+
+An embedding can select this mode before calling Lua's `load`:
+
+```c
+if (!lnc_set_load_policy(S, LNC_LOAD_JIT)) {
+  /* This build does not provide the requested runtime mode. */
+}
+```
+
+Then load both dynamic chunks with the same explicit environment:
+
+```lua
+local physics = assert(load("local speed,mass=...; return speed*speed+mass*3",
+  "=physics", "t", env))
+env.physics = physics
+local step = assert(load(event_script_source, "=event-script", "t", env))
+```
+
+The helper can promote while `step` remains interpreted. Use
+`LNC_LOAD_INTERPRETER` to run both chunks in IR instead. Native Dynamic remains
+the default for new states, and Disabled rejects dynamic loads.
 
 This slice is deliberately narrow: calls, environment access, table/string
 operations, nested functions, multi-result returns, binary chunks, and other
