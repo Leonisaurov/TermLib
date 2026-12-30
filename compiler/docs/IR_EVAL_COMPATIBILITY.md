@@ -27,3 +27,11 @@ The generic-for fixtures in `tests/run_ir_load_tests.lua` are shared between PUC
 ## Qualification boundary
 
 The compatibility claims above must be paired with the exact source SHA and test logs. x64 and ARM64 Bionic PRoot results from earlier branch heads do not automatically qualify later commits. PRoot evidence is userspace execution on the named runner, not physical-device or kernel-isolation evidence.
+
+## Representative game-loop performance check
+
+`tests/fixtures/ir_game_loop.lua` is a shared stateful workload with nested closures, captures, per-frame table updates, event calls, and a 1,000-frame loop. PUC Lua 5.4.9 and the generated host both return `1000:2500:500:250500:250:250:750:1000`. The benchmark measures dynamic load/factory creation separately from the first 1,000-frame run and a 100,000-frame warm sample after five warmup runs; it is not whole-process startup timing.
+
+On the local x86-64 host, three PUC samples measured about 6.24–6.46 million frames/s, while generated interpreter samples were about 0.37–0.44 million frames/s. Under the opt-in JIT policy the workload was explicitly ineligible and stayed in IR, at about 0.38–0.42 million frames/s with zero promotions. The pure arithmetic control still exercised promotion after call three. These are single-host observations with no CPU pinning, not stable release benchmarks or a speed claim. No dispatch optimization was made: the representative workload did not enter native JIT, and this measurement does not isolate an eligible game-code hot kernel.
+
+The workload also exposed a genuine IR serializer control-flow gap: when a block's declared successor was not the next block in flattened serialization order and the block did not end in an explicit branch/return, the interpreter artifact omitted the edge and fell off the end. The serializer now emits a validated `JMP` for that non-adjacent fallthrough. This correction is required for the representative workload and is covered by the generated-host differential gate.

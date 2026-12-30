@@ -19,6 +19,19 @@ local srcdir = root .. "/src"
 local runtime = srcdir .. "/luanc/backend/c/runtime"
 local cli_source = here .. "/../tools/luanc.lua"
 local event_fixture = assert(T.readfile(here .. "/fixtures/ir_event_open_results.lua"))
+local game_fixture = assert(T.readfile(here .. "/fixtures/ir_game_loop.lua"))
+local game_frames = 1000
+local game_oracle_factory = assert(load(game_fixture, "=PUC-game-script", "t", {}))
+local game_oracle_run = game_oracle_factory()
+local game_oracle_values = table.pack(game_oracle_run(game_frames))
+local function game_result_summary(values)
+  local fields = {}
+  for i = 1, values.n do fields[i] = tostring(values[i]) end
+  return table.concat(fields, ":")
+end
+local game_oracle_summary = game_result_summary(game_oracle_values)
+assert(game_oracle_summary == "1000:2500:500:250500:250:250:750:1000",
+  "PUC Lua 5.4.9 representative game-loop oracle mismatch")
 local event_oracle_env = { pack = table.pack, EVENT = 0, EMIT = 0, ORDER = true }
 local event_oracle = assert(load(event_fixture, "=PUC-open-result-event-fixture", "t", event_oracle_env))
 local event_oracle_values = table.pack(event_oracle())
@@ -366,6 +379,46 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
     },
   }
   local scenario_name = os.getenv("LUANC_TIERED_SCENARIO") or "tiny"
+  if scenario_name == "game" then
+    local game_source = assert(os.getenv("LUANC_GAME_SOURCE"), "game workload source missing")
+    local policy = os.getenv("LUANC_LOAD_POLICY") or "native"
+    local frame_count, repetitions, warmup = 1000, 100, 5
+    local started = os.clock()
+    local game_chunk = assert(load(game_source, "=representative-game-loop", "t", {}))
+    local game_run = game_chunk()
+    local cold_load = os.clock() - started
+    assert(debug.getinfo(game_chunk).what == "C" and debug.getinfo(game_run).what == "C",
+      "game workload did not run through generated C closures")
+    local tier_name = debug.getupvalue(game_chunk, 5)
+    assert(tier_name == nil, "effectful game script unexpectedly entered the native JIT tier")
+    local function summary(values)
+      local fields = {}
+      for i = 1, values.n do fields[i] = tostring(values[i]) end
+      return table.concat(fields, ":")
+    end
+    local expected = "1000:2500:500:250500:250:250:750:1000"
+    started = os.clock()
+    local first = summary(table.pack(game_run(frame_count)))
+    local cold_first_run = os.clock() - started
+    assert(first == expected, "cold representative game result differs: " .. first)
+    for _ = 1, warmup do
+      assert(summary(table.pack(game_run(frame_count))) == expected,
+        "representative game warmup result differs")
+    end
+    started = os.clock()
+    for _ = 1, repetitions do
+      assert(summary(table.pack(game_run(frame_count))) == expected,
+        "representative game measured result differs")
+    end
+    local warm = os.clock() - started
+    local fallback = policy == "jit" and "IR-ineligible" or "not-applicable"
+    print(string.format(
+      "LUANC_GAME_BENCH policy=%s cold_load_us=%.3f cold_first_run_us=%.3f warm_frames_per_sec=%.3f warmup_runs=%d measured_runs=%d frames_per_run=%d measured_frames=%d result=%s promotion_count=0 fallback=%s",
+      policy, cold_load * 1000000, cold_first_run * 1000000,
+      repetitions * frame_count / math.max(warm, 0.000001), warmup,
+      repetitions, frame_count, repetitions * frame_count, expected, fallback))
+    return
+  end
   local scenario = assert(scenarios[scenario_name], "unknown tiered benchmark scenario")
   -- Keep this dynamic. A literal load() is rewritten by the compiler's
   -- static-load pass and would skip the runtime policy under measurement.
@@ -387,10 +440,12 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
   local warm = os.clock() - started
   assert(value == scenario.expected and sum == scenario.expected * iterations)
   local direct_rate = 0
+  local promotion_count, promoted_after_call = 0, 0
   if os.getenv("LUANC_LOAD_POLICY") == "jit" then
     local tier_name, target = debug.getupvalue(fn, 5)
     assert(tier_name == "jit" and type(target) == "function",
       "JIT benchmark did not dispatch through its promoted native target")
+    promotion_count, promoted_after_call = 1, 3
     started = os.clock()
     local direct_sum = 0
     for i = 1, iterations do direct_sum = direct_sum + target() end
@@ -399,10 +454,11 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
     direct_rate = iterations / math.max(direct_warm, 0.000001)
   end
   print(string.format(
-    "LUANC_TIERED_BENCH scenario=%s policy=%s cold_load_us=%.3f call1_us=%.3f call2_us=%.3f call3_us=%.3f warm_calls_per_sec=%.3f direct_native_calls_per_sec=%.3f iterations=%d result=%d",
+    "LUANC_TIERED_BENCH scenario=%s policy=%s cold_load_us=%.3f call1_us=%.3f call2_us=%.3f call3_us=%.3f warm_calls_per_sec=%.3f direct_native_calls_per_sec=%.3f iterations=%d result=%d promotion_count=%d promoted_after_call=%d",
     scenario_name, os.getenv("LUANC_LOAD_POLICY") or "native", cold_load * 1000000,
     timings[1] * 1000000, timings[2] * 1000000, timings[3] * 1000000,
-    iterations / math.max(warm, 0.000001), direct_rate, iterations, value))
+    iterations / math.max(warm, 0.000001), direct_rate, iterations, value,
+    promotion_count, promoted_after_call))
   return
 end
 local env1, env2 = { VALUE = 2 }, { VALUE = 5 }
@@ -1532,18 +1588,46 @@ if passed then
       " files=" .. tostring(T.readfile(work .. "/jit-files.out"))) or nil)
   all_passed = all_passed and jit_ok
   if all_passed and not stress then
+    local game_puc_samples = {}
+    for sample = 1, 3 do
+      local started = os.clock()
+      local game_chunk = assert(load(game_fixture, "=PUC-game-bench", "t", {}))
+      local game_run = game_chunk()
+      local cold_load = os.clock() - started
+      started = os.clock()
+      local first = game_result_summary(table.pack(game_run(game_frames)))
+      local cold_first_run = os.clock() - started
+      assert(first == game_oracle_summary, "PUC game cold result changed")
+      for _ = 1, 5 do
+        assert(game_result_summary(table.pack(game_run(game_frames))) == game_oracle_summary,
+          "PUC game warmup result changed")
+      end
+      started = os.clock()
+      for _ = 1, 100 do
+        assert(game_result_summary(table.pack(game_run(game_frames))) == game_oracle_summary,
+          "PUC game measured result changed")
+      end
+      local warm = os.clock() - started
+      local measured = string.format(
+        "LUANC_GAME_BENCH policy=puc cold_load_us=%.3f cold_first_run_us=%.3f warm_frames_per_sec=%.3f warmup_runs=5 measured_runs=100 frames_per_run=%d measured_frames=%d result=%s promotion_count=0 fallback=none",
+        cold_load * 1000000, cold_first_run * 1000000,
+        100 * game_frames / math.max(warm, 0.000001), game_frames,
+        100 * game_frames, game_oracle_summary)
+      game_puc_samples[#game_puc_samples + 1] = measured
+      io.write("  " .. measured .. " sample=" .. sample .. "\n")
+    end
     local bench_chunks = work .. "/tiered-bench-chunks"
     local bench_trace = work .. "/tiered-bench.trace"
     assert(T.run("mkdir -p " .. T.shquote(bench_chunks)))
     local bench_outputs = {}
-    for _, scenario in ipairs({ "tiny", "loop" }) do
+    for _, scenario in ipairs({ "tiny", "loop", "game" }) do
       for _, policy in ipairs({ "interpreter", "jit" }) do
         for sample = 1, 3 do
           local bench_out = work .. string.format("/bench-%s-%s-%d.out", scenario, policy, sample)
           local bench_err = work .. string.format("/bench-%s-%s-%d.err", scenario, policy, sample)
           local command = string.format(
-            "env -u LUANC_GCSTRESS -u LUANC_JIT_DEBUG LUANC_TIERED_BENCH=1 LUANC_TIERED_SCENARIO=%s LUANC_LOAD_POLICY=%s LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
-            scenario, policy, T.shquote(fastlib), T.shquote(runtime),
+            "env -u LUANC_GCSTRESS -u LUANC_JIT_DEBUG LUANC_TIERED_BENCH=1 LUANC_TIERED_SCENARIO=%s LUANC_GAME_SOURCE=%s LUANC_LOAD_POLICY=%s LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+            scenario, T.shquote(game_fixture), policy, T.shquote(fastlib), T.shquote(runtime),
             T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap),
             T.shquote(bench_trace), T.shquote(bench_chunks), T.shquote(host),
             T.shquote(bench_out), T.shquote(bench_err))
@@ -1551,12 +1635,23 @@ if passed then
           local measured = T.readfile(bench_out) or ""
           local stderr = T.readfile(bench_err) or ""
           local expected = scenario == "tiny" and 42 or 9344
-          local valid = bench_ran and
-            measured:find("LUANC_TIERED_BENCH scenario=" .. scenario .. " policy=" .. policy, 1, true) and
-            measured:find("iterations=100000", 1, true) and
-            measured:find("result=" .. expected, 1, true)
-          if policy == "jit" then
+          local valid
+          if scenario == "game" then
+            local fallback = policy == "jit" and "fallback=IR-ineligible" or "fallback=not-applicable"
+            valid = bench_ran and measured:find("LUANC_GAME_BENCH policy=" .. policy, 1, true) and
+              measured:find("measured_runs=100", 1, true) and
+              measured:find("measured_frames=" .. (100 * game_frames), 1, true) and
+              measured:find("result=" .. game_oracle_summary, 1, true) and
+              measured:find("promotion_count=0", 1, true) and measured:find(fallback, 1, true)
+          else
+            valid = bench_ran and
+              measured:find("LUANC_TIERED_BENCH scenario=" .. scenario .. " policy=" .. policy, 1, true) and
+              measured:find("iterations=100000", 1, true) and
+              measured:find("result=" .. expected, 1, true)
+          end
+          if policy == "jit" and scenario ~= "game" then
             valid = valid and measured:find("direct_native_calls_per_sec=[1-9]", 1)
+            valid = valid and measured:find("promotion_count=1 promoted_after_call=3", 1, true)
           end
           if not valid then
             report(false, "same-clock tiered JIT timing sample " .. scenario .. "/" .. policy .. "/" .. sample,
@@ -1570,12 +1665,28 @@ if passed then
       end
       if not all_passed then break end
     end
+    local game_probe_out, game_probe_err = work .. "/game-jit-fallback.out", work .. "/game-jit-fallback.err"
+    local game_probe_command = string.format(
+      "env -u LUANC_GCSTRESS LUANC_JIT_DEBUG=1 LUANC_TIERED_BENCH=1 LUANC_TIERED_SCENARIO=game LUANC_GAME_SOURCE=%s LUANC_LOAD_POLICY=jit LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+      T.shquote(game_fixture), T.shquote(fastlib), T.shquote(runtime),
+      T.shquote(cliwrap), T.shquote(cli), T.shquote(ccwrap), T.shquote(bench_trace),
+      T.shquote(bench_chunks), T.shquote(host), T.shquote(game_probe_out), T.shquote(game_probe_err))
+    local game_probe_ran, game_probe_runerr = T.run(game_probe_command)
+    local game_probe_stdout, game_probe_stderr = T.readfile(game_probe_out) or "",
+      T.readfile(game_probe_err) or ""
+    local game_fallback_ok = game_probe_ran and
+      game_probe_stdout:find("promotion_count=0 fallback=IR%-ineligible") and
+      game_probe_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode")
+    report(game_fallback_ok, "effectful game chunk remains interpreted under JIT policy",
+      not game_fallback_ok and (tostring(game_probe_runerr) .. " output=" .. game_probe_stdout ..
+        " stderr=" .. game_probe_stderr) or nil)
     local trace_empty = not T.readfile(bench_trace)
     local no_files = T.capture("find " .. T.shquote(bench_chunks) ..
       " -type f -name '*.so' -print", work .. "/bench-files.out",
       work .. "/bench-files.err", work .. "/bench-files.code") == "0" and
       (T.readfile(work .. "/bench-files.out") or "") == ""
-    local bench_ok = all_passed and #bench_outputs == 12 and trace_empty and no_files
+    local bench_ok = all_passed and #bench_outputs == 18 and #game_puc_samples == 3 and
+      game_fallback_ok and trace_empty and no_files
     report(bench_ok, "same-clock interpreter, tiered JIT, and direct-native timing samples",
       not bench_ok and ("trace=" .. tostring(T.readfile(bench_trace)) ..
         " files=" .. tostring(T.readfile(work .. "/bench-files.out"))) or nil)

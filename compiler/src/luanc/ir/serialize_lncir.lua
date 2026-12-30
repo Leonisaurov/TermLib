@@ -289,12 +289,23 @@ function M.serialize(lowered)
       end
     end
   end
-  for _, block in ipairs(fn.blocks) do
+  for block_index, block in ipairs(fn.blocks) do
     pc_by_block[block.id] = #ins
+    local last_emitted
     for _, i in ipairs(block.instrs) do
       if not open_varargs[i] and not return_calls[i] and not consumed_calls[i] then
         ins[#ins + 1] = { ir = i, block = block }
+        last_emitted = i
       end
+    end
+    local last_op = last_emitted and last_emitted.op
+    local has_explicit_edge = last_op == "JMP" or last_op == "JMPIF" or
+      last_op == "JMPIFNOT" or last_op == "RETURN" or last_op == "TAILCALL"
+    if block.next and block.next ~= fn.blocks[block_index + 1] and not has_explicit_edge then
+      ins[#ins + 1] = {
+        ir = { op = "JMP", target = block.next, line = last_emitted and last_emitted.line },
+        block = block,
+      }
     end
   end
   if #ins == 0 or #ins > 65535 then fail("instruction count is outside supported bounds") end
