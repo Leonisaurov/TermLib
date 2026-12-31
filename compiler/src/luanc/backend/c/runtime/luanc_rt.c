@@ -128,7 +128,9 @@ static void lnc_freeclosure(lnc_state *S, lnc_closure *c) {
 
 /* Weak tables ------------------------------------------------------- */
 
-static lnc_value lnc_table_getcstr(lnc_table *t, const char *key);
+/* Most callers use literal metamethod names. Keep this helper inline so the
+ * compiler can fold their length and hash setup into each call site. */
+static inline lnc_value lnc_table_getcstr(lnc_table *t, const char *key);
 
 /* 0 = strong, 1 = weak keys, 2 = weak values, 3 = ephemeron. */
 static int lnc_table_weakness(lnc_table *t) {
@@ -1922,7 +1924,7 @@ static int lnc_num2buf(lnc_value v, char *buf, size_t sz, size_t *len) {
 /* Metatables                                                         */
 /* ------------------------------------------------------------------ */
 
-static lnc_value lnc_table_getcstr(lnc_table *t, const char *key) {
+static inline lnc_value lnc_table_getcstr(lnc_table *t, const char *key) {
   size_t len;
   uint32_t hash, mask, i;
   if (!t || t->hcap == 0) return lnc_nilv();
