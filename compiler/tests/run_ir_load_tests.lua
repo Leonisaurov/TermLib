@@ -35,7 +35,12 @@ local numeric_sources = {
   idiv = "local a,b = ...; return a // b",
   mod = "local a,b = ...; return a % b",
 }
+local numeric_for_source = "local n=...; local checksum=0; for i=1,n do checksum=(checksum+(i%997)*(i%97))%1000000007 end; return checksum"
 do
+  local numeric_for_oracle = assert(load(numeric_for_source, "=PUC-numeric-for-oracle", "t", {}))
+  assert(numeric_for_oracle(64) == 89440 and numeric_for_oracle(0) == 0 and
+    numeric_for_oracle(3.5) == 14 and numeric_for_oracle("3") == 14,
+    "PUC Lua 5.4.9 numeric-for oracle changed")
   local document_source = assert(T.readfile(document_case.source_path))
   local document_trace_source = assert(T.readfile(document_case.trace_path))
   local document_puc_module = assert(load(document_source, "@termlib/document_indexed.lua", "t", _G))()
@@ -557,8 +562,8 @@ if os.getenv("LUANC_TIERED_BENCH") == "1" then
   local scenarios = {
     tiny = { source = "return 19 + 23", expected = 42 },
     loop = {
-      source = "local i=0; local sum=0; while i < 64 do i=i+1; if i < 33 then sum=sum+i*3 else sum=sum+i*5 end end; return sum",
-      expected = 9344,
+      source = "local n=64; local checksum=0; for i=1,n do checksum=(checksum+(i%997)*(i%97))%1000000007 end; return checksum",
+      expected = 89440,
     },
   }
   local scenario_name = os.getenv("LUANC_TIERED_SCENARIO") or "tiny"
@@ -2261,6 +2266,36 @@ if tier_name ~= nil then
   assert(hot() == 42, "promoted native JIT result differs")
   print("OK tiered IR-to-native promotion")
 end
+do
+  (function()
+    local numeric_for_source = "local n=...; local checksum=0; for i=1,n do checksum=(checksum+(i%997)*(i%97))%1000000007 end; return checksum"
+    local numeric_for = assert(load(numeric_for_source, "=tiered-numeric-for", "t", {}))
+    assert(debug.getinfo(numeric_for).what == "C", "numeric-for source did not load as an LNC closure")
+    if os.getenv("LUANC_LOAD_POLICY") == "jit" then
+      local tier_name, target = debug.getupvalue(numeric_for, 5)
+      assert(tier_name == "jit" and target == nil, "numeric-for promoted before its threshold")
+      assert(numeric_for(64) == 89440, "numeric-for cold IR result differs")
+      tier_name, target = debug.getupvalue(numeric_for, 5)
+      assert(tier_name == "jit" and target == nil and numeric_for(0) == 0,
+        "numeric-for promoted before its third successful call")
+      assert(numeric_for(3.5) == 14, "numeric-for promotion call result differs")
+      tier_name, target = debug.getupvalue(numeric_for, 5)
+      assert(tier_name == "jit" and type(target) == "function",
+        "numeric FORPREP/FORLOOP chunk did not install native code")
+      assert(numeric_for("3") == 14, "promoted numeric-for lost numeric-string limit semantics")
+      local bad_ok = pcall(numeric_for, "not numeric")
+      assert(not bad_ok and numeric_for(64) == 89440,
+        "native numeric-for failure damaged later calls")
+    else
+      assert(numeric_for(64) == 89440 and numeric_for(0) == 0 and
+        numeric_for(3.5) == 14 and numeric_for("3") == 14,
+        "numeric-for loop differs from the PUC Lua oracle")
+      assert(debug.getupvalue(numeric_for, 5) == nil,
+        "interpreter-only numeric-for chunk unexpectedly has a JIT target")
+    end
+    print("OK numeric-for PUC differential and tier policy")
+  end)()
+end
 function lnc_numeric_semantics_test()
   local numeric_policy = os.getenv("LUANC_LOAD_POLICY") or "native"
   local function numeric_chunk(key)
@@ -2514,7 +2549,7 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
           local bench_ran, bench_runerr = T.run(command)
           local measured = T.readfile(bench_out) or ""
           local stderr = T.readfile(bench_err) or ""
-          local expected = scenario == "tiny" and 42 or 9344
+          local expected = scenario == "tiny" and 42 or 89440
           local valid
           if scenario == "game" then
             local fallback = policy == "jit" and "fallback=IR-ineligible" or "fallback=not-applicable"

@@ -6317,9 +6317,9 @@ static int lnc_ir_validate_bytes(const unsigned char *program, size_t len,
 
 /* The tiered JIT slice promotes only a structurally restricted opcode set:
  * numeric/boolean/nil constants, register moves, bounded copies of incoming
- * varargs, arithmetic, comparisons, branches, and exactly one result from
- * every RETURN. Unused string constants may exist in a chunk's pool, but
- * loading one, calls, environment access, tables, and all other operations
+ * varargs, arithmetic, comparisons, validated numeric FORPREP/FORLOOP control
+ * flow, branches, and exactly one result from every RETURN. Unused string
+ * constants may exist in a chunk's pool, but loading one, calls, environment access, tables, and all other operations
  * stay interpreted. Arithmetic still uses the same runtime helpers as the IR
  * evaluator; numeric-string conversion and runtime __add/__sub/etc. methods
  * may therefore be observable. This is not a guarantee that all inputs are
@@ -6366,6 +6366,7 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
     } else if (op == LNC_IR_LOADK || op == LNC_IR_MOVE ||
                op == LNC_IR_VARARGFIXED ||
                (op >= LNC_IR_ADD && op <= LNC_IR_LE) || op == LNC_IR_UNM ||
+               op == LNC_IR_FORPREP || op == LNC_IR_FORLOOP ||
                op == LNC_IR_JMP || op == LNC_IR_JMPIF ||
                op == LNC_IR_JMPIFNOT || op == LNC_IR_SCRUB) {
       continue;

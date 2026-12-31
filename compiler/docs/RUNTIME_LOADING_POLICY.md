@@ -129,7 +129,8 @@ The direct x86-64/AArch64 backends emit `LNCJIT1`; the C runtime reuses
 ownership. `LNC_LOAD_JIT` first follows the embedded fast frontend's LNCIR1
 loader. For a structurally restricted subset (numeric/boolean/nil constants,
 register moves, bounded fixed-count copies of incoming varargs,
-arithmetic/comparison, branches, and exactly one fixed result), the
+arithmetic/comparison, validated numeric `FORPREP`/`FORLOOP` pairs, branches,
+and exactly one fixed result), the
 returned closure interprets its first three calls. On the third completed
 call it asks the in-process fast frontend for an architecture-matched
 `LNCJIT1`, validates/installs it into that state, and retains the opened
