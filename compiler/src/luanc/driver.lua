@@ -200,12 +200,18 @@ function M.compile_project(entry_source, entry_name, opts)
   -- Reproducible artifact cache: the key covers everything that can
   -- change the executable, and the module graph is fully known here.
   local cache, cachekey
-  if opts.cache then
+  -- A Raylib executable depends on an externally installed third-party
+  -- header/library that the portable cache cannot fingerprint. Require the
+  -- caller's stable identity before caching the whole executable.
+  local raylib_cache_id = opts.raylib and os.getenv("LUANC_RAYLIB_ID") or nil
+  if opts.cache and (not opts.raylib or (raylib_cache_id and raylib_cache_id ~= "")) then
     cache = require("luanc.cache")
     local optimize = opts.optimize or 1
-    local parts = { "luanc", M.VERSION, mode, optimize,
+    local parts = { "luanc", M.VERSION, mode, optimize, opts.raylib and "raylib-v1" or "no-raylib",
       opts.cc or os.getenv("CC") or "cc",
-      opts.cflags or os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe" }
+      opts.cflags or os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe",
+      opts.raylib and (os.getenv("LUANC_RAYLIB_LDFLAGS") or "-lraylib") or "",
+      raylib_cache_id or "" }
     -- Linker-only build choices are not necessarily present in CFLAGS. The
     -- backend supplies a stable platform-specific marker so experimental
     -- section-GC executables cannot alias the ordinary whole-artifact cache.
@@ -226,6 +232,10 @@ function M.compile_project(entry_source, entry_name, opts)
           parts[#parts + 1] = s
         end
       end
+    end
+    if opts.raylib then
+      local f = io.open(emitmod.runtime_dir .. "/luanc_raylib.c", "rb")
+      if f then parts[#parts + 1] = f:read("*a"); f:close() end
     end
     for _, m in ipairs(modules) do
       parts[#parts + 1] = m.name
@@ -353,6 +363,7 @@ function M.compile_manifest(path, opts)
     extra_modules = extras,
     cc = opts.cc,
     cflags = opts.cflags,
+    raylib = opts.raylib,
   }
   if o.emit == "exe" and not o.cache then o.cache = false end
   if o.emit ~= "exe" then o.cache = false end

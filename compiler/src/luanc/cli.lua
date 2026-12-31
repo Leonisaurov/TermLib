@@ -30,6 +30,7 @@ local function usage()
     "  --message-style=detailed|reference  error message format (default detailed)",
     "  --load-chunk          compile a load() chunk: wraps the source as a function",
     "                        body and reports errors like the reference load()",
+    "  --raylib              link the opt-in strict-AOT Raylib window bridge (-lraylib)",
     "  --no-cache            do not reuse any cached artifact",
     "  -O0 | -O1 | -O2       optimization level (default -O1)",
     "",
@@ -96,6 +97,8 @@ local function parse_args(argv, start)
       opts.keep = true
     elseif a == "--load-chunk" then
       opts.load_chunk = true
+    elseif a == "--raylib" then
+      opts.raylib = true
     elseif a == "--no-cache" then
       opts.no_cache = true
     elseif a:match("^%-O%d$") then

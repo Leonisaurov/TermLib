@@ -89,6 +89,16 @@ local function experimental_ir_flag(mode, cflags)
   return cflags
 end
 
+local function raylib_settings(opts)
+  if not (opts and opts.raylib) then return "", "" end
+  if (opts.mode or "strict") ~= "strict" or opts.shared then
+    error("--raylib is supported only for strict AOT executables", 0)
+  end
+  local ccflags = " -DLNC_WITH_RAYLIB=1"
+  local ldflags = os.getenv("LUANC_RAYLIB_LDFLAGS") or "-lraylib"
+  return ccflags, ldflags
+end
+
 -- Opt-in dead-section experiment for strict AOT. Keep the compile flags and
 -- linker choice together so runtime/unit object cache keys and the whole
 -- artifact cache can distinguish this build from the default. Dynamic mode
@@ -134,6 +144,8 @@ function M.build_units(units, opts)
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
   cflags = experimental_ir_flag(opts.mode, cflags)
+  local raylib_cflags, raylib_ldflags = raylib_settings(opts)
+  cflags = cflags .. raylib_cflags
   local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)
   cflags = cflags .. section_cflags
   -- A Native Dynamic host carries the loader and resolves loaded modules'
@@ -160,7 +172,7 @@ function M.build_units(units, opts)
 
   local function compile_object(keyparts, src, tag, extra)
     local obj = dir .. "/" .. tag .. ".o"
-    local key = cache and cache.key(keyparts) or nil
+    local key = cache and keyparts and cache.key(keyparts) or nil
     if key then
       local hit = cache.fetch(key, "object")
       if hit and copyfile(hit, obj) then return obj end
@@ -195,6 +207,14 @@ function M.build_units(units, opts)
       cache and { "luanc-unit-object", u.code, get_hdrsig(), cc, opt, cflags, extra } or nil,
       src, "unit" .. (i - 1), extra)
   end
+  if opts.raylib then
+    -- Do not retain this object across third-party Raylib header/library
+    -- changes; the core build cache has no portable dependency scanner for
+    -- external headers.
+    objects[#objects + 1] = compile_object(
+      nil,
+      runtime .. "/luanc_raylib.c", "luanc_raylib", "")
+  end
 
   local quoted = {}
   for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
@@ -215,8 +235,8 @@ function M.build_units(units, opts)
       shquote(output), table.concat(quoted, " "))
   else
     local export = opts.mode == "dynamic" and " -rdynamic" or ""
-    link = string.format("%s %s %s%s%s -o %s %s -lm", cc, opt, cflags, export, section_ldflags,
-      shquote(output), table.concat(quoted, " "))
+    link = string.format("%s %s %s%s%s -o %s %s -lm %s", cc, opt, cflags, export, section_ldflags,
+      shquote(output), table.concat(quoted, " "), raylib_ldflags)
   end
   -- Kept in the build directory (removed on success) so a failing link can
   -- be inspected exactly as it was executed.
@@ -246,6 +266,8 @@ function M.build(code, opts)
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
   cflags = experimental_ir_flag(opts.mode, cflags or "")
+  local raylib_cflags, raylib_ldflags = raylib_settings(opts)
+  cflags = (cflags or "") .. raylib_cflags
   local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)
   cflags = (cflags or "") .. section_cflags
   -- Native Dynamic host: loader compiled in, runtime symbols exported for
@@ -262,8 +284,10 @@ function M.build(code, opts)
   parts[#parts + 1] = shquote(runtime .. "/luanc_lib.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_co.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_pattern.c")
+  if opts.raylib then parts[#parts + 1] = shquote(runtime .. "/luanc_raylib.c") end
   if section_ldflags ~= "" then parts[#parts + 1] = section_ldflags end
   parts[#parts + 1] = "-lm"
+  if raylib_ldflags ~= "" then parts[#parts + 1] = raylib_ldflags end
   if opts.mode == "dynamic" then parts[#parts + 1] = "-rdynamic" end
   local cmd = table.concat(parts, " ")
   local ok, code2 = run(cmd)

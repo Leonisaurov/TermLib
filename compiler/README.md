@@ -188,6 +188,10 @@ Today `strict` and `dynamic` are implemented; `bundle` and `compat` are
 accepted by the option parser and documented as pending, never silently
 downgraded.
 
+The opt-in link-time Raylib bridge is described in
+[`docs/RAYLIB_BRIDGE.md`](docs/RAYLIB_BRIDGE.md). It is a small strict-AOT
+binding, not a general Lua C API or dynamic module system.
+
 ## Design principles
 
 1. The user writes conventional Lua 5.4. No required annotations.

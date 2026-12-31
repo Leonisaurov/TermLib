@@ -1,0 +1,70 @@
+name: LuaNC Raylib bridge
+
+on:
+  push:
+    branches: [feat/luanc-raylib-bridge]
+
+jobs:
+  raylib-x11:
+    name: Raylib 5.5 link-time bridge (Xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host graphics build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev \
+            libglx-mesa0 xvfb xdotool
+      - name: Build the official PUC Lua 5.4.9 tool
+        run: |
+          set -eu
+          curl -fsSLO https://www.lua.org/ftp/lua-5.4.9.tar.gz
+          echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum -c -
+          tar -xzf lua-5.4.9.tar.gz
+          make -C lua-5.4.9 -j2 posix
+          echo "$PWD/lua-5.4.9/src" >> "$GITHUB_PATH"
+          lua -v
+      - name: Fetch and build pinned Raylib 5.5
+        run: |
+          set -eu
+          curl -fsSL -o raylib.tar.gz \
+            https://github.com/raysan5/raylib/archive/c1ab645ca298a2801097931d1079b10ff7eb9df8.tar.gz
+          echo 'be3443c3fb97f7cbd18ae3f0ea2a73e6c1486128df33b639dce7e44070fc285d  raylib.tar.gz' | sha256sum -c -
+          mkdir raylib-src
+          tar -xzf raylib.tar.gz -C raylib-src --strip-components=1
+          make -C raylib-src/src PLATFORM=PLATFORM_DESKTOP RAYLIB_LIBTYPE=STATIC
+          test -s raylib-src/src/libraylib.a
+      - name: Check bridge C against the pinned upstream header
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror \
+            -I compiler/src/luanc/backend/c/runtime -I raylib-src/src \
+            -c compiler/src/luanc/backend/c/runtime/luanc_raylib.c \
+            -o "$RUNNER_TEMP/luanc_raylib.o"
+      - name: Compile strict default and explicit Raylib executables
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/luanc-raylib"
+          printf 'print("DEFAULT_STRICT_OK")\n' > "$RUNNER_TEMP/luanc-raylib/default.lua"
+          lua compiler/tools/luanc.lua compile "$RUNNER_TEMP/luanc-raylib/default.lua" \
+            --aot=strict --no-cache -o "$RUNNER_TEMP/luanc-raylib/default"
+          nm "$RUNNER_TEMP/luanc-raylib/default" | grep -Fq 'lnc_callmain'
+          if nm "$RUNNER_TEMP/luanc-raylib/default" | grep -Fq 'InitWindow'; then
+            echo 'default executable unexpectedly links Raylib' >&2; exit 1
+          fi
+          LUANC_CFLAGS="-I$PWD/raylib-src/src -L$PWD/raylib-src/src" \
+          LUANC_RAYLIB_LDFLAGS="-L$PWD/raylib-src/src -lraylib -lGL -lm -lpthread -ldl -lrt -lX11" \
+            lua compiler/tools/luanc.lua compile compiler/tests/raylib_window.lua \
+              --aot=strict --raylib --root compiler/tests --no-cache \
+              -o "$RUNNER_TEMP/luanc-raylib/window"
+          nm "$RUNNER_TEMP/luanc-raylib/window" | grep -Fq 'InitWindow'
+          "$RUNNER_TEMP/luanc-raylib/default"
+          if lua compiler/tools/luanc.lua compile "$RUNNER_TEMP/luanc-raylib/default.lua" \
+              --aot=dynamic --raylib --no-cache -o "$RUNNER_TEMP/luanc-raylib/invalid" \
+              >"$RUNNER_TEMP/luanc-raylib/invalid.log" 2>&1; then
+            echo 'dynamic mode unexpectedly accepted --raylib' >&2; exit 1
+          fi
+          grep -F 'supported only for strict AOT executables' "$RUNNER_TEMP/luanc-raylib/invalid.log"
+      - name: Run a real Raylib frame and injected SPACE event
+        run: compiler/tests/raylib_window.sh "$RUNNER_TEMP/luanc-raylib/window" "$RUNNER_TEMP/raylib.log"
