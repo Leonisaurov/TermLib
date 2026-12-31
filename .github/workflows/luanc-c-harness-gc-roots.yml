@@ -2,7 +2,7 @@ name: luanc-c-harness-gc-roots
 
 on:
   push:
-    branches: [feat/luanc-c-harness-gc-roots]
+    branches: [feat/luanc-c-harness-gc-roots, feat/luanc-raylib-bridge]
 
 permissions:
   contents: read
@@ -43,3 +43,12 @@ jobs:
         env:
           LUA: lua
         run: lua compiler/tools/aot_audit.lua
+      - name: Check integer modulo differential and const metadata warnings
+        run: |
+          set -eu
+          LUA=lua CC=cc lua compiler/tests/run_differential.lua integer_modulo
+          LUANC_CFLAGS=-Werror=discarded-qualifiers LUA=lua CC=cc \
+            lua compiler/tools/luanc.lua compile compiler/tests/const_metadata_smoke.lua \
+              --root compiler/tests --aot=strict --no-cache \
+              -o "$RUNNER_TEMP/const-metadata-smoke"
+          test "$("$RUNNER_TEMP/const-metadata-smoke")" = 42

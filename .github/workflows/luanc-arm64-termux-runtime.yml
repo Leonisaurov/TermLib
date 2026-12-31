@@ -2,7 +2,7 @@ name: luanc-arm64-termux-runtime
 
 on:
   push:
-    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows, feat/luanc-real-project-workload, feat/luanc-ir-runtime-open-results, feat/luanc-indexed-document-ir-len]
+    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows, feat/luanc-real-project-workload, feat/luanc-ir-runtime-open-results, feat/luanc-indexed-document-ir-len, feat/luanc-raylib-bridge]
 
 permissions:
   contents: read
@@ -106,6 +106,13 @@ jobs:
           "$runtime" run --arch aarch64 --backend proot -- bash -lc '
             set -eu
             cd /host
+            mkdir -p /host/.tmp
+            LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_differential.lua integer_modulo
+            LUANC_CFLAGS=-Werror=discarded-qualifiers LUA=lua5.4 CC=clang \
+              lua5.4 compiler/tools/luanc.lua compile compiler/tests/const_metadata_smoke.lua \
+                --root compiler/tests --aot=strict --no-cache \
+                -o /host/.tmp/const-metadata-smoke
+            test "$(/host/.tmp/const-metadata-smoke)" = 42
             CC=clang LUA=lua5.4 lua5.4 compiler/tools/aot_audit.lua
           '
       - name: Build and qualify installable ARM64 Bionic distribution
