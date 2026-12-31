@@ -18,6 +18,7 @@ local function one_trace()
   assert(d:line_of_offset(10) == 2, "line offset mismatch")
   local found = assert(d:find_plain("BETA", 0), "probe not found")
   assert(d:text():sub(found + 1, found + 4) == "BETA", "probe text mismatch")
+  assert(d:line_col(10) == 2, "edited offset line/column mismatch")
 
   local compacted_before = d:text()
   d:compact{ window_bytes = 4096, max_segment_bytes = 16384 }
@@ -28,11 +29,19 @@ local function one_trace()
   assert(d:undo(), "second undo missing")
   assert(d:redo() and d:text() == expected_after_replace, "redo mismatch")
   assert(d:text() ~= initial, "redo failed to reapply edit")
+  -- Keep both historical roots live across a full collection. They must still
+  -- restore exact byte strings and offsets after later edits/compaction.
+  collectgarbage("collect")
   d:restore(root1)
   local expected1 = "alpha!\n\r\nbeta\nγamma"
   assert(d:text() == expected1, "checkpoint restore mismatch")
+  assert(d:line_of_offset(10) == 3 and d:line_col(10) == 3,
+    "checkpoint restored offset mismatch")
+  collectgarbage("collect")
   d:restore(root0)
   assert(d:text() == initial, "original checkpoint restore mismatch")
+  assert(d:line_of_offset(8) == 2 and d:line_col(8) == 2,
+    "original checkpoint restored offset mismatch")
   d:insert(#initial, "\n終")
   expected = initial .. "\n終"
   assert(d:text() == expected and d:line_count() == 4, "unicode/CRLF final mismatch")

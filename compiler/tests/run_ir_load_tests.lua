@@ -43,7 +43,8 @@ do
   local document_puc_trace = assert(load(document_trace_source,
     "@ir_document_indexed_trace.lua", "t", document_puc_env))()
   document_case.summary = document_puc_trace(3)
-  assert(document_case.summary == "iterations=3;checksum=270;final_bytes=22;lines=4;nodes=2;lua_heap_estimate=2336",
+  document_case.stress_summary = document_puc_trace(1)
+  assert(document_case.summary == "iterations=3;checksum=270;final_bytes=22;lines=4;nodes=2;lua_heap_estimate=2416",
     "PUC Lua 5.4.9 indexed-document trace oracle changed: " .. document_case.summary)
   local close_source = assert(T.readfile(document_case.close_path))
   local a, b, c, d = assert(load(close_source, "@ir_len_for_close.lua", "t", _G))()
@@ -743,7 +744,31 @@ local function runtime_load(code, name, mode, env)
 end
 do
   if os.getenv("LUANC_IR_RUN_GCSTRESS") == "1" then
-    print("LNC_DOCUMENT_INDEXED_STRESS skipped full project trace; focused LEN/FOR/CLOSE stress continues")
+    local document_path = assert(os.getenv("LUANC_IR_DOCUMENT_SOURCE"),
+      "indexed document source path was not passed to generated host")
+    local file = assert(io.open(document_path, "rb"))
+    local source = file:read("*a")
+    file:close()
+    local chunk, err = runtime_load(source, "@termlib/document_indexed.lua", "t", _G)
+    assert(chunk, err)
+    assert(debug.getinfo(chunk).what == "C", "indexed document stress module is not interpreter-loaded")
+    local module = chunk()
+    local trace_path = assert(os.getenv("LUANC_IR_DOCUMENT_TRACE_SOURCE"))
+    file = assert(io.open(trace_path, "rb"))
+    local trace_source = file:read("*a")
+    file:close()
+    local old_document = DOC_DOCUMENT
+    DOC_DOCUMENT = module
+    local trace_chunk = assert(runtime_load(trace_source, "@ir_document_indexed_trace.lua", "t", _G))
+    assert(debug.getinfo(trace_chunk).what == "C", "indexed document stress trace is not interpreter-loaded")
+    local trace = trace_chunk()
+    assert(debug.getinfo(trace).what == "C", "indexed document stress function is not interpreter-loaded")
+    local summary = trace(1)
+    DOC_DOCUMENT = old_document
+    assert(summary == os.getenv("LUANC_IR_DOCUMENT_STRESS_EXPECTED"),
+      "indexed document forced-GC trace differs from PUC: " .. tostring(summary))
+    print("LNC_DOCUMENT_INDEXED_STRESS policy=" .. tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") ..
+      " " .. summary .. " persistent=1 checkpoints=2 gc=explicit+forced module=C trace=C")
   else
   local document_path = assert(os.getenv("LUANC_IR_DOCUMENT_SOURCE"),
     "indexed document source path was not passed to generated host")
@@ -2318,20 +2343,26 @@ elapsed("generated host build", phase)
 
 local trace = work .. "/compiler.trace"
 local cliwrap, ccwrap = work .. "/luanc-wrapper", work .. "/cc-wrapper"
+assert(T.run("mkdir -p " .. T.shquote(work .. "/chunks")))
 local runtime_source = os.getenv("LUANC_IR_TEST_SOURCE") or
   "ANSWER = VALUE + 1; if VALUE < 4 then return ANSWER * 3, -9007199254740993 // 3 else return 7, -9007199254740993 // 3 end"
 T.writefile(cliwrap, "#!/bin/sh\necho cli >> \"$LUANC_TRACE\"\nexec \"$LUANC_REAL\" \"$@\"\n")
 T.writefile(ccwrap, "#!/bin/sh\necho cc >> \"$LUANC_TRACE\"\nexec cc \"$@\"\n")
 T.run("chmod +x " .. T.shquote(cliwrap) .. " " .. T.shquote(ccwrap))
-local stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
-local document_marker = stress and
-  "LNC_DOCUMENT_INDEXED_STRESS skipped full project trace; focused LEN/FOR/CLOSE stress continues" or
+document_case.stress = os.getenv("LUANC_IR_RUN_GCSTRESS") == "1"
+document_case.marker_for = function(policy)
+  return document_case.stress and ("LNC_DOCUMENT_INDEXED_STRESS policy=" .. policy .. " " .. document_case.stress_summary ..
+    " persistent=1 checkpoints=2 gc=explicit+forced module=C trace=C") or
+    ("LNC_DOCUMENT_INDEXED_RESULT policy=" .. policy .. " " .. document_case.summary .. " module=C trace=C")
+end
+local document_marker = document_case.stress and document_case.marker_for("interpreter") or
   ("LNC_DOCUMENT_INDEXED_RESULT policy=interpreter " .. document_case.summary .. " module=C trace=C")
-local gc_env = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+local gc_env = document_case.stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
+local run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_DOCUMENT_STRESS_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=interpreter LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
   gc_env, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary),
   project_requests,
   T.shquote(document_case.source_path), T.shquote(document_case.trace_path), T.shquote(document_case.summary),
+  T.shquote(document_case.stress_summary),
   T.shquote(document_case.close_path), T.shquote(document_case.close_summary),
   T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
   T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
@@ -2398,10 +2429,11 @@ if passed then
   T.writefile(jit_wrapper, '#!/bin/sh\necho cli >> "$LUANC_TRACE"\nexec "$LUANC_REAL" "$@"\n')
   T.writefile(jit_cc_wrapper, '#!/bin/sh\necho cc >> "$LUANC_TRACE"\nexec cc "$@"\n')
   T.run("chmod +x " .. T.shquote(jit_wrapper) .. " " .. T.shquote(jit_cc_wrapper))
-  local jit_gc = stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
-local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
+  local jit_gc = document_case.stress and "LUANC_GCSTRESS=1 " or "env -u LUANC_GCSTRESS "
+local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXPECTED=%s LUANC_IR_PROJECT_REQUESTS=%d LUANC_IR_DOCUMENT_SOURCE=%s LUANC_IR_DOCUMENT_TRACE_SOURCE=%s LUANC_IR_DOCUMENT_EXPECTED=%s LUANC_IR_DOCUMENT_STRESS_EXPECTED=%s LUANC_IR_CLOSE_SOURCE=%s LUANC_IR_CLOSE_EXPECTED=%s LUANC_IR_TEST_SOURCE=%s LUANC_EVENT_SOURCE=%s LUANC_MIXED_HELPER_SOURCE=%s LUANC_MIXED_OUTER_SOURCE=%s LUANC_NUMERIC_SOURCE_add=%s LUANC_NUMERIC_SOURCE_div=%s LUANC_NUMERIC_SOURCE_idiv=%s LUANC_NUMERIC_SOURCE_mod=%s LUANC_LOAD_POLICY=jit LUANC_JIT_DEBUG=1 LUANC_FASTLIB=%s LUANC_RUNTIME_DIR=%s LUANC_BIN=%s LUANC_REAL=%s CC=%s LUANC_TRACE=%s LUANC_DYNCACHE=%s %s >%s 2>%s",
     jit_gc, T.shquote(project_source_path or ""), T.shquote(project_oracle_summary), project_requests,
     T.shquote(document_case.source_path), T.shquote(document_case.trace_path), T.shquote(document_case.summary),
+    T.shquote(document_case.stress_summary),
     T.shquote(document_case.close_path), T.shquote(document_case.close_summary),
     T.shquote(runtime_source), T.shquote(event_fixture), T.shquote(mixed.helper_source),
     T.shquote(mixed.outer_source), T.shquote(numeric_sources.add), T.shquote(numeric_sources.div),
@@ -2418,7 +2450,7 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
   local jit_no_chunk_so = jit_find_code == "0" and (T.readfile(work .. "/jit-files.out") or "") == ""
   local jit_ok = jit_ran and
     (not project_source_path or jit_stdout:find("LNC_OWNER_PROJECT_RESULT policy=jit " .. project_oracle_summary, 1, true)) and
-    jit_stdout:find(stress and document_marker or
+    jit_stdout:find(document_case.stress and document_case.marker_for("jit") or
       ("LNC_DOCUMENT_INDEXED_RESULT policy=jit " .. document_case.summary .. " module=C trace=C"), 1, true) and
     jit_stdout:find("LNC_LEN_FOR_CLOSE_RESULT policy=jit values=" .. document_case.close_summary .. " closure=C", 1, true) and
     jit_stdout:find("OK tiered IR%-to%-native promotion") and
@@ -2434,7 +2466,7 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
       " files=" .. tostring(T.readfile(work .. "/jit-files.out"))) or nil)
   if jit_ok then emit_project_result(jit_stdout) end
   all_passed = all_passed and jit_ok
-  if all_passed and not stress then
+  if all_passed and not document_case.stress then
     local game_puc_samples = {}
     for sample = 1, 3 do
       local started = os.clock()
