@@ -759,13 +759,17 @@ if os.getenv("LUANC_IR_NESTED_ONLY") == "1" then
   local left, right = make(10), make(30)
   assert(debug.getinfo(left).what == "C" and debug.getinfo(right).what == "C",
     "escaping child closures are not interpreter closures")
+  for _, closure in ipairs({ factory_chunk, make, left, right }) do
+    assert(debug.getupvalue(closure, 5) == nil,
+      "nested closure unexpectedly promoted to the native JIT tier")
+  end
   collectgarbage("collect")
   local values = table.pack(left(2), right(5), left(3))
   local summary = table.concat({tostring(values[1]), tostring(values[2]), tostring(values[3])}, ":")
   assert(summary == "12:35:15", "nested-only closure trace differs: " .. summary)
   print("LNC_NESTED_ONLY policy=" .. tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") ..
     " forced_gc=" .. tostring(os.getenv("LUANC_GCSTRESS") == "1") ..
-    " closures=C values=" .. summary)
+    " closures=C values=" .. summary .. " promotion=none")
   io.stdout:flush()
   return
 end
@@ -2527,6 +2531,98 @@ if passed then
   io.write("numeric PUC 5.4.9 / generated host interpreter: overflow wrap, coercion, zero-divisor, metamethod and call-window cases matched\n")
   io.write("indexed document PUC 5.4.9 / generated host interpreter: " .. document_case.summary .. " module=C trace=C\n")
   io.write("PUC Lua 5.4.9 / generated host interpreter LEN/FOR/CLOSE: " .. document_case.close_summary .. " closure=C\n")
+end
+do
+local nested_policy_passed = false
+if passed then
+  nested_policy_passed = true
+  for _, policy in ipairs({ "interpreter", "jit" }) do
+    local nested_trace = work .. "/nested-" .. policy .. ".trace"
+    local nested_cache = work .. "/nested-" .. policy .. "-chunks"
+    local nested_out = work .. "/nested-" .. policy .. ".out"
+    local nested_err = work .. "/nested-" .. policy .. ".err"
+    local nested_env = table.concat({"env LUANC_GCSTRESS=1 LUANC_IR_NESTED_ONLY=1",
+      "LUANC_IR_TEST_SOURCE=" .. T.shquote(runtime_source),
+      "LUANC_LOAD_POLICY=" .. policy,
+      "LUANC_FASTLIB=" .. T.shquote(fastlib),
+      "LUANC_RUNTIME_DIR=" .. T.shquote(runtime),
+      "LUANC_BIN=" .. T.shquote(cliwrap), "LUANC_REAL=" .. T.shquote(cli),
+      "CC=" .. T.shquote(ccwrap), "LUANC_TRACE=" .. T.shquote(nested_trace),
+      "LUANC_DYNCACHE=" .. T.shquote(nested_cache), T.shquote(host),
+      ">" .. T.shquote(nested_out), "2>" .. T.shquote(nested_err)}, " ")
+    local nested_ran, nested_why = T.run(nested_env)
+    local nested_output = T.readfile(nested_out) or ""
+    local no_compiler_trace = T.readfile(nested_trace) == nil
+    local no_native_cache = true
+    local nested_files = io.popen("find " .. T.shquote(nested_cache) .. " -type f -name '*.so' -print 2>/dev/null")
+    if nested_files then no_native_cache = nested_files:read("*a") == ""; nested_files:close() end
+    local nested_marker = "LNC_NESTED_ONLY policy=" .. policy ..
+      " forced_gc=true closures=C values=12:35:15 promotion=none"
+    local nested_ok = nested_ran and nested_output:find(nested_marker, 1, true) and
+      no_compiler_trace and no_native_cache
+    nested_policy_passed = nested_policy_passed and nested_ok
+    report(nested_ok, "escaping closures remain interpreted under forced GC (" .. policy .. ")",
+      not nested_ok and (tostring(nested_why) .. ":" .. nested_output .. tostring(T.readfile(nested_err)) ..
+        " trace=" .. tostring(T.readfile(nested_trace))) or nil)
+    if nested_ok then io.write(nested_output) end
+  end
+end
+local pregen_passed = false
+if passed then
+  local compile_ir = require("luanc.backend." .. fast_target .. ".fastlib")
+  local module_ir, module_ir_err = compile_ir("load-ir", T.readfile(document_case.source_path),
+    "@termlib/document_indexed.lua", 1)
+  local trace_ir, trace_ir_err = compile_ir("load-ir", T.readfile(document_case.trace_path),
+    "@ir_document_indexed_trace.lua", 1)
+  local pregen_src = root .. "/tests/dynamic/ir_document_pregen_harness.c"
+  local pregen_runtime = work .. "/ir-document-pregen"
+  local pregen_build = work .. "/ir-document-pregen-build.out"
+  local pregen_build_err = work .. "/ir-document-pregen-build.err"
+  local pregen_module = work .. "/document_indexed.lncir"
+  local pregen_trace = work .. "/document_trace.lncir"
+  local pregen_expected = document_case.stress_summary
+  local cc = os.getenv("CC") or "cc"
+  local pregen_built, pregen_build_why = false, "LNCIR1 generation failed"
+  if module_ir and trace_ir then
+    T.writefile(pregen_module, module_ir)
+    T.writefile(pregen_trace, trace_ir)
+    pregen_built, pregen_build_why = T.run(table.concat({T.shquote(cc),
+      "-std=c99 -D_GNU_SOURCE -O0 -g -DLNC_DYNAMIC=1 -DLNC_EXPERIMENTAL_IR_INTERP=1",
+      "-I" .. T.shquote(runtime), T.shquote(pregen_src),
+      T.shquote(runtime .. "/luanc_rt.c"), T.shquote(runtime .. "/luanc_lib.c"),
+      T.shquote(runtime .. "/luanc_co.c"), T.shquote(runtime .. "/luanc_pattern.c"),
+      "-lm -ldl -o", T.shquote(pregen_runtime), " >", T.shquote(pregen_build), "2>", T.shquote(pregen_build_err)}, " "))
+  else
+    pregen_build_why = "module: " .. tostring(module_ir_err) .. "; trace: " .. tostring(trace_ir_err)
+  end
+  local pregen_normal_out, pregen_normal_err = work .. "/pregen-normal.out", work .. "/pregen-normal.err"
+  local pregen_stress_out, pregen_stress_err = work .. "/pregen-stress.out", work .. "/pregen-stress.err"
+  local pregen_args = table.concat({T.shquote(pregen_runtime), T.shquote(pregen_module),
+    T.shquote(pregen_trace), T.shquote(pregen_expected)}, " ")
+  local pregen_normal_ran, pregen_normal_why = false, "IR generation or harness build failed"
+  local pregen_stress_ran, pregen_stress_why = false, "IR generation or harness build failed"
+  if pregen_built then
+    pregen_normal_ran, pregen_normal_why = T.run("env -u LUANC_GCSTRESS LUANC_GCSTATS=1 " ..
+      pregen_args .. " >" .. T.shquote(pregen_normal_out) .. " 2>" .. T.shquote(pregen_normal_err))
+    pregen_stress_ran, pregen_stress_why = T.run("env LUANC_GCSTRESS=1 LUANC_GCSTATS=1 " ..
+      pregen_args .. " >" .. T.shquote(pregen_stress_out) .. " 2>" .. T.shquote(pregen_stress_err))
+  end
+  local pregen_normal_text = T.readfile(pregen_normal_out) or ""
+  local pregen_stress_text = T.readfile(pregen_stress_out) or ""
+  local pregen_marker = "LNC_PREGENERATED_DOCUMENT_STRESS " .. pregen_expected .. " module=C trace=C"
+  pregen_passed = pregen_built and pregen_normal_ran and pregen_stress_ran and
+    pregen_normal_text:find(pregen_marker, 1, true) and pregen_stress_text:find(pregen_marker, 1, true)
+  report(pregen_passed, "pre-generated LNCIR1 document runtime under normal and forced GC",
+    not pregen_passed and ("frontend=" .. tostring(module_ir_err or trace_ir_err) ..
+      " build=" .. tostring(pregen_build_why) .. ":" .. tostring(T.readfile(pregen_build_err) or pregen_build_err) ..
+      " normal=" .. tostring(pregen_normal_why) .. ":" .. pregen_normal_text .. tostring(T.readfile(pregen_normal_err)) ..
+      " stress=" .. tostring(pregen_stress_why) .. ":" .. pregen_stress_text .. tostring(T.readfile(pregen_stress_err))) or nil)
+  if pregen_passed then
+    io.write("pre-generated document normal: " .. pregen_normal_text)
+    io.write("pre-generated document forced-GC: " .. pregen_stress_text)
+  end
+end
+passed = passed and nested_policy_passed and pregen_passed
 end
 if passed then
   local all_passed = passed
