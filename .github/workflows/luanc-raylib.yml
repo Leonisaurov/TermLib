@@ -25,7 +25,7 @@ jobs:
           tar -xzf lua-5.4.9.tar.gz
           make -C lua-5.4.9 -j2 posix
           echo "$PWD/lua-5.4.9/src" >> "$GITHUB_PATH"
-          lua -v
+          "$PWD/lua-5.4.9/src/lua" -v
       - name: Fetch and build pinned Raylib 5.5
         run: |
           set -eu
