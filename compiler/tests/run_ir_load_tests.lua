@@ -827,8 +827,14 @@ if project_path and project_path ~= "" then
   file:close()
   local project_env = { print = function() end, setmetatable = setmetatable }
   local project_load_started = os.clock()
+  if os.getenv("LUANC_IR_TRACE_JIT_REJECTIONS") == "1" then
+    io.stderr:write("LNC_JIT_SCOPE_BEGIN LuaWebFramework/request.lua\n")
+  end
   local project_loader, project_error = runtime_load(project_source,
     "@LuaWebFramework/request.lua", "t", project_env)
+  if os.getenv("LUANC_IR_TRACE_JIT_REJECTIONS") == "1" then
+    io.stderr:write("LNC_JIT_SCOPE_END LuaWebFramework/request.lua\n")
+  end
   assert(project_loader, project_error)
   assert(debug.getinfo(project_loader).what == "C",
     "LuaWebFramework request module did not use the IR interpreter")
@@ -2479,6 +2485,20 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
   local jit_ran, jit_runerr = T.run(jit_run)
   elapsed("generated tiered-JIT runtime", phase)
   local jit_stdout, jit_stderr = T.readfile(jit_out) or "", T.readfile(jit_err) or ""
+  LNC_PROJECT_JIT_DIAGNOSTICS = ""
+  if os.getenv("LUANC_IR_TRACE_JIT_REJECTIONS") == "1" then
+    LNC_PROJECT_REJECTION_BEGIN = "LNC_JIT_SCOPE_BEGIN LuaWebFramework/request.lua\n"
+    LNC_PROJECT_REJECTION_END = "LNC_JIT_SCOPE_END LuaWebFramework/request.lua"
+    LNC_PROJECT_REJECTION_BEGIN_AT = jit_stderr:find(LNC_PROJECT_REJECTION_BEGIN, 1, true)
+    LNC_PROJECT_REJECTION_END_AT = LNC_PROJECT_REJECTION_BEGIN_AT and
+      jit_stderr:find(LNC_PROJECT_REJECTION_END, LNC_PROJECT_REJECTION_BEGIN_AT + #LNC_PROJECT_REJECTION_BEGIN, true)
+    assert(LNC_PROJECT_REJECTION_BEGIN_AT and LNC_PROJECT_REJECTION_END_AT,
+      "scoped LuaWebFramework JIT rejection markers were not emitted")
+    LNC_PROJECT_JIT_DIAGNOSTICS = jit_stderr:sub(LNC_PROJECT_REJECTION_BEGIN_AT + #LNC_PROJECT_REJECTION_BEGIN,
+      LNC_PROJECT_REJECTION_END_AT - 1)
+    io.write("LNC_JIT_PROJECT_REJECTION_BEGIN\n" .. LNC_PROJECT_JIT_DIAGNOSTICS ..
+      "LNC_JIT_PROJECT_REJECTION_END\n")
+  end
   local jit_find_code = T.capture("find " .. T.shquote(jit_chunks) .. " -type f -name '*.so' -print",
     work .. "/jit-files.out", work .. "/jit-files.err", work .. "/jit-files.code")
   local jit_trace_empty = not T.readfile(jit_trace)
@@ -2493,7 +2513,10 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
     jit_stdout:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
     jit_stdout:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=jit", 1, true) and
     jit_stderr:find("tiered%-jit: promotion=ok") and jit_stderr:find("tiered%-jit: dispatch=native") and
-    jit_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode") and
+    (jit_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode") or
+      jit_stderr:find("tiered%-jit: fallback=IR reason=nested%-closure")) and
+    (os.getenv("LUANC_IR_TRACE_JIT_REJECTIONS") ~= "1" or
+      LNC_PROJECT_JIT_DIAGNOSTICS:find("reason=nested%-closure")) and
     jit_trace_empty and jit_no_chunk_so
   report(jit_ok, "hot pure chunk promotes from IR to in-process native JIT",
     not jit_ok and ((jit_runerr or "run failed") .. " output=" .. jit_stdout ..
@@ -2603,7 +2626,8 @@ local jit_run = string.format("%sLUANC_IR_PROJECT_SOURCE=%s LUANC_IR_PROJECT_EXP
       T.readfile(game_probe_err) or ""
     local game_fallback_ok = game_probe_ran and
       game_probe_stdout:find("promotion_count=0 fallback=IR%-ineligible") and
-      game_probe_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode")
+      (game_probe_stderr:find("tiered%-jit: fallback=IR reason=unsupported%-opcode") or
+       game_probe_stderr:find("tiered%-jit: fallback=IR reason=nested%-closure"))
     report(game_fallback_ok, "effectful game chunk remains interpreted under JIT policy",
       not game_fallback_ok and (tostring(game_probe_runerr) .. " output=" .. game_probe_stdout ..
         " stderr=" .. game_probe_stderr) or nil)

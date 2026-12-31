@@ -6348,6 +6348,17 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
       at += 2 + lnc_ir_u16(program + at);
       continue;
     }
+    if (tag == 5) {
+      if (reason) *reason = "nested-closure";
+      if (getenv("LUANC_JIT_DEBUG"))
+        fprintf(stderr, "luanc tiered-jit: ineligible constant tag=5 index=%u reason=nested-closure\n",
+                (unsigned)i);
+      return 0;
+    }
+    if (reason) *reason = "invalid-constant";
+    if (getenv("LUANC_JIT_DEBUG"))
+      fprintf(stderr, "luanc tiered-jit: ineligible constant tag=%u index=%u reason=invalid-constant\n",
+              tag, (unsigned)i);
     return 0;
   }
   for (pc = 0; pc < nins; pc++) {
