@@ -57,6 +57,7 @@ jobs:
         run: |
           set -eu
           LUA=lua CC=cc lua compiler/tests/run_differential.lua integer_modulo
+          LUA=lua CC=cc lua compiler/tests/run_differential.lua 41_os_execute_query
           LUANC_CFLAGS=-Werror=discarded-qualifiers LUA=lua CC=cc \
             lua compiler/tools/luanc.lua compile compiler/tests/const_metadata_smoke.lua \
               --root compiler/tests --aot=strict --no-cache \

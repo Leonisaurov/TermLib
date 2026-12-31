@@ -108,6 +108,7 @@ jobs:
             cd /host
             mkdir -p /host/.tmp
             LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_differential.lua integer_modulo
+            LUA=lua5.4 CC=clang lua5.4 compiler/tests/run_differential.lua 41_os_execute_query
             LUANC_CFLAGS=-Werror=discarded-qualifiers LUA=lua5.4 CC=clang \
               lua5.4 compiler/tools/luanc.lua compile compiler/tests/const_metadata_smoke.lua \
                 --root compiler/tests --aot=strict --no-cache \
