@@ -112,10 +112,14 @@ static int run_ir_vararg(void) {
     LNC_IR_RETURNVARARGS, 1,0, 1,0, 0,0, 0,0
   };
   lnc_state *S1 = lnc_newstate(), *S2 = lnc_newstate();
-  lnc_value env1 = lnc_newtable(S1), env2 = lnc_newtable(S2);
+  lnc_value env1 = lnc_newtable(S1), env2;
   lnc_value err = lnc_nilv(), fn1, fn2, call1[5], call2[5], arg1, arg2;
   int ok = 1;
-  lnc_pushroot(S1, env1); lnc_pushroot(S2, env2);
+  /* Root state one's environment immediately, before any later allocation
+   * in that state can collect while the table is only held in this C local. */
+  lnc_pushroot(S1, env1);
+  env2 = lnc_newtable(S2);
+  lnc_pushroot(S2, env2);
   {
     /* The call writes the fixed prefix plus a variable result suffix into
      * the caller's explicitly bounded output window. */
@@ -569,7 +573,7 @@ static int run_ir_vararg(void) {
     api_fn = lnc_newcclosure(S1, open_vararg_echo, 0);
     lnc_pushroot(S1, api_fn);
     lnc_setfield(S1, env1, api_key, api_fn);
-    lnc_poproot(S1); lnc_poproot(S1);
+    lnc_poproot(S1); /* api_fn; keep both key roots until after the call. */
     memcpy(malformed, param_call_program, sizeof malformed);
     for (i = 38; i + 9 <= sizeof malformed; i += 9) {
       if (malformed[i] == LNC_IR_CALLTAILVARARGS) { opcode_at = i; break; }
@@ -697,7 +701,8 @@ static int run_ir_vararg(void) {
   }
   if (fn1.tag == LNC_TFUNC) lnc_poproot(S1);
   if (fn2.tag == LNC_TFUNC) lnc_poproot(S2);
-  lnc_poproot(S1); lnc_poproot(S2);
+  /* Keep both environment roots until the state is closed; later sections
+   * register more callbacks into these tables and may allocate/collect. */
   {
     /* A common top window composes an open inner result with an outer call.
      * The malformed consumer must be rejected before either callback runs. */
