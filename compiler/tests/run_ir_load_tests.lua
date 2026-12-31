@@ -747,6 +747,28 @@ local src = assert(os.getenv("LUANC_IR_TEST_SOURCE"), "generated-host test sourc
 local function runtime_load(code, name, mode, env)
   return load(code, name, mode, env)
 end
+-- Standalone regression mode lets closure/rooting checks run under forced GC
+-- without first loading the much larger indexed-document module.
+if os.getenv("LUANC_IR_NESTED_ONLY") == "1" then
+  local factory_chunk = assert(runtime_load(
+    "local function make(seed) local total=seed; return function(delta) total=total+delta; return total end end; return make",
+    "=nested-factory", "t", {}))
+  assert(debug.getinfo(factory_chunk).what == "C", "nested-only factory chunk is not an interpreter closure")
+  local make = factory_chunk()
+  assert(debug.getinfo(make).what == "C", "escaping factory closure is not an interpreter closure")
+  local left, right = make(10), make(30)
+  assert(debug.getinfo(left).what == "C" and debug.getinfo(right).what == "C",
+    "escaping child closures are not interpreter closures")
+  collectgarbage("collect")
+  local values = table.pack(left(2), right(5), left(3))
+  local summary = table.concat({tostring(values[1]), tostring(values[2]), tostring(values[3])}, ":")
+  assert(summary == "12:35:15", "nested-only closure trace differs: " .. summary)
+  print("LNC_NESTED_ONLY policy=" .. tostring(os.getenv("LUANC_LOAD_POLICY") or "interpreter") ..
+    " forced_gc=" .. tostring(os.getenv("LUANC_GCSTRESS") == "1") ..
+    " closures=C values=" .. summary)
+  io.stdout:flush()
+  return
+end
 do
   if os.getenv("LUANC_IR_RUN_GCSTRESS") == "1" then
     local document_path = assert(os.getenv("LUANC_IR_DOCUMENT_SOURCE"),
