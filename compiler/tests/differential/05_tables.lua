@@ -33,6 +33,14 @@ local holes = {}
 holes[1] = "a"
 holes[3] = "c"
 print(type(#holes), holes[3])
+-- Long strings are not interned; table lookup must still compare their
+-- content when separate allocations carry equal bytes.
+local long_key_a = string.rep("key-", 16) .. "tail"
+local long_key_b = string.rep("key-", 16) .. "tail"
+assert(long_key_a == long_key_b and not rawequal(long_key_a, long_key_b))
+local long_keys = { [long_key_a] = "same-bytes" }
+assert(long_keys[long_key_b] == "same-bytes")
+print("equal long-string keys", long_keys[long_key_b])
 print(rawget(t2, 1), rawlen({ 1, 2, 3 }))
 -- ipairs goes through __index (the reference's ipairsaux is lua_geti)
 local proxy = setmetatable({}, { __index = function(_, i) if i <= 3 then return i * 10 end end })

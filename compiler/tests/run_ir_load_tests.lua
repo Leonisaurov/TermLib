@@ -2603,7 +2603,8 @@ if passed then
   else
     pregen_build_why = "module: " .. tostring(module_ir_err) .. "; trace: " .. tostring(trace_ir_err)
   end
-  local pregen_details, pregen_passed = {}, pregen_built
+  local pregen_details = {}
+  pregen_passed = pregen_built
   if pregen_built then
     for _, case in ipairs(document_case.pregen_cases) do
       local args = table.concat({T.shquote(pregen_runtime), T.shquote(pregen_module),

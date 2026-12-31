@@ -16,9 +16,17 @@ xvfb-run -a sh -c '
   app_pid=$!
   win=$(timeout 15s xdotool search --sync --onlyvisible --name "^LuaNC Raylib Bridge$")
   xdotool windowfocus --sync "$win"
-  xdotool keydown --clearmodifiers space
-  sleep 0.2
-  xdotool keyup space
+  focus=$(xdotool getwindowfocus)
+  test "$focus" = "$win"
+  ready=0
+  elapsed=0
+  while [ "$elapsed" -lt 500 ]; do
+    if grep -Fxq RAYLIB_WINDOW_READY=1 "$log"; then ready=1; break; fi
+    sleep 0.02
+    elapsed=$((elapsed + 1))
+  done
+  test "$ready" -eq 1
+  xdotool key --clearmodifiers --repeat 60 --delay 40 space
   wait "$app_pid"
 ' sh "$log" "$exe"
 cat "$log"

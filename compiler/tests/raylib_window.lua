@@ -4,6 +4,8 @@ local prompt = require("raylib_window_helper")
 assert(r.open_window(320, 200, "LuaNC Raylib Bridge"))
 assert(r.is_window_ready())
 r.set_target_fps(60)
+io.stdout:write("RAYLIB_WINDOW_READY=1\n")
+io.stdout:flush()
 
 local frames, pressed = 0, false
 while frames < 240 and not r.window_should_close() and not pressed do

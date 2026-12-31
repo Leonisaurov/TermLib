@@ -23,6 +23,17 @@
 #include <setjmp.h>
 #include <stdio.h>
 
+/* Error helpers either transfer control to a protected boundary or
+ * terminate the process.  Tell the compiler that callers cannot continue
+ * past them (notably comparison helpers whose fallback is a runtime error). */
+#if defined(_MSC_VER)
+#define LNC_NORETURN __declspec(noreturn)
+#elif defined(__GNUC__) || defined(__clang__)
+#define LNC_NORETURN __attribute__((noreturn))
+#else
+#define LNC_NORETURN
+#endif
+
 /* Hard limit of a thread's value stack, like the reference's LUAI_MAXSTACK:
  * "all results" is bounded by resources, not by the static size of a frame. */
 #define LNC_MAXSTACK 1000000
@@ -751,8 +762,8 @@ void lnc_setfunc(lnc_state *S, lnc_table *t, const char *name, lnc_cfn fn);
 
 /* Errors ------------------------------------------------------------- */
 
-void lnc_error(lnc_state *S, lnc_value err);
-void lnc_runtime_error(lnc_state *S, const char *fmt, ...);
+LNC_NORETURN void lnc_error(lnc_state *S, lnc_value err);
+LNC_NORETURN void lnc_runtime_error(lnc_state *S, const char *fmt, ...);
 /* " (field 'x')" for the operand named by generated code, or "" */
 const char *lnc_varinfo(lnc_state *S);
 const char *lnc_varinfo2(lnc_state *S, lnc_value a, lnc_value b);

@@ -24,8 +24,10 @@
 #include <errno.h>
 #include <limits.h>
 #include <locale.h>
-#if defined(__unix__) || defined(__APPLE__)
+#if defined(__unix__) || defined(__APPLE__) || defined(__BIONIC__)
 #include <unistd.h>
+#endif
+#if defined(__unix__) || defined(__APPLE__)
 #include <sys/wait.h>
 #endif
 
@@ -2545,7 +2547,14 @@ static int lib_os_execute(lnc_state *S, lnc_value *args, int nargs, lnc_value *o
   lnc_value cmd = lnc_arg(args, nargs, 1);
   int st;
   if (cmd.tag == LNC_TNIL) {
+#if defined(__BIONIC__)
+    /* Bionic declares system's command parameter nonnull. Android's system()
+     * launches /system/bin/sh, so answer Lua's shell-availability query
+     * directly instead of passing NULL through that nonnull API. */
+    return lnc_ret1(out, outcap, lnc_boolv(access("/system/bin/sh", X_OK) == 0));
+#else
     return lnc_ret1(out, outcap, lnc_boolv(system(NULL) != 0));
+#endif
   }
   if (cmd.tag != LNC_TSTR) {
     lnc_runtime_error(S, "bad argument #1 to 'execute' (string expected, got %s)", lnc_objtypename(S, cmd));
