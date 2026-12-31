@@ -64,6 +64,15 @@ static int raylib_should_close(lnc_state *S, lnc_value *a, int n,
   return cap > 0 ? (out[0] = lnc_boolv(WindowShouldClose()), 1) : 0;
 }
 
+static int raylib_set_target_fps(lnc_state *S, lnc_value *a, int n,
+                                lnc_value *out, int cap) {
+  int fps = raylib_int(S, a, n, 1, 1, 240, "set_target_fps");
+  (void)out; (void)cap;
+  if (!raylib_window_open) lnc_runtime_error(S, "raylib.set_target_fps: no window is open");
+  SetTargetFPS(fps);
+  return 0;
+}
+
 static int raylib_begin(lnc_state *S, lnc_value *a, int n,
                         lnc_value *out, int cap) {
   (void)a; (void)n; (void)out; (void)cap;
@@ -142,6 +151,7 @@ void lnc_openraylib(lnc_state *S) {
   lnc_setfunc(S, lib, "open_window", raylib_open_window);
   lnc_setfunc(S, lib, "is_window_ready", raylib_window_ready);
   lnc_setfunc(S, lib, "window_should_close", raylib_should_close);
+  lnc_setfunc(S, lib, "set_target_fps", raylib_set_target_fps);
   lnc_setfunc(S, lib, "begin_drawing", raylib_begin);
   lnc_setfunc(S, lib, "clear_background", raylib_clear);
   lnc_setfunc(S, lib, "draw_text", raylib_draw_text);

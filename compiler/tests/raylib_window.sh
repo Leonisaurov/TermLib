@@ -5,6 +5,7 @@ exe=${1:?usage: raylib_window.sh /path/to/compiled-executable}
 log=${2:-/tmp/luanc-raylib-window.log}
 command -v xvfb-run >/dev/null
 command -v xdotool >/dev/null
+trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -f "$log" ]; then cat "$log"; fi; exit "$rc"' EXIT
 
 xvfb-run -a sh -c '
   set -eu
@@ -15,7 +16,9 @@ xvfb-run -a sh -c '
   app_pid=$!
   win=$(timeout 15s xdotool search --sync --onlyvisible --name "^LuaNC Raylib Bridge$")
   xdotool windowfocus --sync "$win"
-  xdotool key --clearmodifiers space
+  xdotool keydown --clearmodifiers space
+  sleep 0.2
+  xdotool keyup space
   wait "$app_pid"
 ' sh "$log" "$exe"
 cat "$log"

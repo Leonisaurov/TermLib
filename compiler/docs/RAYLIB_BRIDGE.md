@@ -26,6 +26,7 @@ Exposed calls are:
 
 - `raylib.open_window(width, height, title)` (one process-wide window)
 - `raylib.is_window_ready()` and `raylib.window_should_close()`
+- `raylib.set_target_fps(fps)` (1 through 240)
 - `raylib.begin_drawing()` / `raylib.end_drawing()`
 - `raylib.clear_background(r, g, b, a)`
 - `raylib.draw_text(text, x, y, size, r, g, b, a)`
