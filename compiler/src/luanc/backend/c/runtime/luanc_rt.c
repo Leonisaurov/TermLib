@@ -6304,7 +6304,8 @@ invalid:
               (unsigned)lnc_ir_u16(bad + 7), (unsigned)top_live, (unsigned)top_base);
     else
       fprintf(stderr, "luanc ir: invalid serialized window program len=%lu regs=%u consts=%u ins=%u pc=%u\n",
-              (unsigned long)len, (unsigned)nregs, (unsigned)nconst, (unsigned)pc);
+              (unsigned long)len, (unsigned)nregs, (unsigned)nconst,
+              (unsigned)nins, (unsigned)pc);
   }
   if (why) *why = "invalid LNCIR1 program";
   return 0;

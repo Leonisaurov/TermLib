@@ -178,6 +178,15 @@ static int run_ir_vararg(void) {
     if (ok && many_result_call_count != 2) ok = 0;
   }
   {
+    static const unsigned char malformed_header[] = { 'N', 'O', 'T', '-', 'L', 'N', 'C', 'I', 'R' };
+    lnc_value rejected = lnc_ir_new_closure(S1, malformed_header,
+      sizeof malformed_header, env1, &err);
+    if (rejected.tag != LNC_TNIL || err.tag != LNC_TSTR) {
+      fprintf(stderr, "malformed IR header was accepted or returned no diagnostic\n");
+      ok = 0;
+    }
+  }
+  {
     static const unsigned char tail_return_program[] = {
       'L','N','C','I','R','1',0,0, 21,0, 3,0, 4,0,0,0,
       4,3,0,'a','p','i',
