@@ -3463,8 +3463,8 @@ typedef struct lnc_jitfndesc {
   int64_t nparams;
   int64_t isvararg;
   int64_t nslots;
-  const char **upnames;
-  const char **localnames;
+  const char *const *upnames;
+  const char *const *localnames;
   void *prog;
   int64_t lastlinedefined;
 } lnc_jitfndesc;
@@ -6380,7 +6380,7 @@ static int lnc_ir_jit_eligible(const unsigned char *program, size_t len,
   return returns != 0;
 }
 
-static const char *lnc_ir_tiered_upnames[] = {
+static const char *const lnc_ir_tiered_upnames[] = {
   "ir", "environment", "source", "chunkname", "jit", "calls"
 };
 
