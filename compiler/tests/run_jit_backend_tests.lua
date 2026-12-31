@@ -144,8 +144,9 @@ local function gen_blob(name, source)
   return blob
 end
 
-local function run_harness(args, timeout)
-  local cmd = string.format("%s%s %s", runner, T.shquote(work .. "/harness"), args)
+local function run_harness(args, timeout, envprefix)
+  local cmd = string.format("%s%s%s %s", envprefix and (envprefix .. " ") or "",
+    runner, T.shquote(work .. "/harness"), args)
   local c = T.capture(T.timeout_prefix(timeout or 20) .. cmd,
     work .. "/h.out", work .. "/h.err", work .. "/h.code")
   return c, T.readfile(work .. "/h.out") or "", T.readfile(work .. "/h.err") or ""
@@ -236,8 +237,11 @@ else
       "return function(n) shared=shared+n; return shared end end end; local factory=outer(); return factory",
       malformed_path)
     if malformed_ok then
-      local bad_code, bad_out, bad_err = run_harness("--ir-reject " .. T.shquote(malformed_path), 10)
-      if bad_code == "0" and bad_out:find("OK malformed nested capture rejected before effects", 1, true) then
+      local bad_code, bad_out, bad_err = run_harness(
+        "--ir-reject " .. T.shquote(malformed_path), 10, "env LUANC_IR_DEBUG=1")
+      if bad_code == "0" and
+          bad_out:find("OK malformed nested capture rejected before effects", 1, true) and
+          bad_err:find("luanc ir: invalid serialized window program", 1, true) then
         ok("deep malformed upvalue descriptor rejected before effects")
       else
         fail("deep malformed upvalue descriptor", T.exit_label(bad_code) .. " " .. bad_out .. " " .. bad_err)
@@ -245,6 +249,30 @@ else
     else
       fail("build malformed nested-capture fixture", tostring(malformed_msg))
     end
+    local function debug_reject(label, bytes, expected)
+      local path = work .. "/diagnostic-" .. label .. ".lncir"
+      T.writefile(path, bytes)
+      local code, out, herr = run_harness(
+        "--ir-reject " .. T.shquote(path), 10, "env LUANC_IR_DEBUG=1")
+      if code == "0" and out:find("OK malformed nested capture rejected before effects", 1, true) and
+          herr:find(expected, 1, true) then
+        ok("debug diagnostic: " .. label)
+      else
+        fail("debug diagnostic: " .. label,
+          T.exit_label(code) .. " " .. (out or "") .. " " .. (herr or ""))
+      end
+    end
+    local function ir_header(nregs, nconst, nins)
+      return "LNCIR1\0\0" .. string.pack("<I2I2I4", nregs, nconst, nins)
+    end
+    debug_reject("bad-header", "NOT-LNCIR",
+      "invalid serialized window program len=9 regs=0 consts=0 ins=0 pc=0")
+    debug_reject("truncated-constant", ir_header(2, 1, 1) .. string.char(4),
+      "invalid serialized window program len=17 regs=2 consts=1 ins=1 pc=0")
+    debug_reject("truncated-instructions", ir_header(2, 0, 1),
+      "invalid serialized window program len=16 regs=2 consts=0 ins=1 pc=0")
+    debug_reject("invalid-opcode", ir_header(2, 0, 1) .. string.char(255) .. string.rep("\0", 8),
+      "invalid serialized window program len=25 regs=2 consts=0 ins=1 pc=0 op=255 x=0 y=0 z=0 imm=0")
   else
     fail("experimental C IR interpreter fixture", tostring(ir_msg))
   end

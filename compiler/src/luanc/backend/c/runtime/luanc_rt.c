@@ -6098,7 +6098,8 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
                                          const char **why) {
   uint16_t nregs = 0, nconst = 0;
   uint32_t nins = 0, pc = 0;
-  size_t at = 16, ins_at;
+  size_t at = 16, ins_at = 0;
+  int ins_offset_valid = 0;
   unsigned char ctags[4096];
   uint32_t top_base = 0;
   int top_live = 0;
@@ -6150,6 +6151,7 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
     goto invalid;
   }
   ins_at = at;
+  ins_offset_valid = 1;
   if ((uint64_t)nins * 9u != (uint64_t)(len - ins_at)) goto invalid;
   for (pc = 0; pc < nins; pc++) {
     const unsigned char *q = program + ins_at + (size_t)pc * 9;
@@ -6293,7 +6295,7 @@ static int lnc_ir_validate_bytes_context(const unsigned char *program, size_t le
   return 1;
 invalid:
   if (getenv("LUANC_IR_DEBUG")) {
-    const unsigned char *bad = (program && ins_at <= len && pc < nins &&
+    const unsigned char *bad = (ins_offset_valid && program && ins_at <= len && pc < nins &&
       (uint64_t)nins * 9u <= (uint64_t)(len - ins_at)) ?
       program + ins_at + (size_t)pc * 9u : NULL;
     if (bad)

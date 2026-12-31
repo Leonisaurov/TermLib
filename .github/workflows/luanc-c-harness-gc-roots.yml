@@ -33,7 +33,7 @@ jobs:
       - name: Run malformed IR under address and undefined-behavior sanitizers
         run: |
           set -eu
-          SAN_CFLAGS='-Wformat -Werror=format-extra-args -Wno-format-truncation -fsanitize=address,undefined -fno-omit-frame-pointer'
+          SAN_CFLAGS='-Wformat -Werror=format -Wno-format-truncation -fsanitize=address,undefined -fno-omit-frame-pointer'
           env -u LUANC_GCSTRESS LUA=lua LUANC_IR_ONLY=1 CC=cc \
             LUANC_CFLAGS="$SAN_CFLAGS" ASAN_OPTIONS=detect_leaks=0 \
             UBSAN_OPTIONS=halt_on_error=1 lua compiler/tests/run_jit_backend_tests.lua

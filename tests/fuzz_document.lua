@@ -43,6 +43,23 @@ local function expected_line_of_offset(text, offset)
 end
 
 local failures = 0
+local offset_fixtures = {
+  { "newline", "a\nb" },
+  { "crlf", "a\r\nb" },
+  { "utf8-bytes", "éx\nz" },
+}
+for _, fixture in ipairs(offset_fixtures) do
+  local doc = document.indexed(fixture[2])
+  for offset = 0, #fixture[2] do
+    local expected = expected_line_of_offset(fixture[2], offset)
+    local actual = doc:line_of_offset(offset)
+    if actual ~= expected then
+      failures = failures + 1
+      print(string.format("FAIL %s byte offset %d: got line %d, expected %d",
+        fixture[1], offset, actual, expected))
+    end
+  end
+end
 for seed_index = 1, seeds do
   local seed = base_seed + seed_index
   local rand = lcg(seed)
@@ -54,8 +71,9 @@ for seed_index = 1, seeds do
   local log_lines = {}
 
   for step = 1, operations do
-    local op = rand(6)
+    local op = rand(6) + 1
     local before = reference
+    local immediate_failure
     if op == 1 then
       local offset = rand(#reference + 1)
       local piece = ALPHABET[rand(#ALPHABET) + 1]
@@ -97,8 +115,9 @@ for seed_index = 1, seeds do
       local line = doc:line_of_offset(offset)
       local expected = expected_line_of_offset(reference, offset)
       if line ~= expected then
-        log_lines[#log_lines + 1] = string.format("%d line_of_offset(%d) = %d, expected %d",
+        immediate_failure = string.format("line_of_offset(%d) = %d, expected %d",
           step, offset, line, expected)
+        log_lines[#log_lines + 1] = string.format("%d %s", step, immediate_failure)
         before = nil
       end
     end
@@ -113,8 +132,8 @@ for seed_index = 1, seeds do
       snapshots[#snapshots + 1] = { root = doc:checkpoint(), text = reference }
     end
 
-    local ok, err = true, nil
-    if before then
+    local ok, err = immediate_failure == nil, immediate_failure
+    if before and ok then
       ok, err = pcall(function()
         assert(doc:text() == reference, "text mismatch")
         assert(doc:len() == #reference, "length mismatch")
