@@ -89,6 +89,36 @@ local function experimental_ir_flag(mode, cflags)
   return cflags
 end
 
+-- Opt-in dead-section experiment for strict AOT. Keep the compile flags and
+-- linker choice together so runtime/unit object cache keys and the whole
+-- artifact cache can distinguish this build from the default. Dynamic mode
+-- exports runtime symbols for loaded modules and must keep its normal link.
+local function section_gc_settings(mode, shared)
+  if os.getenv("LUANC_EXPERIMENTAL_GC_SECTIONS") ~= "1" then
+    return "", "", ""
+  end
+  -- The driver defaults to strict mode before invoking the backend, but
+  -- direct backend callers may omit `opts.mode` when using that default.
+  mode = mode or "strict"
+  if mode ~= "strict" or shared then
+    error("LUANC_EXPERIMENTAL_GC_SECTIONS=1 is supported only for strict AOT", 0)
+  end
+  local pipe = io.popen("uname -s 2>/dev/null")
+  local platform = pipe and pipe:read("*l") or nil
+  if pipe then pipe:close() end
+  if platform == "Linux" then
+    return " -ffunction-sections -fdata-sections", " -Wl,--gc-sections",
+      "strict-gc-sections-v1:linux:gnu-gc-sections"
+  end
+  error("LUANC_EXPERIMENTAL_GC_SECTIONS=1 has no verified linker flags for " ..
+    tostring(platform or "unknown platform"), 0)
+end
+
+function M.section_gc_cache_key(mode)
+  local _, _, key = section_gc_settings(mode)
+  return key
+end
+
 -- Builds several C translation units (one per module, see emit.units) into
 -- one executable.  Every object - runtime and module units - is cached by
 -- content when opts.cache is set, so rebuilding a project after changing
@@ -104,6 +134,8 @@ function M.build_units(units, opts)
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
   cflags = experimental_ir_flag(opts.mode, cflags)
+  local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)
+  cflags = cflags .. section_cflags
   -- A Native Dynamic host carries the loader and resolves loaded modules'
   -- symbols from itself, so it exports its runtime symbols.
   if opts.mode == "dynamic" then cflags = cflags .. " -DLNC_DYNAMIC=1" end
@@ -183,7 +215,7 @@ function M.build_units(units, opts)
       shquote(output), table.concat(quoted, " "))
   else
     local export = opts.mode == "dynamic" and " -rdynamic" or ""
-    link = string.format("%s %s %s%s -o %s %s -lm", cc, opt, cflags, export,
+    link = string.format("%s %s %s%s%s -o %s %s -lm", cc, opt, cflags, export, section_ldflags,
       shquote(output), table.concat(quoted, " "))
   end
   -- Kept in the build directory (removed on success) so a failing link can
@@ -214,6 +246,8 @@ function M.build(code, opts)
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
   cflags = experimental_ir_flag(opts.mode, cflags or "")
+  local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)
+  cflags = (cflags or "") .. section_cflags
   -- Native Dynamic host: loader compiled in, runtime symbols exported for
   -- loaded modules (see build_units).
   if opts.mode == "dynamic" then cflags = (cflags or "") .. " -DLNC_DYNAMIC=1" end
@@ -228,6 +262,7 @@ function M.build(code, opts)
   parts[#parts + 1] = shquote(runtime .. "/luanc_lib.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_co.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_pattern.c")
+  if section_ldflags ~= "" then parts[#parts + 1] = section_ldflags end
   parts[#parts + 1] = "-lm"
   if opts.mode == "dynamic" then parts[#parts + 1] = "-rdynamic" end
   local cmd = table.concat(parts, " ")

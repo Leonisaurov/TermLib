@@ -206,6 +206,14 @@ function M.compile_project(entry_source, entry_name, opts)
     local parts = { "luanc", M.VERSION, mode, optimize,
       opts.cc or os.getenv("CC") or "cc",
       opts.cflags or os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe" }
+    -- Linker-only build choices are not necessarily present in CFLAGS. The
+    -- backend supplies a stable platform-specific marker so experimental
+    -- section-GC executables cannot alias the ordinary whole-artifact cache.
+    local ok_build, build = pcall(require, "luanc.backend.c.build")
+    if ok_build and type(build.section_gc_cache_key) == "function" then
+      local gc_key = build.section_gc_cache_key(mode)
+      if gc_key ~= "" then parts[#parts + 1] = gc_key end
+    end
     local ok, emitmod = pcall(require, "luanc.backend.c.emit")
     if ok then
       for _, rf in ipairs({ "luanc_rt.h", "luanc_rt.c", "luanc_lib.c",
