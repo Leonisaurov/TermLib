@@ -47,9 +47,18 @@ do
   local document_puc_env = setmetatable({ DOC_DOCUMENT = document_puc_module }, { __index = _G })
   local document_puc_trace = assert(load(document_trace_source,
     "@ir_document_indexed_trace.lua", "t", document_puc_env))()
-  document_case.summary = document_puc_trace(3)
-  document_case.stress_summary = document_puc_trace(1)
-  assert(document_case.summary == "iterations=3;checksum=270;final_bytes=22;lines=4;nodes=2;lua_heap_estimate=2416",
+  document_case.summary = document_puc_trace(3, 0)
+  document_case.stress_summary = document_puc_trace(1, 0)
+  document_case.pregen_cases = {
+    { iterations = 30, seed = 17 },
+    { iterations = 100, seed = 91 },
+    { iterations = 600, seed = 101 },
+    { iterations = 1000, seed = 777 },
+  }
+  for _, case in ipairs(document_case.pregen_cases) do
+    case.expected = document_puc_trace(case.iterations, case.seed)
+  end
+  assert(document_case.summary == "iterations=3;seed=0;checksum=276;final_bytes=24;lines=4;nodes=2;lua_heap_estimate=2418",
     "PUC Lua 5.4.9 indexed-document trace oracle changed: " .. document_case.summary)
   local close_source = assert(T.readfile(document_case.close_path))
   local a, b, c, d = assert(load(close_source, "@ir_len_for_close.lua", "t", _G))()
@@ -2580,7 +2589,6 @@ if passed then
   local pregen_build_err = work .. "/ir-document-pregen-build.err"
   local pregen_module = work .. "/document_indexed.lncir"
   local pregen_trace = work .. "/document_trace.lncir"
-  local pregen_expected = document_case.stress_summary
   local cc = os.getenv("CC") or "cc"
   local pregen_built, pregen_build_why = false, "LNCIR1 generation failed"
   if module_ir and trace_ir then
@@ -2595,32 +2603,39 @@ if passed then
   else
     pregen_build_why = "module: " .. tostring(module_ir_err) .. "; trace: " .. tostring(trace_ir_err)
   end
-  local pregen_normal_out, pregen_normal_err = work .. "/pregen-normal.out", work .. "/pregen-normal.err"
-  local pregen_stress_out, pregen_stress_err = work .. "/pregen-stress.out", work .. "/pregen-stress.err"
-  local pregen_args = table.concat({T.shquote(pregen_runtime), T.shquote(pregen_module),
-    T.shquote(pregen_trace), T.shquote(pregen_expected)}, " ")
-  local pregen_normal_ran, pregen_normal_why = false, "IR generation or harness build failed"
-  local pregen_stress_ran, pregen_stress_why = false, "IR generation or harness build failed"
+  local pregen_details, pregen_passed = {}, pregen_built
   if pregen_built then
-    pregen_normal_ran, pregen_normal_why = T.run("env -u LUANC_GCSTRESS LUANC_GCSTATS=1 " ..
-      pregen_args .. " >" .. T.shquote(pregen_normal_out) .. " 2>" .. T.shquote(pregen_normal_err))
-    pregen_stress_ran, pregen_stress_why = T.run("env LUANC_GCSTRESS=1 LUANC_GCSTATS=1 " ..
-      pregen_args .. " >" .. T.shquote(pregen_stress_out) .. " 2>" .. T.shquote(pregen_stress_err))
+    for _, case in ipairs(document_case.pregen_cases) do
+      local args = table.concat({T.shquote(pregen_runtime), T.shquote(pregen_module),
+        T.shquote(pregen_trace), tostring(case.iterations), tostring(case.seed),
+        T.shquote(case.expected)}, " ")
+      local normal_out = work .. "/pregen-normal-" .. case.iterations .. ".out"
+      local normal_err = work .. "/pregen-normal-" .. case.iterations .. ".err"
+      local stress_out = work .. "/pregen-stress-" .. case.iterations .. ".out"
+      local stress_err = work .. "/pregen-stress-" .. case.iterations .. ".err"
+      local normal_ran, normal_why = T.run("env -u LUANC_GCSTRESS LUANC_GCSTATS=1 " ..
+        args .. " >" .. T.shquote(normal_out) .. " 2>" .. T.shquote(normal_err))
+      local stress_ran, stress_why = T.run("env LUANC_GCSTRESS=1 LUANC_GCSTATS=1 " ..
+        args .. " >" .. T.shquote(stress_out) .. " 2>" .. T.shquote(stress_err))
+      local marker = "LNC_PREGENERATED_DOCUMENT_STRESS " .. case.expected .. " module=C trace=C"
+      local normal_text, stress_text = T.readfile(normal_out) or "", T.readfile(stress_out) or ""
+      local case_ok = normal_ran and stress_ran and normal_text:find(marker, 1, true) and
+        stress_text:find(marker, 1, true)
+      pregen_passed = pregen_passed and case_ok
+      pregen_details[#pregen_details + 1] = "n=" .. case.iterations .. ",seed=" .. case.seed ..
+        " expected=" .. case.expected .. " normal=" .. normal_text ..
+        tostring(T.readfile(normal_err) or normal_why) .. " stress=" .. stress_text ..
+        tostring(T.readfile(stress_err) or stress_why)
+      if case_ok then
+        io.write("pre-generated document normal: " .. normal_text)
+        io.write("pre-generated document forced-GC: " .. stress_text)
+      end
+    end
   end
-  local pregen_normal_text = T.readfile(pregen_normal_out) or ""
-  local pregen_stress_text = T.readfile(pregen_stress_out) or ""
-  local pregen_marker = "LNC_PREGENERATED_DOCUMENT_STRESS " .. pregen_expected .. " module=C trace=C"
-  pregen_passed = pregen_built and pregen_normal_ran and pregen_stress_ran and
-    pregen_normal_text:find(pregen_marker, 1, true) and pregen_stress_text:find(pregen_marker, 1, true)
   report(pregen_passed, "pre-generated LNCIR1 document runtime under normal and forced GC",
     not pregen_passed and ("frontend=" .. tostring(module_ir_err or trace_ir_err) ..
       " build=" .. tostring(pregen_build_why) .. ":" .. tostring(T.readfile(pregen_build_err) or pregen_build_err) ..
-      " normal=" .. tostring(pregen_normal_why) .. ":" .. pregen_normal_text .. tostring(T.readfile(pregen_normal_err)) ..
-      " stress=" .. tostring(pregen_stress_why) .. ":" .. pregen_stress_text .. tostring(T.readfile(pregen_stress_err))) or nil)
-  if pregen_passed then
-    io.write("pre-generated document normal: " .. pregen_normal_text)
-    io.write("pre-generated document forced-GC: " .. pregen_stress_text)
-  end
+      " cases=" .. table.concat(pregen_details, "\n")) or nil)
 end
 passed = passed and nested_policy_passed and pregen_passed
 end
