@@ -461,6 +461,9 @@ local function emit_function(fn, out, opts)
           local sym = op == "BAND" and "&" or op == "BOR" and "|" or "^"
           w(string.format("  r[%d] = lnc_intv((int64_t)((uint64_t)r[%d].u.i %s (uint64_t)r[%d].u.i));",
             instr.dst, instr.a, sym, instr.b))
+        elseif spec == "int-arithmetic" and op == "MOD" then
+          w(string.format("  r[%d] = lnc_mod_int(S, r[%d], r[%d]);",
+            instr.dst, instr.a, instr.b))
         elseif spec == "int-arithmetic" and op == "UNM" then
           w(string.format("  r[%d] = lnc_intv((int64_t)(0 - (uint64_t)r[%d].u.i));", instr.dst, instr.a))
         elseif op == "UNM" or op == "BNOT" or op == "LEN" then

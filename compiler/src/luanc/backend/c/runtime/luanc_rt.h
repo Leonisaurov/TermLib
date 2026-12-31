@@ -669,6 +669,18 @@ static inline lnc_value lnc_mod(lnc_state *S, lnc_value a, lnc_value b) {
   return lnc_mod_slow(S, a, b);
 }
 
+/* Type-proven integer modulo path emitted by the C backend. The slow path
+ * remains responsible for Lua's divide-by-zero diagnostic. */
+static inline lnc_value lnc_mod_int(lnc_state *S, lnc_value a, lnc_value b) {
+  int64_t x = a.u.i, y = b.u.i;
+  int64_t r;
+  if (y == 0) return lnc_mod_slow(S, a, b);
+  if (y == -1) return lnc_intv(0); /* avoid C's INT64_MIN % -1 UB */
+  r = x % y;
+  if (r != 0 && ((r < 0) != (y < 0))) r += y;
+  return lnc_intv(r);
+}
+
 int lnc_forprep(lnc_state *S, lnc_value *base);
 
 static inline int lnc_fornext(lnc_state *S, lnc_value *base) {

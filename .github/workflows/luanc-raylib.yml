@@ -26,6 +26,10 @@ jobs:
           make -C lua-5.4.9 -j2 posix
           echo "$PWD/lua-5.4.9/src" >> "$GITHUB_PATH"
           "$PWD/lua-5.4.9/src/lua" -v
+      - name: Differential integer modulo specialization against PUC
+        run: |
+          LUA="$PWD/lua-5.4.9/src/lua" "$PWD/lua-5.4.9/src/lua" \
+            compiler/tests/run_differential.lua integer_modulo
       - name: Fetch and build pinned Raylib 5.5
         run: |
           set -eu

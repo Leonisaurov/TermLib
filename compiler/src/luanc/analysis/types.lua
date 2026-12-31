@@ -196,7 +196,8 @@ end
 -- always matches what the backend actually emits.  Returns the
 -- specialization family and, when there is none, the reason.
 local INT_ARITH = {
-  ADD = true, SUB = true, MUL = true, BAND = true, BOR = true, BXOR = true, UNM = true,
+  ADD = true, SUB = true, MUL = true, MOD = true,
+  BAND = true, BOR = true, BXOR = true, UNM = true,
 }
 local INT_CMP = { EQ = true, LT = true, LE = true }
 
