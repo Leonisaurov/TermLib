@@ -1331,6 +1331,51 @@ assert(debug.getinfo(inc1).what == "C" and debug.getinfo(read1).what == "C")
 assert(inc1() == 2 and read1() == 2 and inc2() == 10 and read2() == 10 and
   inc1() == 4 and read1() == 4 and read2() == 10,
   "escaped closures lost shared or per-load captured state")
+collectgarbage("collect")
+assert(inc1() == 6 and read1() == 6 and read2() == 10,
+  "captured nested closures lost their shared cells across a full collection")
+if os.getenv("LUANC_LOAD_POLICY") == "jit" then
+  assert(debug.getupvalue(make1, 5) == nil and debug.getupvalue(inc1, 5) == nil,
+    "capturing closure unexpectedly entered the native JIT tier")
+end
+do
+local pure_child_source = [=[
+local function make_adder()
+  return function(a, b) return a + b end
+end
+return make_adder
+]=]
+local pure_child_env1, pure_child_env2 = {}, {}
+local pure_child_oracle_make = assert(load(pure_child_source,
+  "=puc-ir-pure-nested-child", "t", {}))()
+local pure_child_oracle_add = pure_child_oracle_make()
+local pure_child_make1 = assert(runtime_load(pure_child_source,
+  "=runtime-ir-pure-nested-child-one", "t", pure_child_env1))
+local pure_child_make2 = assert(runtime_load(pure_child_source,
+  "=runtime-ir-pure-nested-child-two", "t", pure_child_env2))
+local pure_child_add1, pure_child_add2 = pure_child_make1()(), pure_child_make2()()
+local pure_child_actual_a = pure_child_add1(2, 3)
+local pure_child_actual_b = pure_child_add1(10, 1)
+local pure_child_actual_c = pure_child_add2(-4, 9)
+local pure_child_oracle_b = pure_child_oracle_add(10, 1)
+local pure_child_oracle_c = pure_child_oracle_add(-4, 9)
+assert(debug.getinfo(pure_child_make1).what == "C" and debug.getinfo(pure_child_add1).what == "C" and
+  debug.getinfo(pure_child_add2).what == "C" and pure_child_actual_a == 5 and
+  pure_child_actual_b == pure_child_oracle_b and pure_child_actual_c == pure_child_oracle_c,
+  "escaped no-capture child closure differs from PUC Lua")
+if os.getenv("LUANC_LOAD_POLICY") == "jit" then
+  assert(debug.getupvalue(pure_child_add1, 5) == nil and
+    debug.getupvalue(pure_child_add2, 5) == nil,
+    "nested child unexpectedly entered the top-level JIT tier")
+else
+  assert(debug.getupvalue(pure_child_add1, 5) == nil,
+    "interpreter-only nested child unexpectedly carries a JIT tier")
+end
+collectgarbage("collect")
+assert(pure_child_add1(40, 2) == 42 and pure_child_add2(7, 8) == 15,
+  "nested child closure changed across collection or independent environments")
+print("OK nested no-capture arithmetic closure matches PUC; nested closures remain in IR")
+end
 local error_closure = assert(load(
   "local count=0; local function bump(v) count=count+v; return count end; return bump",
   "=runtime-ir-closure-error", "t", {}))()
@@ -2437,6 +2482,7 @@ local passed = ran and output:find("OK experimental source%-to%-LNCIR1 load") an
   output:find("OK scalable vararg windows: 96 arguments/results, nil holes, zero args, rooted table", 1, true) and
   output:find("LNC_WIDE_TABLE status=true count=9 sample=prefix:a:d:marked:1:true", 1, true) and
   output:find("OK fixed%-parameter and non%-tail open%-vararg call semantics") and
+  output:find("OK nested no%-capture arithmetic closure matches PUC; nested closures remain in IR") and
   output:find("LNC_NUMERIC_RESULT policy=interpreter overflow=wrap float=3.5 numeric-string=6.5 div-zero=inf,nan idiv=-3 mod=2 metamethod-calls=1,1 arities=16,22 error-recovery=ok", 1, true) and
   output:find("OK effectful game event script calls an independently loaded numeric helper", 1, true) and
   output:find("LNC_MIXED_GAME_FIRST 1:7:7;2:22:15;3:41:19 state=3:41:123 policy=interpreter", 1, true) and

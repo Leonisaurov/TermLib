@@ -194,6 +194,19 @@ LuaJIT parity, and no speedup is claimed. Native default, explicit interpreter
 mode, and strict AOT remain separate. The explicit environment supplied to
 `load` is captured by both tiers, but it is not a security sandbox.
 
+Nested closure promotion is specifically unsupported even for a no-capture
+arithmetic child. The LNCIR1 runtime creates that child with its validated
+serialized code and capture cells, while the current LNCJIT1 install path
+opens only a module entry compiled from source. It has no checked mapping from
+an LNCIR1 child descriptor to a native module function-table entry and its
+capture ABI. Supplying a synthetic source name would not provide the child's
+program and cannot safely promote it. The generated-host gate checks that
+escaped nested arithmetic closures match PUC Lua, remain C-backed IR closures
+under both policies, and survive a full collection; the existing capture test
+checks shared mutation and collection. A future native-closure slice needs a
+validated child-function identity/entry and an explicit mapping from each
+capture descriptor to GC-owned upvalue cells before promotion can be claimed.
+
 The focused generated-host gate also runs three samples per policy using the
 same host, source, `os.clock()` measurements, and 100,000-call warm loop. It
 records load time, calls one through three (call three includes promotion in
