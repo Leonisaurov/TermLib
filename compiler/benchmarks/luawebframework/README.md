@@ -51,3 +51,40 @@ On the same x86-64 workspace, the exact generated workload `/tmp/lwf-current.lua
 LuaJIT source checkout was `/tmp/luajit-luanc-bench` at `b82d612fe6d4d9901e63cb9fb9d7ddd201b03180`. The generated request workload and observed outputs matched; this is one host and one parser workload, not a general engine ranking. LuaJIT uses Lua 5.1 semantics, so the checksum demonstrates this fixture's common subset only. The wide sample ranges show substantial process noise. Peak RSS was not measured in this run; no memory claim follows. Existing forced-GC generated-host checks are correctness tests, not performance measurements.
 
 The same profile evidence above still shows this module ineligible for LuaNC native JIT promotion. The LuaNC JIT-policy timing is therefore interpreter execution, not native promotion. The results identify a useful optimization target but do not justify changing eligibility or reporting a JIT speedup.
+
+## Reproducing a strict-AOT CPU profile
+
+`profile.sh` builds the generated request workload with the current checkout's
+strict-AOT compiler and `CC=cc LUANC_CFLAGS=-pg`, then runs it once and saves
+the executable, stdout and `gprof` report in a new work directory. It refuses
+to run unless the supplied interpreter is PUC Lua 5.4.9 and the supplied
+upstream `request.lua` has the pinned digest above. The owner source stays in
+the caller's local checkout; it is not copied into this repository.
+
+```bash
+compiler/benchmarks/luawebframework/profile.sh \
+  /path/to/lua-5.4.9/src/lua \
+  /path/to/LuaWebFramework/request.lua \
+  /tmp/luanc-lwf-profile-run
+```
+
+At `cfec650fd156fa7f47b8ff6d0062c77cd292c05b`, the exact local inputs were
+PUC Lua 5.4.9 binary SHA-256
+`ea07472e8783cad88d95826a5ab6bdf29a30ca44453f386bf6d4e1dfdbc5765e`, GCC
+`cc (Debian 14.2.0-19)`, pinned `request.lua` SHA-256
+`d225059c0fdac77c7f7f33c089ebc79d44564a125dae85640151b06ae296eec9`, and
+generated workload SHA-256
+`7b7d5c069c8f851c8e20295993f520eaff7a9c5430c914ade2ae069ee1f2615f`. The
+instrumented executable printed `n=50000 checksum=2188033` and
+`req_s=30497.88` in that run. Its sampled self-time leaders were
+`lnc_rawset` 11.63%, `lnc_call_into` 9.30%, `lnc_fullgc` 9.30%, `do_match`
+6.98%, and `match_class` 4.65%. The `gprof` sample is coarse (10 ms sampling)
+and the percentages varied across runs; they are for locating follow-up work,
+not a performance claim.
+
+A local ASCII-class dispatch experiment preserved the same checksum and
+passed `13_patterns` normally, under `LUANC_GCSTRESS=1`, and under GCC
+ASan+UBSan. Two randomized interleaved strict-AOT samples had conflicting
+medians: one favored the experiment, the second favored baseline by 12.5%.
+The change was discarded; the runtime still uses the original locale-aware
+matcher. No parser speedup is claimed from this experiment.
