@@ -1,0 +1,76 @@
+name: luanc-fastlib-package
+
+on:
+  push:
+    branches: [feat/luanc-fastlib-immutable-package]
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc-fastlib-package.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package-x64:
+    name: x86-64 Linux pinned package and replacement race tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned PUC Lua 5.4.9
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential curl
+          curl -fsSLO https://www.lua.org/ftp/lua-5.4.9.tar.gz
+          echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum -c -
+          tar -xzf lua-5.4.9.tar.gz
+          make -C lua-5.4.9 -j2 posix
+          lua-5.4.9/src/lua -v
+      - name: Run package load, clean installation, GC and race fixtures
+        run: |
+          set -eu
+          PUC="$GITHUB_WORKSPACE/lua-5.4.9/src/lua"
+          CC=cc LUA="$PUC" LUANC_RUNTIME_DIR="$GITHUB_WORKSPACE/compiler/src/luanc/backend/c/runtime" \
+            "$PUC" compiler/tests/run_fastlib_package_tests.lua
+
+  package-arm64-bionic:
+    name: ARM64 Bionic sealed package under Termux Runtime PRoot
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: _tooling/proot-termux
+      - name: Build pinned PRoot and Termux Runtime helpers
+        run: |
+          set -eu
+          test "$(uname -m)" = aarch64
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc make libtalloc-dev curl
+          cd _tooling/proot-termux
+          TMPDIR="$RUNNER_TEMP/proot-build-tmp" bash proot/scripts/build-native.sh --jobs 2
+          bash termux-runtime/build.sh
+      - name: Provision ARM64 Bionic build tools and PUC source
+        run: |
+          set -eu
+          curl -fsSLO https://www.lua.org/ftp/lua-5.4.9.tar.gz
+          echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum -c -
+          tar -xzf lua-5.4.9.tar.gz
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          "$runtime" setup --arch aarch64
+          "$runtime" install --arch aarch64 --backend proot clang make coreutils findutils grep binutils
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -eu
+            cd /host
+            make -C lua-5.4.9 -j2 posix CC=clang
+            file lua-5.4.9/src/lua
+            readelf -l lua-5.4.9/src/lua | grep -E "Requesting program interpreter|INTERP"
+            CC=clang LUA=/host/lua-5.4.9/src/lua \
+              LUANC_RUNTIME_DIR=/host/compiler/src/luanc/backend/c/runtime \
+              /host/lua-5.4.9/src/lua compiler/tests/run_fastlib_package_tests.lua
+          '

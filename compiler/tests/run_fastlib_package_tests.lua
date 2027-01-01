@@ -41,49 +41,38 @@ local function write(path, data) T.writefile(path, data) end
 
 local function names(dir)
   local p = assert(io.popen("find " .. T.shquote(dir) ..
-    " -mindepth 1 -maxdepth 1 -printf '%f\\n' | LC_ALL=C sort", "r"))
+    " -mindepth 1 -maxdepth 1 -printf '%f\\0'", "r"))
+  local raw = p:read("*a") or ""
   local out = {}
-  for line in p:lines() do out[#out + 1] = line end
   local ok, _, code = p:close()
   assert(ok and (code == nil or code == 0), "find failed for " .. dir)
+  assert(raw == "" or raw:sub(-1) == "\0", "unterminated source-tree entry")
+  for name in raw:gmatch("([^\0]*)\0") do out[#out + 1] = name end
+  table.sort(out)
   return out
-end
-
-local FNV_OFFSET, FNV_PRIME = 1469598103934665603, 1099511628211
-local function hash_bytes(s, h)
-  for i = 1, #s do h = (h ~ s:byte(i)) * FNV_PRIME end
-  return h
-end
-
-local function tree_hash(root, h)
-  for _, name in ipairs(names(root)) do
-    local path = root .. "/" .. name
-    if T.run("test -d " .. T.shquote(path)) then
-      h = hash_bytes("d", h)
-      h = hash_bytes(name .. "\0", h)
-      h = tree_hash(path, h)
-    elseif T.run("test -f " .. T.shquote(path)) then
-      h = hash_bytes("f", h)
-      h = hash_bytes(name .. "\0", h)
-      h = hash_bytes(read(path), h)
-    end
-  end
-  return h
 end
 
 local function tree_sha256(root, output)
   local f = assert(io.open(output, "wb"))
-  local function append(dir)
-    for _, name in ipairs(names(dir)) do
+  local function append(dir, children)
+    children = children or names(dir)
+    for _, name in ipairs(children) do
       local path = dir .. "/" .. name
+      assert(not T.run("test -L " .. T.shquote(path)), "source tree contains symlink: " .. path)
       if T.run("test -d " .. T.shquote(path)) then
-        f:write("d", name, "\0")
-        append(path)
+        local descendants = names(path)
+        f:write("D", string.pack(">I8", #name), name, string.pack(">I8", #descendants))
+        append(path, descendants)
       elseif T.run("test -f " .. T.shquote(path)) then
-        f:write("f", name, "\0", read(path))
+        local data = read(path)
+        f:write("F", string.pack(">I8", #name), name,
+          string.pack(">I8", #data), data)
+      else
+        error("unsupported source-tree entry: " .. path)
       end
     end
   end
+  f:write("LUANC-SOURCE-TREE-1\0")
   append(root)
   f:close()
   return sha_file(output)
@@ -132,33 +121,36 @@ assert(T.run("mkdir -m 700 -p " .. T.shquote(package_dir)))
 local artifact = package_dir .. "/" .. source_fastlib:match("([^/]+)$")
 assert(T.run("cp " .. T.shquote(source_fastlib) .. " " .. T.shquote(artifact)))
 
-local compiler_id = hash_bytes(native_cli, FNV_OFFSET)
-compiler_id = hash_bytes(read(native_cli), compiler_id)
-local source_id = tree_hash(srcdir, FNV_OFFSET)
-local source_id_hex = string.format("%016x", source_id)
-local compiler_id_hex = string.format("%016x", compiler_id)
+local compiler_sha = sha_file(native_cli)
+local compiler_id_hex = compiler_sha:sub(1, 16)
 local runtime_sig = signature.runtime(runtime, signature.SOURCES)
 local abi = emit.DYNABI
-local target = "x64"
-local cc_detail = assert(build_c.compiler_identity("cc"), "C compiler identity unavailable")
+local machine_pipe = assert(io.popen("uname -m", "r"))
+local machine = machine_pipe:read("*l") or ""
+machine_pipe:close()
+local target = ({ x86_64 = "x64", aarch64 = "arm64", arm64 = "arm64" })[machine]
+assert(target, "unsupported test architecture: " .. machine)
+local cc_name = os.getenv("CC") or "cc"
+local cc_detail = assert(build_c.compiler_identity(cc_name), "C compiler identity unavailable")
 write(work .. "/cc-identity.txt", cc_detail)
 local cc_identity = "sha256:" .. sha_file(work .. "/cc-identity.txt")
 local cflags = "-O2 -DLNC_DYNAMIC=1"
 local source_sha = tree_sha256(srcdir, work .. "/source-tree.bin")
-local frontend_sha = sha_file(srcdir .. "/luanc/backend/x64/fastlib.lua")
+local source_id_hex = source_sha:sub(1, 16)
+local frontend_sha = sha_file(srcdir .. "/luanc/backend/" .. target .. "/fastlib.lua")
+local package_key = source_fastlib:match("fast%-([%da-f]+)%.so$")
 local manifest_path = package_dir .. "/fastlib.manifest"
 
 local function manifest_text(overrides)
   overrides = overrides or {}
-  local key = source_fastlib:match("fast%-([%da-f]+)%.so$")
   local fields = {
     { "format", "LUANC-FASTLIB-PACKAGE-1" },
     { "artifact", artifact:match("([^/]+)$") },
     { "artifact_sha256", sha_file(artifact) },
-    { "cache_key", key },
+    { "cache_key", package_key },
     { "abi", abi }, { "runtime", runtime_sig }, { "target", target },
     { "source_sha256", source_sha }, { "source_id", source_id_hex },
-    { "compiler_sha256", sha_file(native_cli) }, { "compiler_id", compiler_id_hex },
+    { "compiler_sha256", compiler_sha }, { "compiler_id", compiler_id_hex },
     { "cc_identity", cc_identity }, { "cflags", cflags },
     { "frontend_sha256", frontend_sha },
   }
@@ -172,7 +164,7 @@ local original_manifest = manifest_text()
 write(manifest_path, original_manifest)
 local manifest_sha = sha_file(manifest_path)
 local host_source = [[
-local fn, err = load("return 40 + 2", "=packaged-fastlib", "t")
+local fn, err = load("local t, sum = {}, 0; for i = 1, 100 do t[i] = i; sum = sum + t[i] end; return sum", "=packaged-fastlib", "t")
 if not fn then print("PACKAGE_REJECT", tostring(err)); return end
 print("PACKAGE_OK", debug.getinfo(fn, "S").what, fn())
 ]]
@@ -183,6 +175,12 @@ local function build_pinned_host(path, pin)
     "-DLNC_FASTLIB_PACKAGE_MANIFEST_SHA256='\"" .. pin .. "\"'",
     "-DLNC_FASTLIB_PACKAGE_CC_IDENTITY='\"" .. cc_identity .. "\"'",
     "-DLNC_FASTLIB_PACKAGE_CFLAGS='\"" .. cflags .. "\"'",
+    "-DLNC_FASTLIB_PACKAGE_CACHE_KEY='\"" .. package_key .. "\"'",
+    "-DLNC_FASTLIB_PACKAGE_SOURCE_ID='\"" .. source_id_hex .. "\"'",
+    "-DLNC_FASTLIB_PACKAGE_SOURCE_SHA256='\"" .. source_sha .. "\"'",
+    "-DLNC_FASTLIB_PACKAGE_COMPILER_ID='\"" .. compiler_id_hex .. "\"'",
+    "-DLNC_FASTLIB_PACKAGE_COMPILER_SHA256='\"" .. compiler_sha .. "\"'",
+    "-DLNC_FASTLIB_PACKAGE_FRONTEND_SHA256='\"" .. frontend_sha .. "\"'",
   }, " ")
   compile(host_source, "@fastlib-package-host", path, "dynamic", flags)
 end
@@ -191,15 +189,20 @@ local host = work .. "/package-host"
 build_pinned_host(host, manifest_sha)
 local no_cc = work .. "/no-cc"
 assert(T.run("mkdir -m 700 -p " .. T.shquote(no_cc)))
+local isolated_home = work .. "/isolated-home"
+local no_source = work .. "/no-source"
+assert(T.run("mkdir -m 700 -p " .. T.shquote(isolated_home) .. " " .. T.shquote(no_source)))
 local marker = work .. "/cc-used"
-write(no_cc .. "/cc", "#!/bin/sh\nprintf called >" .. T.shquote(marker) .. "\nexit 91\n")
-assert(T.run("chmod 700 " .. T.shquote(no_cc .. "/cc")))
+for _, tool in ipairs({ "cc", "gcc", "clang", "luanc" }) do
+  write(no_cc .. "/" .. tool, "#!/bin/sh\nprintf " .. tool .. " >>" .. T.shquote(marker) .. "\nexit 91\n")
+  assert(T.run("chmod 700 " .. T.shquote(no_cc .. "/" .. tool)))
+end
 local path_env = no_cc .. ":/usr/bin:/bin"
 
 local function run_host(exe, apath, mpath, stress)
   local env = string.format(
-    "env PATH=%s LUANC_BIN=%s LUANC_SRC=%s LUANC_RUNTIME_DIR=%s LUANC_LOAD_POLICY=interpreter LUANC_FASTLIB_PACKAGE=%s LUANC_FASTLIB_MANIFEST=%s LUANC_JIT_DEBUG=1 %s %s",
-    T.shquote(path_env), T.shquote(native_cli), T.shquote(srcdir), T.shquote(runtime),
+    "cd %s && env -i PATH=%s HOME=%s LUANC_LOAD_POLICY=interpreter LUANC_FASTLIB_PACKAGE=%s LUANC_FASTLIB_MANIFEST=%s LUANC_JIT_DEBUG=1 %s %s",
+    T.shquote(no_source), T.shquote(path_env), T.shquote(isolated_home),
     T.shquote(apath), T.shquote(mpath), stress and "LUANC_GCSTRESS=1" or "", T.shquote(exe))
   return T.capture(env, work .. "/run.out", work .. "/run.err", work .. "/run.code")
 end
@@ -223,10 +226,10 @@ local function check(name, cond)
 end
 
 local code, out, err = run_host(host, artifact, manifest_path, false)
-check("pinned artifact loads and executes source", code == "0" and out == "PACKAGE_OK\tC\t42\n")
+check("pinned artifact loads and executes source", code == "0" and out == "PACKAGE_OK\tC\t5050\n")
 code, out, err = run_host(host, artifact, manifest_path, true)
-check("pinned artifact loads under forced GC", code == "0" and out == "PACKAGE_OK\tC\t42\n")
-check("package execution invoked no C compiler", T.readfile(marker) == nil)
+check("pinned artifact loads under forced GC", code == "0" and out == "PACKAGE_OK\tC\t5050\n")
+check("package execution needed no LuaNC or C compiler", T.readfile(marker) == nil)
 
 local corrupt_dir = work .. "/corrupt"
 assert(T.run("mkdir -m 700 -p " .. T.shquote(corrupt_dir)))
@@ -244,10 +247,25 @@ check("tampered manifest rejected", expect_reject("tampered manifest", host, art
 local symlink = work .. "/artifact-link.so"
 assert(T.run("ln -s " .. T.shquote(artifact) .. " " .. T.shquote(symlink)))
 check("symlink artifact path rejected", expect_reject("symlink artifact", host, symlink, manifest_path))
+local manifest_symlink = work .. "/manifest-link"
+assert(T.run("ln -s " .. T.shquote(manifest_path) .. " " .. T.shquote(manifest_symlink)))
+check("symlink manifest path rejected", expect_reject("symlink manifest", host, artifact, manifest_symlink))
+
+local function malformed_manifest_case(name, bytes)
+  local path = work .. "/malformed-" .. name:gsub("[^%w]", "-") .. ".manifest"
+  local exe = work .. "/malformed-" .. name:gsub("[^%w]", "-")
+  write(path, bytes)
+  build_pinned_host(exe, sha_file(path))
+  check(name .. " manifest rejected", expect_reject(name, exe, artifact, path))
+end
+malformed_manifest_case("duplicate field", original_manifest .. "abi=luanc-dynamic-7\n")
+malformed_manifest_case("unknown field", original_manifest .. "extra=ignored\n")
+malformed_manifest_case("embedded NUL", original_manifest:gsub("format=", "format=\0", 1))
+malformed_manifest_case("oversized", original_manifest .. string.rep("x", 17000))
 
 local variants = {
   { "foreign ABI", { abi = "foreign-abi" } },
-  { "foreign target", { target = "arm64" } },
+  { "foreign target", { target = target == "x64" and "arm64" or "x64" } },
   { "source identity mismatch", { source_id = "0000000000000000" } },
   { "compiler identity mismatch", { compiler_id = "0000000000000000" } },
   { "compiler digest mismatch", { compiler_sha256 = string.rep("0", 64) } },
@@ -262,6 +280,171 @@ for i, variant in ipairs(variants) do
   build_pinned_host(vhost, sha_file(vpath))
   check(variant[1] .. " rejected", expect_reject(variant[1], vhost, artifact, vpath))
 end
+
+-- A benign replacement DSO has a constructor marker.  The test interposer
+-- swaps the mutable package pathname exactly when the runtime reaches dlopen.
+-- A correct loader has already copied and sealed the verified bytes, so the
+-- replacement constructor must never run.
+local race_root = work .. "/race"
+local race_package = race_root .. "/package"
+local race_backup = race_root .. "/package-old"
+local race_manifest = race_package .. "/fastlib.manifest"
+local race_artifact = race_package .. "/race-fastlib.so"
+local replacement = race_root .. "/replacement.so"
+local constructor_marker = race_root .. "/replacement-constructor-ran"
+local safe_source = string.format([[
+const char *lnc_dynabi(void) { return "%s"; }
+const char *lnc_dynruntime(void) { return "%s"; }
+]], abi, runtime_sig)
+local replacement_source = string.format([[
+#include <fcntl.h>
+#include <unistd.h>
+const char *lnc_dynabi(void) { return "%s"; }
+const char *lnc_dynruntime(void) { return "%s"; }
+__attribute__((constructor)) static void mark_replacement(void) {
+  int fd = open("%s", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  static const char marker[] = "untrusted constructor ran\n";
+  if (fd >= 0) { (void)write(fd, marker, sizeof marker - 1); close(fd); }
+}
+]], abi, runtime_sig, constructor_marker)
+local race_preload_source = [[
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static void *(*next_dlopen)(const char *, int);
+static int (*next_open)(const char *, int, ...);
+static int (*next_close)(int);
+static int changed;
+static int watched_manifest_fd = -1;
+static int manifest_mutated;
+int open(const char *path, int flags, ...) {
+  mode_t create_mode = 0;
+  int fd;
+  const char *manifest = getenv("LUANC_RACE_MANIFEST");
+  if (!next_open) next_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
+  if (!next_open) return -1;
+  if (flags & O_CREAT) {
+    va_list ap; va_start(ap, flags); create_mode = (mode_t)va_arg(ap, int); va_end(ap);
+    fd = next_open(path, flags, create_mode);
+  } else fd = next_open(path, flags);
+  if (fd >= 0 && manifest && strcmp(path, manifest) == 0) watched_manifest_fd = fd;
+  return fd;
+}
+static int copy_file(const char *src, const char *dst) {
+  int in = open(src, O_RDONLY), out;
+  char buf[32768]; ssize_t n; size_t off;
+  if (in < 0) return 0;
+  out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (out < 0) { close(in); return 0; }
+  while ((n = read(in, buf, sizeof buf)) > 0) {
+    off = 0;
+    while (off < (size_t)n) {
+      ssize_t w = write(out, buf + off, (size_t)n - off);
+      if (w <= 0) { close(in); close(out); return 0; }
+      off += (size_t)w;
+    }
+  }
+  close(in); close(out); return n == 0;
+}
+static void note_mutation(void) {
+  const char *path = getenv("LUANC_RACE_HOOK_MARKER");
+  static const char marker[] = "replacement installed before dlopen\n";
+  int fd = path ? open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+  if (fd >= 0) { (void)write(fd, marker, sizeof marker - 1); close(fd); }
+}
+int close(int fd) {
+  int rc;
+  if (!next_close) next_close = (int (*)(int))dlsym(RTLD_NEXT, "close");
+  if (!next_close) return -1;
+  rc = next_close(fd);
+  if (rc == 0 && fd == watched_manifest_fd && !manifest_mutated) {
+    const char *mode = getenv("LUANC_RACE_MODE");
+    const char *path = getenv("LUANC_FASTLIB_MANIFEST");
+    const char *replacement = getenv("LUANC_RACE_REPLACEMENT_MANIFEST");
+    watched_manifest_fd = -1;
+    manifest_mutated = 1;
+    if (mode && strcmp(mode, "manifest") == 0 && path && replacement &&
+        copy_file(replacement, path) &&
+        copy_file(getenv("LUANC_RACE_REPLACEMENT"), getenv("LUANC_RACE_PACKAGE")))
+      note_mutation();
+  }
+  return rc;
+}
+static void replace_path(void) {
+  const char *mode = getenv("LUANC_RACE_MODE");
+  const char *path = getenv("LUANC_RACE_PACKAGE");
+  const char *replacement = getenv("LUANC_RACE_REPLACEMENT");
+  const char *dir = getenv("LUANC_RACE_DIR");
+  const char *backup = getenv("LUANC_RACE_BACKUP");
+  if (!mode || !path || !replacement) return;
+  if (strcmp(mode, "in-place") == 0) {
+    if (copy_file(replacement, path)) note_mutation();
+    return;
+  }
+  if (strcmp(mode, "parent") == 0 && dir && backup) {
+    const char *base = strrchr(path, '/');
+    char dst[4096];
+    if (!base || rename(dir, backup) != 0 || mkdir(dir, 0700) != 0) return;
+    if (snprintf(dst, sizeof dst, "%s/%s", dir, base + 1) >= (int)sizeof dst) return;
+    if (copy_file(replacement, dst)) note_mutation();
+  }
+}
+void *dlopen(const char *path, int mode) {
+  if (!next_dlopen) next_dlopen = (void *(*)(const char *, int))dlsym(RTLD_NEXT, "dlopen");
+  if (!changed) { changed = 1; replace_path(); }
+  return next_dlopen ? next_dlopen(path, mode) : NULL;
+}
+]]
+local function make_race_fixture(name, mode)
+  local root = race_root .. "/" .. name
+  local dir = root .. "/package"
+  local backup = root .. "/package-old"
+  local path = dir .. "/race-fastlib.so"
+  local mpath = dir .. "/fastlib.manifest"
+  local exe = root .. "/package-host"
+  local marker_path = root .. "/constructor-ran"
+  local hook_marker = root .. "/dlopen-path-replaced"
+  local replacement_manifest = root .. "/replacement.manifest"
+  assert(T.run("mkdir -m 700 -p " .. T.shquote(dir)))
+  write(root .. "/safe.c", safe_source)
+  write(root .. "/replacement.c", replacement_source:gsub(constructor_marker, marker_path))
+  assert(T.run(T.shquote(cc_name) .. " -shared -fPIC -o " .. T.shquote(path) .. " " .. T.shquote(root .. "/safe.c")))
+  assert(T.run(T.shquote(cc_name) .. " -shared -fPIC -o " .. T.shquote(replacement) .. " " .. T.shquote(root .. "/replacement.c")))
+  local race_text = manifest_text({ artifact = "race-fastlib.so", artifact_sha256 = sha_file(path) })
+  write(mpath, race_text)
+  if mode == "manifest" then
+    write(replacement_manifest,
+      manifest_text({ artifact = "race-fastlib.so", artifact_sha256 = sha_file(replacement) }))
+  end
+  build_pinned_host(exe, sha_file(mpath))
+  local preload = root .. "/race-preload.so"
+  write(root .. "/race-preload.c", race_preload_source)
+  assert(T.run(T.shquote(cc_name) .. " -shared -fPIC -o " .. T.shquote(preload) .. " " .. T.shquote(root .. "/race-preload.c") .. " -ldl"))
+  local command = string.format(
+    "cd %s && env -i PATH=%s HOME=%s LD_PRELOAD=%s LUANC_RACE_MODE=%s LUANC_RACE_PACKAGE=%s LUANC_RACE_REPLACEMENT=%s LUANC_RACE_DIR=%s LUANC_RACE_BACKUP=%s LUANC_RACE_HOOK_MARKER=%s LUANC_RACE_MANIFEST=%s LUANC_RACE_REPLACEMENT_MANIFEST=%s LUANC_LOAD_POLICY=interpreter LUANC_FASTLIB_PACKAGE=%s LUANC_FASTLIB_MANIFEST=%s LUANC_JIT_DEBUG=1 %s",
+    T.shquote(no_source), T.shquote(path_env), T.shquote(isolated_home), T.shquote(preload),
+    T.shquote(mode), T.shquote(path), T.shquote(replacement), T.shquote(dir), T.shquote(backup), T.shquote(hook_marker),
+    T.shquote(mpath), T.shquote(replacement_manifest),
+    T.shquote(path), T.shquote(mpath), T.shquote(exe))
+  local rc, stdout, stderr = T.capture(command, work .. "/race-" .. name .. ".out",
+    work .. "/race-" .. name .. ".err", work .. "/race-" .. name .. ".code")
+  local rejected = rc == "0" and stdout and stdout:find("PACKAGE_REJECT", 1, true) ~= nil
+  local untouched = T.readfile(marker_path) == nil
+  local replaced = T.readfile(hook_marker) ~= nil
+  local label = mode == "manifest" and "manifest replacement after open" or "path replacement before dlopen"
+  check(name .. " " .. label .. " did not run replacement constructor",
+    rejected and untouched and replaced)
+  return root
+end
+make_race_fixture("parent-replacement", "parent")
+make_race_fixture("in-place-replacement", "in-place")
+make_race_fixture("manifest-replacement", "manifest")
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then os.exit(1) end
