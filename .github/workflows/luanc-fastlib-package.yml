@@ -63,7 +63,7 @@ jobs:
           export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
           runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
           "$runtime" setup --arch aarch64
-          "$runtime" install --arch aarch64 --backend proot clang make coreutils findutils grep binutils
+          "$runtime" install --arch aarch64 --backend proot clang make coreutils findutils grep binutils file
           "$runtime" run --arch aarch64 --backend proot -- bash -lc '
             set -eu
             cd /host
