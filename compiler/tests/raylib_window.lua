@@ -12,6 +12,9 @@ while frames < 240 and not r.window_should_close() and not pressed do
   r.begin_drawing()
   r.clear_background(20, 24, 32, 255)
   r.draw_text(prompt, 24, 32, 24, 240, 240, 255, 255)
+  assert(not pcall(r.draw_rectangle, 24 + (frames % 200), 100, 0, 24, 255, 80, 40, 255),
+    "zero-width rectangle should be rejected")
+  r.draw_rectangle(24 + (frames % 200), 100, 24, 24, 80, 190, 255, 255)
   r.end_drawing()
   frames = frames + 1
   pressed = r.key_pressed(r.KEY_SPACE)

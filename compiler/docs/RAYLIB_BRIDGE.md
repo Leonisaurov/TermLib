@@ -30,6 +30,7 @@ Exposed calls are:
 - `raylib.begin_drawing()` / `raylib.end_drawing()`
 - `raylib.clear_background(r, g, b, a)`
 - `raylib.draw_text(text, x, y, size, r, g, b, a)`
+- `raylib.draw_rectangle(x, y, width, height, r, g, b, a)` (positive size)
 - `raylib.key_pressed(key)` and `raylib.close_window()`
 - `raylib.KEY_SPACE` and `raylib.KEY_ESCAPE`
 
@@ -42,7 +43,8 @@ are not exposed yet. Default native behavior and strict AOT without the flag
 remain unchanged.
 
 `compiler/tests/raylib_window.lua` is the executable fixture. It opens a
-window, draws a frame with text, receives an injected SPACE keypress, and
-closes. The focused workflow pins the official Raylib 5.5 source commit and
+window, draws text and a moving colored rectangle, verifies an invalid zero
+width is rejected inside a protected call, receives an injected SPACE
+keypress, and closes. The focused workflow pins the official Raylib 5.5 source commit and
 uses Xvfb plus xdotool. This qualifies that host's virtual X display only;
 it does not qualify a physical GPU/device.

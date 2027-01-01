@@ -118,6 +118,25 @@ static int raylib_draw_text(lnc_state *S, lnc_value *a, int n,
   return 0;
 }
 
+static int raylib_draw_rectangle(lnc_state *S, lnc_value *a, int n,
+                                 lnc_value *out, int cap) {
+  int x, y, width, height;
+  Color color;
+  (void)out; (void)cap;
+  if (!raylib_window_open || !raylib_drawing)
+    lnc_runtime_error(S, "raylib.draw_rectangle: call between begin_drawing and end_drawing");
+  x = raylib_int(S, a, n, 1, -16384, 16384, "draw_rectangle");
+  y = raylib_int(S, a, n, 2, -16384, 16384, "draw_rectangle");
+  width = raylib_int(S, a, n, 3, 1, 16384, "draw_rectangle");
+  height = raylib_int(S, a, n, 4, 1, 16384, "draw_rectangle");
+  color.r = (unsigned char)raylib_int(S, a, n, 5, 0, 255, "draw_rectangle");
+  color.g = (unsigned char)raylib_int(S, a, n, 6, 0, 255, "draw_rectangle");
+  color.b = (unsigned char)raylib_int(S, a, n, 7, 0, 255, "draw_rectangle");
+  color.a = (unsigned char)raylib_int(S, a, n, 8, 0, 255, "draw_rectangle");
+  DrawRectangle(x, y, width, height, color);
+  return 0;
+}
+
 static int raylib_key_pressed(lnc_state *S, lnc_value *a, int n,
                               lnc_value *out, int cap) {
   int key = raylib_int(S, a, n, 1, 0, 512, "key_pressed");
@@ -155,6 +174,7 @@ void lnc_openraylib(lnc_state *S) {
   lnc_setfunc(S, lib, "begin_drawing", raylib_begin);
   lnc_setfunc(S, lib, "clear_background", raylib_clear);
   lnc_setfunc(S, lib, "draw_text", raylib_draw_text);
+  lnc_setfunc(S, lib, "draw_rectangle", raylib_draw_rectangle);
   lnc_setfunc(S, lib, "key_pressed", raylib_key_pressed);
   lnc_setfunc(S, lib, "end_drawing", raylib_end);
   lnc_setfunc(S, lib, "close_window", raylib_close);
