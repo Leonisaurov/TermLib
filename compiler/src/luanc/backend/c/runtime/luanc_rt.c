@@ -4338,8 +4338,27 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
     }
     fn = lnc_jit_load_fastlib(S, libpath, &ok);
     if (!ok) {
-      lnc_jit_debug_msg("cannot load the fast compiler library");
-      return lnc_nilv();
+      /* This path is the runtime-managed, content-addressed cache.  A file
+       * at this name that fails its embedded ABI/runtime checks or dlopen is
+       * corrupt (or was produced by an incompatible toolchain despite a key
+       * collision); discard it and rebuild only when the matching sources
+       * are present.  An explicit LUANC_FASTLIB override above deliberately
+       * remains fail-closed and is never replaced behind the caller's back. */
+      if (!have_src) {
+        lnc_jit_debug_msg("cached fast compiler library is invalid and sources are unavailable");
+        return lnc_nilv();
+      }
+      remove(libpath);
+      if (!lnc_jit_build_fastlib(compiler, srcroot, libpath, errbuf, sizeof errbuf)) {
+        lnc_jit_debug_msg(errbuf);
+        return lnc_nilv();
+      }
+      fn = lnc_jit_load_fastlib(S, libpath, &ok);
+      if (!ok) {
+        remove(libpath);
+        lnc_jit_debug_msg("rebuilt fast compiler library failed ABI/runtime validation");
+        return lnc_nilv();
+      }
     }
   }
   /* Read the registry key again after possible GC in load_fastlib. */

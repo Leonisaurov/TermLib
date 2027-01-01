@@ -78,6 +78,26 @@ LUANC_EXPERIMENTAL_IR_INTERP=1 lua tools/luanc.lua compile game.lua \
 LUANC_LOAD_POLICY=interpreter ./game
 ```
 
+An installer for a source-enabled Native Dynamic distribution can move the
+first-use frontend build out of application startup by running this once as
+the target user:
+
+```sh
+luanc prebuild-fastlib
+```
+
+The command builds a tiny interpreter-enabled probe and exercises the normal
+in-process loader, which places the matching fastlib in that user's private
+content-addressed cache. The cache key includes the target architecture,
+dynamic ABI, runtime signature, compiler command/binary identity, and compiler
+source tree. A later host with the same identity reuses it; an invalid
+runtime-managed cache entry is removed and rebuilt when its matching sources
+are present. An explicit `LUANC_FASTLIB` override remains fail-closed if it
+cannot be loaded. This is a per-user install-time warmup, not a packaged
+standalone compiler: it still needs the matching compiler sources and C
+toolchain while prebuilding, and it does not remove native compiler
+requirements for the default Native Dynamic policy.
+
 The default policy remains native when `LUANC_LOAD_POLICY` is unset. A
 fail-closed experimental JIT policy is also available on Linux x86-64 and
 AArch64:

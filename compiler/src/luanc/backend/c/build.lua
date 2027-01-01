@@ -116,8 +116,8 @@ local function runtime_sig_define(sig)
   return "-DLNC_RUNTIME_SIG=" .. shquote('"' .. sig .. '"')
 end
 
-local function experimental_ir_flag(mode, cflags)
-  if mode == "dynamic" and os.getenv("LUANC_EXPERIMENTAL_IR_INTERP") == "1" then
+local function experimental_ir_flag(mode, cflags, enabled)
+  if mode == "dynamic" and (enabled or os.getenv("LUANC_EXPERIMENTAL_IR_INTERP") == "1") then
     return cflags .. " -DLNC_EXPERIMENTAL_IR_INTERP=1"
   end
   return cflags
@@ -193,7 +193,7 @@ function M.build_units(units, opts)
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
   local native_inputs, native_ldflags = native_module_settings(opts)
-  cflags = experimental_ir_flag(opts.mode, cflags)
+  cflags = experimental_ir_flag(opts.mode, cflags, opts.experimental_ir_interpreter)
   local raylib_cflags, raylib_ldflags = raylib_settings(opts)
   cflags = cflags .. raylib_cflags
   local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)
@@ -320,7 +320,7 @@ function M.build(code, opts)
   local output = opts.output or "a.out"
   local native_inputs, native_ldflags = native_module_settings(opts)
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
-  cflags = experimental_ir_flag(opts.mode, cflags or "")
+  cflags = experimental_ir_flag(opts.mode, cflags or "", opts.experimental_ir_interpreter)
   local raylib_cflags, raylib_ldflags = raylib_settings(opts)
   cflags = (cflags or "") .. raylib_cflags
   local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)

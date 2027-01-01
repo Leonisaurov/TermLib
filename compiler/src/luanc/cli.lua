@@ -16,6 +16,7 @@ local function usage()
     "  compile   compile a Lua file",
     "  build     compile a project described by a manifest",
     "  run       compile (cached) and run a Lua file, then its arguments",
+    "  prebuild-fastlib  build the matching Native Dynamic frontend into this user's cache",
     "  check     parse, resolve and verify without generating code",
     "  version   print the version",
     "  help      this message",
@@ -203,6 +204,8 @@ local function run_program(opts)
   local exe = base:gsub("/$", "") .. "/luanc-run-" .. key
   driver.compile_project(source, "@" .. opts.input, {
     emit = "exe", output = exe, optimize = opts.optimize, mode = opts.mode,
+    experimental_ir_interpreter = opts.experimental_ir_interpreter,
+    static_load = opts.static_load,
     read_module = make_module_reader(root), cache = true,
     backend = function(lowered, o) return backend.compile(lowered, o) end,
   })
@@ -212,6 +215,8 @@ local function run_program(opts)
   -- compiler for dynamic chunks.
   local envprefix = "LUANC_ARG0=" .. shquote(opts.input) ..
     " LUANC_RUNTIME_DIR=" .. shquote(require("luanc.backend.c.emit").runtime_dir) .. " "
+  if opts.load_policy then envprefix = envprefix .. "LUANC_LOAD_POLICY=" ..
+    shquote(opts.load_policy) .. " " end
   if not os.getenv("LUANC_BIN") then
     local self = arg and arg[0]
     local f = self and io.open(self, "rb")
@@ -226,6 +231,41 @@ local function run_program(opts)
   if type(ok) == "number" then return ok end
   if type(code) == "number" then return code end
   return 1
+end
+
+-- Package installers may run this once for the target user after installing
+-- LuaNC.  It compiles a tiny Native Dynamic host and makes that host resolve
+-- one source chunk through the ordinary loader.  The loader then builds (or
+-- validates and reuses) the exact architecture/runtime/compiler/source keyed
+-- fastlib in this user's normal private cache.  Keeping this on the normal
+-- path avoids a second, subtly different cache-key implementation in an
+-- installer script.  It is an opt-in install-time warmup, not a standalone
+-- compiler bundle: the matching sources and C toolchain are still required
+-- here, but not on later first application invocations after it succeeds.
+local function prebuild_fastlib()
+  local base = os.getenv("TMPDIR") or "/tmp"
+  local path = base:gsub("/$", "") .. "/luanc-prebuild-fastlib-" ..
+    tostring(os.time()) .. "-" .. tostring(math.random(1, 1000000000)) .. ".lua"
+  local f, err = io.open(path, "wb")
+  if not f then
+    io.stderr:write("luanc: cannot create fastlib probe: " .. tostring(err) .. "\n")
+    return 1
+  end
+  f:write([[local f, err = load("return true", "=@luanc-fastlib-prebuild", "t")
+assert(f, err)
+assert(f() == true)
+]])
+  f:close()
+  local status = run_program({ input = path, optimize = 1, mode = "dynamic", progargs = {},
+    experimental_ir_interpreter = true, static_load = false, load_policy = "interpreter" })
+  os.remove(path)
+  if status ~= 0 then
+    io.stderr:write("luanc: Native Dynamic fastlib prebuild probe failed (exit " ..
+      tostring(status) .. ")\n")
+    return status
+  end
+  io.write("luanc: matching Native Dynamic fastlib is ready in the current user's private cache\n")
+  return 0
 end
 
 -- The Native Dynamic loader compiles a `load` chunk: the source is compiled
@@ -376,6 +416,14 @@ function M.main(argv, env)
       return 1
     end
     return code
+  elseif cmd == "prebuild-fastlib" then
+    if #argv > 1 then fail("prebuild-fastlib takes no arguments") end
+    local ok, status = pcall(prebuild_fastlib)
+    if not ok then
+      io.stderr:write("luanc: fastlib prebuild failed: " .. tostring(status) .. "\n")
+      return 1
+    end
+    return status
   elseif cmd == "build" then
     -- A manifest carries the project's own settings; explicit CLI
     -- options still win (they are the same as for compile).
