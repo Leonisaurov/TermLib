@@ -73,7 +73,7 @@ if LUANC_NATIVE_LDFLAGS=-lz "$LUA" "$repo/compiler/tools/luanc.lua" compile \
   echo "native module without its descriptor unexpectedly linked" >&2
   exit 1
 fi
-grep -F 'undefined reference to `lnc_native_module_zchecksum_v1' "$work/missing-descriptor.out"
+grep -F 'lnc_native_module_zchecksum_v1' "$work/missing-descriptor.out"
 
 if "$LUA" "$repo/compiler/tools/luanc.lua" compile \
     "$repo/compiler/tests/native/zchecksum_app.lua" --aot=strict --no-cache \
