@@ -3017,6 +3017,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 
 #ifdef LNC_DYNAMIC
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -3039,6 +3040,18 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
  * the runtime sources); dynamic modules export theirs and must match. */
 #ifndef LNC_RUNTIME_SIG
 #define LNC_RUNTIME_SIG "unspecified"
+#endif
+#ifndef LNC_FASTLIB_PACKAGE_MANIFEST_SHA256
+#define LNC_FASTLIB_PACKAGE_MANIFEST_SHA256 ""
+#endif
+#ifndef LNC_FASTLIB_PACKAGE_REQUIRED
+#define LNC_FASTLIB_PACKAGE_REQUIRED 0
+#endif
+#ifndef LNC_FASTLIB_PACKAGE_CC_IDENTITY
+#define LNC_FASTLIB_PACKAGE_CC_IDENTITY ""
+#endif
+#ifndef LNC_FASTLIB_PACKAGE_CFLAGS
+#define LNC_FASTLIB_PACKAGE_CFLAGS ""
 #endif
 
 typedef struct lnc_jitfn lnc_jitfn;
@@ -4094,6 +4107,125 @@ static int lnc_jit_cmpstr(const void *a, const void *b) {
   return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
+typedef struct {
+  uint32_t h[8];
+  uint64_t bits;
+  unsigned char block[64];
+  size_t used;
+} lnc_sha256;
+
+static uint32_t lnc_sha_rotr(uint32_t x, unsigned n) {
+  return (x >> n) | (x << (32u - n));
+}
+
+static void lnc_sha256_block(lnc_sha256 *c, const unsigned char *p) {
+  static const uint32_t k[64] = {
+    0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+    0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+    0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+    0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+    0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+    0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+    0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+    0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+  };
+  uint32_t w[64], a,b,d,e,f,g,h,cc;
+  unsigned i;
+  for (i = 0; i < 16; i++) {
+    w[i] = ((uint32_t)p[i*4] << 24) | ((uint32_t)p[i*4+1] << 16) |
+           ((uint32_t)p[i*4+2] << 8) | (uint32_t)p[i*4+3];
+  }
+  for (; i < 64; i++) {
+    uint32_t s0 = lnc_sha_rotr(w[i-15],7) ^ lnc_sha_rotr(w[i-15],18) ^ (w[i-15] >> 3);
+    uint32_t s1 = lnc_sha_rotr(w[i-2],17) ^ lnc_sha_rotr(w[i-2],19) ^ (w[i-2] >> 10);
+    w[i] = w[i-16] + s0 + w[i-7] + s1;
+  }
+  a=c->h[0]; b=c->h[1]; cc=c->h[2]; d=c->h[3];
+  e=c->h[4]; f=c->h[5]; g=c->h[6]; h=c->h[7];
+  for (i = 0; i < 64; i++) {
+    uint32_t s1 = lnc_sha_rotr(e,6) ^ lnc_sha_rotr(e,11) ^ lnc_sha_rotr(e,25);
+    uint32_t ch = (e & f) ^ (~e & g);
+    uint32_t t1 = h + s1 + ch + k[i] + w[i];
+    uint32_t s0 = lnc_sha_rotr(a,2) ^ lnc_sha_rotr(a,13) ^ lnc_sha_rotr(a,22);
+    uint32_t maj = (a & b) ^ (a & cc) ^ (b & cc);
+    uint32_t t2 = s0 + maj;
+    h=g; g=f; f=e; e=d+t1; d=cc; cc=b; b=a; a=t1+t2;
+  }
+  c->h[0]+=a; c->h[1]+=b; c->h[2]+=cc; c->h[3]+=d;
+  c->h[4]+=e; c->h[5]+=f; c->h[6]+=g; c->h[7]+=h;
+}
+
+static void lnc_sha256_init(lnc_sha256 *c) {
+  static const uint32_t init[8] = {
+    0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+    0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u
+  };
+  memcpy(c->h, init, sizeof init);
+  c->bits = 0;
+  c->used = 0;
+}
+
+static void lnc_sha256_update(lnc_sha256 *c, const unsigned char *p, size_t n) {
+  c->bits += (uint64_t)n * 8u;
+  while (n) {
+    size_t take = 64 - c->used;
+    if (take > n) take = n;
+    memcpy(c->block + c->used, p, take);
+    c->used += take; p += take; n -= take;
+    if (c->used == 64) { lnc_sha256_block(c, c->block); c->used = 0; }
+  }
+}
+
+static void lnc_sha256_final(lnc_sha256 *c, unsigned char out[32]) {
+  unsigned i;
+  uint64_t bits = c->bits;
+  c->block[c->used++] = 0x80;
+  if (c->used > 56) {
+    while (c->used < 64) c->block[c->used++] = 0;
+    lnc_sha256_block(c, c->block); c->used = 0;
+  }
+  while (c->used < 56) c->block[c->used++] = 0;
+  for (i = 0; i < 8; i++) c->block[63-i] = (unsigned char)(bits >> (i*8));
+  lnc_sha256_block(c, c->block);
+  for (i = 0; i < 8; i++) {
+    out[i*4] = (unsigned char)(c->h[i] >> 24);
+    out[i*4+1] = (unsigned char)(c->h[i] >> 16);
+    out[i*4+2] = (unsigned char)(c->h[i] >> 8);
+    out[i*4+3] = (unsigned char)c->h[i];
+  }
+}
+
+static int lnc_jit_sha256_file(const char *path, char out[65]) {
+  int fd;
+  FILE *f;
+  struct stat st;
+  lnc_sha256 c;
+  unsigned char digest[32], buf[32768];
+  size_t n;
+  static const char hex[] = "0123456789abcdef";
+  unsigned i;
+  int flags = O_RDONLY;
+#ifdef O_CLOEXEC
+  flags |= O_CLOEXEC;
+#endif
+#ifdef O_NOFOLLOW
+  flags |= O_NOFOLLOW;
+#endif
+  fd = open(path, flags);
+  if (fd < 0) return 0;
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { close(fd); return 0; }
+  f = fdopen(fd, "rb");
+  if (!f) { close(fd); return 0; }
+  lnc_sha256_init(&c);
+  while ((n = fread(buf, 1, sizeof buf, f)) != 0) lnc_sha256_update(&c, buf, n);
+  if (ferror(f)) { fclose(f); return 0; }
+  fclose(f);
+  lnc_sha256_final(&c, digest);
+  for (i = 0; i < 32; i++) { out[i*2] = hex[digest[i] >> 4]; out[i*2+1] = hex[digest[i] & 15]; }
+  out[64] = '\0';
+  return 1;
+}
+
 static uint64_t lnc_jit_hash_tree(uint64_t h, const char *root) {
   DIR *d = opendir(root);
   struct dirent *de;
@@ -4131,6 +4263,68 @@ static uint64_t lnc_jit_hash_tree(uint64_t h, const char *root) {
   }
   free(names);
   return h;
+}
+
+static void lnc_jit_sha256_tree_update(lnc_sha256 *ctx, const char *root) {
+  DIR *d = opendir(root);
+  struct dirent *de;
+  char **names = NULL;
+  int n = 0, cap = 0, i;
+  if (!d) return;
+  while ((de = readdir(d)) != NULL) {
+    if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+    if (n >= cap) {
+      int nc = cap ? cap * 2 : 32;
+      char **nn = (char **)realloc(names, (size_t)nc * sizeof(char *));
+      if (!nn) break;
+      names = nn; cap = nc;
+    }
+    names[n++] = strdup(de->d_name);
+  }
+  closedir(d);
+  if (n > 1) qsort(names, (size_t)n, sizeof(char *), lnc_jit_cmpstr);
+  for (i = 0; i < n; i++) {
+    char path[2048];
+    struct stat st;
+    unsigned char zero = 0;
+    snprintf(path, sizeof path, "%s/%s", root, names[i]);
+    if (stat(path, &st) == 0) {
+      if (S_ISDIR(st.st_mode)) {
+        unsigned char marker = 'd';
+        lnc_sha256_update(ctx, &marker, 1);
+        lnc_sha256_update(ctx, (const unsigned char *)names[i], strlen(names[i]));
+        lnc_sha256_update(ctx, &zero, 1);
+        lnc_jit_sha256_tree_update(ctx, path);
+      } else if (S_ISREG(st.st_mode)) {
+        unsigned char marker = 'f', buf[32768];
+        FILE *f;
+        size_t got;
+        lnc_sha256_update(ctx, &marker, 1);
+        lnc_sha256_update(ctx, (const unsigned char *)names[i], strlen(names[i]));
+        lnc_sha256_update(ctx, &zero, 1);
+        f = fopen(path, "rb");
+        if (f) {
+          while ((got = fread(buf, 1, sizeof buf, f)) != 0) lnc_sha256_update(ctx, buf, got);
+          fclose(f);
+        }
+      }
+    }
+    free(names[i]);
+  }
+  free(names);
+}
+
+static int lnc_jit_sha256_tree(const char *root, char out[65]) {
+  lnc_sha256 ctx;
+  unsigned char digest[32];
+  static const char hex[] = "0123456789abcdef";
+  unsigned i;
+  lnc_sha256_init(&ctx);
+  lnc_jit_sha256_tree_update(&ctx, root);
+  lnc_sha256_final(&ctx, digest);
+  for (i = 0; i < 32; i++) { out[i*2] = hex[digest[i] >> 4]; out[i*2+1] = hex[digest[i] & 15]; }
+  out[64] = '\0';
+  return 1;
 }
 
 static int lnc_jit_srcroot_check(const char *dir, char *out, size_t cap) {
@@ -4286,6 +4480,151 @@ static lnc_value lnc_jit_load_fastlib(lnc_state *S, const char *path, int *ok) {
   return result;
 }
 
+static void lnc_jit_debug_msg(const char *msg);
+
+/* An opt-in packaged fastlib is pinned by the generated host, not by the
+ * adjacent manifest alone.  Package mode is enabled only when the build
+ * embeds the manifest SHA-256; missing files or mismatched identity fail
+ * closed and never fall through to the compiler/cache path. */
+static int lnc_jit_package_regular_path(const char *path) {
+  struct stat st;
+  char resolved[PATH_MAX];
+  if (!path || !*path || path[0] != '/') return 0;
+  if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+  if (!realpath(path, resolved) || strcmp(path, resolved) != 0) return 0;
+  return 1;
+}
+
+static int lnc_jit_manifest_field(const char *data, size_t len, const char *name,
+                                  char *out, size_t cap) {
+  size_t pos = 0, nlen = strlen(name);
+  int found = 0;
+  while (pos < len) {
+    size_t end = pos, eq, vlen;
+    while (end < len && data[end] != '\n') end++;
+    if (end == pos) return 0;
+    eq = pos;
+    while (eq < end && data[eq] != '=') eq++;
+    if (eq == end || eq - pos == 0) return 0;
+    if (eq - pos == nlen && memcmp(data + pos, name, nlen) == 0) {
+      if (found) return 0;
+      vlen = end - eq - 1;
+      if (vlen + 1 > cap) return 0;
+      memcpy(out, data + eq + 1, vlen);
+      out[vlen] = '\0';
+      found = 1;
+    }
+    pos = end + (end < len ? 1 : 0);
+  }
+  return found;
+}
+
+static int lnc_jit_verify_packaged_fastlib(lnc_state *S, const char *path,
+                                            const char *manifest_path, const char *compiler,
+                                            const char *srcroot, uint64_t keyhash) {
+  char got_manifest_sha[65], got_artifact_sha[65], expected_key[32];
+  char artifact[512], artifact_sha[80], cache_key[80], source_sha[80];
+  char compiler_sha[80], compiler_id[80], cc_identity[256], cflags[512], frontend_sha[80];
+  char abi[128], runtime[256], target[64], format[80];
+  char source_id[80], actual_source_id[80], actual_compiler_id[80], actual_source_sha[65];
+  char frontend_path[2048], got_frontend_sha[65], got_compiler_sha[65];
+  char *manifest;
+  size_t manifest_len = 0;
+  const char *base;
+  uint64_t source_hash;
+  int ok;
+  if (!lnc_jit_package_regular_path(path) ||
+      !lnc_jit_package_regular_path(manifest_path)) {
+    lnc_jit_debug_msg("package artifact or manifest is not a canonical regular file");
+    return 0;
+  }
+  if (!lnc_jit_sha256_file(manifest_path, got_manifest_sha) ||
+      strcmp(got_manifest_sha, LNC_FASTLIB_PACKAGE_MANIFEST_SHA256) != 0) {
+    lnc_jit_debug_msg("package manifest digest mismatch");
+    return 0;
+  }
+  manifest = lnc_readall(manifest_path, &manifest_len);
+  if (!manifest) return 0;
+  ok = lnc_jit_manifest_field(manifest, manifest_len, "format", format, sizeof format) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "artifact", artifact, sizeof artifact) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "artifact_sha256", artifact_sha, sizeof artifact_sha) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "cache_key", cache_key, sizeof cache_key) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "abi", abi, sizeof abi) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "runtime", runtime, sizeof runtime) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "target", target, sizeof target) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "source_sha256", source_sha, sizeof source_sha) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "source_id", source_id, sizeof source_id) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "compiler_sha256", compiler_sha, sizeof compiler_sha) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "compiler_id", compiler_id, sizeof compiler_id) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "cc_identity", cc_identity, sizeof cc_identity) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "cflags", cflags, sizeof cflags) &&
+       lnc_jit_manifest_field(manifest, manifest_len, "frontend_sha256", frontend_sha, sizeof frontend_sha);
+  free(manifest);
+  if (!ok) { lnc_jit_debug_msg("package manifest fields are malformed"); return 0; }
+  snprintf(expected_key, sizeof expected_key, "%016llx", (unsigned long long)keyhash);
+  source_hash = lnc_jit_hash_tree(1469598103934665603ULL, srcroot);
+  snprintf(actual_source_id, sizeof actual_source_id, "%016llx", (unsigned long long)source_hash);
+  snprintf(actual_compiler_id, sizeof actual_compiler_id, "%016llx",
+    (unsigned long long)lnc_command_identity(S, compiler));
+  lnc_jit_sha256_tree(srcroot, actual_source_sha);
+  base = strrchr(path, '/');
+  base = base ? base + 1 : path;
+  if (strcmp(format, "LUANC-FASTLIB-PACKAGE-1") != 0 || strcmp(artifact, base) != 0 ||
+      strcmp(cache_key, expected_key) != 0) {
+    lnc_jit_debug_msg("package fastlib cache key mismatch"); return 0;
+  }
+  if (strcmp(abi, LNC_DYNABI) != 0 || strcmp(runtime, LNC_RUNTIME_SIG) != 0 ||
+      strcmp(target, LNC_JIT_ARCH_NAME) != 0) {
+    if (getenv("LUANC_JIT_DEBUG")) fprintf(stderr,
+        "luanc jit: package ABI/runtime/target mismatch abi=%s runtime=%s target=%s expected=%s/%s/%s\n",
+        abi, runtime, target, LNC_DYNABI, LNC_RUNTIME_SIG, LNC_JIT_ARCH_NAME);
+    return 0;
+  }
+  if (strcmp(source_id, actual_source_id) != 0) {
+    if (getenv("LUANC_JIT_DEBUG")) fprintf(stderr,
+        "luanc jit: package source id mismatch manifest=%s actual=%s\n",
+        source_id, actual_source_id);
+    return 0;
+  }
+  if (strcmp(source_sha, actual_source_sha) != 0) {
+    if (getenv("LUANC_JIT_DEBUG")) fprintf(stderr,
+        "luanc jit: package source sha mismatch manifest=%s actual=%s\n",
+        source_sha, actual_source_sha);
+    return 0;
+  }
+  if (strcmp(compiler_id, actual_compiler_id) != 0) {
+    lnc_jit_debug_msg("package LuaNC compiler identity mismatch"); return 0;
+  }
+  if (strcmp(cc_identity, LNC_FASTLIB_PACKAGE_CC_IDENTITY) != 0 ||
+      strcmp(cflags, LNC_FASTLIB_PACKAGE_CFLAGS) != 0) {
+    lnc_jit_debug_msg("package native toolchain or C flags mismatch"); return 0;
+  }
+  /* Source/compiler IDs are independently recomputed; source_sha256 and
+   * frontend_sha256 bind the manifest to the exact fastlib source bytes. */
+  if (strchr(compiler, ' ') || !lnc_jit_sha256_file(compiler, got_compiler_sha) ||
+      strcmp(got_compiler_sha, compiler_sha) != 0) {
+    lnc_jit_debug_msg("package compiler digest mismatch");
+    return 0;
+  }
+  snprintf(frontend_path, sizeof frontend_path, "%s/%s", srcroot, LNC_JIT_FASTLIB_REL);
+  if (!lnc_jit_sha256_file(frontend_path, got_frontend_sha) ||
+      strcmp(got_frontend_sha, frontend_sha) != 0) {
+    lnc_jit_debug_msg("package frontend digest mismatch");
+    return 0;
+  }
+  if (strlen(source_sha) != 64 || strlen(compiler_id) != 16 ||
+      strlen(cc_identity) == 0 || strlen(cflags) == 0) {
+    lnc_jit_debug_msg("package manifest identity field is incomplete");
+    return 0;
+  }
+  if (strlen(artifact_sha) != 64 || !lnc_jit_sha256_file(path, got_artifact_sha) ||
+      strcmp(got_artifact_sha, artifact_sha) != 0) {
+    lnc_jit_debug_msg("package artifact digest mismatch");
+    return 0;
+  }
+  return 1;
+}
+
 static void lnc_jit_debug_msg(const char *msg) {
   if (getenv("LUANC_JIT_DEBUG")) fprintf(stderr, "luanc jit: %s\n", msg);
 }
@@ -4306,6 +4645,33 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
   lnc_poproot(S);
   if (fn.tag == LNC_TFUNC) return fn;
 
+#if LNC_FASTLIB_PACKAGE_REQUIRED
+  {
+    const char *package_path = getenv("LUANC_FASTLIB_PACKAGE");
+    const char *manifest_path = getenv("LUANC_FASTLIB_MANIFEST");
+    if (!lnc_jit_find_srcroot(compiler, srcroot, sizeof srcroot)) {
+      lnc_jit_debug_msg("packaged fastlib source identity is unavailable");
+      return lnc_nilv();
+    }
+    keyhash = 1469598103934665603ULL;
+    keyhash = lnc_hash64(LNC_JIT_FASTLIB_KEY, strlen(LNC_JIT_FASTLIB_KEY), keyhash);
+    keyhash = lnc_hash64(LNC_DYNABI, strlen(LNC_DYNABI), keyhash);
+    keyhash = lnc_hash64(LNC_RUNTIME_SIG, strlen(LNC_RUNTIME_SIG), keyhash);
+    keyhash = lnc_mix64(keyhash, lnc_command_identity(S, compiler));
+    keyhash = lnc_jit_hash_tree(keyhash, srcroot);
+    if (!package_path || !manifest_path ||
+        !lnc_jit_verify_packaged_fastlib(S, package_path, manifest_path, compiler,
+                                         srcroot, keyhash)) {
+      lnc_jit_debug_msg("packaged fastlib manifest, digest or identity mismatch");
+      return lnc_nilv();
+    }
+    fn = lnc_jit_load_fastlib(S, package_path, &ok);
+    if (!ok) {
+      lnc_jit_debug_msg("packaged fastlib failed ABI/runtime validation");
+      return lnc_nilv();
+    }
+  }
+#else
   if (forced && *forced) {
     fn = lnc_jit_load_fastlib(S, forced, &ok);
     if (!ok) {
@@ -4361,6 +4727,7 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
       }
     }
   }
+#endif
   /* Read the registry key again after possible GC in load_fastlib. */
   /* The newly returned compiler closure is still only a C local.  Creating
    * the replacement key can collect it (and captured modules such as
