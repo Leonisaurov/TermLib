@@ -27,3 +27,23 @@ jobs:
           CC: cc
           AR: ar
         run: compiler/tests/run_native_module_tests.sh
+
+  native-module-arm64-glibc:
+    name: strict-AOT linked C module (ARM64 glibc)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install zlib development files
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev
+      - name: Build and run native module acceptance fixture
+        env:
+          LUA: lua
+          CC: cc
+          AR: ar
+        run: compiler/tests/run_native_module_tests.sh

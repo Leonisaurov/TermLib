@@ -3,6 +3,10 @@
 #include <limits.h>
 #include <zlib.h>
 
+#ifndef ZCHECKSUM_CACHE_VARIANT
+#define ZCHECKSUM_CACHE_VARIANT 0
+#endif
+
 static int zchecksum_crc32(lnc_state *S, lnc_value *args, int nargs,
                            lnc_value *out, int outcap) {
   uLong crc;
@@ -14,18 +18,28 @@ static int zchecksum_crc32(lnc_state *S, lnc_value *args, int nargs,
   if (len > UINT_MAX) lnc_runtime_error(S, "zchecksum.crc32 string is too long");
   crc = crc32(0L, Z_NULL, 0);
   crc = crc32(crc, (const Bytef *)lnc_strdata(args[0]), (uInt)len);
+#if ZCHECKSUM_CACHE_VARIANT
+  crc ^= 1u;
+#endif
   if (outcap > 0) out[0] = lnc_intv((int64_t)(uint32_t)crc);
   return 1;
 }
 
 static int zchecksum_open(lnc_state *S, lnc_value *args, int nargs,
                           lnc_value *out, int outcap) {
-  lnc_value module;
+  lnc_value module, key, origin;
   (void)args;
   (void)nargs;
   module = lnc_newtable(S);
   lnc_pushroot(S, module);
   lnc_setfunc(S, lnc_as_table(module), "crc32", zchecksum_crc32);
+  key = lnc_newstr_c(S, "origin");
+  lnc_pushroot(S, key);
+  origin = lnc_newstr_c(S, ZCHECKSUM_CACHE_VARIANT ? "alternate" : "base");
+  lnc_pushroot(S, origin);
+  lnc_setfield(S, module, key, origin);
+  lnc_poproot(S);
+  lnc_poproot(S);
   if (outcap > 0) out[0] = module;
   lnc_poproot(S);
   return 1;

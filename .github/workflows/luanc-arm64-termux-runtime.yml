@@ -2,7 +2,7 @@ name: luanc-arm64-termux-runtime
 
 on:
   push:
-    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows, feat/luanc-real-project-workload, feat/luanc-ir-runtime-open-results, feat/luanc-indexed-document-ir-len, feat/luanc-raylib-bridge]
+    branches: [feat/luanc-arm64-proot-release-qualification, feat/luanc-ir-multilevel-captures, feat/luanc-ir-open-calls-v2, feat/luanc-ir-open-return-call, feat/luanc-ir-open-table-list, feat/luanc-ir-open-vararg-table-list, feat/luanc-ir-parameter-varargs, feat/luanc-ir-nontail-varargs, feat/luanc-ir-open-call-varargs-compose, feat/luanc-scalable-open-windows, feat/luanc-real-project-workload, feat/luanc-ir-runtime-open-results, feat/luanc-indexed-document-ir-len, feat/luanc-raylib-bridge, feat/luanc-static-native-module-abi]
 
 permissions:
   contents: read
@@ -40,7 +40,7 @@ jobs:
           runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
           "$runtime" doctor --arch aarch64 --json
           "$runtime" setup --arch aarch64
-          "$runtime" install --arch aarch64 --backend proot lua54 clang binutils coreutils findutils grep file
+          "$runtime" install --arch aarch64 --backend proot lua54 clang binutils coreutils findutils grep file libz
           cd "$GITHUB_WORKSPACE"
           "$runtime" run --arch aarch64 --backend proot -- bash -lc '
             set -eu
@@ -51,6 +51,22 @@ jobs:
             clang --version | head -2
             pkg list-installed | grep -E "^(lua54|clang|binutils|coreutils|findutils|grep|file)/"
             readelf -l "$(command -v lua5.4)" | grep -E "Requesting program interpreter|INTERP"
+          '
+      - name: Run strict-AOT linked C module ABI in native ARM64 Bionic
+        run: |
+          set -eu
+          export TERMUX_RUNTIME_STORE="$RUNNER_TEMP/termux-runtime-store"
+          runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
+          cd "$GITHUB_WORKSPACE"
+          "$runtime" run --arch aarch64 --backend proot -- bash -lc '
+            set -eu
+            cd /host
+            echo "Native C module acceptance: ARM64 Bionic under PRoot"
+            lua5.4 -v
+            clang --version | head -2
+            pkg list-installed | grep -E "^(lua54|clang|binutils|libz)/"
+            env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang AR=ar \
+              compiler/tests/run_native_module_tests.sh
           '
       - name: Run generated-host interpreter and JIT checks normally and under GC stress
         run: |

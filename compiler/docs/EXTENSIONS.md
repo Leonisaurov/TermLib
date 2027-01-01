@@ -100,6 +100,10 @@ protected type error and recovery, rejects both an interface-version mismatch
 and a stale runtime ABI string, and rejects use in Native Dynamic mode. A
 direct runtime harness also opens the same extension in two states and checks
 that their module tables are distinct and remain rooted across full GC.
+It also rejects invalid and duplicate names, a Lua-module name collision, a
+missing library and a missing descriptor. Its cache test replaces the archive
+at the same path and confirms the changed bytes cause a cache miss and changed
+program behavior, while an unchanged archive is reused.
 
 ## 3. Extension points proposed for Interop
 
