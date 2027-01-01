@@ -58,8 +58,12 @@ The same profile evidence above still shows this module ineligible for LuaNC nat
 strict-AOT compiler and `CC=cc LUANC_CFLAGS=-pg`, then runs it once and saves
 the executable, stdout and `gprof` report in a new work directory. It refuses
 to run unless the supplied interpreter is PUC Lua 5.4.9 and the supplied
-upstream `request.lua` has the pinned digest above. The owner source stays in
-the caller's local checkout; it is not copied into this repository.
+upstream `request.lua` has the pinned digest above. It also refuses a dirty
+compiler tree and runs generation/build with a whitelisted environment so
+ambient `LUANC_*`, `CC`, and linker settings cannot silently alter the run.
+The script prints the resolved `cc` path, executable digest, version and
+explicit flags. The owner source stays in the caller's local checkout; it is
+not copied into this repository.
 
 ```bash
 compiler/benchmarks/luawebframework/profile.sh \
