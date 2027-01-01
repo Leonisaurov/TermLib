@@ -37,6 +37,18 @@ print(("abc"):gsub("b", function() return 42 end))
 print(("abc"):gsub("b", "%%"))
 print(pcall(function() return ("x"):match("[") end) and "pattern error handled")
 print(("x"):match("[") ~= nil)
+-- Differentially exercise every byte against the Lua 5.4 pattern-class
+-- matrix, including the uppercase complement forms and embedded NUL.
+local class_codes = { "a", "c", "d", "g", "l", "p", "s", "u", "w", "x", "z",
+  "A", "C", "D", "G", "L", "P", "S", "U", "W", "X", "Z" }
+local class_digest = 0
+for byte = 0, 255 do
+  local subject = string.char(byte)
+  for _, class_code in ipairs(class_codes) do
+    class_digest = (class_digest * 131 + (subject:match("%" .. class_code) and 1 or 0)) % 2147483647
+  end
+end
+print("all-byte pattern-class digest", class_digest)
 -- complement classes (%S %A %D %W ...) are the negation of the lowercase ones
 for _, s in ipairs({ "a b\tc", "  x  ", "12ab34", "!?" }) do
   print(("[" .. s .. "]"), (s:gsub("%S+", "<%0>")))
