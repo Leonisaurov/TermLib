@@ -32,4 +32,4 @@ xvfb-run -a sh -c '
   wait "$app_pid"
 ' sh "$log" "$exe"
 cat "$log"
-grep -Eq '^RAYLIB_FRAME_INPUT=ok frames=[1-9][0-9]*$' "$log"
+grep -Eq '^RAYLIB_FRAME_INPUT=ok frames=[1-9][0-9]* key_down=true$' "$log"
