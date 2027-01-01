@@ -241,7 +241,9 @@ end
 check("corrupt artifact rejected", expect_reject("corrupt artifact", host, corrupt, manifest_path))
 
 local tampered_manifest = work .. "/tampered.manifest"
-write(tampered_manifest, original_manifest:gsub("target=x64", "target=arm64"))
+local tampered_text, target_replacements = original_manifest:gsub("target=[^\n]+", "target=invalid", 1)
+assert(target_replacements == 1, "expected exactly one target field to tamper")
+write(tampered_manifest, tampered_text)
 check("tampered manifest rejected", expect_reject("tampered manifest", host, artifact, tampered_manifest))
 
 local symlink = work .. "/artifact-link.so"
