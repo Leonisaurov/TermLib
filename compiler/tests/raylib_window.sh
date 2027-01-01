@@ -29,6 +29,7 @@ xvfb-run -a sh -c '
   xdotool keydown --clearmodifiers space
   sleep 0.12
   xdotool keyup space
+  xdotool key --clearmodifiers --repeat 60 --delay 40 space
   wait "$app_pid"
 ' sh "$log" "$exe"
 cat "$log"
