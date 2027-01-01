@@ -40,7 +40,7 @@ jobs:
           runtime="$GITHUB_WORKSPACE/_tooling/proot-termux/termux-runtime/termux"
           "$runtime" doctor --arch aarch64 --json
           "$runtime" setup --arch aarch64
-          "$runtime" install --arch aarch64 --backend proot lua54 clang binutils coreutils findutils grep file libz
+          "$runtime" install --arch aarch64 --backend proot lua54 clang binutils coreutils findutils grep file zlib
           cd "$GITHUB_WORKSPACE"
           "$runtime" run --arch aarch64 --backend proot -- bash -lc '
             set -eu
@@ -64,7 +64,7 @@ jobs:
             echo "Native C module acceptance: ARM64 Bionic under PRoot"
             lua5.4 -v
             clang --version | head -2
-            pkg list-installed | grep -E "^(lua54|clang|binutils|libz)/"
+            pkg list-installed | grep -E "^(lua54|clang|binutils|zlib)/"
             env -u LUANC_GCSTRESS LUA=lua5.4 CC=clang AR=ar \
               compiler/tests/run_native_module_tests.sh
           '
