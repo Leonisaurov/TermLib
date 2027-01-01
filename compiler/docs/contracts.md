@@ -95,10 +95,17 @@ LuaNC binary snapshots; loading standard PUC Lua 5.4 binary chunks
 (translated to IR and compiled natively); `require` of modules found
 through `package.path`; Native Dynamic modules compiled at run time.
 
-**Native extensions** (the SDK/Interop surface, `docs/EXTENSIONS.md`):
-userdata with metatables, C functions and C modules, `package.loadlib` and
-loading through `package.cpath`.  `package.searchers` is a fixed search
-order, not a customizable table.
+**Native extension roadmap** (the SDK/Interop surface, `docs/EXTENSIONS.md`):
+general userdata with metatables, `package.loadlib` and loading through
+`package.cpath` remain unsupported. `package.searchers` is a fixed search
+order, not a customizable table. The separate opt-in link-time module
+descriptor is described below.
+
+Strict-AOT builds have a separate opt-in link-time native module interface:
+`--native-module NAME=LIBRARY` registers an ABI-v1 `lnc_cfn` opener in
+`package.preload`. It uses the LuaNC C value/state contract and linked native
+code; it is not the PUC Lua C API or runtime `package.loadlib`. See
+`compiler/docs/EXTENSIONS.md` for its descriptor, lifetime, and build rules.
 
 **Deliberately not admitted in strict AOT**: creating code at run time
 (`load`/`loadfile`/`dofile` of non-literal chunks return nil plus a

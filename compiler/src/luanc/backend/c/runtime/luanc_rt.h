@@ -95,6 +95,29 @@ typedef int (*lnc_cfn)(lnc_state *S, lnc_value *args, int nargs, lnc_value *out,
 typedef int (*lnc_cfn_up)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap);
 typedef int (*lnc_luafn)(lnc_state *S, lnc_closure *cl, lnc_value *args, int nargs, lnc_value *out, int outcap);
 
+/* Link-time native C module ABI. Modules are trusted native code linked into
+ * an opt-in executable; this is not the PUC Lua C API. The descriptor and
+ * callback are static for the process lifetime. `open` follows lnc_cfn and
+ * normally returns one module table in out[0]. */
+#define LNC_NATIVE_MODULE_ABI_VERSION 1u
+#define LNC_NATIVE_MODULE_DYNABI "luanc-dynamic-7"
+typedef struct lnc_native_module_v1 {
+  uint32_t abi_version;
+  uint32_t struct_size;
+  const char *runtime_abi;
+  const char *name;
+  lnc_cfn open;
+} lnc_native_module_v1;
+
+#define LNC_NATIVE_MODULE_DEFINE(identifier, module_name, open_fn) \
+  const lnc_native_module_v1 *lnc_native_module_##identifier##_v1(void) { \
+    static const lnc_native_module_v1 module_ = { \
+      LNC_NATIVE_MODULE_ABI_VERSION, (uint32_t)sizeof(lnc_native_module_v1), \
+      LNC_NATIVE_MODULE_DYNABI, (module_name), (open_fn) \
+    }; \
+    return &module_; \
+  }
+
 struct lnc_upval {
   lnc_gcobj hdr;
   lnc_value v;

@@ -3021,7 +3021,7 @@ int lnc_callmain(lnc_state *S, lnc_value *base, int nargs, int nres) {
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#define LNC_DYNABI "luanc-dynamic-7"
+#define LNC_DYNABI LNC_NATIVE_MODULE_DYNABI
 
 #if defined(__aarch64__)
 #define LNC_JIT_ARCH_NAME "arm64"

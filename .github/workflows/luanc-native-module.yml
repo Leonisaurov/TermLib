@@ -1,0 +1,29 @@
+name: LuaNC link-time native module ABI
+
+on:
+  push:
+    branches: [feat/luanc-static-native-module-abi]
+    paths:
+      - "compiler/**"
+      - ".github/workflows/luanc-native-module.yml"
+
+jobs:
+  native-module-x64:
+    name: strict-AOT linked C module (x86-64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4.9"
+      - name: Install zlib development files
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev
+      - name: Build and run native module acceptance fixture
+        env:
+          LUA: lua
+          CC: cc
+          AR: ar
+        run: compiler/tests/run_native_module_tests.sh

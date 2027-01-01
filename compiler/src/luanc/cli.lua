@@ -31,6 +31,7 @@ local function usage()
     "  --load-chunk          compile a load() chunk: wraps the source as a function",
     "                        body and reports errors like the reference load()",
     "  --raylib              link the opt-in strict-AOT Raylib window bridge (-lraylib)",
+    "  --native-module NAME=LIBRARY  link a strict-AOT LuaNC C module (repeatable)",
     "  --no-cache            do not reuse any cached artifact",
     "  -O0 | -O1 | -O2       optimization level (default -O1)",
     "",
@@ -77,6 +78,12 @@ local function parse_args(argv, start)
         opts.chunkname = val
       elseif key == "--message-style" then
         opts.message_style = val
+      elseif key == "--native-module" then
+        local native_modules = require("luanc.native_modules")
+        local module, err = native_modules.parse(val)
+        if not module then return nil, "invalid --native-module: " .. err end
+        opts.native_modules = opts.native_modules or {}
+        opts.native_modules[#opts.native_modules + 1] = module
       else
         return nil, "unknown option '" .. key .. "'"
       end
@@ -99,6 +106,13 @@ local function parse_args(argv, start)
       opts.load_chunk = true
     elseif a == "--raylib" then
       opts.raylib = true
+    elseif a == "--native-module" then
+      i = i + 1
+      if not argv[i] then return nil, "--native-module expects NAME=LIBRARY" end
+      local module, err = require("luanc.native_modules").parse(argv[i])
+      if not module then return nil, "invalid --native-module: " .. err end
+      opts.native_modules = opts.native_modules or {}
+      opts.native_modules[#opts.native_modules + 1] = module
     elseif a == "--no-cache" then
       opts.no_cache = true
     elseif a:match("^%-O%d$") then
@@ -251,6 +265,7 @@ end
 
 function run_source(source, opts, chunkname)
   local emit = opts.emit
+  require("luanc.native_modules").validate(opts.native_modules, opts.mode or "strict", emit, false)
   local root = opts.roots or dirname(opts.input)
   opts.read_module = make_module_reader(root)
 

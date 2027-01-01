@@ -106,6 +106,7 @@ function M.compile_project(entry_source, entry_name, opts)
   local read_module = opts.read_module
   local mode = opts.mode or "strict"
   if not M.MODES[mode] then error("unknown compilation mode '" .. tostring(mode) .. "'") end
+  require("luanc.native_modules").validate(opts.native_modules, mode, opts.emit, false)
   local ENTRY = "@entry"
   local modules, seen, queue = {}, {}, {}
   -- Modules the runtime preloads (package.loaded): require("math") is
@@ -114,6 +115,7 @@ function M.compile_project(entry_source, entry_name, opts)
     _G = true, coroutine = true, table = true, io = true, os = true,
     string = true, math = true, utf8 = true, package = true, debug = true,
   }
+  for _, module in ipairs(opts.native_modules or {}) do preloaded[module.name] = true end
 
   local function add(name, source, chunkname)
     if seen[name] then return end
@@ -172,6 +174,17 @@ function M.compile_project(entry_source, entry_name, opts)
     end)
   end
 
+  if opts.native_modules and #opts.native_modules > 0 then
+    local names = {}
+    for _, m in ipairs(modules) do names[m.name] = true end
+    for _, module in ipairs(opts.native_modules) do
+      if names[module.name] then
+        error("native module '" .. module.name .. "' conflicts with a Lua module in this build", 0)
+      end
+      names[module.name] = true
+    end
+  end
+
   -- Static resolution of load("literal") needs the whole program to know
   -- whether the global load is ever rebound (it is conservative: any
   -- rebinding disables the rewrite).  The parsed ASTs are rewritten in
@@ -211,7 +224,18 @@ function M.compile_project(entry_source, entry_name, opts)
       opts.cc or os.getenv("CC") or "cc",
       opts.cflags or os.getenv("LUANC_CFLAGS") or "", opts.emit or "exe",
       opts.raylib and (os.getenv("LUANC_RAYLIB_LDFLAGS") or "-lraylib") or "",
+      os.getenv("LUANC_NATIVE_LDFLAGS") or "",
       raylib_cache_id or "" }
+    for _, module in ipairs(opts.native_modules or {}) do
+      local f, err = io.open(module.path, "rb")
+      if not f then error("cannot read native module library '" .. module.path .. "': " .. tostring(err), 0) end
+      local bytes = f:read("*a")
+      f:close()
+      parts[#parts + 1] = "native-module-v1"
+      parts[#parts + 1] = module.name
+      parts[#parts + 1] = module.path
+      parts[#parts + 1] = bytes
+    end
     -- Linker-only build choices are not necessarily present in CFLAGS. The
     -- backend supplies a stable platform-specific marker so experimental
     -- section-GC executables cannot alias the ordinary whole-artifact cache.
@@ -364,6 +388,7 @@ function M.compile_manifest(path, opts)
     cc = opts.cc,
     cflags = opts.cflags,
     raylib = opts.raylib,
+    native_modules = opts.native_modules,
   }
   if o.emit == "exe" and not o.cache then o.cache = false end
   if o.emit ~= "exe" then o.cache = false end

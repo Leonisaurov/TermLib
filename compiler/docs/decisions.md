@@ -320,3 +320,25 @@ Interpreter mode is reserved and rejected until an in-process evaluator
 exists; no native fallback is permitted. This policy is not a capability
 sandbox, and `_ENV` is not process isolation. The added state field requires
 DYNABI 7.
+
+## D-020 - Opt-in link-time native module descriptor
+
+Strict-AOT executables may link native C modules through an explicit
+`--native-module NAME=LIBRARY` option. Each module exports the descriptor
+function named `lnc_native_module_NAME_v1`, using the additive
+`lnc_native_module_v1` descriptor and the existing `lnc_cfn` callback
+contract. The generated host validates descriptor version, size, runtime ABI,
+name and opener before registering it in `package.preload`; `require` then opens the
+module in the current LuaNC state. Extra library dependencies are supplied
+as `LUANC_NATIVE_LDFLAGS`.
+
+This is an opt-in link-time interface for trusted code, not `package.loadlib`,
+general userdata, a security boundary, or PUC Lua C API compatibility. The
+library and descriptor remain resident for the process lifetime; per-state
+module values belong to the `lnc_state` passed to the opener. The descriptor
+has its own ABI version, so this additive declaration does not change
+`lnc_state`, `lnc_frame`, tags or `lnc_value` layout and does not bump
+DYNABI 7. Because the runtime header and signature change, preexisting
+content-addressed runtime/module artifacts must still be rebuilt or rejected
+by signature as usual. Default strict executables remain unchanged unless
+the explicit option is supplied.

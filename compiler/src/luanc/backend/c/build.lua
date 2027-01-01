@@ -99,6 +99,21 @@ local function raylib_settings(opts)
   return ccflags, ldflags
 end
 
+local function native_module_settings(opts)
+  local modules = (opts and opts.native_modules) or {}
+  require("luanc.native_modules").validate(modules, (opts and opts.mode) or "strict",
+    opts and opts.emit, opts and opts.shared)
+  if #modules == 0 then return {}, "" end
+  local inputs = {}
+  for _, module in ipairs(modules) do
+    if not readfile(module.path) then
+      error("cannot read native module library '" .. module.path .. "'", 0)
+    end
+    inputs[#inputs + 1] = module.path
+  end
+  return inputs, os.getenv("LUANC_NATIVE_LDFLAGS") or ""
+end
+
 -- Opt-in dead-section experiment for strict AOT. Keep the compile flags and
 -- linker choice together so runtime/unit object cache keys and the whole
 -- artifact cache can distinguish this build from the default. Dynamic mode
@@ -143,6 +158,7 @@ function M.build_units(units, opts)
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
+  local native_inputs, native_ldflags = native_module_settings(opts)
   cflags = experimental_ir_flag(opts.mode, cflags)
   local raylib_cflags, raylib_ldflags = raylib_settings(opts)
   cflags = cflags .. raylib_cflags
@@ -218,6 +234,7 @@ function M.build_units(units, opts)
 
   local quoted = {}
   for _, o in ipairs(objects) do quoted[#quoted + 1] = shquote(o) end
+  for _, path in ipairs(native_inputs) do quoted[#quoted + 1] = shquote(path) end
   local link
   -- LUANC_DYNLINK=ld: link a dynamic module with the system linker
   -- directly, skipping the compiler driver and its startup files (a
@@ -234,9 +251,10 @@ function M.build_units(units, opts)
     link = string.format("%s %s %s -shared -Wl,-Bsymbolic -o %s %s -lm", cc, opt, cflags,
       shquote(output), table.concat(quoted, " "))
   else
-    local export = opts.mode == "dynamic" and " -rdynamic" or ""
+    local export = (opts.mode == "dynamic" or #native_inputs > 0) and " -rdynamic" or ""
     link = string.format("%s %s %s%s%s -o %s %s -lm %s", cc, opt, cflags, export, section_ldflags,
-      shquote(output), table.concat(quoted, " "), raylib_ldflags)
+      shquote(output), table.concat(quoted, " "),
+      table.concat({ raylib_ldflags, native_ldflags }, " "))
   end
   -- Kept in the build directory (removed on success) so a failing link can
   -- be inspected exactly as it was executed.
@@ -264,6 +282,7 @@ function M.build(code, opts)
   local cc = opts.cc or os.getenv("CC") or "cc"
   local opt = OPT_FLAGS[opts.optimize or 1] or "-O1"
   local output = opts.output or "a.out"
+  local native_inputs, native_ldflags = native_module_settings(opts)
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
   cflags = experimental_ir_flag(opts.mode, cflags or "")
   local raylib_cflags, raylib_ldflags = raylib_settings(opts)
@@ -285,10 +304,12 @@ function M.build(code, opts)
   parts[#parts + 1] = shquote(runtime .. "/luanc_co.c")
   parts[#parts + 1] = shquote(runtime .. "/luanc_pattern.c")
   if opts.raylib then parts[#parts + 1] = shquote(runtime .. "/luanc_raylib.c") end
+  for _, path in ipairs(native_inputs) do parts[#parts + 1] = shquote(path) end
   if section_ldflags ~= "" then parts[#parts + 1] = section_ldflags end
   parts[#parts + 1] = "-lm"
   if raylib_ldflags ~= "" then parts[#parts + 1] = raylib_ldflags end
-  if opts.mode == "dynamic" then parts[#parts + 1] = "-rdynamic" end
+  if native_ldflags ~= "" then parts[#parts + 1] = native_ldflags end
+  if opts.mode == "dynamic" or #native_inputs > 0 then parts[#parts + 1] = "-rdynamic" end
   local cmd = table.concat(parts, " ")
   local ok, code2 = run(cmd)
   if not ok then

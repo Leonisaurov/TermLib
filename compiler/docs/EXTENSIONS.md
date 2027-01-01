@@ -1,7 +1,7 @@
 # Extensions and the C interface - coordination contract
 
-Status: experimental (branch `feat/lua-native-compiler`). This page is the
-agreed surface between three owners and describes what exists **today** and
+Status: experimental (LuaNC branch `feat/luanc-static-native-module-abi`).
+This page is the agreed surface between three owners and describes what exists **today** and
 what is proposed next; nothing here is a stable public API. Changing an
 agreed item needs a `D-###` decision in `decisions.md`, this page updated,
 and an ABI bump when it is incompatible.
@@ -9,9 +9,10 @@ and an ABI bump when it is incompatible.
 Owners:
 
 - **LuaNC** (this branch): runtime internals, the `lnc_*` headers, ABI
-  strings, cache identity, code generation.
-- **Interop**: the C API, general userdata, native modules and C libraries,
-  LÖVE as a later experimental target.
+  strings, cache identity, code generation, and the opt-in link-time module
+  descriptor.
+- **Interop**: a broader C API, general userdata, runtime `package.loadlib`
+  and `package.cpath` loading, and LÖVE as a later experimental target.
 - **Quality Lab**: adversarial regressions; it reports and tests, it does
   not change the runtime.
 
@@ -33,6 +34,12 @@ Owners:
   compiler and `LNCJIT1` native program blobs mapped by the host (G13);
   `lnc_register_dump`/`lnc_dump_function` are additive runtime declarations
   for `string.dump` metadata.
+- Link-time native modules (extension ABI v1): a strict-AOT executable can
+  opt in with repeatable `--native-module NAME=LIBRARY` arguments. The
+  generated host links each library, validates its static descriptor, and
+  registers its `lnc_cfn` opener in `package.preload`. This uses the existing
+  `lnc_state`/`lnc_value` heap and is not `package.loadlib` or the PUC Lua C
+  API. Default strict executables do not link or expose these modules.
 - Errors: `lnc_error` raises an arbitrary value; `lnc_runtime_error` formats
   a message with the current source location; `lnc_pcall`/`lnc_xpcall` are
   the protected boundaries.
@@ -41,7 +48,60 @@ Owners:
 - State: `lnc_newstate`/`lnc_closestate`, the globals table, `io_input`
   and `io_output`.
 
-## 2. Extension points proposed for Interop
+## 2. Link-time native module ABI v1
+
+The ABI is intentionally narrow and additive. A library exports one
+descriptor function per module; the suffix must match the module name passed
+to the CLI:
+
+```c
+static int zchecksum_open(lnc_state *S, lnc_value *args, int nargs,
+                          lnc_value *out, int outcap);
+LNC_NATIVE_MODULE_DEFINE(zchecksum, "zchecksum", zchecksum_open)
+```
+
+Build and use a static archive with the real compiler entry point:
+
+```sh
+cc -std=c11 -I/path/to/luanc/runtime -c zchecksum.c -o zchecksum.o
+ar rcs libzchecksum.a zchecksum.o
+LUANC_NATIVE_LDFLAGS=-lz luanc compile app.lua --aot=strict \\
+  --native-module=zchecksum=libzchecksum.a -o app
+```
+
+`lnc_native_module_v1` carries an interface version, descriptor size, exact
+runtime ABI string, module name, and `lnc_cfn` open callback. Before
+registration, generated code checks every field and rejects a mismatch before
+the Lua entry chunk runs. `require`
+calls the opener in the current state; it should return one module table.
+Callbacks use checked `lnc_value` arguments/results directly, can raise
+protected LuaNC errors with `lnc_runtime_error`, and must explicitly root C
+locals across allocating API calls with `lnc_pushroot`/`lnc_poproot`. Library
+code and descriptor storage remain linked for the process lifetime. C module
+state must be created per `lnc_state`; process-global mutable state is not
+isolated. A raised LuaNC error can longjmp to a surrounding protected call,
+so extension callbacks must release locks or external resources before
+raising.
+
+This option is strict-AOT executable only and requires an explicit library
+input; it does not change default executables. `LUANC_NATIVE_LDFLAGS` carries
+additional dependencies such as `-lz`. Static archives are the portable
+choice. A linked shared library is loaded by the platform dynamic linker at
+process startup and needs its normal runtime search path. The executable
+exports the LuaNC runtime symbols when native modules are linked. Native
+extensions are trusted in-process code, not a sandbox. General userdata,
+`package.loadlib`, runtime `package.cpath` loading, and PUC Lua C API
+compatibility remain unsupported.
+
+The executable acceptance test is `compiler/tests/run_native_module_tests.sh`.
+It builds a separate zlib-backed archive, compiles a strict application via
+the CLI, checks normal and forced-GC calls with a binary string, checks a
+protected type error and recovery, rejects both an interface-version mismatch
+and a stale runtime ABI string, and rejects use in Native Dynamic mode. A
+direct runtime harness also opens the same extension in two states and checks
+that their module tables are distinct and remain rooted across full GC.
+
+## 3. Extension points proposed for Interop
 
 Names and semantics to agree on before implementing (Interop owns the
 implementation; LuaNC wires it into the runtime):
@@ -183,7 +243,7 @@ announce the new string in the checkpoint handoff. Modules built against an
 older string keep working only with a host of that same string; mixing
 them is refused, never silently reconciled.
 
-## 3. Quality Lab regression intake
+## 4. Quality Lab regression intake
 
 - A regression arrives either as a differential program
   (`compiler/tests/differential/`, compared byte for byte with the
@@ -196,7 +256,7 @@ them is refused, never silently reconciled.
 - Memory reports come with sanitizer evidence (ASan/UBSan job) and, for
   root bugs, a `LUANC_GCSTRESS=N` reproduction.
 
-## 4. Coordination rules
+## 5. Coordination rules
 
 | Change | Owner | Required |
 | --- | --- | --- |
