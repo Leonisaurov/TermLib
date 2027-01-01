@@ -2,7 +2,7 @@ name: LuaNC Raylib bridge
 
 on:
   push:
-    branches: [feat/luanc-raylib-bridge]
+    branches: [feat/luanc-raylib-bridge, feat/luanc-static-native-module-abi]
 
 jobs:
   raylib-x11:
@@ -16,7 +16,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential libx11-dev libxrandr-dev \
             libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev \
-            libglx-mesa0 xvfb xdotool
+            libglx-mesa0 xvfb xdotool zlib1g-dev
       - name: Build the official PUC Lua 5.4.9 tool
         run: |
           set -eu
@@ -70,5 +70,27 @@ jobs:
             echo 'dynamic mode unexpectedly accepted --raylib' >&2; exit 1
           fi
           grep -F 'supported only for strict AOT executables' "$RUNNER_TEMP/luanc-raylib/invalid.log"
-      - name: Run a real Raylib frame and injected SPACE event
-        run: compiler/tests/raylib_window.sh "$RUNNER_TEMP/luanc-raylib/window" "$RUNNER_TEMP/raylib.log"
+      - name: Compile one strict app with Raylib and linked zlib module
+        run: |
+          set -eu
+          runtime=compiler/src/luanc/backend/c/runtime
+          cc -std=c11 -Wall -Wextra -Werror -I"$runtime" \
+            -c compiler/tests/native/zchecksum.c -o "$RUNNER_TEMP/luanc-raylib/zchecksum.o"
+          ar rcs "$RUNNER_TEMP/luanc-raylib/liblnc_zchecksum.a" "$RUNNER_TEMP/luanc-raylib/zchecksum.o"
+          LUANC_CFLAGS="-I$PWD/raylib-src/src -L$PWD/raylib-src/src" \
+          LUANC_RAYLIB_LDFLAGS="-L$PWD/raylib-src/src -lraylib -lGL -lm -lpthread -ldl -lrt -lX11" \
+          LUANC_NATIVE_LDFLAGS="-lz" \
+            lua compiler/tools/luanc.lua compile compiler/tests/raylib_native_module.lua \
+              --aot=strict --raylib --root compiler/tests --no-cache \
+              --native-module="zchecksum=$RUNNER_TEMP/luanc-raylib/liblnc_zchecksum.a" \
+              -o "$RUNNER_TEMP/luanc-raylib/combined"
+          nm "$RUNNER_TEMP/luanc-raylib/combined" | grep -Fq InitWindow
+          nm "$RUNNER_TEMP/luanc-raylib/combined" | grep -Fq lnc_native_module_zchecksum_v1
+      - name: Run Raylib frame and SPACE input with the linked module app
+        run: |
+          set -eu
+          compiler/tests/raylib_window.sh "$RUNNER_TEMP/luanc-raylib/window" "$RUNNER_TEMP/raylib.log"
+          compiler/tests/raylib_window.sh "$RUNNER_TEMP/luanc-raylib/combined" "$RUNNER_TEMP/raylib-module.log"
+          grep -F 'RAYLIB_NATIVE_MODULE=ok crc=cbf43926 binary=15e87871 protected_error=true full_gc=true' \
+            "$RUNNER_TEMP/raylib-module.log"
+          grep -F 'RAYLIB_MODULE_RENDER=accent:' "$RUNNER_TEMP/raylib-module.log"
