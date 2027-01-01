@@ -85,18 +85,28 @@ local function compiler_output(cc, arg)
   return (output:gsub("%s+$", ""))
 end
 
--- Compiler path alone is not a stable toolchain identity: an in-place GCC or
--- Clang upgrade could otherwise restore objects built by a different
--- compiler. Include its reported version and target in both object and
--- whole-artifact cache keys. The command string remains part of the key too.
+-- Compiler version text alone is not a stable identity either: a wrapper or
+-- compiler can change while keeping the same version/target response. For a
+-- simple executable command, include the resolved executable's SHA-256.
+-- Compound commands (for example `ccache gcc`) are deliberately uncacheable
+-- until their complete wrapper chain can be fingerprinted safely.
 function M.compiler_identity(cc)
   cc = cc or os.getenv("CC") or "cc"
+  if cc:match("[^%w_./+-]") then return nil end
   local version = compiler_output(cc, "--version")
   local target = compiler_output(cc, "-dumpmachine")
-  -- Without both fields we cannot safely distinguish an in-place toolchain
-  -- replacement. Callers must disable persistent caches for this compiler.
   if not version or version == "" or not target or target == "" then return nil end
-  return "cc-identity-v1:" .. #cc .. ":" .. cc .. ":" .. #version .. ":" .. version ..
+  local resolved = cc:find("/", 1, true) and cc or compiler_output("command -v", shquote(cc))
+  if not resolved or resolved == "" or resolved:find("\n", 1, true) then return nil end
+  local digest_line = compiler_output("sha256sum", shquote(resolved))
+  local digest = digest_line and digest_line:match("^([%da-fA-F]+)%s+") or nil
+  if not digest then
+    digest_line = compiler_output("shasum", "-a 256 " .. shquote(resolved))
+    digest = digest_line and digest_line:match("^([%da-fA-F]+)%s+") or nil
+  end
+  if not digest or #digest ~= 64 then return nil end
+  return "cc-identity-v2:" .. #cc .. ":" .. cc .. ":" .. #resolved .. ":" .. resolved ..
+    ":" .. #digest .. ":" .. digest .. ":" .. #version .. ":" .. version ..
     ":" .. #target .. ":" .. target
 end
 

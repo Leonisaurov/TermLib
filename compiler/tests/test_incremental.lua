@@ -26,13 +26,14 @@ local function fresh_dir(tag)
   return dir
 end
 
-local function write_cc(path, log, identity, reports_identity)
+local function write_cc(path, log, identity, reports_identity, marker)
   identity = identity or "version-one"
+  marker = marker or "stable"
   local probe = reports_identity == false and
     "if [ \"$1\" = --version ] || [ \"$1\" = -dumpmachine ]; then exit 1; fi\n" or
     ("if [ \"$1\" = --version ]; then echo testcc-" .. identity .. "; exit 0; fi\n" ..
      "if [ \"$1\" = -dumpmachine ]; then echo x86_64-test; exit 0; fi\n")
-  T.writefile(path, "#!/bin/sh\n" .. probe ..
+  T.writefile(path, "#!/bin/sh\n# wrapper-marker: " .. marker .. "\n" .. probe ..
     "echo \"$@\" >> " .. T.shquote(log) .. "\nexec cc \"$@\"\n")
   assert(T.run("chmod +x " .. T.shquote(path)))
 end
@@ -112,6 +113,15 @@ H.test("incremental: separate compilation reuses objects", function()
     local n5c, r5c = build(cc2)
     H.eq(n5c, 0, "same-path compiler identity is reusable when unchanged")
     H.ok(r5c.cached, "same-path unchanged compiler reports cached")
+
+    -- Keep the wrapper's reported version and target fixed while changing
+    -- its bytes. The executable-content digest must still invalidate caches.
+    write_cc(cc2, log, "version-two", true, "different-wrapper-bytes")
+    local n5c2 = build(cc2)
+    H.eq(n5c2, 8, "same-version wrapper content change invalidates every object")
+    local n5c3, r5c3 = build(cc2)
+    H.eq(n5c3, 0, "same-version unchanged wrapper content is reusable")
+    H.ok(r5c3.cached, "same-version unchanged wrapper content reports cached")
 
     -- If a wrapper cannot report both fields, disable persistent caching
     -- rather than trusting a same-path fallback identity.
