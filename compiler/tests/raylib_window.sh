@@ -26,7 +26,9 @@ xvfb-run -a sh -c '
     elapsed=$((elapsed + 1))
   done
   test "$ready" -eq 1
-  xdotool key --clearmodifiers --repeat 60 --delay 40 space
+  xdotool keydown --clearmodifiers space
+  sleep 0.12
+  xdotool keyup space
   wait "$app_pid"
 ' sh "$log" "$exe"
 cat "$log"
