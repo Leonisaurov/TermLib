@@ -226,6 +226,13 @@ function M.compile_project(entry_source, entry_name, opts)
       opts.raylib and (os.getenv("LUANC_RAYLIB_LDFLAGS") or "-lraylib") or "",
       os.getenv("LUANC_NATIVE_LDFLAGS") or "",
       raylib_cache_id or "" }
+    -- A compiler replaced in place can produce different machine code while
+    -- keeping the same command path. Keep the whole-artifact cache aligned
+    -- with the object cache's toolchain fingerprint.
+    local ok_build, build = pcall(require, "luanc.backend.c.build")
+    if ok_build and type(build.compiler_identity) == "function" then
+      parts[#parts + 1] = build.compiler_identity(opts.cc or os.getenv("CC") or "cc")
+    end
     for _, module in ipairs(opts.native_modules or {}) do
       local f, err = io.open(module.path, "rb")
       if not f then error("cannot read native module library '" .. module.path .. "': " .. tostring(err), 0) end
@@ -239,9 +246,9 @@ function M.compile_project(entry_source, entry_name, opts)
     -- Linker-only build choices are not necessarily present in CFLAGS. The
     -- backend supplies a stable platform-specific marker so experimental
     -- section-GC executables cannot alias the ordinary whole-artifact cache.
-    local ok_build, build = pcall(require, "luanc.backend.c.build")
-    if ok_build and type(build.section_gc_cache_key) == "function" then
-      local gc_key = build.section_gc_cache_key(mode)
+    local ok_build_gc, build_gc = pcall(require, "luanc.backend.c.build")
+    if ok_build_gc and type(build_gc.section_gc_cache_key) == "function" then
+      local gc_key = build_gc.section_gc_cache_key(mode)
       if gc_key ~= "" then parts[#parts + 1] = gc_key end
     end
     local ok, emitmod = pcall(require, "luanc.backend.c.emit")

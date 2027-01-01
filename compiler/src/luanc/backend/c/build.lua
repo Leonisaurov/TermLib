@@ -76,6 +76,30 @@ local function header_signature(runtime)
   return require("luanc.backend.c.signature").header(runtime)
 end
 
+local function compiler_output(cc, arg)
+  local pipe = io.popen(cc .. " " .. arg .. " 2>&1", "r")
+  if not pipe then return nil end
+  local output = pipe:read("*a") or ""
+  local ok, _, code = pipe:close()
+  if not ok or (code ~= nil and code ~= 0) then return nil end
+  return (output:gsub("%s+$", ""))
+end
+
+-- Compiler path alone is not a stable toolchain identity: an in-place GCC or
+-- Clang upgrade could otherwise restore objects built by a different
+-- compiler. Include its reported version and target in both object and
+-- whole-artifact cache keys. The command string remains part of the key too.
+function M.compiler_identity(cc)
+  cc = cc or os.getenv("CC") or "cc"
+  local version = compiler_output(cc, "--version")
+  local target = compiler_output(cc, "-dumpmachine") or "target-unreported"
+  if not version or version == "" then
+    return "cc-identity-v1:version-unreported:" .. tostring(cc) .. ":" .. target
+  end
+  return "cc-identity-v1:" .. #cc .. ":" .. cc .. ":" .. #version .. ":" .. version ..
+    ":" .. #target .. ":" .. target
+end
+
 -- The runtime knows its own content signature (see signature.lua): it is
 -- compiled in, exported by dynamic modules and checked when one is loaded.
 local function runtime_sig_define(sig)
@@ -170,6 +194,7 @@ function M.build_units(units, opts)
   -- The CLI enables the object cache for ordinary compiles (reusing the
   -- runtime objects across invocations) without the whole-artifact cache.
   local cache = (opts.cache or opts.cache_objects) and require("luanc.cache") or nil
+  local cc_identity = cache and M.compiler_identity(cc) or nil
   -- Both hashes read and hash the runtime text; only compute each when the
   -- build actually consumes it.  A Native Dynamic module (shared) carries
   -- no runtime objects and a load() chunk compiles without the object
@@ -208,7 +233,7 @@ function M.build_units(units, opts)
     local sig = get_rtsig()
     for _, name in ipairs(RUNTIME_SOURCES) do
       objects[#objects + 1] = compile_object(
-        cache and { "luanc-runtime-object", name, sig, cc, opt, cflags } or nil,
+        cache and { "luanc-runtime-object", name, sig, cc, cc_identity, opt, cflags } or nil,
         runtime .. "/" .. name, "rt_" .. name:gsub("%.c$", ""),
         runtime_sig_define(sig))
     end
@@ -220,7 +245,7 @@ function M.build_units(units, opts)
     local src = dir .. "/unit" .. (i - 1) .. ".c"
     write_file(src, u.code)
     objects[#objects + 1] = compile_object(
-      cache and { "luanc-unit-object", u.code, get_hdrsig(), cc, opt, cflags, extra } or nil,
+      cache and { "luanc-unit-object", u.code, get_hdrsig(), cc, cc_identity, opt, cflags, extra } or nil,
       src, "unit" .. (i - 1), extra)
   end
   if opts.raylib then

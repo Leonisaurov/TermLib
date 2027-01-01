@@ -26,8 +26,12 @@ local function fresh_dir(tag)
   return dir
 end
 
-local function write_cc(path, log)
-  T.writefile(path, "#!/bin/sh\necho \"$@\" >> " .. T.shquote(log) .. "\nexec cc \"$@\"\n")
+local function write_cc(path, log, identity)
+  identity = identity or "version-one"
+  T.writefile(path, "#!/bin/sh\n" ..
+    "if [ \"$1\" = --version ]; then echo testcc-" .. identity .. "; exit 0; fi\n" ..
+    "if [ \"$1\" = -dumpmachine ]; then echo x86_64-test; exit 0; fi\n" ..
+    "echo \"$@\" >> " .. T.shquote(log) .. "\nexec cc \"$@\"\n")
   assert(T.run("chmod +x " .. T.shquote(path)))
 end
 
@@ -96,6 +100,16 @@ H.test("incremental: separate compilation reuses objects", function()
     -- different toolchain path: every object is invalidated
     local n5 = build(cc2)
     H.eq(n5, 8, "toolchain change invalidates every object")
+
+    -- replacing a compiler at the same path must also invalidate both the
+    -- whole executable and every object. This models an in-place toolchain
+    -- upgrade without requiring a second real compiler installation.
+    write_cc(cc2, log, "version-two")
+    local n5b = build(cc2)
+    H.eq(n5b, 8, "same-path compiler version change invalidates every object")
+    local n5c, r5c = build(cc2)
+    H.eq(n5c, 0, "same-path compiler identity is reusable when unchanged")
+    H.ok(r5c.cached, "same-path unchanged compiler reports cached")
 
     -- corrupt every cached artifact: they must be rejected and rebuilt
     local p = io.popen("ls " .. T.shquote(work .. "/cache") .. "/*.bin 2>/dev/null")
