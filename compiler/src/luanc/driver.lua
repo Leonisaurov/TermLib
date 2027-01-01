@@ -217,7 +217,18 @@ function M.compile_project(entry_source, entry_name, opts)
   -- header/library that the portable cache cannot fingerprint. Require the
   -- caller's stable identity before caching the whole executable.
   local raylib_cache_id = opts.raylib and os.getenv("LUANC_RAYLIB_ID") or nil
-  if opts.cache and (not opts.raylib or (raylib_cache_id and raylib_cache_id ~= "")) then
+  local cc_identity
+  local can_cache = opts.cache and (not opts.raylib or (raylib_cache_id and raylib_cache_id ~= ""))
+  if can_cache then
+    local ok_build, build = pcall(require, "luanc.backend.c.build")
+    if ok_build and type(build.compiler_identity) == "function" then
+      cc_identity = build.compiler_identity(opts.cc or os.getenv("CC") or "cc")
+    end
+    -- A compiler that cannot report both version and target is still usable,
+    -- but persistent output caches are unsafe for a same-path replacement.
+    can_cache = cc_identity ~= nil
+  end
+  if can_cache then
     cache = require("luanc.cache")
     local optimize = opts.optimize or 1
     local parts = { "luanc", M.VERSION, mode, optimize, opts.raylib and "raylib-v1" or "no-raylib",
@@ -227,12 +238,8 @@ function M.compile_project(entry_source, entry_name, opts)
       os.getenv("LUANC_NATIVE_LDFLAGS") or "",
       raylib_cache_id or "" }
     -- A compiler replaced in place can produce different machine code while
-    -- keeping the same command path. Keep the whole-artifact cache aligned
-    -- with the object cache's toolchain fingerprint.
-    local ok_build, build = pcall(require, "luanc.backend.c.build")
-    if ok_build and type(build.compiler_identity) == "function" then
-      parts[#parts + 1] = build.compiler_identity(opts.cc or os.getenv("CC") or "cc")
-    end
+    -- keeping the same command path. Keep this key aligned with object keys.
+    parts[#parts + 1] = cc_identity
     for _, module in ipairs(opts.native_modules or {}) do
       local f, err = io.open(module.path, "rb")
       if not f then error("cannot read native module library '" .. module.path .. "': " .. tostring(err), 0) end

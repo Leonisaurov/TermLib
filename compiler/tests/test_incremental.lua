@@ -26,11 +26,13 @@ local function fresh_dir(tag)
   return dir
 end
 
-local function write_cc(path, log, identity)
+local function write_cc(path, log, identity, reports_identity)
   identity = identity or "version-one"
-  T.writefile(path, "#!/bin/sh\n" ..
-    "if [ \"$1\" = --version ]; then echo testcc-" .. identity .. "; exit 0; fi\n" ..
-    "if [ \"$1\" = -dumpmachine ]; then echo x86_64-test; exit 0; fi\n" ..
+  local probe = reports_identity == false and
+    "if [ \"$1\" = --version ] || [ \"$1\" = -dumpmachine ]; then exit 1; fi\n" or
+    ("if [ \"$1\" = --version ]; then echo testcc-" .. identity .. "; exit 0; fi\n" ..
+     "if [ \"$1\" = -dumpmachine ]; then echo x86_64-test; exit 0; fi\n")
+  T.writefile(path, "#!/bin/sh\n" .. probe ..
     "echo \"$@\" >> " .. T.shquote(log) .. "\nexec cc \"$@\"\n")
   assert(T.run("chmod +x " .. T.shquote(path)))
 end
@@ -110,6 +112,17 @@ H.test("incremental: separate compilation reuses objects", function()
     local n5c, r5c = build(cc2)
     H.eq(n5c, 0, "same-path compiler identity is reusable when unchanged")
     H.ok(r5c.cached, "same-path unchanged compiler reports cached")
+
+    -- If a wrapper cannot report both fields, disable persistent caching
+    -- rather than trusting a same-path fallback identity.
+    local cc3 = work .. "/cc3"
+    write_cc(cc3, log, nil, false)
+    local n5d, r5d = build(cc3)
+    H.eq(n5d, 8, "unreported compiler identity disables persistent caching")
+    H.ok(not r5d.cached, "unreported compiler identity is not a cache hit")
+    local n5e, r5e = build(cc3)
+    H.eq(n5e, 8, "unreported compiler identity recompiles on repeat")
+    H.ok(not r5e.cached, "unreported compiler identity remains uncached")
 
     -- corrupt every cached artifact: they must be rejected and rebuilt
     local p = io.popen("ls " .. T.shquote(work .. "/cache") .. "/*.bin 2>/dev/null")

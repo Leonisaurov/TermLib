@@ -92,10 +92,10 @@ end
 function M.compiler_identity(cc)
   cc = cc or os.getenv("CC") or "cc"
   local version = compiler_output(cc, "--version")
-  local target = compiler_output(cc, "-dumpmachine") or "target-unreported"
-  if not version or version == "" then
-    return "cc-identity-v1:version-unreported:" .. tostring(cc) .. ":" .. target
-  end
+  local target = compiler_output(cc, "-dumpmachine")
+  -- Without both fields we cannot safely distinguish an in-place toolchain
+  -- replacement. Callers must disable persistent caches for this compiler.
+  if not version or version == "" or not target or target == "" then return nil end
   return "cc-identity-v1:" .. #cc .. ":" .. cc .. ":" .. #version .. ":" .. version ..
     ":" .. #target .. ":" .. target
 end
@@ -195,6 +195,7 @@ function M.build_units(units, opts)
   -- runtime objects across invocations) without the whole-artifact cache.
   local cache = (opts.cache or opts.cache_objects) and require("luanc.cache") or nil
   local cc_identity = cache and M.compiler_identity(cc) or nil
+  if cache and not cc_identity then cache = nil end
   -- Both hashes read and hash the runtime text; only compute each when the
   -- build actually consumes it.  A Native Dynamic module (shared) carries
   -- no runtime objects and a load() chunk compiles without the object
