@@ -521,10 +521,12 @@ local function package_fastlib(opts)
     local source_tree_sha = package_tree_sha256(source_root, stage .. "/source-tree.input")
     os.remove(stage .. "/source-tree.input")
     local publisher_source = source_root .. "/../tools/luanc_rename_noreplace.c"
+    local runner_source = source_root .. "/../tools/luanc_package_run.c"
     local publisher_sha = package_sha256(publisher_source)
+    local runner_sha = package_sha256(runner_source)
     local source_identity_path = stage .. "/source-identity.input"
     package_write(source_identity_path,
-      "LUANC-PACKAGE-SOURCE-1\0" .. source_tree_sha .. "\0" .. publisher_sha)
+      "LUANC-PACKAGE-SOURCE-1\0" .. source_tree_sha .. "\0" .. publisher_sha .. "\0" .. runner_sha)
     local source_sha = package_sha256(source_identity_path)
     os.remove(source_identity_path)
     local compiler_id = compiler_sha:sub(1, 16)
@@ -582,26 +584,24 @@ local function package_fastlib(opts)
       backend = function(lowered, build_opts) return backend.compile(lowered, build_opts) end,
     })
     if app.stage ~= "exe" then error("package application did not build an executable", 0) end
+    local run_path = stage .. "/run"
+    local cc = os.getenv("CC") or "cc"
+    local compile_runner = cc .. " -O2 " .. package_quote(runner_source) ..
+      " -o " .. package_quote(run_path)
+    local runner_ok, runner_why, runner_code = os.execute(compile_runner)
+    if command_status(runner_ok, runner_why, runner_code) ~= 0 then
+      error("cannot build package runner", 0)
+    end
     local dependencies = table.concat({
       "ELF DT_NEEDED entries (readelf -d at package build time):",
       "app: " .. package_elf_dependencies(stage .. "/app"),
+      "run: " .. package_elf_dependencies(run_path),
       "fastlib.so: " .. package_elf_dependencies(artifact_path), "",
       "Runtime also requires Linux sealed memfd support and /proc/self/fd.",
       "The app's target ELF loader/libc and the app dependencies above must be available.",
       "The package build uses readelf to record these direct shared-library dependencies.", "",
     }, "\n")
     package_write(stage .. "/DEPENDENCIES.txt", dependencies)
-    local runner = [[#!/bin/sh
-set -eu
-package_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export LUANC_FASTLIB_PACKAGE="$package_dir/fastlib.so"
-export LUANC_FASTLIB_MANIFEST="$package_dir/fastlib.manifest"
-if [ -z "${LUANC_LOAD_POLICY:-}" ]; then LUANC_LOAD_POLICY=interpreter; export LUANC_LOAD_POLICY; fi
-exec "$package_dir/app" "$@"
-]]
-    package_write(stage .. "/run", runner)
-    local chmod_ok, chmod_why, chmod_code = os.execute("chmod 700 " .. package_quote(stage .. "/run"))
-    if command_status(chmod_ok, chmod_why, chmod_code) ~= 0 then error("cannot mark package runner executable", 0) end
     package_write(stage .. "/README.txt", table.concat({
       "LuaNC Native Dynamic fastlib package", "",
       "Run ./run [application arguments]. This package defaults to the explicit interpreter load policy.",

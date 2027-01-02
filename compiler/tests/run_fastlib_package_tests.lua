@@ -584,6 +584,15 @@ local clean_cli_run = string.format("cd %s && env -i PATH=%s HOME=%s %s",
 local rcode, rout = T.capture(clean_cli_run, work .. "/cli-run.out", work .. "/cli-run.err", work .. "/cli-run.code")
 check("relocated CLI package runs without source or compiler",
   rcode == "0" and rout == "CLI_PACKAGE_OK\tC\t5050\n" and T.readfile(marker) == nil)
+local unrelated_bin = work .. "/unrelated-bin"
+assert(T.run("mkdir -m 700 -p " .. T.shquote(unrelated_bin)))
+assert(T.run("ln -s " .. T.shquote(cli_relocated .. "/run") .. " " .. T.shquote(unrelated_bin .. "/luanc-run")))
+local symlink_run = string.format("cd %s && env -i PATH=%s HOME=%s %s",
+  T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home), T.shquote(unrelated_bin .. "/luanc-run"))
+local linkcode, linkout = T.capture(symlink_run,
+  work .. "/symlink-run.out", work .. "/symlink-run.err", work .. "/symlink-run.code")
+check("package runner resolves a symlink from an unrelated bin directory",
+  linkcode == "0" and linkout == "CLI_PACKAGE_OK\tC\t5050\n" and T.readfile(marker) == nil)
 local stress_cli_run = string.format("cd %s && env -i PATH=%s HOME=%s LUANC_GCSTRESS=1 %s",
   T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home), T.shquote(cli_relocated .. "/run"))
 local sgcode, sgout = T.capture(stress_cli_run, work .. "/cli-gc.out", work .. "/cli-gc.err", work .. "/cli-gc.code")
