@@ -91,3 +91,21 @@ The native strict-AOT CLI rejects the LuaMake-style manifest route with
 `dynamic code loading is not available in strict AOT mode`. These measurements
 use direct static `require` in the native fixture and the direct compiler
 self-build target. No cache validation or strict-AOT behavior was weakened.
+
+## Whole-artifact cache integrity blocker
+
+A minimal adversarial probe is preserved in `check_cache_corruption.lua`. It
+stores a same-size fake ELF, flips a payload byte while preserving the ELF
+magic, and asks `luanc.cache.fetch` to validate it. Exact output was:
+
+```text
+same_size=true
+elf_magic_preserved=true
+cache_fetch_returns_hit=true
+```
+
+Therefore, enabling direct-compile whole-artifact hits without first adding a
+content-integrity record would accept this corrupted entry. No fast path was
+enabled. A follow-up must add integrity metadata with safe atomic publication
+and tests for cache corruption, parallel publication, source/options/runtime
+identity changes, and output restoration.
