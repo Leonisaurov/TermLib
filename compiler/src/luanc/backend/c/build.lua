@@ -116,6 +116,52 @@ local function runtime_sig_define(sig)
   return "-DLNC_RUNTIME_SIG=" .. shquote('"' .. sig .. '"')
 end
 
+-- Package-required hosts pin a manifest and build identity into the generated
+-- runtime.  These values come from the package builder, not a manifest the
+-- application supplies at run time.  Quote each define as one shell argument
+-- and encode every byte as a valid C string literal.
+local function package_c_string(value)
+  local out = { '"' }
+  for i = 1, #value do
+    local b = value:byte(i)
+    if b == 34 then out[#out + 1] = '\\"'
+    elseif b == 92 then out[#out + 1] = '\\\\'
+    elseif b == 10 then out[#out + 1] = '\\n'
+    elseif b == 13 then out[#out + 1] = '\\r'
+    elseif b == 9 then out[#out + 1] = '\\t'
+    elseif b < 32 or b > 126 then out[#out + 1] = string.format('\\%03o', b)
+    else out[#out + 1] = string.char(b) end
+  end
+  out[#out + 1] = '"'
+  return table.concat(out)
+end
+
+local function fastlib_package_flags(pkg)
+  if not pkg then return "" end
+  local macros = {
+    { "LNC_FASTLIB_PACKAGE_REQUIRED", "1", false },
+    { "LNC_FASTLIB_PACKAGE_MANIFEST_SHA256", pkg.manifest_sha256 },
+    { "LNC_FASTLIB_PACKAGE_CC_IDENTITY", pkg.cc_identity },
+    { "LNC_FASTLIB_PACKAGE_CFLAGS", pkg.cflags },
+    { "LNC_FASTLIB_PACKAGE_CACHE_KEY", pkg.cache_key },
+    { "LNC_FASTLIB_PACKAGE_SOURCE_ID", pkg.source_id },
+    { "LNC_FASTLIB_PACKAGE_SOURCE_SHA256", pkg.source_sha256 },
+    { "LNC_FASTLIB_PACKAGE_COMPILER_ID", pkg.compiler_id },
+    { "LNC_FASTLIB_PACKAGE_COMPILER_SHA256", pkg.compiler_sha256 },
+    { "LNC_FASTLIB_PACKAGE_FRONTEND_SHA256", pkg.frontend_sha256 },
+  }
+  local flags = {}
+  for _, macro in ipairs(macros) do
+    local name, value, as_string = macro[1], macro[2], macro[3]
+    if value == nil or value == "" then
+      error("incomplete fastlib package identity: " .. name, 0)
+    end
+    flags[#flags + 1] = shquote("-D" .. name .. "=" ..
+      (as_string == false and value or package_c_string(value)))
+  end
+  return " " .. table.concat(flags, " ")
+end
+
 local function experimental_ir_flag(mode, cflags, enabled)
   if mode == "dynamic" and (enabled or os.getenv("LUANC_EXPERIMENTAL_IR_INTERP") == "1") then
     return cflags .. " -DLNC_EXPERIMENTAL_IR_INTERP=1"
@@ -194,6 +240,7 @@ function M.build_units(units, opts)
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS") or ""
   local native_inputs, native_ldflags = native_module_settings(opts)
   cflags = experimental_ir_flag(opts.mode, cflags, opts.experimental_ir_interpreter)
+  cflags = cflags .. fastlib_package_flags(opts.fastlib_package)
   local raylib_cflags, raylib_ldflags = raylib_settings(opts)
   cflags = cflags .. raylib_cflags
   local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)
@@ -321,6 +368,7 @@ function M.build(code, opts)
   local native_inputs, native_ldflags = native_module_settings(opts)
   local cflags = opts.cflags or os.getenv("LUANC_CFLAGS")
   cflags = experimental_ir_flag(opts.mode, cflags or "", opts.experimental_ir_interpreter)
+  cflags = (cflags or "") .. fastlib_package_flags(opts.fastlib_package)
   local raylib_cflags, raylib_ldflags = raylib_settings(opts)
   cflags = (cflags or "") .. raylib_cflags
   local section_cflags, section_ldflags = section_gc_settings(opts.mode, opts.shared)

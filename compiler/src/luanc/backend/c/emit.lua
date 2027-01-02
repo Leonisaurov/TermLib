@@ -56,6 +56,12 @@ local function find_runtime_dir()
     candidates[#candidates + 1] = dir .. "/../share/luanc/runtime"
   end
   candidates[#candidates + 1] = "src/luanc/backend/c/runtime"
+  -- A native CLI may be invoked from a repository checkout while its
+  -- executable lives in /tmp or another build directory.  Resolve the
+  -- checkout layout directly instead of retaining an unusable first
+  -- candidate such as /tmp/../src/runtime.
+  candidates[#candidates + 1] = "compiler/src/luanc/backend/c/runtime"
+  candidates[#candidates + 1] = "../compiler/src/luanc/backend/c/runtime"
   for _, cand in ipairs(candidates) do
     local f = io.open(cand .. "/luanc_rt.h", "rb")
     if f then f:close(); return cand end

@@ -17,6 +17,7 @@ local function usage()
     "  build     compile a project described by a manifest",
     "  run       compile (cached) and run a Lua file, then its arguments",
     "  prebuild-fastlib  build the matching Native Dynamic frontend into this user's cache",
+    "  package-fastlib  build a relocatable Native Dynamic app package (Linux, opt-in)",
     "  check     parse, resolve and verify without generating code",
     "  version   print the version",
     "  help      this message",
@@ -42,6 +43,7 @@ local function usage()
     "  luanc compile main.lua --emit=ir",
     "  luanc compile main.lua --aot=strict --explain",
     "  luanc build luanc.project.lua",
+    "  luanc package-fastlib bin/luamake --root . -o out/luamake-package",
   }, "\n")
 end
 
@@ -206,7 +208,8 @@ local function run_program(opts)
     emit = "exe", output = exe, optimize = opts.optimize, mode = opts.mode,
     experimental_ir_interpreter = opts.experimental_ir_interpreter,
     static_load = opts.static_load,
-    read_module = make_module_reader(root), cache = true,
+    read_module = make_module_reader(root), cache = opts.cache ~= false,
+    cache_objects = opts.cache ~= false,
     backend = function(lowered, o) return backend.compile(lowered, o) end,
   })
   -- arg[0] is the script, like `lua script.lua` (the executable is a
@@ -217,6 +220,8 @@ local function run_program(opts)
     " LUANC_RUNTIME_DIR=" .. shquote(require("luanc.backend.c.emit").runtime_dir) .. " "
   if opts.load_policy then envprefix = envprefix .. "LUANC_LOAD_POLICY=" ..
     shquote(opts.load_policy) .. " " end
+  if opts.xdg_cache_home then envprefix = envprefix .. "XDG_CACHE_HOME=" ..
+    shquote(opts.xdg_cache_home) .. " " end
   if not os.getenv("LUANC_BIN") then
     local self = arg and arg[0]
     local f = self and io.open(self, "rb")
@@ -242,7 +247,7 @@ end
 -- installer script.  It is an opt-in install-time warmup, not a standalone
 -- compiler bundle: the matching sources and C toolchain are still required
 -- here, but not on later first application invocations after it succeeds.
-local function prebuild_fastlib()
+local function prebuild_fastlib(xdg_cache_home)
   local base = os.getenv("TMPDIR") or "/tmp"
   local path = base:gsub("/$", "") .. "/luanc-prebuild-fastlib-" ..
     tostring(os.time()) .. "-" .. tostring(math.random(1, 1000000000)) .. ".lua"
@@ -257,14 +262,309 @@ assert(f() == true)
 ]])
   f:close()
   local status = run_program({ input = path, optimize = 1, mode = "dynamic", progargs = {},
-    experimental_ir_interpreter = true, static_load = false, load_policy = "interpreter" })
+    experimental_ir_interpreter = true, static_load = false, load_policy = "interpreter",
+    xdg_cache_home = xdg_cache_home, cache = not xdg_cache_home })
   os.remove(path)
   if status ~= 0 then
     io.stderr:write("luanc: Native Dynamic fastlib prebuild probe failed (exit " ..
       tostring(status) .. ")\n")
     return status
   end
+  if xdg_cache_home then
+    local fastdir = xdg_cache_home:gsub("/$", "") .. "/luanc/fastlib"
+    local p = assert(io.popen("find " .. shquote(fastdir) ..
+      " -maxdepth 1 -type f -name 'fast-*.so' -print | LC_ALL=C sort", "r"))
+    local artifact = p:read("*l")
+    local second = p:read("*l")
+    local ok, _, code = p:close()
+    if not ok or (code ~= nil and code ~= 0) or not artifact or second then
+      io.stderr:write("luanc: isolated fastlib build did not produce exactly one artifact\n")
+      return 1
+    end
+    return 0, artifact
+  end
   io.write("luanc: matching Native Dynamic fastlib is ready in the current user's private cache\n")
+  return 0
+end
+
+local function command_status(ok, why, code)
+  if ok == true or ok == 0 then return 0 end
+  if type(code) == "number" then return code end
+  if type(why) == "number" then return why end
+  return 1
+end
+
+local function package_quote(s)
+  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function package_sha256(path)
+  local p = assert(io.popen("sha256sum -- " .. package_quote(path), "r"))
+  local line = p:read("*l") or ""
+  local ok, why, code = p:close()
+  if command_status(ok, why, code) ~= 0 then error("sha256sum failed for " .. path, 0) end
+  return assert(line:match("^([%da-fA-F]+)"):lower())
+end
+
+local function package_tree_sha256(root, temporary)
+  local output = assert(io.open(temporary, "wb"))
+  local function names(dir)
+    local p = assert(io.popen("find " .. package_quote(dir) ..
+      " -mindepth 1 -maxdepth 1 -printf '%f\\0'", "r"))
+    local raw = p:read("*a") or ""
+    local ok, why, code = p:close()
+    if command_status(ok, why, code) ~= 0 or (raw ~= "" and raw:sub(-1) ~= "\0") then
+      error("cannot enumerate compiler source tree " .. dir, 0)
+    end
+    local out = {}
+    for name in raw:gmatch("([^\0]*)\0") do out[#out + 1] = name end
+    table.sort(out)
+    return out
+  end
+  local function append(dir, children)
+    children = children or names(dir)
+    output:write("N", #children, ":")
+    for _, name in ipairs(children) do
+      local path = dir .. "/" .. name
+      local qpath = package_quote(path)
+      local ok_link, why_link, code_link = os.execute("test -L " .. qpath)
+      if command_status(ok_link, why_link, code_link) == 0 then
+        error("compiler source tree contains a symlink: " .. path, 0)
+      end
+      local ok_dir, why_dir, code_dir = os.execute("test -d " .. qpath)
+      if command_status(ok_dir, why_dir, code_dir) == 0 then
+        local descendants = names(path)
+        output:write("D", #name, ":", name)
+        append(path, descendants)
+      else
+        local ok_file, why_file, code_file = os.execute("test -f " .. qpath)
+        if command_status(ok_file, why_file, code_file) ~= 0 then
+          error("unsupported compiler source tree entry: " .. path, 0)
+        end
+        local f = assert(io.open(path, "rb"))
+        local data = f:read("*a")
+        local closed, closeerr = f:close()
+        if not closed then error("cannot close compiler source file: " .. tostring(closeerr), 0) end
+        output:write("F", #name, ":", name, #data, ":", data)
+      end
+    end
+  end
+  output:write("LUANC-SOURCE-TREE-2\0")
+  append(root)
+  local closed, closeerr = output:close()
+  if not closed then error("cannot close source-tree digest input: " .. tostring(closeerr), 0) end
+  return package_sha256(temporary)
+end
+
+local function package_absolute(path)
+  local p = assert(io.popen("realpath -m -- " .. package_quote(path), "r"))
+  local result = p:read("*l")
+  local ok, why, code = p:close()
+  if command_status(ok, why, code) ~= 0 or not result or result == "" then
+    error("cannot resolve package path " .. path, 0)
+  end
+  return result
+end
+
+local function package_write(path, data)
+  local f, err = io.open(path, "wb")
+  if not f then error("cannot create " .. path .. ": " .. tostring(err), 0) end
+  local ok, writeerr = f:write(data)
+  if not ok then f:close(); error("cannot write " .. path .. ": " .. tostring(writeerr), 0) end
+  local closed, closeerr = f:close()
+  if not closed then error("cannot close " .. path .. ": " .. tostring(closeerr), 0) end
+end
+
+local function package_elf_dependencies(path)
+  local p = assert(io.popen("readelf -d " .. package_quote(path) .. " 2>&1", "r"))
+  local output = p:read("*a") or ""
+  local ok, why, code = p:close()
+  if command_status(ok, why, code) ~= 0 then
+    error("cannot inspect ELF dependencies for " .. path .. ": " .. output, 0)
+  end
+  local deps = {}
+  for name in output:gmatch("Shared library: %[(.-)%]") do deps[#deps + 1] = name end
+  table.sort(deps)
+  return #deps > 0 and table.concat(deps, ", ") or "none (no DT_NEEDED entries)"
+end
+
+local function parse_package_args(argv)
+  local input, output, roots = nil, nil, {}
+  local i = 2
+  while i <= #argv do
+    local a = argv[i]
+    if a == "-o" or a == "--output" then
+      i = i + 1; output = argv[i]
+      if not output then return nil, a .. " expects a directory" end
+    elseif a:match("^%-%-output=") then
+      output = a:sub(10)
+    elseif a == "--root" then
+      i = i + 1
+      if not argv[i] then return nil, "--root expects a directory" end
+      roots[#roots + 1] = argv[i]
+    elseif a:match("^%-%-root=") then
+      roots[#roots + 1] = a:sub(8)
+    elseif a:match("^%-%-") then
+      return nil, "unknown package-fastlib option '" .. a .. "'"
+    else
+      if input then return nil, "more than one input file" end
+      input = a
+    end
+    i = i + 1
+  end
+  if not input then return nil, "package-fastlib needs an input Lua file" end
+  if not output or output == "" then return nil, "package-fastlib needs -o <directory>" end
+  return { input = input, output = output, roots = #roots > 0 and roots or dirname(input) }
+end
+
+local function package_fastlib(opts)
+  local platform_pipe = assert(io.popen("uname -s; uname -m", "r"))
+  local platform = platform_pipe:read("*l") or ""
+  local machine = platform_pipe:read("*l") or ""
+  local okp, whyp, codep = platform_pipe:close()
+  if command_status(okp, whyp, codep) ~= 0 or platform ~= "Linux" then
+    error("package-fastlib currently requires Linux sealed-memfd and /proc/self/fd support", 0)
+  end
+  local target = ({ x86_64 = "x64", aarch64 = "arm64", arm64 = "arm64" })[machine]
+  if not target then error("unsupported package target architecture " .. machine, 0) end
+
+  local output = package_absolute(opts.output)
+  local output_q = package_quote(output)
+  local exists, why_exists, code_exists = os.execute("test -e " .. output_q .. " || test -L " .. output_q)
+  if command_status(exists, why_exists, code_exists) == 0 then
+    error("package output already exists: " .. output, 0)
+  end
+  local parent = dirname(output)
+  local mkdir_ok, mkdir_why, mkdir_code = os.execute("mkdir -p -- " .. package_quote(parent))
+  if command_status(mkdir_ok, mkdir_why, mkdir_code) ~= 0 then error("cannot create package parent " .. parent, 0) end
+  local stage = output .. ".tmp-" .. tostring(os.time()) .. "-" .. tostring(math.random(1, 1000000000))
+  local stage_ok, stage_why, stage_code = os.execute("mkdir -m 700 -- " .. package_quote(stage))
+  if command_status(stage_ok, stage_why, stage_code) ~= 0 then error("cannot create staging directory " .. stage, 0) end
+
+  local ok_build, result = pcall(function()
+    local cache_home = stage .. "/build-cache"
+    local cache_ok, cache_why, cache_code = os.execute("mkdir -m 700 -- " .. package_quote(cache_home))
+    if command_status(cache_ok, cache_why, cache_code) ~= 0 then error("cannot create isolated fastlib cache", 0) end
+    local prebuilt, fastlib_path = prebuild_fastlib(cache_home)
+    if prebuilt ~= 0 or not fastlib_path then error("cannot build matching fastlib", 0) end
+
+    local runtime = require("luanc.backend.c.emit").runtime_dir
+    local source_root = package_absolute(runtime .. "/../../../..")
+    local source_sha = package_tree_sha256(source_root, stage .. "/source-tree.input")
+    os.remove(stage .. "/source-tree.input")
+    local self_arg = arg and arg[0]
+    if not self_arg or self_arg == "" then error("cannot identify the active LuaNC executable", 0) end
+    local compiler_path = package_absolute(self_arg)
+    local compiler_sha = package_sha256(compiler_path)
+    local compiler_id = compiler_sha:sub(1, 16)
+    local source_id = source_sha:sub(1, 16)
+    local build_c = require("luanc.backend.c.build")
+    local cc = os.getenv("CC") or "cc"
+    local cc_identity = build_c.compiler_identity(cc)
+    if not cc_identity then error("C compiler identity is unavailable for " .. cc, 0) end
+    local cci_path = stage .. "/cc-identity.input"
+    package_write(cci_path, cc_identity)
+    local cc_identity_sha = "sha256:" .. package_sha256(cci_path)
+    os.remove(cci_path)
+    local frontend = source_root .. "/luanc/backend/" .. target .. "/fastlib.lua"
+    local frontend_sha = package_sha256(frontend)
+    local runtime_sig = require("luanc.backend.c.signature").runtime(runtime,
+      require("luanc.backend.c.signature").SOURCES)
+    local cache_key = fastlib_path:match("fast%-([%da-f]+)%.so$")
+    if not cache_key or #cache_key ~= 16 then error("unexpected fastlib cache artifact name", 0) end
+    local cflags = "-O2 -DLNC_DYNAMIC=1"
+    local artifact_name = "fastlib.so"
+    local artifact_path = stage .. "/" .. artifact_name
+    local copy_ok, copy_why, copy_code = os.execute("cp -- " .. package_quote(fastlib_path) .. " " .. package_quote(artifact_path))
+    if command_status(copy_ok, copy_why, copy_code) ~= 0 then error("cannot stage fastlib artifact", 0) end
+
+    local fields = {
+      { "format", "LUANC-FASTLIB-PACKAGE-1" },
+      { "artifact", artifact_name },
+      { "artifact_sha256", package_sha256(artifact_path) },
+      { "cache_key", cache_key }, { "abi", require("luanc.backend.c.emit").DYNABI },
+      { "runtime", runtime_sig }, { "target", target },
+      { "source_sha256", source_sha }, { "source_id", source_id },
+      { "compiler_sha256", compiler_sha }, { "compiler_id", compiler_id },
+      { "cc_identity", cc_identity_sha }, { "cflags", cflags },
+      { "frontend_sha256", frontend_sha },
+    }
+    local lines = {}
+    for _, field in ipairs(fields) do
+      if field[2]:find("[\r\n\0]") then error("package identity contains a line break or NUL: " .. field[1], 0) end
+      lines[#lines + 1] = field[1] .. "=" .. field[2] .. "\n"
+    end
+    local manifest = table.concat(lines)
+    local manifest_path = stage .. "/fastlib.manifest"
+    package_write(manifest_path, manifest)
+    local package_identity = {
+      manifest_sha256 = package_sha256(manifest_path), cc_identity = cc_identity_sha,
+      cflags = cflags, cache_key = cache_key, source_id = source_id,
+      source_sha256 = source_sha, compiler_id = compiler_id,
+      compiler_sha256 = compiler_sha, frontend_sha256 = frontend_sha,
+    }
+    local source, source_err = read_file(opts.input)
+    if not source then error("cannot read " .. opts.input .. ": " .. tostring(source_err), 0) end
+    local backend = require("luanc.backend.c")
+    local root = opts.roots or dirname(opts.input)
+    local app = driver.compile_project(source, "@" .. opts.input, {
+      emit = "exe", output = stage .. "/app", optimize = 1, mode = "dynamic",
+      experimental_ir_interpreter = true, static_load = false, cache = false,
+      cache_objects = false, fastlib_package = package_identity,
+      read_module = make_module_reader(root),
+      backend = function(lowered, build_opts) return backend.compile(lowered, build_opts) end,
+    })
+    if app.stage ~= "exe" then error("package application did not build an executable", 0) end
+    local dependencies = table.concat({
+      "ELF DT_NEEDED entries (readelf -d at package build time):",
+      "app: " .. package_elf_dependencies(stage .. "/app"),
+      "fastlib.so: " .. package_elf_dependencies(artifact_path), "",
+      "Runtime also requires Linux sealed memfd support and /proc/self/fd.",
+      "The app's target ELF loader/libc and the app dependencies above must be available.",
+      "The package build uses readelf to record these direct shared-library dependencies.", "",
+    }, "\n")
+    package_write(stage .. "/DEPENDENCIES.txt", dependencies)
+    local runner = [[#!/bin/sh
+set -eu
+package_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export LUANC_FASTLIB_PACKAGE="$package_dir/fastlib.so"
+export LUANC_FASTLIB_MANIFEST="$package_dir/fastlib.manifest"
+if [ -z "${LUANC_LOAD_POLICY:-}" ]; then LUANC_LOAD_POLICY=interpreter; export LUANC_LOAD_POLICY; fi
+exec "$package_dir/app" "$@"
+]]
+    package_write(stage .. "/run", runner)
+    local chmod_ok, chmod_why, chmod_code = os.execute("chmod 700 " .. package_quote(stage .. "/run"))
+    if command_status(chmod_ok, chmod_why, chmod_code) ~= 0 then error("cannot mark package runner executable", 0) end
+    package_write(stage .. "/README.txt", table.concat({
+      "LuaNC Native Dynamic fastlib package", "",
+      "Run ./run [application arguments]. This package defaults to the explicit interpreter load policy.",
+      "Set LUANC_LOAD_POLICY=jit or native only when the corresponding runtime/compiler needs are available.",
+      "The package contains app, fastlib.so, and a manifest pinned by app at build time.",
+      "See DEPENDENCIES.txt for the direct app and fastlib.so ELF dependencies.",
+      "Runtime also requires Linux memfd seals and /proc/self/fd.",
+      "This is a companion DSO package, not a fully embedded single executable or a security sandbox.",
+      "The package build itself requires the matching LuaNC source/runtime tree and a compatible C toolchain.", "",
+    }, "\n"))
+    local remove_ok, remove_why, remove_code = os.execute("rm -rf -- " .. package_quote(cache_home))
+    if command_status(remove_ok, remove_why, remove_code) ~= 0 then error("cannot remove package build cache", 0) end
+    return true
+  end)
+
+  if not ok_build then
+    os.execute("rm -rf -- " .. package_quote(stage))
+    error("fastlib package creation failed: " .. tostring(result), 0)
+  end
+  local exists_after, why_after, code_after = os.execute("test -e " .. output_q .. " || test -L " .. output_q)
+  if command_status(exists_after, why_after, code_after) == 0 then
+    os.execute("rm -rf -- " .. package_quote(stage))
+    error("package output appeared during build; refusing to overwrite " .. output, 0)
+  end
+  local renamed, rename_err = os.rename(stage, output)
+  if not renamed then
+    os.execute("rm -rf -- " .. package_quote(stage))
+    error("cannot atomically publish package directory: " .. tostring(rename_err), 0)
+  end
+  io.write("luanc: created Native Dynamic fastlib package " .. output .. "\n")
   return 0
 end
 
@@ -421,6 +721,15 @@ function M.main(argv, env)
     local ok, status = pcall(prebuild_fastlib)
     if not ok then
       io.stderr:write("luanc: fastlib prebuild failed: " .. tostring(status) .. "\n")
+      return 1
+    end
+    return status
+  elseif cmd == "package-fastlib" then
+    local opts, err = parse_package_args(argv)
+    if not opts then fail(err) end
+    local ok, status = pcall(package_fastlib, opts)
+    if not ok then
+      io.stderr:write("luanc: " .. tostring(status) .. "\n")
       return 1
     end
     return status

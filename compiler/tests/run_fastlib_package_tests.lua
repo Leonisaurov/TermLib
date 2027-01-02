@@ -448,5 +448,104 @@ make_race_fixture("parent-replacement", "parent")
 make_race_fixture("in-place-replacement", "in-place")
 make_race_fixture("manifest-replacement", "manifest")
 
+-- Exercise the real user CLI, not only the fixture's build-time helpers.  A
+-- packaged application is moved and launched from a clean cwd/HOME with no
+-- source/compiler/runtime variables; the wrapper chooses interpreter policy
+-- and supplies only its adjacent pinned package paths.
+local cli_package_src = work .. "/cli-package-app.lua"
+local cli_package = work .. "/cli-package"
+local cli_relocated = work .. "/relocated-cli-package"
+local cli_tampered = work .. "/tampered-cli-package"
+local cli_cwd = work .. "/cli-clean-cwd"
+write(cli_package_src, [[
+local fn, err = load("local sum = 0; for i = 1, 100 do sum = sum + i end; return sum", "=cli-package", "t")
+assert(fn, err)
+local info = debug.getinfo(fn, "S")
+assert(info and info.what == "C", "loaded chunk did not use the compiled-in interpreter closure")
+print("CLI_PACKAGE_OK", info.what, fn())
+]])
+local package_cmd = string.format("CC=%s LUANC_RUNTIME_DIR=%s %s package-fastlib %s -o %s",
+  T.shquote(cc_name), T.shquote(runtime), T.shquote(native_cli),
+  T.shquote(cli_package_src), T.shquote(cli_package))
+local pcode, pout, perr = T.capture(package_cmd, work .. "/cli-package.out",
+  work .. "/cli-package.err", work .. "/cli-package.code")
+check("CLI builds package with generated identity pins",
+  pcode == "0" and pout and pout:find("created Native Dynamic fastlib package", 1, true) ~= nil)
+local cli_dependencies = T.readfile(cli_package .. "/DEPENDENCIES.txt") or ""
+check("package records actual direct ELF dependencies",
+  cli_dependencies:find("ELF DT_NEEDED entries", 1, true) ~= nil and
+  cli_dependencies:find("app: ", 1, true) ~= nil and
+  cli_dependencies:find("fastlib.so: ", 1, true) ~= nil and
+  cli_dependencies:find("/proc/self/fd", 1, true) ~= nil)
+local manifest_before_reject = T.readfile(cli_package .. "/fastlib.manifest")
+local no_overwrite_code, no_overwrite_out, no_overwrite_err = T.capture(package_cmd,
+  work .. "/cli-package-refused.out", work .. "/cli-package-refused.err", work .. "/cli-package-refused.code")
+check("CLI refuses an existing package without changing it",
+  no_overwrite_code ~= "0" and manifest_before_reject ~= nil and
+  T.readfile(cli_package .. "/fastlib.manifest") == manifest_before_reject and
+  no_overwrite_err and no_overwrite_err:find("already exists", 1, true) ~= nil)
+assert(T.run("mkdir -m 700 -p " .. T.shquote(cli_cwd)))
+assert(T.run("mv -- " .. T.shquote(cli_package) .. " " .. T.shquote(cli_relocated)))
+local clean_cli_run = string.format("cd %s && env -i PATH=%s HOME=%s %s",
+  T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home), T.shquote(cli_relocated .. "/run"))
+local rcode, rout = T.capture(clean_cli_run, work .. "/cli-run.out", work .. "/cli-run.err", work .. "/cli-run.code")
+check("relocated CLI package runs without source or compiler",
+  rcode == "0" and rout == "CLI_PACKAGE_OK\tC\t5050\n" and T.readfile(marker) == nil)
+local stress_cli_run = string.format("cd %s && env -i PATH=%s HOME=%s LUANC_GCSTRESS=1 %s",
+  T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home), T.shquote(cli_relocated .. "/run"))
+local sgcode, sgout = T.capture(stress_cli_run, work .. "/cli-gc.out", work .. "/cli-gc.err", work .. "/cli-gc.code")
+check("relocated CLI package survives forced GC",
+  sgcode == "0" and sgout == "CLI_PACKAGE_OK\tC\t5050\n" and T.readfile(marker) == nil)
+assert(T.run("cp -a " .. T.shquote(cli_relocated) .. " " .. T.shquote(cli_tampered)))
+assert(T.run("printf x >> " .. T.shquote(cli_tampered .. "/fastlib.manifest")))
+local tcode, tout = T.capture(string.format("cd %s && env -i PATH=%s HOME=%s %s",
+  T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home), T.shquote(cli_tampered .. "/run")),
+  work .. "/cli-tampered.out", work .. "/cli-tampered.err", work .. "/cli-tampered.code")
+check("CLI package rejects a replaced manifest",
+  tcode ~= "0" and (not tout or not tout:find("CLI_PACKAGE_OK", 1, true)) and T.readfile(marker) == nil)
+
+-- Real application case: package LuaMake from this checkout, then use the
+-- packaged process to build Studio.  The package and working directory are
+-- deliberately separate: the app needs the project's xmake.lua and sources,
+-- while the packaged runtime must not need LuaNC, C compiler, or Lua in PATH.
+local root_pipe = assert(io.popen("realpath -e -- " .. T.shquote(here .. "/../.."), "r"))
+local repo_root = root_pipe:read("*l")
+local rok, _, rcode = root_pipe:close()
+assert(rok and (rcode == nil or rcode == 0) and repo_root, "cannot resolve TermLib root")
+local luamake_package = work .. "/luamake-package"
+local luamake_package_cmd = string.format("CC=%s LUANC_RUNTIME_DIR=%s %s package-fastlib %s --root %s -o %s",
+  T.shquote(cc_name), T.shquote(runtime), T.shquote(native_cli),
+  T.shquote(repo_root .. "/bin/luamake"), T.shquote(repo_root), T.shquote(luamake_package))
+local lmcode, lmout = T.capture(luamake_package_cmd,
+  work .. "/luamake-package.out", work .. "/luamake-package.err", work .. "/luamake-package.code")
+check("CLI packages the real LuaMake application", lmcode == "0" and lmout and
+  lmout:find("created Native Dynamic fastlib package", 1, true) ~= nil)
+local no_runtime_tools = work .. "/no-runtime-tools"
+assert(T.run("mkdir -m 700 -p " .. T.shquote(no_runtime_tools)))
+local runtime_marker = work .. "/runtime-tool-used"
+for _, tool in ipairs({ "lua", "lua5.1", "lua5.2", "lua5.3", "lua5.4", "lua5.5", "luajit", "luanc", "cc", "gcc", "clang" }) do
+  write(no_runtime_tools .. "/" .. tool, "#!/bin/sh\nprintf " .. tool .. " >>" .. T.shquote(runtime_marker) .. "\nexit 91\n")
+  assert(T.run("chmod 700 " .. T.shquote(no_runtime_tools .. "/" .. tool)))
+end
+local studio_build = string.format("cd %s && %s env -i PATH=%s HOME=%s LUANC_JIT_DEBUG=1 %s -F build studio",
+  T.shquote(repo_root), T.timeout_prefix(120), T.shquote(no_runtime_tools .. ":/usr/bin:/bin"), T.shquote(isolated_home),
+  T.shquote(luamake_package .. "/run"))
+local sbcode, sbout, sberr = T.capture(studio_build,
+  work .. "/package-studio.out", work .. "/package-studio.err", work .. "/package-studio.code")
+local packaged_studio_sha = sbcode == "0" and T.readfile(repo_root .. "/build/bin/studio") and
+  sha_file(repo_root .. "/build/bin/studio") or nil
+local uses_packaged_frontend = sberr and sberr:find("experimental load%-ir status=1") ~= nil
+check("packaged LuaMake builds Studio through the pinned interpreter frontend",
+  sbcode == "0" and sbout and sbout:find("built studio", 1, true) ~= nil and
+  uses_packaged_frontend and T.readfile(runtime_marker) == nil and packaged_studio_sha ~= nil)
+local reference_studio = T.shquote(ref) .. " " .. T.shquote(repo_root .. "/bin/luamake") .. " -F build studio"
+local rbcode, rbout = T.capture("cd " .. T.shquote(repo_root) .. " && " .. T.timeout_prefix(120) .. reference_studio,
+  work .. "/reference-studio.out", work .. "/reference-studio.err", work .. "/reference-studio.code")
+local reference_studio_sha = rbcode == "0" and T.readfile(repo_root .. "/build/bin/studio") and
+  sha_file(repo_root .. "/build/bin/studio") or nil
+check("packaged and PUC Lua Studio outputs match",
+  sbcode == "0" and rbcode == "0" and sbout == rbout and packaged_studio_sha ~= nil and
+  packaged_studio_sha == reference_studio_sha)
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then os.exit(1) end
