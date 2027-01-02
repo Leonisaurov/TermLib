@@ -10,6 +10,7 @@
 -- This caches the whole artifact.  Per-module separate compilation and
 -- incremental linking are the next step (documented in ROADMAP).
 local M = {}
+local profile = require("luanc.profile")
 local MAX_CACHE_BYTES = 1073741824 -- 1 GiB; larger artifacts bypass the cache.
 local MAX_CACHE_TEXT = "1073741824"
 local COPY_CHUNK = 65536
@@ -85,6 +86,11 @@ local function nonce()
 end
 
 local function sha256_file(path)
+  local started = profile.enabled() and profile.now() or nil
+  local function done(value)
+    if started then profile.record("cache_sha256", profile.now() - started) end
+    return value
+  end
   for _, cmd in ipairs({"sha256sum -- " .. shquote(path),
                          "shasum -a 256 -- " .. shquote(path)}) do
     local p = io.popen(cmd .. " 2>/dev/null", "r")
@@ -93,11 +99,11 @@ local function sha256_file(path)
       local ok, why, code = p:close()
       local digest = line:match("^([%da-fA-F]+)")
       if (ok == true or ok == 0 or code == 0) and digest and #digest == 64 then
-        return digest:lower()
+        return done(digest:lower())
       end
     end
   end
-  return nil
+  return done(nil)
 end
 
 local function size_of(path)
@@ -166,16 +172,21 @@ end
 -- Copy a cache artifact with fixed memory use. The destination is private
 -- staging; callers publish it only after hashing the completed file.
 local function copy_to_stage(source, stage, expected_size, kind)
-  if not valid_size(expected_size) then return false end
+  local started = profile.enabled() and profile.now() or nil
+  local function done(value)
+    if started then profile.record("cache_copy", profile.now() - started) end
+    return value
+  end
+  if not valid_size(expected_size) then return done(false) end
   local src = io.open(source, "rb")
-  if not src then return false end
+  if not src then return done(false) end
   local actual_size = src:seek("end")
   if actual_size ~= expected_size or not src:seek("set", 0) then
     src:close()
-    return false
+    return done(false)
   end
   local dst = io.open(stage, "wb")
-  if not dst then src:close(); return false end
+  if not dst then src:close(); return done(false) end
 
   local total, ok, magic_checked = 0, true, kind == nil
   while ok and total < expected_size do
@@ -198,9 +209,9 @@ local function copy_to_stage(source, stage, expected_size, kind)
   local dst_closed, src_closed = dst:close(), src:close()
   if not ok or total ~= expected_size or not dst_closed or not src_closed then
     os.remove(stage)
-    return false
+    return done(false)
   end
-  return true
+  return done(true)
 end
 
 function M.fetch(key, kind)
