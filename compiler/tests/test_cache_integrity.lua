@@ -59,6 +59,39 @@ H.test("cache integrity: exact digest, corruption, legacy and output preservatio
   end)
 end)
 
+H.test("cache integrity: lookup rechecks mutations and pointer swaps at restore", function ()
+  with_cache(function (dir)
+    local artifact, output = dir .. "/artifact", dir .. "/output"
+    local first = "\127ELF" .. string.rep("A", 4092)
+    local second = "\127ELF" .. string.rep("B", 4092)
+    write(artifact, first)
+    assert(cache.store("race", artifact), "initial store failed")
+
+    -- Mutate the digest-named blob after lookup, keeping its size and ELF
+    -- header. Restore must detect the change and leave the destination alone.
+    local candidate = assert(cache.fetch("race", "exe"), "candidate fetch failed")
+    write(candidate, "\127ELF" .. string.rep("C", 4092))
+    write(output, "old-output")
+    H.eq(cache.restore(candidate, output, true), false, "post-lookup blob mutation rejected")
+    H.eq(read(output), "old-output", "mutation rejection preserves destination")
+
+    -- Restore the first valid entry, then switch the pointer atomically by
+    -- storing a same-size second artifact between lookup and restore.
+    write(artifact, first)
+    assert(cache.store("race", artifact), "first republish failed")
+    local stale = assert(cache.lookup("race"), "first candidate missing")
+    write(artifact, second)
+    assert(cache.store("race", artifact), "pointer replacement failed")
+    write(output, "sentinel")
+    H.eq(cache.restore(stale, output, true), false, "stale pointer candidate rejected")
+    H.eq(read(output), "sentinel", "stale pointer rejection preserves destination")
+
+    local current = assert(cache.lookup("race"), "replacement candidate missing")
+    H.eq(cache.restore(current, output, true), true, "current candidate restores")
+    H.eq(read(output), second, "replacement artifact bytes")
+  end)
+end)
+
 H.test("cache integrity: concurrent same-key publication is only a hit when complete", function ()
   with_cache(function (dir)
     local lua = os.getenv("LUA") or ((arg and arg[-1]) or "lua5.4")
@@ -76,7 +109,7 @@ H.test("cache integrity: concurrent same-key publication is only a hit when comp
         assert(cache.store(key, first), "concurrent store failed")
       else
         for _ = 1, 80 do
-          local hit = cache.fetch(key, "exe")
+          local hit = cache.lookup(key)
           if hit and cache.restore(hit, output) then
             local got = contents(output)
             assert(got == contents(first) or got == contents(second), "reader saw a partial or unknown artifact")

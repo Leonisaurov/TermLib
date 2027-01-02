@@ -281,7 +281,7 @@ function M.compile_project(entry_source, entry_name, opts)
     end
     cachekey = cache.key(parts)
     if opts.output and (opts.emit or "exe") == "exe" then
-      local hit = cache.fetch(cachekey, "exe")
+      local hit = cache.lookup(cachekey)
       if hit and cache.restore(hit, opts.output, true) then
         return { stage = "exe", path = opts.output, cached = true }
       end

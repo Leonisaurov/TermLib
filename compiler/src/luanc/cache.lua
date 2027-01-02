@@ -59,17 +59,21 @@ local MAGICS = {
   },
 }
 
-local function magic_ok(path, kind)
+local function magic_bytes_ok(head, kind)
   local patterns = MAGICS[kind]
   if not patterns then return true end
-  local f = io.open(path, "rb")
-  if not f then return false end
-  local head = f:read(8) or ""
-  f:close()
   for _, m in ipairs(patterns) do
     if head:sub(1, #m) == m then return true end
   end
   return false
+end
+
+local function magic_ok(path, kind)
+  local f = io.open(path, "rb")
+  if not f then return false end
+  local head = f:read(8) or ""
+  f:close()
+  return magic_bytes_ok(head, kind)
 end
 
 local function nonce()
@@ -162,6 +166,19 @@ function M.fetch(key, kind)
   return path
 end
 
+-- Return the path named by a well-formed pointer without hashing the blob.
+-- Callers must pass this candidate to restore before using it.  Keeping this
+-- split lets restore hash the single staged file that will actually be
+-- published, while still checking the pointer again after the candidate was
+-- selected.
+function M.lookup(key)
+  if type(key) ~= "string" or not key:match("^[%w%-]+$") then return nil end
+  local dir = M.dir()
+  local expected_size, expected_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
+  if not expected_size then return nil end
+  return dir .. "/" .. key .. ".v3." .. expected_sha .. ".bin"
+end
+
 function M.store(key, artifact)
   if type(key) ~= "string" or not key:match("^[%w%-]+$") then return nil end
   local dir = M.dir()
@@ -212,29 +229,35 @@ function M.restore(cached, output, executable)
   if not dir or not key then return false end
   local expected_size, expected_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
   if not expected_size or expected_sha ~= cached_sha then return false end
-  if not expected_size then return false end
   local src = io.open(cached, "rb")
   if not src then return false end
   local data = src:read("*a")
   local closed = src:close()
   if not data or not closed or #data ~= expected_size then return false end
-  -- Hash the bytes actually read, not only the path previously fetched.
-  local verify_tmp, verify_dir = temp_name(cached .. ".restore")
-  if not verify_tmp then return false end
-  if not write_closed(verify_tmp, data) then remove_temp(verify_tmp, verify_dir); return false end
-  local digest = sha256_file(verify_tmp)
-  remove_temp(verify_tmp, verify_dir)
-  if not digest or digest ~= expected_sha then return false end
+  -- Stage once, then hash the exact closed file that will be renamed into
+  -- place. This also revalidates bytes changed after lookup/fetch and avoids
+  -- a verify-temp write followed by a second output-temp write.
   local out_tmp, out_dir = temp_name(output)
   if not out_tmp then return false end
   if not write_closed(out_tmp, data) then remove_temp(out_tmp, out_dir); return false end
-  if sha256_file(out_tmp) ~= expected_sha then remove_temp(out_tmp, out_dir); return false end
+  if not magic_bytes_ok(data:sub(1, 8), executable and "exe" or "object") or
+     sha256_file(out_tmp) ~= expected_sha then
+    remove_temp(out_tmp, out_dir)
+    return false
+  end
   if executable then
     local chmod_ok, chmod_why, chmod_code = os.execute("chmod +x " .. shquote(out_tmp))
     if not command_succeeded(chmod_ok, chmod_why, chmod_code) then
       remove_temp(out_tmp, out_dir)
       return false
     end
+  end
+  -- A writer may have replaced the pointer while the staged bytes were
+  -- being checked. Do not publish a candidate that is no longer current.
+  local current_size, current_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
+  if current_size ~= expected_size or current_sha ~= expected_sha then
+    remove_temp(out_tmp, out_dir)
+    return false
   end
   local ok = os.rename(out_tmp, output)
   if not ok then remove_temp(out_tmp, out_dir); return false end

@@ -273,7 +273,7 @@ function M.build_units(units, opts)
     local obj = dir .. "/" .. tag .. ".o"
     local key = cache and keyparts and cache.key(keyparts) or nil
     if key then
-      local hit = cache.fetch(key, "object")
+      local hit = cache.lookup(key)
       -- Revalidate and stage the bytes before replacing an object path.  A
       -- concurrent writer can replace the cache entry after fetch's digest
       -- check, so a direct copy would reintroduce a check/use race here.
