@@ -164,16 +164,22 @@ local function liveness(blocks, info, succs)
       if not list[b] then list[#list + 1] = b; list[b] = true end
     end
   end
-  local tail = 0
+  -- Each block can have at most one pending entry. A circular queue keeps
+  -- storage bounded by the number of blocks even when a cyclic CFG causes a
+  -- block to be revisited many times; popped entries are cleared immediately.
+  local capacity = #blocks
+  local head, tail, pending = 1, 1, 0
   for i = #blocks, 1, -1 do
     local b = blocks[i]
-    tail = tail + 1
     work[tail], queued[b] = b, true
+    tail = tail % capacity + 1
+    pending = pending + 1
   end
-  local head = 1
-  while head <= tail do
+  while pending > 0 do
     local b = work[head]
-    head = head + 1
+    work[head] = nil
+    head = head % capacity + 1
+    pending = pending - 1
     queued[b] = nil
     local inf = info[b]
     local out = inf.live_out
@@ -190,8 +196,9 @@ local function liveness(blocks, info, succs)
     if changed_in then
       for _, p in ipairs(pred[b] or {}) do
         if not queued[p] then
-          tail = tail + 1
           work[tail], queued[p] = p, true
+          tail = tail % capacity + 1
+          pending = pending + 1
         end
       end
     end

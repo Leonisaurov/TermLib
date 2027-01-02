@@ -124,3 +124,119 @@ H.test("dce: IR stays verifiable after optimization", function()
     H.eq(#errors, 0, "verifier errors in F" .. fn.id)
   end
 end)
+
+H.test("dce: worklist matches full-scan reference across cyclic CFGs", function()
+  local dce = require("luanc.optimize.dce")
+
+  -- Keep the former whole-CFG fixed-point solver as a test oracle. It uses
+  -- the same effects and prune code as production; only liveness scheduling
+  -- differs, so a dump mismatch points directly at the worklist.
+  local function full_scan(blocks, info, succs)
+    local changed = true
+    while changed do
+      changed = false
+      for i = #blocks, 1, -1 do
+        local b, inf = blocks[i], info[blocks[i]]
+        for _, succ in ipairs(succs[b]) do
+          for slot in pairs(info[succ].live_in) do
+            if not inf.live_out[slot] then inf.live_out[slot] = true end
+          end
+        end
+        for slot in pairs(inf.use) do
+          if not inf.live_in[slot] then
+            inf.live_in[slot], changed = true, true
+          end
+        end
+        for slot in pairs(inf.live_out) do
+          if not inf.def[slot] and not inf.live_in[slot] then
+            inf.live_in[slot], changed = true, true
+          end
+        end
+      end
+    end
+  end
+
+  local function dce_dump(src, use_reference)
+    local ir = driver.compile_string(src, "dce-differential.lua", {
+      emit = "ir", optimize = 0,
+    }).ir
+    if use_reference then
+      local fn = dce.run_function
+      local index, original
+      for i = 1, 16 do
+        local name, value = debug.getupvalue(fn, i)
+        if not name then break end
+        if name == "liveness" then index, original = i, value; break end
+      end
+      H.ok(index ~= nil, "DCE run_function exposes its liveness solver to the test")
+      if not index then return "missing liveness upvalue" end
+      debug.setupvalue(fn, index, full_scan)
+      local ok, err = pcall(dce.run, ir)
+      debug.setupvalue(fn, index, original)
+      H.ok(ok, "full-scan reference completed: " .. tostring(err))
+      if not ok then return "reference failed: " .. tostring(err) end
+    else
+      dce.run(ir)
+    end
+    return driver.dump_ir(ir)
+  end
+
+  local generated = { [[
+    local total = 0
+    local i = 0
+    while i < 5 do
+      i = i + 1
+      local j = 0
+      while j < 4 do
+        j = j + 1
+        if (i + j) % 2 == 0 then total = total + i else total = total - j end
+      end
+    end
+    return total
+  ]], [[
+    local x = 0
+    if flag then x = 1 else x = 2 end
+    if flag2 then x = x + 3 else x = x + 4 end
+    if flag3 then x = x * 2 else x = x * 3 end
+    return x
+  ]], [[
+    goto live
+    do local dead = 99 end
+    ::live::
+    local x = 1
+    if cond then x = x + 2 end
+    return x
+  ]], [[
+    local x = 0
+    local function outer(step)
+      local function inner()
+        x = x + step
+        return x
+      end
+      return inner
+    end
+    local f = outer(2)
+    f()
+    return f()
+  ]], [[
+    local touched = 0
+    local function effect() touched = touched + 1 end
+    effect()
+    local ok = pcall(function() return "not numeric" + 1 end)
+    return touched, ok
+  ]] }
+
+  -- A larger cyclic graph forces repeated propagation through back edges and
+  -- joins, exercising queue reuse beyond tiny hand-written examples.
+  local many = { "local total, i = 0, 0", "while i < 2 do", "i = i + 1" }
+  for n = 1, 96 do
+    many[#many + 1] = string.format("if (i + %d) %% 3 == 0 then total = total + %d else total = total - %d end", n, n, n)
+  end
+  many[#many + 1] = "end"
+  many[#many + 1] = "return total"
+  generated[#generated + 1] = table.concat(many, "\n")
+
+  for i, src in ipairs(generated) do
+    H.eq(dce_dump(src, false), dce_dump(src, true), "worklist/full-scan IR fixture " .. i)
+  end
+end)

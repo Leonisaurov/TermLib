@@ -72,6 +72,38 @@ both. The suite also passed all 104 compiler tests after the change.
 This small batch supports keeping the worklist change for this compiler
 self-build; the overlapping ranges do not establish a general speedup.
 
+## DCE differential and queue bound
+
+The worklist regression in `tests/test_optimizer.lua` compares the production
+pruner with a test-only copy of the former full-scan liveness fixed point.
+Both start from independently lowered, unoptimized IR; only the liveness
+scheduler is substituted. It compares the final human-readable IR for nested
+loops/back edges, chained diamond joins, a `goto`-unreachable local, nested
+closures with a mutable capture, effectful calls and potentially failing
+arithmetic, and a generated CFG with 96 diamonds inside a loop. The latter
+exercises repeated propagation over a larger cyclic graph. The full local PUC
+Lua 5.4.9 compiler suite passed 105/105 after adding this test.
+
+The queue is now a circular buffer with capacity equal to the number of CFG
+blocks. `queued` ensures each block has at most one pending entry; each pop
+clears its buffer slot before processing. This replaces the previous
+append-only queue, which retained every historical enqueue until liveness
+returned. Storage is therefore bounded by the CFG size even if a cyclic graph
+re-enqueues blocks repeatedly. The differential test confirms the bounded
+queue produces the same pruned IR as full-scan liveness on the listed cases.
+
+As an independent native behavior check, the prior full-scan self-hosted CLI
+and worklist self-hosted CLI compiled the same strict-AOT fixture containing
+nested loops, branches, a mutable captured variable, and a protected failing
+arithmetic expression. Both executables printed `6\t7\t11\tfalse`, matching
+PUC Lua 5.4.9 byte-for-byte. The two native executable hashes were identical
+(`0a8ddea882fb3015cc80202e7ff87af995e3c397d9362fa2e9c3013e5c1a8fce`); both
+stdout hashes were identical
+(`96d8cbf4bd4ac036f89489999494c1f59e42cf13752c99ac2665ef26b95139f1`).
+This executable comparison used the already-built baseline and worklist
+variants; the current circular-buffer storage change is separately checked
+against full-scan IR by the unit test.
+
 ## Lua 5.1 test compatibility
 
 The Lua 5.1.5 CI job exposed a pre-existing reference-test issue: the IR
