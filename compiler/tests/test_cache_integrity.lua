@@ -62,12 +62,8 @@ end)
 H.test("cache integrity: concurrent same-key publication is only a hit when complete", function ()
   with_cache(function (dir)
     local lua = os.getenv("LUA") or ((arg and arg[-1]) or "lua5.4")
-    local source_root = debug.getinfo(1, "S").source:sub(2)
-      :match("^(.*)/tests/test_cache_integrity%.lua$")
-    if source_root then source_root = source_root .. "/src"
-    else
-      local pwd = assert(io.popen("pwd", "r")); source_root = (pwd:read("*l") or ".") .. "/compiler/src"; pwd:close()
-    end
+    local cache_file = debug.getinfo(cache.key, "S").source:gsub("^@", "")
+    local source_root = assert(cache_file:match("^(.*)/luanc/cache%.lua$"), "cannot locate luanc source root")
     local worker = dir .. "/worker.lua"
     write(worker, [[
       package.path = assert(os.getenv("LUANC_TEST_SRC")) .. "/?.lua;" .. package.path
