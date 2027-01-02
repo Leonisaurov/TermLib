@@ -97,6 +97,31 @@ end)
 
 H.test("cache integrity: streaming is bounded and rejects oversized metadata", function ()
   with_cache(function (dir)
+    local function bounded_read(path, fn)
+      local raw_open, calls, bytes, max_read = io.open, 0, 0, 0
+      io.open = function (open_path, mode)
+        local f = raw_open(open_path, mode)
+        if open_path ~= path or not f then return f end
+        return {
+          read = function (_, amount)
+            assert(type(amount) == "number" and amount <= 65536,
+              "cache artifact read must use a bounded numeric chunk")
+            calls = calls + 1
+            max_read = math.max(max_read, amount)
+            local chunk = f:read(amount)
+            bytes = bytes + #(chunk or "")
+            return chunk
+          end,
+          seek = function (_, ...) return f:seek(...) end,
+          close = function (_, ...) return f:close(...) end,
+        }
+      end
+      local ok, result = pcall(fn)
+      io.open = raw_open
+      if not ok then error(result, 0) end
+      return calls, bytes, max_read, result
+    end
+
     local artifact, output = dir .. "/large-artifact", dir .. "/large-output"
     local f = assert(io.open(artifact, "wb"))
     local block = "\127ELF" .. string.rep("s", 65532)
@@ -105,9 +130,19 @@ H.test("cache integrity: streaming is bounded and rejects oversized metadata", f
 
     collectgarbage("collect")
     local before_kb = collectgarbage("count")
-    assert(cache.store("stream", artifact), "streamed store failed")
+    local calls, bytes, max_read, stored = bounded_read(artifact, function ()
+      return cache.store("stream", artifact)
+    end)
+    assert(stored, "streamed store failed")
+    H.ok(calls > 1 and max_read <= 65536, "store used bounded artifact reads")
+    H.eq(bytes, 32 * 1024 * 1024, "store read exact artifact bytes")
     local candidate = assert(cache.lookup("stream"), "streamed lookup failed")
-    assert(cache.restore(candidate, output, true), "streamed restore failed")
+    calls, bytes, max_read = bounded_read(candidate, function ()
+      return cache.restore(candidate, output, true)
+    end)
+    H.eq(calls > 1, true, "restore used multiple bounded reads")
+    H.ok(max_read <= 65536, "restore read chunk bound")
+    H.eq(bytes, 32 * 1024 * 1024, "restore read exact artifact bytes")
     collectgarbage("collect")
     local after_kb = collectgarbage("count")
     H.ok(after_kb - before_kb < 8192, "store/restore must not retain the whole 32 MiB artifact in Lua")

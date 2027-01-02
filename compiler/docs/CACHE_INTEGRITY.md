@@ -26,7 +26,7 @@ the trust boundary.
 
 On Linux x86-64 with PUC Lua 5.4.9 and `cc`:
 
-- `LUA=/tmp/luanc-puc54/lua-5.4.9/src/lua /tmp/luanc-puc54/lua-5.4.9/src/lua compiler/tests/run_tests.lua 'cache integrity'` — 4 passed. Covers same-size payload corruption with ELF magic preserved, mutation after fetch, pointer replacement between lookup and restore, output preservation on failed restore, legacy/v2 rejection without deletion, a 32 MiB streamed artifact with bounded Lua heap, oversized metadata and a 1 GiB+1 sparse input rejected before cache publication, and four concurrent writers plus three readers.
+- `LUA=/tmp/luanc-puc54/lua-5.4.9/src/lua /tmp/luanc-puc54/lua-5.4.9/src/lua compiler/tests/run_tests.lua 'cache integrity'` — 4 passed. Covers same-size payload corruption with ELF magic preserved, mutation after fetch, pointer replacement between lookup and restore, output preservation on failed restore, legacy/v2 rejection without deletion, a 32 MiB artifact whose intercepted reads are asserted numeric and at most 64 KiB, oversized metadata and a 1 GiB+1 sparse input rejected before cache publication, and four concurrent writers plus three readers.
 - `LUA=/tmp/luanc-puc54/lua-5.4.9/src/lua /tmp/luanc-puc54/lua-5.4.9/src/lua compiler/tests/run_tests.lua` — 104 passed.
 - An actual one-module `luanc build` cold build took 4407 ms. The unchanged cached build took 234 ms, reported `(cached)`, and produced the same runnable ELF hash: `7fef0fdb0bcac439783fc39eb6a944bd2e552fc06c5cf9cd994fcd69d90ef441` (`integrity-cli-ok`, `43`). A same-size one-byte cache mutation preserving `\177ELF` forced a rebuild in 468 ms; output hash and behavior matched.
 
