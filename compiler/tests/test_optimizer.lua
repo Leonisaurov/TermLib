@@ -182,6 +182,9 @@ H.test("dce: worklist matches full-scan reference across cyclic CFGs", function(
   end
 
   local generated = { [[
+    ::again::
+    goto again
+  ]], [[
     local total = 0
     local i = 0
     while i < 5 do
@@ -235,6 +238,17 @@ H.test("dce: worklist matches full-scan reference across cyclic CFGs", function(
   many[#many + 1] = "end"
   many[#many + 1] = "return total"
   generated[#generated + 1] = table.concat(many, "\n")
+
+  local self_loop = ir_of("::again:: goto again", { optimize = 0 })
+  local has_self_edge = false
+  for _, fn in ipairs(self_loop.functions) do
+    for _, block in ipairs(fn.blocks) do
+      for _, instr in ipairs(block.instrs) do
+        if instr.target == block then has_self_edge = true end
+      end
+    end
+  end
+  H.ok(has_self_edge, "self-loop fixture lowers to an actual CFG self-edge")
 
   for i, src in ipairs(generated) do
     H.eq(dce_dump(src, false), dce_dump(src, true), "worklist/full-scan IR fixture " .. i)

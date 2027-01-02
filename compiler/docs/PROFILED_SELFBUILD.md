@@ -83,6 +83,7 @@ closures with a mutable capture, effectful calls and potentially failing
 arithmetic, and a generated CFG with 96 diamonds inside a loop. The latter
 exercises repeated propagation over a larger cyclic graph. The full local PUC
 Lua 5.4.9 compiler suite passed 105/105 after adding this test.
+LuaJIT 2.1 also passed the focused differential and full 105-test suite.
 
 The queue is now a circular buffer with capacity equal to the number of CFG
 blocks. `queued` ensures each block has at most one pending entry; each pop
@@ -90,7 +91,8 @@ clears its buffer slot before processing. This replaces the previous
 append-only queue, which retained every historical enqueue until liveness
 returned. Storage is therefore bounded by the CFG size even if a cyclic graph
 re-enqueues blocks repeatedly. The differential test confirms the bounded
-queue produces the same pruned IR as full-scan liveness on the listed cases.
+queue produces the same pruned IR as full-scan liveness on seven fixtures,
+including a CFG with an explicit self-edge.
 
 As an independent native behavior check, the prior full-scan self-hosted CLI
 and worklist self-hosted CLI compiled the same strict-AOT fixture containing
