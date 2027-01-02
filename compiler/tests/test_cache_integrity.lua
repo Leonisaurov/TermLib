@@ -95,6 +95,54 @@ H.test("cache integrity: lookup rechecks mutations and pointer swaps at restore"
   end)
 end)
 
+H.test("cache integrity: streaming is bounded and rejects oversized metadata", function ()
+  with_cache(function (dir)
+    local artifact, output = dir .. "/large-artifact", dir .. "/large-output"
+    local f = assert(io.open(artifact, "wb"))
+    local block = "\127ELF" .. string.rep("s", 65532)
+    for _ = 1, 512 do assert(f:write(block)) end -- 32 MiB without a 32 MiB Lua string
+    assert(f:close())
+
+    collectgarbage("collect")
+    local before_kb = collectgarbage("count")
+    assert(cache.store("stream", artifact), "streamed store failed")
+    local candidate = assert(cache.lookup("stream"), "streamed lookup failed")
+    assert(cache.restore(candidate, output, true), "streamed restore failed")
+    collectgarbage("collect")
+    local after_kb = collectgarbage("count")
+    H.ok(after_kb - before_kb < 8192, "store/restore must not retain the whole 32 MiB artifact in Lua")
+    local out = assert(io.open(output, "rb"))
+    H.eq(out:seek("end"), 32 * 1024 * 1024, "streamed output size")
+    H.eq(out:seek("set", 0) and out:read(4), "\127ELF", "streamed output magic")
+    assert(out:close())
+
+    local key, digest = "oversized", string.rep("0", 64)
+    write(dir .. "/" .. key .. ".v3.ref",
+      "LNC-CACHE-3 999999999999999999999999999999999999 " .. digest .. "\n")
+    H.eq(cache.lookup(key), nil, "out-of-range size metadata is not a candidate")
+    write(output, "preserve-me")
+    local path = dir .. "/" .. key .. ".v3." .. digest .. ".bin"
+    H.eq(cache.restore(path, output, true), false, "out-of-range size metadata rejected by restore")
+    H.eq(read(output), "preserve-me", "oversized metadata preserves destination")
+
+    -- A sparse file makes the boundary test cheap in both memory and disk
+    -- blocks. Store must reject it from stat metadata before opening a cache
+    -- stage or reading its contents.
+    local sparse = dir .. "/oversized-sparse"
+    local sf = assert(io.open(sparse, "wb"))
+    assert(sf:seek("set", 1073741824))
+    assert(sf:write("x"))
+    assert(sf:close())
+    local sparse_read = assert(io.open(sparse, "rb"))
+    H.eq(sparse_read:seek("end"), 1073741825, "sparse source exceeds the documented cache bound")
+    assert(sparse_read:close())
+    H.eq(cache.store("sparse-too-large", sparse), nil,
+      "oversized sparse source bypasses the cache without reading it")
+    H.eq(cache.lookup("sparse-too-large"), nil,
+      "oversized sparse source publishes no cache pointer")
+  end)
+end)
+
 H.test("cache integrity: concurrent same-key publication is only a hit when complete", function ()
   with_cache(function (dir)
     local lua = os.getenv("LUA") or ((arg and arg[-1]) or "lua5.4")

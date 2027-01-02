@@ -10,6 +10,9 @@
 -- This caches the whole artifact.  Per-module separate compilation and
 -- incremental linking are the next step (documented in ROADMAP).
 local M = {}
+local MAX_CACHE_BYTES = 1073741824 -- 1 GiB; larger artifacts bypass the cache.
+local MAX_CACHE_TEXT = "1073741824"
+local COPY_CHUNK = 65536
 
 local function portable_hash(s, mul)
   -- Kept below 2^32 so every product stays exact in doubles: the key must
@@ -105,6 +108,10 @@ local function size_of(path)
   return size
 end
 
+local function valid_size(size)
+  return type(size) == "number" and size >= 0 and size <= MAX_CACHE_BYTES and size % 1 == 0
+end
+
 local function read_meta(path)
   local f = io.open(path, "rb")
   if not f then return nil end
@@ -116,8 +123,11 @@ local function read_meta(path)
   if extra then return nil end
   local size, digest = data:match("^LNC%-CACHE%-3 (%d+) ([%da-f]+)\n$")
   if not size or #digest ~= 64 then return nil end
+  if (#size > #MAX_CACHE_TEXT) or
+     (#size == #MAX_CACHE_TEXT and size > MAX_CACHE_TEXT) or
+     (#size > 1 and size:sub(1, 1) == "0") then return nil end
   local n = tonumber(size)
-  if not n or n < 0 or n % 1 ~= 0 then return nil end
+  if not valid_size(n) then return nil end
   return n, digest
 end
 
@@ -153,6 +163,46 @@ local function write_closed(path, data)
   return ok ~= nil and closed == true
 end
 
+-- Copy a cache artifact with fixed memory use. The destination is private
+-- staging; callers publish it only after hashing the completed file.
+local function copy_to_stage(source, stage, expected_size, kind)
+  if not valid_size(expected_size) then return false end
+  local src = io.open(source, "rb")
+  if not src then return false end
+  local actual_size = src:seek("end")
+  if actual_size ~= expected_size or not src:seek("set", 0) then
+    src:close()
+    return false
+  end
+  local dst = io.open(stage, "wb")
+  if not dst then src:close(); return false end
+
+  local total, ok, magic_checked = 0, true, kind == nil
+  while ok and total < expected_size do
+    local amount = math.min(COPY_CHUNK, expected_size - total)
+    local chunk = src:read(amount)
+    if not chunk or #chunk == 0 then
+      ok = false
+    else
+      if not magic_checked then
+        if not magic_bytes_ok(chunk:sub(1, 8), kind) then ok = false end
+        magic_checked = true
+      end
+      if ok and not dst:write(chunk) then ok = false end
+      if ok then total = total + #chunk end
+    end
+  end
+  if ok and total == expected_size and src:read(1) then ok = false end
+  if ok and not magic_checked then ok = false end
+  if ok and not dst:flush() then ok = false end
+  local dst_closed, src_closed = dst:close(), src:close()
+  if not ok or total ~= expected_size or not dst_closed or not src_closed then
+    os.remove(stage)
+    return false
+  end
+  return true
+end
+
 function M.fetch(key, kind)
   if type(key) ~= "string" or not key:match("^[%w%-]+$") then return nil end
   local dir = M.dir()
@@ -183,15 +233,12 @@ function M.store(key, artifact)
   if type(key) ~= "string" or not key:match("^[%w%-]+$") then return nil end
   local dir = M.dir()
   os.execute("mkdir -p " .. shquote(dir))
-  local src = io.open(artifact, "rb")
-  if not src then return nil end
-  local data = src:read("*a")
-  local closed = src:close()
-  if not data or not closed then return nil end
+  local artifact_size = size_of(artifact)
+  if not valid_size(artifact_size) then return nil end
   local pointer = dir .. "/" .. key .. ".v3.ref"
   local blob_tmp, blob_dir = temp_name(pointer .. ".blob")
   if not blob_tmp then return nil end
-  local written = write_closed(blob_tmp, data)
+  local written = copy_to_stage(artifact, blob_tmp, artifact_size)
   local digest = written and sha256_file(blob_tmp) or nil
   if not digest then
     remove_temp(blob_tmp, blob_dir)
@@ -210,7 +257,7 @@ function M.store(key, artifact)
   -- pointer untouched (at worst it leaves an unreferenced blob).
   local meta_tmp, meta_dir = temp_name(pointer)
   if not meta_tmp then return nil end
-  local meta = string.format("LNC-CACHE-3 %d %s\n", #data, digest)
+  local meta = string.format("LNC-CACHE-3 %d %s\n", artifact_size, digest)
   if not write_closed(meta_tmp, meta) then
     remove_temp(meta_tmp, meta_dir)
     return nil
@@ -229,26 +276,15 @@ function M.restore(cached, output, executable)
   if not dir or not key then return false end
   local expected_size, expected_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
   if not expected_size or expected_sha ~= cached_sha then return false end
-  -- Keep the pre-read size gate from fetch: a malformed pointer/blob pair
-  -- must not make restore allocate an unexpectedly large Lua string.
-  if size_of(cached) ~= expected_size then return false end
-  local src = io.open(cached, "rb")
-  if not src then return false end
   local kind = executable and "exe" or "object"
-  local head = src:read(8) or ""
-  if not magic_bytes_ok(head, kind) then src:close(); return false end
-  if not src:seek("set", 0) then src:close(); return false end
-  -- Read at most the recorded size plus one byte. An in-place growth after
-  -- the size check is rejected without an unbounded read.
-  local data = src:read(expected_size + 1)
-  local closed = src:close()
-  if not data or not closed or #data ~= expected_size then return false end
-  -- Stage once, then hash the exact closed file that will be renamed into
-  -- place. This also revalidates bytes changed after lookup/fetch and avoids
-  -- a verify-temp write followed by a second output-temp write.
   local out_tmp, out_dir = temp_name(output)
   if not out_tmp then return false end
-  if not write_closed(out_tmp, data) then remove_temp(out_tmp, out_dir); return false end
+  -- Stream into the single output staging file with fixed memory use, then
+  -- hash exactly the closed bytes that are eligible for publication.
+  if not copy_to_stage(cached, out_tmp, expected_size, kind) then
+    remove_temp(out_tmp, out_dir)
+    return false
+  end
   if sha256_file(out_tmp) ~= expected_sha then
     remove_temp(out_tmp, out_dir)
     return false
