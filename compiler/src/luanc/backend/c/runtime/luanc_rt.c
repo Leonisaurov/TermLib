@@ -4273,19 +4273,23 @@ static uint64_t lnc_jit_hash_tree(uint64_t h, const char *root) {
 
 static int lnc_jit_srcroot_check(const char *dir, char *out, size_t cap) {
   char probe[2048];
+  int n;
   if (!dir || !*dir) return 0;
-  snprintf(probe, sizeof probe, "%s/%s", dir, LNC_JIT_FASTLIB_REL);
+  n = snprintf(probe, sizeof probe, "%s/%s", dir, LNC_JIT_FASTLIB_REL);
+  if (n < 0 || (size_t)n >= sizeof probe) return 0;
   if (!lnc_jit_file_exists(probe)) return 0;
-  snprintf(out, cap, "%s", dir);
+  n = snprintf(out, cap, "%s", dir);
+  if (n < 0 || (size_t)n >= cap) return 0;
   return 1;
 }
 
 static int lnc_jit_compiler_dir(const char *compiler, char *dir, size_t cap) {
-  char tok[1024];
+  char tok[4096];
   const char *p = compiler;
   size_t n = 0;
   char *slash;
   while (*p && *p != ' ' && *p != '\t' && n + 1 < sizeof tok) tok[n++] = *p++;
+  if (*p && *p != ' ' && *p != '\t') return 0;
   tok[n] = '\0';
   if (!tok[0]) return 0;
   if (!strchr(tok, '/')) {
@@ -4294,10 +4298,17 @@ static int lnc_jit_compiler_dir(const char *compiler, char *dir, size_t cap) {
     while (path && *path) {
       const char *sep = strchr(path, ':');
       size_t len = sep ? (size_t)(sep - path) : strlen(path);
-      char cand[2048];
-      if (len == 0) snprintf(cand, sizeof cand, "./%s", tok);
-      else snprintf(cand, sizeof cand, "%.*s/%s", (int)len, path, tok);
-      if (lnc_jit_file_exists(cand)) { snprintf(tok, sizeof tok, "%s", cand); break; }
+      char cand[8192];
+      int written;
+      if (len == 0) written = snprintf(cand, sizeof cand, "./%s", tok);
+      else if (len > (size_t)INT_MAX) written = -1;
+      else written = snprintf(cand, sizeof cand, "%.*s/%s", (int)len, path, tok);
+      if (written >= 0 && (size_t)written < sizeof cand && lnc_jit_file_exists(cand)) {
+        size_t candlen = (size_t)written;
+        if (candlen >= sizeof tok) return 0;
+        memcpy(tok, cand, candlen + 1);
+        break;
+      }
       if (!sep) break;
       path = sep + 1;
     }
@@ -4306,7 +4317,8 @@ static int lnc_jit_compiler_dir(const char *compiler, char *dir, size_t cap) {
   if (!slash) return 0;
   if (slash == tok) { snprintf(dir, cap, "/"); return 1; }
   *slash = '\0';
-  snprintf(dir, cap, "%s", tok);
+  if (strlen(tok) >= cap) return 0;
+  memcpy(dir, tok, strlen(tok) + 1);
   return 1;
 }
 
@@ -5151,7 +5163,7 @@ static int lnc_jit_publish_blob(lnc_state *S, const char *dir, const char *tmpso
                                 const char *sopath, const char *hashpath,
                                 const char *data, size_t len, int *published) {
   uint64_t h;
-  char hex[32], hashtmp[1300];
+  char hex[32], hashtmp[1400];
   int hn;
   if (published) *published = 0;
   if (!lnc_cache_reserve(S, dir, sopath, len)) return 1; /* memory-only */
@@ -5165,7 +5177,8 @@ static int lnc_jit_publish_blob(lnc_state *S, const char *dir, const char *tmpso
     uint64_t nh = now ? lnc_hash64(now, nowlen, 0x9e3779b97f4a7c15ULL) : 0;
     free(now);
     if (nh == h) {
-      snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
+      int n = snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
+      if (n < 0 || (size_t)n >= sizeof hashtmp) { remove(sopath); return 0; }
       if (lnc_writeall(hashtmp, hex, (size_t)hn)) rename(hashtmp, hashpath);
       else remove(hashtmp);
     }
@@ -5578,17 +5591,25 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
     {
       /* Existing external C toolchain compilation path (non-x86-64 or
        * when the fast compiler is unavailable). */
-      char qsrc[1400], qout[1400], qerr[1400], qname[600], cmd[4600], errfile[1200];
+      char qsrc[5604], qout[5604], qerr[5604], qname[2100], errfile[1408];
       char tmpsrc[1400];
       char literal[600], optflag[16] = "";
+      char *cmd = NULL;
+      size_t cmdcap;
       const char *optlevel = getenv("LUANC_OPTIMIZE");
-      int st;
+      int st, srcpathlen, sopathlen, errpathlen;
       lnc_mkdirs(dir);
-      snprintf(tmpsrc, sizeof tmpsrc, "%s/tmp-%ld-%016llx.lua", dir,
+      srcpathlen = snprintf(tmpsrc, sizeof tmpsrc, "%s/tmp-%ld-%016llx.lua", dir,
         (long)getpid(), (unsigned long long)key);
-      snprintf(tmpso, sizeof tmpso, "%s/tmp-%ld-%016llx.so", dir,
+      sopathlen = snprintf(tmpso, sizeof tmpso, "%s/tmp-%ld-%016llx.so", dir,
         (long)getpid(), (unsigned long long)key);
-      snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      errpathlen = snprintf(errfile, sizeof errfile, "%s.err", tmpso);
+      if (srcpathlen < 0 || (size_t)srcpathlen >= sizeof tmpsrc ||
+          sopathlen < 0 || (size_t)sopathlen >= sizeof tmpso ||
+          errpathlen < 0 || (size_t)errpathlen >= sizeof errfile) {
+        *err = lnc_newstr_c(S, "dynamic cache path is too long");
+        return lnc_nilv();
+      }
       if (!lnc_writeall(tmpsrc, src->data, src->len)) {
         *err = lnc_newstr_c(S, "cannot write the chunk for native compilation");
         return lnc_nilv();
@@ -5604,11 +5625,20 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       }
       lnc_shquote(qname, sizeof qname, literal);
       if (optlevel && *optlevel) snprintf(optflag, sizeof optflag, " -O%s", optlevel);
-      snprintf(cmd, sizeof cmd,
+      cmdcap = strlen(compiler) + strlen(qsrc) + strlen(optflag) + strlen(qname) +
+        strlen(qout) + strlen(qerr) + 128;
+      cmd = (char *)malloc(cmdcap);
+      if (!cmd) {
+        remove(tmpsrc);
+        *err = lnc_newstr_c(S, "out of memory preparing dynamic compile command");
+        return lnc_nilv();
+      }
+      snprintf(cmd, cmdcap,
         "%s compile %s --aot=dynamic --emit=dynamic%s --load-chunk --chunkname %s -o %s 2> %s",
         compiler, qsrc, optflag, qname, qout, qerr);
       t0 = lnc_now_us();
       st = system(cmd);
+      free(cmd);
       lnc_dynstat("compile", chunkid, lnc_now_us() - t0, st == 0 ? "ok=1" : "ok=0");
       remove(tmpsrc);
       if (st != 0) {
@@ -5656,8 +5686,13 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
             uint64_t nh = now ? lnc_hash64(now, nowlen, 0x9e3779b97f4a7c15ULL) : 0;
             free(now);
             if (nh == h) {
-              char hashtmp[1300];
-              snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
+              char hashtmp[1400];
+              int pn = snprintf(hashtmp, sizeof hashtmp, "%s.tmp-%ld", hashpath, (long)getpid());
+              if (pn < 0 || (size_t)pn >= sizeof hashtmp) {
+                remove(sopath);
+                *err = lnc_newstr_c(S, "dynamic cache path is too long");
+                return lnc_nilv();
+              }
               if (lnc_writeall(hashtmp, hex, (size_t)hn)) rename(hashtmp, hashpath);
               else remove(hashtmp);
             }

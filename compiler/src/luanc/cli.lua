@@ -366,6 +366,61 @@ local function package_absolute(path)
   return result
 end
 
+local function package_existing_absolute(path)
+  local p = assert(io.popen("realpath -e -- " .. package_quote(path) .. " 2>/dev/null", "r"))
+  local result = p:read("*l")
+  local ok, why, code = p:close()
+  if command_status(ok, why, code) ~= 0 or not result or result == "" then
+    error("cannot resolve executable path " .. path, 0)
+  end
+  return result
+end
+
+local function package_compiler_executable(self_arg, temporary)
+  local path = self_arg
+  if not path:find("/", 1, true) then
+    local p = assert(io.popen("command -v " .. package_quote(path) .. " 2>/dev/null", "r"))
+    path = p:read("*l")
+    local ok, why, code = p:close()
+    if command_status(ok, why, code) ~= 0 or not path or path == "" then
+      error("cannot resolve active LuaNC command through PATH", 0)
+    end
+  end
+  path = package_existing_absolute(path)
+  local f, ferr = io.open(path, "rb")
+  if not f then error("cannot read active LuaNC executable: " .. tostring(ferr), 0) end
+  local magic = f:read(4)
+  local closed, closeerr = f:close()
+  if not closed then error("cannot close active LuaNC executable: " .. tostring(closeerr), 0) end
+  if magic ~= "\127ELF" then
+    error("package-fastlib requires the native LuaNC executable; invoke compiled luanc", 0)
+  end
+
+  -- Hash the running image through procfs as well as the resolved argv[0]
+  -- path.  This rejects PATH wrappers or a replaced executable whose bytes
+  -- differ from the native process that is creating this package.
+  local running, rerr = io.open("/proc/self/exe", "rb")
+  if not running then error("cannot verify active LuaNC executable: " .. tostring(rerr), 0) end
+  local bytes = running:read("*a")
+  local running_closed, running_closeerr = running:close()
+  if not running_closed then
+    error("cannot close active LuaNC executable: " .. tostring(running_closeerr), 0)
+  end
+  local tmp, tmperr = io.open(temporary, "wb")
+  if not tmp then error("cannot record active LuaNC executable: " .. tostring(tmperr), 0) end
+  local wrote, writeerr = tmp:write(bytes)
+  if not wrote then tmp:close(); error("cannot record active LuaNC executable: " .. tostring(writeerr), 0) end
+  local tmpclosed, tmpcloseerr = tmp:close()
+  if not tmpclosed then error("cannot close active LuaNC executable copy: " .. tostring(tmpcloseerr), 0) end
+  local running_sha = package_sha256(temporary)
+  os.remove(temporary)
+  local path_sha = package_sha256(path)
+  if running_sha ~= path_sha then
+    error("active LuaNC command does not identify the running executable", 0)
+  end
+  return path, path_sha
+end
+
 local function package_write(path, data)
   local f, err = io.open(path, "wb")
   if not f then error("cannot create " .. path .. ": " .. tostring(err), 0) end
@@ -428,6 +483,10 @@ local function package_fastlib(opts)
   local target = ({ x86_64 = "x64", aarch64 = "arm64", arm64 = "arm64" })[machine]
   if not target then error("unsupported package target architecture " .. machine, 0) end
 
+  local original_link, link_why, link_code = os.execute("test -L " .. package_quote(opts.output))
+  if command_status(original_link, link_why, link_code) == 0 then
+    error("package output must not be a symlink: " .. opts.output, 0)
+  end
   local output = package_absolute(opts.output)
   local output_q = package_quote(output)
   local exists, why_exists, code_exists = os.execute("test -e " .. output_q .. " || test -L " .. output_q)
@@ -442,6 +501,15 @@ local function package_fastlib(opts)
   if command_status(stage_ok, stage_why, stage_code) ~= 0 then error("cannot create staging directory " .. stage, 0) end
 
   local ok_build, result = pcall(function()
+    local self_arg = arg and arg[0]
+    if not self_arg or self_arg == "" then error("cannot identify the active LuaNC executable", 0) end
+    local compiler_path, compiler_sha = package_compiler_executable(
+      self_arg, stage .. "/running-compiler.input")
+    local build_c = require("luanc.backend.c.build")
+    local cc = os.getenv("CC") or "cc"
+    local cc_identity = build_c.compiler_identity(cc)
+    if not cc_identity then error("C compiler identity is unavailable for " .. cc, 0) end
+
     local cache_home = stage .. "/build-cache"
     local cache_ok, cache_why, cache_code = os.execute("mkdir -m 700 -- " .. package_quote(cache_home))
     if command_status(cache_ok, cache_why, cache_code) ~= 0 then error("cannot create isolated fastlib cache", 0) end
@@ -450,18 +518,17 @@ local function package_fastlib(opts)
 
     local runtime = require("luanc.backend.c.emit").runtime_dir
     local source_root = package_absolute(runtime .. "/../../../..")
-    local source_sha = package_tree_sha256(source_root, stage .. "/source-tree.input")
+    local source_tree_sha = package_tree_sha256(source_root, stage .. "/source-tree.input")
     os.remove(stage .. "/source-tree.input")
-    local self_arg = arg and arg[0]
-    if not self_arg or self_arg == "" then error("cannot identify the active LuaNC executable", 0) end
-    local compiler_path = package_absolute(self_arg)
-    local compiler_sha = package_sha256(compiler_path)
+    local publisher_source = source_root .. "/../tools/luanc_rename_noreplace.c"
+    local publisher_sha = package_sha256(publisher_source)
+    local source_identity_path = stage .. "/source-identity.input"
+    package_write(source_identity_path,
+      "LUANC-PACKAGE-SOURCE-1\0" .. source_tree_sha .. "\0" .. publisher_sha)
+    local source_sha = package_sha256(source_identity_path)
+    os.remove(source_identity_path)
     local compiler_id = compiler_sha:sub(1, 16)
     local source_id = source_sha:sub(1, 16)
-    local build_c = require("luanc.backend.c.build")
-    local cc = os.getenv("CC") or "cc"
-    local cc_identity = build_c.compiler_identity(cc)
-    if not cc_identity then error("C compiler identity is unavailable for " .. cc, 0) end
     local cci_path = stage .. "/cc-identity.input"
     package_write(cci_path, cc_identity)
     local cc_identity_sha = "sha256:" .. package_sha256(cci_path)
@@ -542,6 +609,8 @@ exec "$package_dir/app" "$@"
       "The package contains app, fastlib.so, and a manifest pinned by app at build time.",
       "See DEPENDENCIES.txt for the direct app and fastlib.so ELF dependencies.",
       "Runtime also requires Linux memfd seals and /proc/self/fd.",
+      "Package publication uses Linux renameat2(RENAME_NOREPLACE) and fails if the kernel does not support it.",
+      "The manifest source identity includes compiler sources and the no-replace publisher; compiler identity is checked against the running native CLI.",
       "This is a companion DSO package, not a fully embedded single executable or a security sandbox.",
       "The package build itself requires the matching LuaNC source/runtime tree and a compatible C toolchain.", "",
     }, "\n"))
@@ -554,15 +623,24 @@ exec "$package_dir/app" "$@"
     os.execute("rm -rf -- " .. package_quote(stage))
     error("fastlib package creation failed: " .. tostring(result), 0)
   end
-  local exists_after, why_after, code_after = os.execute("test -e " .. output_q .. " || test -L " .. output_q)
-  if command_status(exists_after, why_after, code_after) == 0 then
+  local publisher = stage .. ".publish"
+  local publisher_source = package_absolute(require("luanc.backend.c.emit").runtime_dir ..
+    "/../../../../../tools/luanc_rename_noreplace.c")
+  local cc = os.getenv("CC") or "cc"
+  local compile_publisher = cc .. " -O2 " .. package_quote(publisher_source) ..
+    " -o " .. package_quote(publisher)
+  local compiled, compile_why, compile_code = os.execute(compile_publisher)
+  if command_status(compiled, compile_why, compile_code) ~= 0 then
     os.execute("rm -rf -- " .. package_quote(stage))
-    error("package output appeared during build; refusing to overwrite " .. output, 0)
+    os.remove(publisher)
+    error("cannot build atomic no-replace publisher", 0)
   end
-  local renamed, rename_err = os.rename(stage, output)
-  if not renamed then
+  local publish_status, publish_why, publish_code = os.execute(
+    package_quote(publisher) .. " " .. package_quote(stage) .. " " .. package_quote(output))
+  os.remove(publisher)
+  if command_status(publish_status, publish_why, publish_code) ~= 0 then
     os.execute("rm -rf -- " .. package_quote(stage))
-    error("cannot atomically publish package directory: " .. tostring(rename_err), 0)
+    error("cannot atomically publish package without replacement", 0)
   end
   io.write("luanc: created Native Dynamic fastlib package " .. output .. "\n")
   return 0

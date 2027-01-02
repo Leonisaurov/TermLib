@@ -225,6 +225,59 @@ local function check(name, cond)
   else failed = failed + 1; io.write("FAIL " .. name .. "\n") end
 end
 
+-- The production CLI calls this same Linux publisher only after completing
+-- the package in a sibling staging directory.  Exercise its kernel-level
+-- no-replace operation directly against existing empty/nonempty destinations,
+-- symlinks, and competing publishers.
+local publisher_source = here .. "/../tools/luanc_rename_noreplace.c"
+local publisher = work .. "/rename-noreplace"
+local publisher_compile = string.format("%s -O2 %s -o %s",
+  T.shquote(cc_name), T.shquote(publisher_source), T.shquote(publisher))
+local pccode, _, pcerr = T.capture(publisher_compile,
+  work .. "/publisher-build.out", work .. "/publisher-build.err", work .. "/publisher-build.code")
+assert(pccode == "0", "cannot build no-replace publisher: " .. tostring(pcerr))
+
+local pub_good_src, pub_good_dst = work .. "/publish-good-src", work .. "/publish-good-dst"
+assert(T.run("mkdir -m 700 " .. T.shquote(pub_good_src)))
+write(pub_good_src .. "/winner", "good\n")
+local good_code = T.capture(T.shquote(publisher) .. " " .. T.shquote(pub_good_src) .. " " .. T.shquote(pub_good_dst),
+  work .. "/publish-good.out", work .. "/publish-good.err", work .. "/publish-good.code")
+check("atomic publisher moves a completed package", good_code == "0" and
+  T.readfile(pub_good_dst .. "/winner") == "good\n" and not T.run("test -e " .. T.shquote(pub_good_src)))
+
+local pub_empty_src, pub_empty_dst = work .. "/publish-empty-src", work .. "/publish-empty-dst"
+assert(T.run("mkdir -m 700 " .. T.shquote(pub_empty_src) .. " " .. T.shquote(pub_empty_dst)))
+write(pub_empty_src .. "/winner", "source\n")
+local empty_code = T.capture(T.shquote(publisher) .. " " .. T.shquote(pub_empty_src) .. " " .. T.shquote(pub_empty_dst),
+  work .. "/publish-empty.out", work .. "/publish-empty.err", work .. "/publish-empty.code")
+check("atomic publisher refuses an existing empty directory", empty_code ~= "0" and
+  T.readfile(pub_empty_src .. "/winner") == "source\n" and not T.run("test -e " .. T.shquote(pub_empty_dst .. "/winner")))
+
+local pub_link_src, pub_link_target, pub_link = work .. "/publish-link-src", work .. "/publish-link-target", work .. "/publish-link"
+assert(T.run("mkdir -m 700 " .. T.shquote(pub_link_src) .. " " .. T.shquote(pub_link_target)))
+assert(T.run("ln -s " .. T.shquote(pub_link_target) .. " " .. T.shquote(pub_link)))
+write(pub_link_src .. "/winner", "source\n")
+local link_code = T.capture(T.shquote(publisher) .. " " .. T.shquote(pub_link_src) .. " " .. T.shquote(pub_link),
+  work .. "/publish-link.out", work .. "/publish-link.err", work .. "/publish-link.code")
+check("atomic publisher refuses an existing symlink", link_code ~= "0" and
+  T.readfile(pub_link_src .. "/winner") == "source\n" and T.run("test -L " .. T.shquote(pub_link)))
+
+local pub_race_dst = work .. "/publish-race-dst"
+local pub_race_a, pub_race_b = work .. "/publish-race-a", work .. "/publish-race-b"
+assert(T.run("mkdir -m 700 " .. T.shquote(pub_race_a) .. " " .. T.shquote(pub_race_b)))
+write(pub_race_a .. "/winner", "a\n"); write(pub_race_b .. "/winner", "b\n")
+local race_cmd_a = "(" .. T.shquote(publisher) .. " " .. T.shquote(pub_race_a) .. " " ..
+  T.shquote(pub_race_dst) .. " >/dev/null 2>&1; echo $? > " .. T.shquote(work .. "/race-a.code") .. ") &"
+local race_cmd_b = "(" .. T.shquote(publisher) .. " " .. T.shquote(pub_race_b) .. " " ..
+  T.shquote(pub_race_dst) .. " >/dev/null 2>&1; echo $? > " .. T.shquote(work .. "/race-b.code") .. ") &"
+assert(T.run(race_cmd_a .. " " .. race_cmd_b .. " wait"))
+local race_a = (T.readfile(work .. "/race-a.code") or ""):gsub("%s+$", "")
+local race_b = (T.readfile(work .. "/race-b.code") or ""):gsub("%s+$", "")
+check("concurrent atomic publishers elect one winner without replacement",
+  ((race_a == "0" and race_b ~= "0") or (race_b == "0" and race_a ~= "0")) and
+  (T.readfile(pub_race_dst .. "/winner") == "a\n" or T.readfile(pub_race_dst .. "/winner") == "b\n") and
+  (T.run("test -d " .. T.shquote(pub_race_a)) ~= T.run("test -d " .. T.shquote(pub_race_b))))
+
 local code, out, err = run_host(host, artifact, manifest_path, false)
 check("pinned artifact loads and executes source", code == "0" and out == "PACKAGE_OK\tC\t5050\n")
 code, out, err = run_host(host, artifact, manifest_path, true)
@@ -457,6 +510,7 @@ local cli_package = work .. "/cli-package"
 local cli_relocated = work .. "/relocated-cli-package"
 local cli_tampered = work .. "/tampered-cli-package"
 local cli_cwd = work .. "/cli-clean-cwd"
+local path_cli_dir = work .. "/path-cli-bin"
 write(cli_package_src, [[
 local fn, err = load("local sum = 0; for i = 1, 100 do sum = sum + i end; return sum", "=cli-package", "t")
 assert(fn, err)
@@ -464,8 +518,10 @@ local info = debug.getinfo(fn, "S")
 assert(info and info.what == "C", "loaded chunk did not use the compiled-in interpreter closure")
 print("CLI_PACKAGE_OK", info.what, fn())
 ]])
-local package_cmd = string.format("CC=%s LUANC_RUNTIME_DIR=%s %s package-fastlib %s -o %s",
-  T.shquote(cc_name), T.shquote(runtime), T.shquote(native_cli),
+assert(T.run("mkdir -m 700 -p " .. T.shquote(path_cli_dir)))
+assert(T.run("ln -s " .. T.shquote(native_cli) .. " " .. T.shquote(path_cli_dir .. "/luanc")))
+local package_cmd = string.format("PATH=%s:$PATH CC=%s LUANC_RUNTIME_DIR=%s luanc package-fastlib %s -o %s",
+  T.shquote(path_cli_dir), T.shquote(cc_name), T.shquote(runtime),
   T.shquote(cli_package_src), T.shquote(cli_package))
 local pcode, pout, perr = T.capture(package_cmd, work .. "/cli-package.out",
   work .. "/cli-package.err", work .. "/cli-package.code")
@@ -477,6 +533,9 @@ check("package records actual direct ELF dependencies",
   cli_dependencies:find("app: ", 1, true) ~= nil and
   cli_dependencies:find("fastlib.so: ", 1, true) ~= nil and
   cli_dependencies:find("/proc/self/fd", 1, true) ~= nil)
+local package_manifest = T.readfile(cli_package .. "/fastlib.manifest") or ""
+check("PATH symlink resolves to the running native CLI identity",
+  package_manifest:find("compiler_sha256=" .. sha_file(native_cli), 1, true) ~= nil)
 local manifest_before_reject = T.readfile(cli_package .. "/fastlib.manifest")
 local no_overwrite_code, no_overwrite_out, no_overwrite_err = T.capture(package_cmd,
   work .. "/cli-package-refused.out", work .. "/cli-package-refused.err", work .. "/cli-package-refused.code")
@@ -484,6 +543,40 @@ check("CLI refuses an existing package without changing it",
   no_overwrite_code ~= "0" and manifest_before_reject ~= nil and
   T.readfile(cli_package .. "/fastlib.manifest") == manifest_before_reject and
   no_overwrite_err and no_overwrite_err:find("already exists", 1, true) ~= nil)
+local broken_output_target = work .. "/broken-output-target"
+local broken_output_link = work .. "/broken-output-link"
+assert(T.run("ln -s " .. T.shquote(broken_output_target) .. " " .. T.shquote(broken_output_link)))
+local broken_link_cmd = string.format("PATH=%s:$PATH CC=%s LUANC_RUNTIME_DIR=%s luanc package-fastlib %s -o %s",
+  T.shquote(path_cli_dir), T.shquote(cc_name), T.shquote(runtime),
+  T.shquote(cli_package_src), T.shquote(broken_output_link))
+local broken_link_code, _, broken_link_err = T.capture(broken_link_cmd,
+  work .. "/broken-link.out", work .. "/broken-link.err", work .. "/broken-link.code")
+check("CLI refuses a dangling output symlink without creating its target",
+  broken_link_code ~= "0" and broken_link_err and broken_link_err:find("must not be a symlink", 1, true) ~= nil and
+  T.run("test -L " .. T.shquote(broken_output_link)) and not T.run("test -e " .. T.shquote(broken_output_target)))
+local race_package = work .. "/concurrent-cli-package"
+local function package_race_command(tag)
+  return string.format("PATH=%s:$PATH CC=%s LUANC_RUNTIME_DIR=%s luanc package-fastlib %s -o %s > %s 2> %s; echo $? > %s",
+    T.shquote(path_cli_dir), T.shquote(cc_name), T.shquote(runtime), T.shquote(cli_package_src),
+    T.shquote(race_package), T.shquote(work .. "/package-race-" .. tag .. ".out"),
+    T.shquote(work .. "/package-race-" .. tag .. ".err"),
+    T.shquote(work .. "/package-race-" .. tag .. ".code"))
+end
+assert(T.run("(" .. package_race_command("a") .. ") & (" .. package_race_command("b") .. ") & wait || true"))
+local race_package_a = (T.readfile(work .. "/package-race-a.code") or ""):gsub("%s+$", "")
+local race_package_b = (T.readfile(work .. "/package-race-b.code") or ""):gsub("%s+$", "")
+local race_package_winner = race_package_a == "0" and race_package_b ~= "0" or
+  race_package_b == "0" and race_package_a ~= "0"
+local race_package_leftovers = T.run("find " .. T.shquote(work) ..
+  " -maxdepth 1 -type d -name 'concurrent-cli-package.tmp-*' -print -quit | grep -q .")
+local race_run_code, race_run_out = T.capture("env -i PATH=/usr/bin:/bin HOME=" .. T.shquote(isolated_home) ..
+  " LUANC_FASTLIB_PACKAGE=" .. T.shquote(race_package .. "/fastlib.so") ..
+  " LUANC_FASTLIB_MANIFEST=" .. T.shquote(race_package .. "/fastlib.manifest") ..
+  " LUANC_LOAD_POLICY=interpreter " .. T.shquote(race_package .. "/app"),
+  work .. "/package-race-run.out", work .. "/package-race-run.err", work .. "/package-race-run.code")
+check("concurrent package commands publish one complete package without replacement",
+  race_package_winner and not race_package_leftovers and race_run_code == "0" and
+  race_run_out == "CLI_PACKAGE_OK\tC\t5050\n")
 assert(T.run("mkdir -m 700 -p " .. T.shquote(cli_cwd)))
 assert(T.run("mv -- " .. T.shquote(cli_package) .. " " .. T.shquote(cli_relocated)))
 local clean_cli_run = string.format("cd %s && env -i PATH=%s HOME=%s %s",
