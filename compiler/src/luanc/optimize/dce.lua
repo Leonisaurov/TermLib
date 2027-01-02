@@ -18,6 +18,7 @@
 
 local ir = require("luanc.ir.ir")
 local types = require("luanc.analysis.types")
+local profile = require("luanc.profile")
 
 local M = {}
 
@@ -150,30 +151,59 @@ local function successors(block)
   return out
 end
 
--- Monotone fixed point: live_in/live_out only gain elements, so the sets
--- are updated in place and a flag tracks whether anything changed.
+-- Monotone fixed point. Propagate only to predecessor blocks when a block's
+-- live-in set grows; a full reverse scan on every round revisits unrelated
+-- CFG regions in large compiler modules.
 local function liveness(blocks, info, succs)
-  local changed = true
-  while changed do
-    changed = false
-    for i = #blocks, 1, -1 do
-      local b = blocks[i]
-      local inf = info[b]
-      local out = inf.live_out
-      for _, succ in ipairs(succs[b]) do
-        for k in pairs(info[succ].live_in) do
-          if not out[k] then out[k] = true; changed = true end
+  local t_live = profile.enabled() and profile.now() or nil
+  local pred, work, queued = {}, {}, {}
+  for _, b in ipairs(blocks) do
+    for _, succ in ipairs(succs[b]) do
+      local list = pred[succ]
+      if not list then list = {}; pred[succ] = list end
+      if not list[b] then list[#list + 1] = b; list[b] = true end
+    end
+  end
+  -- Each block can have at most one pending entry. A circular queue keeps
+  -- storage bounded by the number of blocks even when a cyclic CFG causes a
+  -- block to be revisited many times; popped entries are cleared immediately.
+  local capacity = #blocks
+  local head, tail, pending = 1, 1, 0
+  for i = #blocks, 1, -1 do
+    local b = blocks[i]
+    work[tail], queued[b] = b, true
+    tail = tail % capacity + 1
+    pending = pending + 1
+  end
+  while pending > 0 do
+    local b = work[head]
+    work[head] = nil
+    head = head % capacity + 1
+    pending = pending - 1
+    queued[b] = nil
+    local inf = info[b]
+    local out = inf.live_out
+    for _, succ in ipairs(succs[b]) do
+      for k in pairs(info[succ].live_in) do out[k] = true end
+    end
+    local inn, changed_in = inf.live_in, false
+    for k in pairs(inf.use) do
+      if not inn[k] then inn[k], changed_in = true, true end
+    end
+    for k in pairs(out) do
+      if not inf.def[k] and not inn[k] then inn[k], changed_in = true, true end
+    end
+    if changed_in then
+      for _, p in ipairs(pred[b] or {}) do
+        if not queued[p] then
+          work[tail], queued[p] = p, true
+          tail = tail % capacity + 1
+          pending = pending + 1
         end
-      end
-      local inn = inf.live_in
-      for k in pairs(inf.use) do
-        if not inn[k] then inn[k] = true; changed = true end
-      end
-      for k in pairs(out) do
-        if not inf.def[k] and not inn[k] then inn[k] = true; changed = true end
       end
     end
   end
+  if t_live then profile.record("dce_liveness", profile.now() - t_live) end
 end
 
 function M.run_function(lowered, fn, byid)
@@ -188,14 +218,17 @@ function M.run_function(lowered, fn, byid)
   local succs = {}
   for _, b in ipairs(blocks) do succs[b] = successors(b) end
   for _ = 1, 20 do
+    local t_effects = profile.enabled() and profile.now() or nil
     local info = {}
     for _, b in ipairs(blocks) do
       local u, d = {}, {}
       for _, instr in ipairs(b.instrs) do effects(fn, instr, byid, u, d) end
       info[b] = { use = u, def = d, live_in = {}, live_out = {} }
     end
+    if t_effects then profile.record("dce_effects", profile.now() - t_effects) end
     liveness(blocks, info, succs)
 
+    local t_prune = profile.enabled() and profile.now() or nil
     local removed = 0
     local u, d = {}, {}
     for _, b in ipairs(blocks) do
@@ -230,6 +263,7 @@ function M.run_function(lowered, fn, byid)
         b.instrs = keep
       end
     end
+    if t_prune then profile.record("dce_prune", profile.now() - t_prune) end
     removed_total = removed_total + removed
     if removed == 0 then break end
   end

@@ -145,8 +145,12 @@ function M.compile_project(entry_source, entry_name, opts)
   local t_front = profile.now()
   while qi <= #queue do    local m = queue[qi]
     qi = qi + 1
+    local t_parse = profile.enabled() and profile.now() or nil
     m.chunk = parser.parse(m.source, m.chunkname)
+    if t_parse then profile.record("parse", profile.now() - t_parse) end
+    local t_resolve = profile.enabled() and profile.now() or nil
     m.resolved = resolver.resolve(m.chunk, m.chunkname)
+    if t_resolve then profile.record("resolve", profile.now() - t_resolve) end
     ast.walk(m.chunk, function(node)
       if node.kind == "Call" and node.callee.kind == "Name" then
         local b = node.callee.binding
@@ -220,6 +224,7 @@ function M.compile_project(entry_source, entry_name, opts)
   local cc_identity
   local can_cache = opts.cache and (not opts.raylib or (raylib_cache_id and raylib_cache_id ~= ""))
   if can_cache then
+    local t_cache_key = profile.enabled() and profile.now() or nil
     local ok_build, build = pcall(require, "luanc.backend.c.build")
     if ok_build and type(build.compiler_identity) == "function" then
       cc_identity = build.compiler_identity(opts.cc or os.getenv("CC") or "cc")
@@ -280,10 +285,16 @@ function M.compile_project(entry_source, entry_name, opts)
       parts[#parts + 1] = m.source
     end
     cachekey = cache.key(parts)
+    if t_cache_key then profile.record("cache_key", profile.now() - t_cache_key) end
     if opts.output and (opts.emit or "exe") == "exe" then
-      local hit = cache.fetch(cachekey, "exe")
-      if hit and cache.restore(hit, opts.output) then
-        return { stage = "exe", path = opts.output, cached = true }
+      local t_lookup = profile.enabled() and profile.now() or nil
+      local hit = cache.lookup(cachekey)
+      if t_lookup then profile.record("cache_lookup", profile.now() - t_lookup) end
+      if hit then
+        local t_restore = profile.enabled() and profile.now() or nil
+        local restored = cache.restore(hit, opts.output, true)
+        if t_restore then profile.record("cache_restore", profile.now() - t_restore) end
+        if restored then return { stage = "exe", path = opts.output, cached = true } end
       end
     end
   end
@@ -328,19 +339,33 @@ function M.compile_project(entry_source, entry_name, opts)
   local t_opt = profile.now()
   local warnings = verify.verify_all(merged)
   local optimize = opts.optimize or 1
-  if optimize > 0 then fold.run(merged) end
+  if optimize > 0 then
+    local t_fold = profile.enabled() and profile.now() or nil
+    fold.run(merged)
+    if t_fold then profile.record("opt_fold", profile.now() - t_fold) end
+  end
+  local t_types = profile.enabled() and profile.now() or nil
   types.analyze(merged)
+  if t_types then profile.record("opt_types", profile.now() - t_types) end
   if optimize >= 2 then
     local cse = require("luanc.optimize.cse")
+    local t_cse = profile.enabled() and profile.now() or nil
     cse.run(merged)
+    if t_cse then profile.record("opt_cse", profile.now() - t_cse) end
   end
-  if optimize > 0 then dce.run(merged) end
+  if optimize > 0 then
+    local t_dce = profile.enabled() and profile.now() or nil
+    dce.run(merged)
+    if t_dce then profile.record("opt_dce", profile.now() - t_dce) end
+  end
   merged.warnings = warnings
   profile.record("optimize", profile.now() - t_opt)
   if opts.backend then
     local result = profile.span("backend", opts.backend, merged, opts)
     if cache and cachekey and result.stage == "exe" and result.path then
+      local t_store = profile.enabled() and profile.now() or nil
       cache.store(cachekey, result.path)
+      if t_store then profile.record("cache_store", profile.now() - t_store) end
     end
     return result
   end

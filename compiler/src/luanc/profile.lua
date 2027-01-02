@@ -37,6 +37,13 @@ function M.record(phase, seconds)
   f:write(string.format("front phase=%s us=%.0f\n", phase, (seconds or 0) * 1e6))
 end
 
+-- C-backend timing wraps a subprocess that appends its wall-time line to
+-- the same profile file. Flush buffered Lua records before that append so
+-- the two writers cannot interleave or overwrite one another's line.
+function M.flush()
+  if handle then handle:flush() end
+end
+
 -- Runs f(...) and records its time under `phase`; returns its results.
 function M.span(phase, f, ...)
   if not M.enabled() then return f(...) end

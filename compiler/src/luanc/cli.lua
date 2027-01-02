@@ -742,7 +742,7 @@ function run_source(source, opts, chunkname)
       local f = assert(io.open(out, "wb")); f:write(result.code); f:close()
     end
   elseif result.stage == "exe" then
-    io.stderr:write("luanc: wrote " .. result.path .. "\n")
+    io.stderr:write("luanc: wrote " .. result.path .. (result.cached and " (cached)" or "") .. "\n")
   end
   if opts.explain then
     local explain = require("luanc.analysis.explain")

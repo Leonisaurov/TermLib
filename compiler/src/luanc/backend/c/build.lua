@@ -2,6 +2,7 @@
 -- temporary directory and invokes the C compiler.  The compiler is a
 -- normal external toolchain (cc/gcc/clang); nothing is bundled.
 local M = {}
+local profile = require("luanc.profile")
 
 local function shquote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
@@ -17,6 +18,7 @@ local function run(cmd, phase)
       't0=$(date +%%s%%N); %s; st=$?; t1=$(date +%%s%%N); ' ..
       'echo "front phase=%s us=$(( (t1-t0)/1000 ))" >> %s; exit $st',
       cmd, phase, shquote(profile))
+    require("luanc.profile").flush()
   end
   local ok, why, code = os.execute(cmd)
   local success = ok == true or ok == 0
@@ -271,10 +273,25 @@ function M.build_units(units, opts)
 
   local function compile_object(keyparts, src, tag, extra)
     local obj = dir .. "/" .. tag .. ".o"
-    local key = cache and keyparts and cache.key(keyparts) or nil
+    local key
+    if cache and keyparts then
+      local t_key = profile.enabled() and profile.now() or nil
+      key = cache.key(keyparts)
+      if t_key then profile.record("cache_object_key", profile.now() - t_key) end
+    end
     if key then
-      local hit = cache.fetch(key, "object")
-      if hit and copyfile(hit, obj) then return obj end
+      local t_lookup = profile.enabled() and profile.now() or nil
+      local hit = cache.lookup(key)
+      if t_lookup then profile.record("cache_object_lookup", profile.now() - t_lookup) end
+      -- Revalidate and stage the bytes before replacing an object path.  A
+      -- concurrent writer can replace the cache entry after fetch's digest
+      -- check, so a direct copy would reintroduce a check/use race here.
+      if hit then
+        local t_restore = profile.enabled() and profile.now() or nil
+        local restored = cache.restore(hit, obj)
+        if t_restore then profile.record("cache_object_restore", profile.now() - t_restore) end
+        if restored then return obj end
+      end
     end
     local cmd = string.format("%s %s %s %s -I%s -c %s -o %s", cc, opt, extra or "",
       cflags, shquote(runtime), shquote(src), shquote(obj))
@@ -283,7 +300,11 @@ function M.build_units(units, opts)
       error("C compilation failed (exit " .. tostring(code) .. ")\n  command: " .. cmd ..
         "\n  source kept at: " .. src, 0)
     end
-    if key then cache.store(key, obj) end
+    if key then
+      local t_store = profile.enabled() and profile.now() or nil
+      cache.store(key, obj)
+      if t_store then profile.record("cache_object_store", profile.now() - t_store) end
+    end
     return obj
   end
 
