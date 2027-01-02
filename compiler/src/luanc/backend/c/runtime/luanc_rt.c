@@ -4759,7 +4759,9 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
     if (have_src) keyhash = lnc_jit_hash_tree(keyhash, srcroot);
     snprintf(libpath, sizeof libpath, "%s/fast-%016llx.so", fastdir,
       (unsigned long long)keyhash);
-    if (!lnc_jit_file_exists(libpath)) {
+    {
+      int cached = lnc_jit_file_exists(libpath);
+      if (!cached) {
       if (!have_src) {
         lnc_jit_debug_msg("fastlib not found and compiler sources not located");
         return lnc_nilv();
@@ -4768,29 +4770,33 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
         lnc_jit_debug_msg(errbuf);
         return lnc_nilv();
       }
-    }
-    fn = lnc_jit_load_fastlib(S, libpath, &ok);
-    if (!ok) {
-      /* This path is the runtime-managed, content-addressed cache.  A file
-       * at this name that fails its embedded ABI/runtime checks or dlopen is
-       * corrupt (or was produced by an incompatible toolchain despite a key
-       * collision); discard it and rebuild only when the matching sources
-       * are present.  An explicit LUANC_FASTLIB override above deliberately
-       * remains fail-closed and is never replaced behind the caller's back. */
-      if (!have_src) {
-        lnc_jit_debug_msg("cached fast compiler library is invalid and sources are unavailable");
-        return lnc_nilv();
-      }
-      remove(libpath);
-      if (!lnc_jit_build_fastlib(compiler, srcroot, libpath, errbuf, sizeof errbuf)) {
-        lnc_jit_debug_msg(errbuf);
-        return lnc_nilv();
-      }
       fn = lnc_jit_load_fastlib(S, libpath, &ok);
       if (!ok) {
         remove(libpath);
-        lnc_jit_debug_msg("rebuilt fast compiler library failed ABI/runtime validation");
+        lnc_jit_debug_msg("new fast compiler library failed ABI/runtime validation");
         return lnc_nilv();
+      }
+      } else {
+        fn = lnc_jit_load_fastlib(S, libpath, &ok);
+        if (!ok) {
+          /* A bad cached library may be stale or corrupt, so rebuild it once.
+           * A newly built library is never compiled twice in the same load. */
+          if (!have_src) {
+            lnc_jit_debug_msg("cached fast compiler library is invalid and sources are unavailable");
+            return lnc_nilv();
+          }
+          remove(libpath);
+          if (!lnc_jit_build_fastlib(compiler, srcroot, libpath, errbuf, sizeof errbuf)) {
+            lnc_jit_debug_msg(errbuf);
+            return lnc_nilv();
+          }
+          fn = lnc_jit_load_fastlib(S, libpath, &ok);
+          if (!ok) {
+            remove(libpath);
+            lnc_jit_debug_msg("rebuilt fast compiler library failed ABI/runtime validation");
+            return lnc_nilv();
+          }
+        }
       }
     }
   }

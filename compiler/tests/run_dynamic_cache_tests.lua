@@ -386,10 +386,11 @@ if buildok then
     cache = workdir .. "/cache-runtime-mismatch",
     inner = string.format("LUANC_RUNTIME_DIR=%s %s \"$@\"", T.shquote(runtimeB), T.shquote(ecli)),
   })
-  -- One invocation builds the mismatched fast compiler, then each of the
-  -- two chunks falls back to one external C compile (2); no mismatched
-  -- module is ever executed.
-  if c12 == "0" and (o12 or ""):find("different LuaNC runtime", 1, true) and n12 == 3 then
+  -- One fast-compiler attempt per load is rejected by the runtime mismatch,
+  -- then each of the two chunks falls back to one external C compile (2).
+  -- A just-built incompatible fastlib is not needlessly compiled a second
+  -- time in the same load; no mismatched module is ever executed.
+  if c12 == "0" and (o12 or ""):find("different LuaNC runtime", 1, true) and n12 == 4 then
     ok("runtime mismatch rejected with a clear error")
   else
     fail("runtime mismatch", string.format("exit %s invocations %d output %q", T.exit_label(c12), n12, o12 or ""))
@@ -405,7 +406,7 @@ if buildok then
     cache = workdir .. "/cache-runtime-mismatch-rev",
     exe = ehostB,
   })
-  if c12b == "0" and (o12b or ""):find("different LuaNC runtime", 1, true) and n12b == 3 then
+  if c12b == "0" and (o12b or ""):find("different LuaNC runtime", 1, true) and n12b == 4 then
     ok("reverse runtime mismatch rejected with a clear error")
   else
     fail("reverse runtime mismatch", string.format("exit %s invocations %d output %q",
@@ -423,7 +424,7 @@ if buildok then
     cache = workdir .. "/cache-abi-mismatch",
     inner = string.format("%s %s \"$@\"", T.shquote(refexe), T.shquote(abiroot .. "/tools/luanc.lua")),
   })
-  if c13 == "0" and (o13 or ""):find("incompatible native module ABI", 1, true) and n13 == 3 then
+  if c13 == "0" and (o13 or ""):find("incompatible native module ABI", 1, true) and n13 == 4 then
     ok("ABI mismatch rejected with a clear error")
   else
     fail("ABI mismatch", string.format("exit %s invocations %d output %q", T.exit_label(c13), n13, o13 or ""))
