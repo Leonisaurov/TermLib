@@ -274,7 +274,10 @@ function M.build_units(units, opts)
     local key = cache and keyparts and cache.key(keyparts) or nil
     if key then
       local hit = cache.fetch(key, "object")
-      if hit and copyfile(hit, obj) then return obj end
+      -- Revalidate and stage the bytes before replacing an object path.  A
+      -- concurrent writer can replace the cache entry after fetch's digest
+      -- check, so a direct copy would reintroduce a check/use race here.
+      if hit and cache.restore(hit, obj) then return obj end
     end
     local cmd = string.format("%s %s %s %s -I%s -c %s -o %s", cc, opt, extra or "",
       cflags, shquote(runtime), shquote(src), shquote(obj))

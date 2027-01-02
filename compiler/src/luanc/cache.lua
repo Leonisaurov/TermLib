@@ -44,8 +44,8 @@ end
 local function shquote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
 -- Magic numbers of the artifacts we cache.  A cached file that does not
--- start like an object/executable is treated as a miss (and dropped): a
--- corrupt cache entry must never become a silently broken build.
+-- start like an object/executable is treated as a miss and left untouched:
+-- a corrupt or legacy cache entry must never become a silently broken build.
 local MAGICS = {
   object = {
     "\127ELF",                       -- ELF
@@ -72,44 +72,173 @@ local function magic_ok(path, kind)
   return false
 end
 
-function M.fetch(key, kind)
-  local path = M.dir() .. "/" .. key .. ".bin"
+local function nonce()
+  return string.format("%d-%d-%d", os.time(),
+    math.floor((os.clock() or 0) * 1000000), math.random(0, 2147483647))
+end
+
+local function sha256_file(path)
+  for _, cmd in ipairs({"sha256sum -- " .. shquote(path),
+                         "shasum -a 256 -- " .. shquote(path)}) do
+    local p = io.popen(cmd .. " 2>/dev/null", "r")
+    if p then
+      local line = p:read("*l") or ""
+      local ok, why, code = p:close()
+      local digest = line:match("^([%da-fA-F]+)")
+      if (ok == true or ok == 0 or code == 0) and digest and #digest == 64 then
+        return digest:lower()
+      end
+    end
+  end
+  return nil
+end
+
+local function size_of(path)
   local f = io.open(path, "rb")
   if not f then return nil end
+  local size = f:seek("end")
   f:close()
-  if not magic_ok(path, kind) then
-    os.remove(path)
-    return nil
+  return size
+end
+
+local function read_meta(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  -- The entire v3 pointer is under 96 bytes.  Bound metadata reads so a
+  -- malformed cache sidecar cannot force an unbounded allocation.
+  local data = f:read(128) or ""
+  local extra = f:read(1)
+  f:close()
+  if extra then return nil end
+  local size, digest = data:match("^LNC%-CACHE%-3 (%d+) ([%da-f]+)\n$")
+  if not size or #digest ~= 64 then return nil end
+  local n = tonumber(size)
+  if not n or n < 0 or n % 1 ~= 0 then return nil end
+  return n, digest
+end
+
+local function command_succeeded(a, _, c)
+  return a == true or a == 0 or c == 0
+end
+
+local function temp_name(path)
+  -- Claim a private sibling directory atomically.  A random-looking name
+  -- alone is not sufficient here: several CLI processes can start in the
+  -- same clock tick and Lua's default PRNG seed is process-local.
+  for _ = 1, 32 do
+    local dir = path .. ".tmp." .. nonce()
+    local a, b, c = os.execute("mkdir -m 700 -- " .. shquote(dir) .. " 2>/dev/null")
+    if command_succeeded(a, b, c) then
+      return dir .. "/data", dir
+    end
   end
+  return nil
+end
+
+local function remove_temp(path, dir)
+  if path then os.remove(path) end
+  if dir then os.remove(dir) end
+end
+
+local function write_closed(path, data)
+  local f = io.open(path, "wb")
+  if not f then return false end
+  local ok = f:write(data)
+  if ok then ok = f:flush() end
+  local closed = f:close()
+  return ok ~= nil and closed == true
+end
+
+function M.fetch(key, kind)
+  if type(key) ~= "string" or not key:match("^[%w%-]+$") then return nil end
+  local dir = M.dir()
+  local pointer = dir .. "/" .. key .. ".v3.ref"
+  local expected_size, expected_sha = read_meta(pointer)
+  if not expected_size then return nil end -- legacy or incomplete entry: miss, leave it intact
+  local path = dir .. "/" .. key .. ".v3." .. expected_sha .. ".bin"
+  if size_of(path) ~= expected_size or not magic_ok(path, kind) then return nil end
+  local actual_sha = sha256_file(path)
+  if not actual_sha or actual_sha ~= expected_sha then return nil end
   return path
 end
 
 function M.store(key, artifact)
+  if type(key) ~= "string" or not key:match("^[%w%-]+$") then return nil end
   local dir = M.dir()
   os.execute("mkdir -p " .. shquote(dir))
   local src = io.open(artifact, "rb")
   if not src then return nil end
   local data = src:read("*a")
-  src:close()
-  local path = dir .. "/" .. key .. ".bin"
-  local dst = io.open(path, "wb")
-  if not dst then return nil end
-  dst:write(data)
-  dst:close()
+  local closed = src:close()
+  if not data or not closed then return nil end
+  local pointer = dir .. "/" .. key .. ".v3.ref"
+  local blob_tmp, blob_dir = temp_name(pointer .. ".blob")
+  if not blob_tmp then return nil end
+  local written = write_closed(blob_tmp, data)
+  local digest = written and sha256_file(blob_tmp) or nil
+  if not digest then
+    remove_temp(blob_tmp, blob_dir)
+    return nil
+  end
+  local path = dir .. "/" .. key .. ".v3." .. digest .. ".bin"
+  if not os.rename(blob_tmp, path) then
+    remove_temp(blob_tmp, blob_dir)
+    return nil
+  end
+  os.remove(blob_dir)
+
+  -- The artifact is immutable and digest-named before the single atomic
+  -- pointer replacement. Concurrent readers see either a complete old
+  -- entry or a complete new one; an interrupted writer leaves the old
+  -- pointer untouched (at worst it leaves an unreferenced blob).
+  local meta_tmp, meta_dir = temp_name(pointer)
+  if not meta_tmp then return nil end
+  local meta = string.format("LNC-CACHE-3 %d %s\n", #data, digest)
+  if not write_closed(meta_tmp, meta) then
+    remove_temp(meta_tmp, meta_dir)
+    return nil
+  end
+  if not os.rename(meta_tmp, pointer) then
+    remove_temp(meta_tmp, meta_dir)
+    return nil
+  end
+  os.remove(meta_dir)
   return path
 end
 
-function M.restore(cached, output)
-  if cached == output then return true end
+function M.restore(cached, output, executable)
+  if type(cached) ~= "string" or type(output) ~= "string" then return false end
+  local dir, key, cached_sha = cached:match("^(.*)/([^/]+)%.v3%.([%da-f]+)%.bin$")
+  if not dir or not key then return false end
+  local expected_size, expected_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
+  if not expected_size or expected_sha ~= cached_sha then return false end
+  if not expected_size then return false end
   local src = io.open(cached, "rb")
   if not src then return false end
   local data = src:read("*a")
-  src:close()
-  local dst = io.open(output, "wb")
-  if not dst then return false end
-  dst:write(data)
-  dst:close()
-  os.execute("chmod +x " .. shquote(output))
+  local closed = src:close()
+  if not data or not closed or #data ~= expected_size then return false end
+  -- Hash the bytes actually read, not only the path previously fetched.
+  local verify_tmp, verify_dir = temp_name(cached .. ".restore")
+  if not verify_tmp then return false end
+  if not write_closed(verify_tmp, data) then remove_temp(verify_tmp, verify_dir); return false end
+  local digest = sha256_file(verify_tmp)
+  remove_temp(verify_tmp, verify_dir)
+  if not digest or digest ~= expected_sha then return false end
+  local out_tmp, out_dir = temp_name(output)
+  if not out_tmp then return false end
+  if not write_closed(out_tmp, data) then remove_temp(out_tmp, out_dir); return false end
+  if sha256_file(out_tmp) ~= expected_sha then remove_temp(out_tmp, out_dir); return false end
+  if executable then
+    local chmod_ok, chmod_why, chmod_code = os.execute("chmod +x " .. shquote(out_tmp))
+    if not command_succeeded(chmod_ok, chmod_why, chmod_code) then
+      remove_temp(out_tmp, out_dir)
+      return false
+    end
+  end
+  local ok = os.rename(out_tmp, output)
+  if not ok then remove_temp(out_tmp, out_dir); return false end
+  os.remove(out_dir)
   return true
 end
 
