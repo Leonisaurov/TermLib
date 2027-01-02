@@ -36,7 +36,9 @@ python3 compiler/benchmarks/native-cli-tagged/bench_native_cli.py \
 ```
 
 `summary-synthetic.json` contains all 25 timed rows and profile lines.
-Individual raw profiles are in `logs/5sample-synthetic/<scenario>/`.
+Individual raw profiles are in `logs/5sample-synthetic/<scenario>/`. The earlier
+20-row run and its 20 raw profiles are retained under `summary-previous-20sample.json`
+and `logs/previous-20sample/`.
 
 | Scenario | Median wall | C units compiled | Output |
 |---|---:|---:|---|
