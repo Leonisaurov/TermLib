@@ -229,9 +229,18 @@ function M.restore(cached, output, executable)
   if not dir or not key then return false end
   local expected_size, expected_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
   if not expected_size or expected_sha ~= cached_sha then return false end
+  -- Keep the pre-read size gate from fetch: a malformed pointer/blob pair
+  -- must not make restore allocate an unexpectedly large Lua string.
+  if size_of(cached) ~= expected_size then return false end
   local src = io.open(cached, "rb")
   if not src then return false end
-  local data = src:read("*a")
+  local kind = executable and "exe" or "object"
+  local head = src:read(8) or ""
+  if not magic_bytes_ok(head, kind) then src:close(); return false end
+  if not src:seek("set", 0) then src:close(); return false end
+  -- Read at most the recorded size plus one byte. An in-place growth after
+  -- the size check is rejected without an unbounded read.
+  local data = src:read(expected_size + 1)
   local closed = src:close()
   if not data or not closed or #data ~= expected_size then return false end
   -- Stage once, then hash the exact closed file that will be renamed into
@@ -240,8 +249,7 @@ function M.restore(cached, output, executable)
   local out_tmp, out_dir = temp_name(output)
   if not out_tmp then return false end
   if not write_closed(out_tmp, data) then remove_temp(out_tmp, out_dir); return false end
-  if not magic_bytes_ok(data:sub(1, 8), executable and "exe" or "object") or
-     sha256_file(out_tmp) ~= expected_sha then
+  if sha256_file(out_tmp) ~= expected_sha then
     remove_temp(out_tmp, out_dir)
     return false
   end
@@ -252,8 +260,9 @@ function M.restore(cached, output, executable)
       return false
     end
   end
-  -- A writer may have replaced the pointer while the staged bytes were
-  -- being checked. Do not publish a candidate that is no longer current.
+  -- Reject pointer changes observed while the staged bytes were checked.
+  -- The final read is immediately before publication; the rename itself
+  -- cannot be conditional on the pointer remaining unchanged.
   local current_size, current_sha = read_meta(dir .. "/" .. key .. ".v3.ref")
   if current_size ~= expected_size or current_sha ~= expected_sha then
     remove_temp(out_tmp, out_dir)

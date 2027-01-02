@@ -6,11 +6,12 @@ written and hashed first; one atomic rename publishes the record. Public
 `fetch` verifies size, magic, and SHA-256 before returning a hit. Internal
 build callers use `lookup` only to select a candidate; `restore` re-reads the
 pointer, writes the candidate once to a private temporary sibling, hashes that
-staged file, checks its size and artifact magic, then atomically replaces the
-destination after confirming the pointer still names the same digest. This
-keeps mutations between selection and restore from reaching the output while
-avoiding a separate verify temporary file and its second write/hash. Old
-`.bin` and v2 cache entries are misses and remain untouched.
+staged file, checks its size and artifact magic, then re-reads the pointer
+immediately before atomically replacing the destination. Mutations detected
+during restore are rejected, while avoiding a separate verify temporary file
+and its second write/hash. The final pointer read narrows, but cannot
+eliminate, the race between that read and rename without a conditional-rename
+primitive. Old `.bin` and v2 cache entries are misses and remain untouched.
 
 The SHA-256 record detects accidental corruption and stale/torn data. It is
 not an authenticity signature: an actor who can replace both a cache pointer
@@ -31,29 +32,31 @@ On Linux x86-64 with PUC Lua 5.4.9 and `cc`:
 Compared the remote pre-optimization cache implementation at
 `bd291a188fe4df1790522cba716768ac7ae4d017` with the candidate implementation
 on the same Linux x86-64 host (kernel `6.18.64`, GCC `14.2.0`, PUC Lua
-`5.4.9`). Each variant used its own fresh cache. Both native CLIs reported
+`5.4.9`). Each variant used its own cache. Both native CLIs reported
 `luanc 0.1.0-alpha.1 (native dynamic abi luanc-dynamic-7)`. The measured
 command was the CLI compiling its own `tools/luanc.lua` with `--root src` to
 the same per-variant output path. One cold run was 62.670 s baseline and
-62.472 s candidate. Ten subsequent same-input runs per variant were executed
-in five shuffled, counterbalanced blocks; wall-time samples in seconds were:
+60.443 s candidate. Ten subsequent same-input runs per variant were executed
+in five shuffled, counterbalanced blocks using Python `random.Random(10)`;
+wall-time samples in seconds were:
 
 | baseline | candidate |
 | ---: | ---: |
-| 6.396 | 6.984 |
-| 7.448 | 5.625 |
-| 7.542 | 6.541 |
-| 9.030 | 6.808 |
-| 9.782 | 7.041 |
-| 6.518 | 7.540 |
-| 12.665 | 10.125 |
-| 7.783 | 7.380 |
-| 6.382 | 7.505 |
-| 7.020 | 6.801 |
+| 6.396 | 6.518 |
+| 7.448 | 6.666 |
+| 7.542 | 6.239 |
+| 9.030 | 6.285 |
+| 9.782 | 5.875 |
+| 6.518 | 7.141 |
+| 12.665 | 7.318 |
+| 7.783 | 6.966 |
+| 6.382 | 5.965 |
+| 7.020 | 6.614 |
 
-The medians were 7.495 s baseline and 7.0125 s candidate (6.4% lower for
-this one host/workload), with large and overlapping run-to-run variation.
-Treat this timing as directional, not a general speed claim. The structural
+The medians were 7.495 s baseline and 6.566 s candidate (12.4% lower for
+this one host/workload), with substantial run-to-run variation and one
+baseline sample at 12.665 s. Treat this timing as directional, not a general
+speed claim. The structural
 profile was clearer: `strace -f -e trace=execve` on one warm run recorded 94
 `sha256sum` subprocesses on baseline and 32 on candidate, while both recorded
 zero C compile (`cc ... -c`) invocations. Warm builds still relink, so this

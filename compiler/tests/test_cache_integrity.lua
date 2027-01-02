@@ -74,6 +74,9 @@ H.test("cache integrity: lookup rechecks mutations and pointer swaps at restore"
     write(output, "old-output")
     H.eq(cache.restore(candidate, output, true), false, "post-lookup blob mutation rejected")
     H.eq(read(output), "old-output", "mutation rejection preserves destination")
+    write(candidate, "\127ELF" .. string.rep("oversized", 8192))
+    H.eq(cache.restore(candidate, output, true), false, "size mismatch rejected before restore")
+    H.eq(read(output), "old-output", "size rejection preserves destination")
 
     -- Restore the first valid entry, then switch the pointer atomically by
     -- storing a same-size second artifact between lookup and restore.
