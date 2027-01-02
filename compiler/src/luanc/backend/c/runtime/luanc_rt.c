@@ -4564,8 +4564,8 @@ static int lnc_jit_manifest_is_strict(const char *data, size_t len) {
 /* Read and hash artifact bytes from one no-follow fd, copying those exact
  * bytes to a sealed Linux memfd.  dlopen later uses only this immutable file,
  * never the mutable package pathname.  Package mode fails closed elsewhere. */
-static int lnc_jit_package_snapshot(const char *path, const char *expected_sha,
-                                    int *snapshot_out) {
+static int lnc_jit_package_snapshot_impl(const char *path, const char *expected_sha,
+                                         int *snapshot_out) {
 #if defined(__linux__) && defined(SYS_memfd_create) && defined(MFD_ALLOW_SEALING) && \
     defined(F_ADD_SEALS) && defined(F_GET_SEALS) && defined(F_SEAL_WRITE) && \
     defined(F_SEAL_GROW) && defined(F_SEAL_SHRINK) && defined(F_SEAL_SEAL) && defined(O_NOFOLLOW)
@@ -4632,8 +4632,18 @@ fail:
 #endif
 }
 
+static int lnc_jit_package_snapshot(const char *path, const char *expected_sha,
+                                    int *snapshot_out) {
+  double started = lnc_now_us();
+  int ok = lnc_jit_package_snapshot_impl(path, expected_sha, snapshot_out);
+  lnc_dynstat("package_snapshot", "fastlib", lnc_now_us() - started,
+              ok ? "sealed=1" : "sealed=0");
+  return ok;
+}
+
 static int lnc_jit_verify_packaged_fastlib(const char *path, const char *manifest_path,
                                            int *snapshot_out) {
+  double started = lnc_now_us();
   char artifact[512], artifact_sha[80], cache_key[80], source_sha[80];
   char compiler_sha[80], compiler_id[80], cc_identity[256], cflags[512], frontend_sha[80];
   char abi[128], runtime[256], target[64], format[80], source_id[80];
@@ -4687,7 +4697,13 @@ static int lnc_jit_verify_packaged_fastlib(const char *path, const char *manifes
     lnc_jit_debug_msg("package manifest identity field is incomplete");
     return 0;
   }
-  return lnc_jit_package_snapshot(path, artifact_sha, snapshot_out);
+  {
+    double manifest_us = lnc_now_us() - started;
+    int ok = lnc_jit_package_snapshot(path, artifact_sha, snapshot_out);
+    lnc_dynstat("package_manifest", "fastlib", manifest_us,
+                ok ? "verified=1" : "verified=0");
+    return ok;
+  }
 }
 
 static void lnc_jit_debug_msg(const char *msg) {
@@ -4720,8 +4736,12 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
     const char *manifest_path = getenv("LUANC_FASTLIB_MANIFEST");
     int snapshot_fd = -1;
     char snapshot_path[64];
-    if (!package_path || !manifest_path ||
-        !lnc_jit_verify_packaged_fastlib(package_path, manifest_path, &snapshot_fd)) {
+    double verify_t0 = lnc_now_us();
+    int verify_ok = package_path && manifest_path &&
+      lnc_jit_verify_packaged_fastlib(package_path, manifest_path, &snapshot_fd);
+    lnc_dynstat("package_verify_total", "fastlib", lnc_now_us() - verify_t0,
+                verify_ok ? "ok=1" : "ok=0");
+    if (!verify_ok) {
       lnc_jit_debug_msg("packaged fastlib manifest, digest or identity mismatch");
       return lnc_nilv();
     }
@@ -4731,7 +4751,10 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
       lnc_jit_debug_msg("sealed package snapshot path is too long");
       return lnc_nilv();
     }
+    verify_t0 = lnc_now_us();
     fn = lnc_jit_load_fastlib(S, snapshot_path, &ok);
+    lnc_dynstat("package_dlopen", "fastlib", lnc_now_us() - verify_t0,
+                ok ? "ok=1" : "ok=0");
     close(snapshot_fd);
     if (!ok) {
       lnc_jit_debug_msg("packaged fastlib failed ABI/runtime validation");
@@ -5345,8 +5368,13 @@ lnc_value lnc_load_dynamic(lnc_state *S, lnc_value chunk, lnc_value name, lnc_va
       *err = lnc_newstr_c(S, "binary chunks are not supported by interpreter loading");
       return lnc_nilv();
     }
-    compiled = lnc_jit_fast_compile_op(S, chunk, name, 1, "load-ir",
-                                       &irbytes, &irlen, &irblob, err);
+    {
+      double frontend_t0 = lnc_now_us();
+      compiled = lnc_jit_fast_compile_op(S, chunk, name, 1, "load-ir",
+                                         &irbytes, &irlen, &irblob, err);
+      lnc_dynstat("load_ir", "chunk", lnc_now_us() - frontend_t0,
+                  compiled == 1 ? "ok=1" : "ok=0");
+    }
     if (getenv("LUANC_JIT_DEBUG"))
       fprintf(stderr, "luanc jit: experimental load-ir status=%d len=%lu magic=%d error=%s\n",
         compiled, (unsigned long)irlen,
@@ -6544,6 +6572,7 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
   cl->ir_active_calls = old_ir_active_calls + 1;
   if (setjmp(jb) == 0) {
     int status;
+    double eval_t0 = lnc_now_us();
     S->errjmp = &jb;
     status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
                                     lnc_strlen(code), cl, code.u.gc, env,
@@ -6551,6 +6580,8 @@ static int lnc_ir_closure_call(lnc_state *S, lnc_closure *cl,
                                     args, nargs, out,
                                     outcap, &n, &err, 100000,
                                     cl->ir_validated_code == code.u.gc);
+    lnc_dynstat("ir_exec", "closure", lnc_now_us() - eval_t0,
+                status == 1 ? "ok=1" : "ok=0");
     if (status == 1 && old_ir_active_calls == 0) cl->ir_validated_code = code.u.gc;
     S->errjmp = olderr;
     S->nny = oldnny;
@@ -6945,10 +6976,13 @@ static int lnc_ir_tiered_closure_call(lnc_state *S, lnc_closure *cl,
       return n;
     }
     {
+      double eval_t0 = lnc_now_us();
       int status = lnc_ir_eval_subset_args(S, (const unsigned char *)lnc_strdata(code),
                                            lnc_strlen(code), cl, code.u.gc, env, 0, args, nargs, out,
                                            outcap, &n, &err, 100000,
                                            cl->ir_validated_code == code.u.gc);
+      lnc_dynstat("ir_exec", "tiered-closure", lnc_now_us() - eval_t0,
+                  status == 1 ? "ok=1" : "ok=0");
       if (status != 1) {
         if (root_code) lnc_poproot(S);
         cl->ir_active_calls = old_ir_active_calls;

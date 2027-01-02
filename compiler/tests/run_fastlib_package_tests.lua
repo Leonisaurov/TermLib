@@ -593,6 +593,21 @@ local linkcode, linkout = T.capture(symlink_run,
   work .. "/symlink-run.out", work .. "/symlink-run.err", work .. "/symlink-run.code")
 check("package runner resolves a symlink from an unrelated bin directory",
   linkcode == "0" and linkout == "CLI_PACKAGE_OK\tC\t5050\n" and T.readfile(marker) == nil)
+local profile_path = work .. "/package-profile.log"
+local profile_run = string.format(
+  "cd %s && env -i PATH=%s HOME=%s LUANC_DYNPROFILE=%s %s",
+  T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home),
+  T.shquote(profile_path), T.shquote(cli_relocated .. "/run"))
+local prcode, prout = T.capture(profile_run, work .. "/package-profile.out",
+  work .. "/package-profile.err", work .. "/package-profile.code")
+local profile_data = T.readfile(profile_path) or ""
+check("package profile separates manifest, snapshot, dlopen and interpreter phases",
+  prcode == "0" and prout == "CLI_PACKAGE_OK\tC\t5050\n" and
+  profile_data:find("phase=package_manifest", 1, true) ~= nil and
+  profile_data:find("phase=package_snapshot", 1, true) ~= nil and
+  profile_data:find("phase=package_dlopen", 1, true) ~= nil and
+  profile_data:find("phase=load_ir", 1, true) ~= nil and
+  profile_data:find("phase=ir_exec", 1, true) ~= nil)
 local stress_cli_run = string.format("cd %s && env -i PATH=%s HOME=%s LUANC_GCSTRESS=1 %s",
   T.shquote(cli_cwd), T.shquote(path_env), T.shquote(isolated_home), T.shquote(cli_relocated .. "/run"))
 local sgcode, sgout = T.capture(stress_cli_run, work .. "/cli-gc.out", work .. "/cli-gc.err", work .. "/cli-gc.code")

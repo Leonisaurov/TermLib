@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import random
+import resource
 import shutil
 import statistics
 import subprocess
@@ -45,10 +46,12 @@ def main():
             cmd = [args.puc, "bin/luamake", "-F", "build", "studio"]
         else:
             cmd = [args.package_run, "-F", "build", "studio"]
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         started = time.perf_counter()
         proc = subprocess.run(cmd, cwd=dest, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE)
         elapsed = time.perf_counter() - started
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
         if proc.returncode:
             raise RuntimeError(
                 f"{mode} failed ({proc.returncode}): "
@@ -58,7 +61,7 @@ def main():
         artifact = os.path.join(dest, "build/bin/studio")
         with open(artifact, "rb") as stream:
             digest = hashlib.sha256(stream.read()).hexdigest()
-        return elapsed, output, digest
+        return elapsed, output, digest, after.ru_utime - before.ru_utime, after.ru_stime - before.ru_stime
 
     cold = []
     cold_pairs = []
@@ -75,7 +78,7 @@ def main():
             item = (mode, *run(mode, cold_root))
             cold.append(item)
             pair.append(item)
-        if pair[0][2:] != pair[1][2:]:
+        if pair[0][2:4] != pair[1][2:4]:
             raise RuntimeError(
                 f"cold output mismatch: {[(item[0], item[3]) for item in pair]}"
             )
@@ -87,16 +90,23 @@ def main():
     warm_order = ["puc", "package"] * args.samples
     rng.shuffle(warm_order)
     warm = [(mode, *run(mode, warm_root)) for mode in warm_order]
-    for mode, _, output, digest in warm:
+    for row in warm:
+        mode, output, digest = row[0], row[2], row[3]
         if output != prime[1] or digest != prime[2]:
             raise RuntimeError(f"warm/{mode} output or artifact mismatch: {digest}")
 
     for label, rows in (("cold", cold), ("warm-fresh-process", warm)):
         for mode in ("puc", "package"):
             values = [row[1] for row in rows if row[0] == mode]
+            user = [row[4] for row in rows if row[0] == mode]
+            system = [row[5] for row in rows if row[0] == mode]
             print(label, mode,
                   "samples_seconds=" + ",".join(f"{value:.6f}" for value in values),
-                  "median_seconds=" + f"{statistics.median(values):.6f}")
+                  "median_seconds=" + f"{statistics.median(values):.6f}",
+                  "user_seconds=" + ",".join(f"{value:.6f}" for value in user),
+                  "median_user_seconds=" + f"{statistics.median(user):.6f}",
+                  "sys_seconds=" + ",".join(f"{value:.6f}" for value in system),
+                  "median_sys_seconds=" + f"{statistics.median(system):.6f}")
     print("cold_order=" + ";".join(order_log))
     print("warm_order=" + ",".join(warm_order))
     print("output=" + prime[1].decode(errors="replace").strip())
