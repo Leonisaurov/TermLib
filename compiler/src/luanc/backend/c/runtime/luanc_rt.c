@@ -4762,20 +4762,20 @@ static lnc_value lnc_jit_get_compiler(lnc_state *S) {
     {
       int cached = lnc_jit_file_exists(libpath);
       if (!cached) {
-      if (!have_src) {
-        lnc_jit_debug_msg("fastlib not found and compiler sources not located");
-        return lnc_nilv();
-      }
-      if (!lnc_jit_build_fastlib(compiler, srcroot, libpath, errbuf, sizeof errbuf)) {
-        lnc_jit_debug_msg(errbuf);
-        return lnc_nilv();
-      }
-      fn = lnc_jit_load_fastlib(S, libpath, &ok);
-      if (!ok) {
-        remove(libpath);
-        lnc_jit_debug_msg("new fast compiler library failed ABI/runtime validation");
-        return lnc_nilv();
-      }
+        if (!have_src) {
+          lnc_jit_debug_msg("fastlib not found and compiler sources not located");
+          return lnc_nilv();
+        }
+        if (!lnc_jit_build_fastlib(compiler, srcroot, libpath, errbuf, sizeof errbuf)) {
+          lnc_jit_debug_msg(errbuf);
+          return lnc_nilv();
+        }
+        fn = lnc_jit_load_fastlib(S, libpath, &ok);
+        if (!ok) {
+          remove(libpath);
+          lnc_jit_debug_msg("new fast compiler library failed ABI/runtime validation");
+          return lnc_nilv();
+        }
       } else {
         fn = lnc_jit_load_fastlib(S, libpath, &ok);
         if (!ok) {
